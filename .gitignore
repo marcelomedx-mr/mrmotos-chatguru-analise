@@ -1,0 +1,28 @@
+# ── Dados pessoais de clientes (LGPD): nunca versionar ───────────────
+# Exportações do ChatGuru (conversas, telefones, CPFs)
+raw/
+csv_processados/
+*.csv
+# Conversas processadas, classificações da IA, áudios, transcrições,
+# usuários/senhas do painel e marcações de retomada
+dados/
+
+# Painel: arquivos gerados pelo atualizar.py a partir das conversas
+dashboard/data.js
+dashboard/mensagens.js
+
+# ── Segredos ──────────────────────────────────────────────────────────
+.env
+*.key
+
+# ── Gerados / temporários ─────────────────────────────────────────────
+__pycache__/
+*.pyc
+*.tmp
+*.part
+
+# Scripts de inspeção antigos do início do projeto (não fazem parte do pipeline)
+scratch/
+
+# Configuração local do Claude Code (a launch.json do preview é versionada)
+.claude/settings.local.json

@@ -1,0 +1,625 @@
+# -*- coding: utf-8 -*-
+"""
+02_classificar_ia.py — Fase 1.5: Classificação das conversas com Gemini
+
+Lê dados/conversas_processadas.json, manda cada conversa para o Gemini e grava
+dados/classificacao_ia.json (chave = chat_id). O 03_analisar_conversas.py usa
+essa classificação quando existe e cai nas regras de palavras-chave quando não.
+
+Só conversas novas ou alteradas são enviadas (cache por hash do texto), então
+rodar de novo após uma nova exportação do ChatGuru custa só a diferença.
+
+Uso:
+    python 02_classificar_ia.py --estimar            # conta conversas pendentes, sem chamar a API
+    python 02_classificar_ia.py --amostra 20         # piloto: 20 conversas em chamadas diretas
+    python 02_classificar_ia.py                      # todas as pendentes via Batch API (50% mais barato)
+    python 02_classificar_ia.py --retomar            # volta a acompanhar lotes já enviados
+    python 02_classificar_ia.py --modelo gemini-3.8-flash
+
+Requer: pip install google-genai   e   GEMINI_API_KEY no ambiente.
+"""
+
+import argparse
+import hashlib
+import io
+import json
+import os
+import random
+import re
+import sys
+import time
+from collections import Counter
+from datetime import datetime
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+INPUT_PATH = os.path.join(BASE_DIR, "dados", "conversas_processadas.json")
+OUTPUT_PATH = os.path.join(BASE_DIR, "dados", "classificacao_ia.json")
+BATCH_STATE_PATH = os.path.join(BASE_DIR, "dados", "classificacao_ia_lote.json")
+
+MODELO_PADRAO = "gemini-3.8-flash"
+NIVEL_RACIOCINIO = "low"        # low | medium | high — classificação rende bem em low
+MAX_BYTES_POR_LOTE = 15_000_000  # lote inline aceita até 20 MB; margem de segurança
+# Tier 1 do Gemini: 3M tokens enfileirados somando os lotes ativos (22/09/2026).
+# Medido: ~1.820 tokens de entrada por conversa (prompt + schema ≈ 1.400 + conversa).
+MAX_TOKENS_POR_LOTE = 2_500_000
+TOKENS_FIXOS_POR_REQUISICAO = 1_400
+LIMITE_CHAMADA_DIRETA = 50  # até isso, não vale esperar a fila do Batch API
+VERSAO_PROMPT = "v2"  # mude ao alterar o prompt/schema para reclassificar tudo
+
+# ──────────────────────────────────────────────
+# PROMPT E SCHEMA
+# ──────────────────────────────────────────────
+
+SYSTEM_PROMPT = """Você analisa conversas de WhatsApp da MR Motos, loja de motos seminovas em Goiânia (GO) que vende para todo o Brasil. As conversas vêm do ChatGuru: "LEAD" é o cliente; os demais autores são vendedores da loja. Mensagens automáticas (templates) e mídias aparecem entre colchetes.
+
+Seu trabalho é classificar UMA conversa para um painel gerencial de vendas. Responda só com o JSON pedido, em português.
+
+Regras de classificação:
+
+estagio_funil — o ponto MAIS AVANÇADO que a conversa realmente atingiu:
+- sem_atendimento: nenhum vendedor respondeu.
+- primeiro_contato: só saudação ou mensagem automática; nada foi entendido sobre o cliente.
+- sondagem: o vendedor entendeu o que o cliente quer (modelo, forma de pagamento), mas não apresentou valor.
+- simulacao: houve coleta de dados/CPF ou simulação de financiamento.
+- proposta: a loja apresentou preço, parcela ou condição concreta para uma moto.
+- negociacao: houve contraproposta, pedido de desconto, avaliação de troca ou discussão de condições.
+- fechamento: há evidência clara de venda concluída (sinal/pagamento, "fechado" confirmando negócio, entrega/retirada agendada de moto comprada). Na dúvida, NÃO marque fechamento.
+
+gargalo — o principal motivo de a venda não ter avançado (se fechou, use VENDA_FECHADA):
+- SEM_RESPOSTA_VEND: vendedor nunca respondeu.
+- VEND_NAO_SEGUIU: a última pergunta/pedido do cliente ficou sem retorno, ou o vendedor abandonou a conversa.
+- SEM_RESPOSTA_LEAD: o cliente parou de responder sem dar motivo.
+- SEM_ESTOQUE: a moto desejada não está disponível / já foi vendida.
+- PRECO_ALTO: cliente achou caro ou o valor ficou fora do orçamento.
+- SEM_ENTRADA: faltou valor de entrada.
+- FIN_REPROVADO: crédito/financiamento negado.
+- COND_PAGTO: forma de pagamento desejada não é aceita (parcelamento, cartão etc.).
+- AVALIACAO_TROCA: não houve acordo sobre a moto/veículo dado na troca.
+- FRETE_DISTANCIA: frete, entrega ou distância impediram.
+- CONSORCIO: cliente queria usar consórcio/carta de crédito.
+- COMPROU_OUTRO_LUGAR: cliente disse que comprou em outro lugar ou desistiu por outra oferta.
+- APENAS_CONSULTA: cliente só estava pesquisando/sem intenção de compra agora.
+- SEM_INTERESSE: cliente disse que perdeu o interesse.
+- NAO_IDENTIFICADO: nenhum dos anteriores dá para afirmar.
+Se o cliente quer VENDER ou consignar a moto dele para a loja, classifique o funil e o gargalo do mesmo jeito, do ponto de vista dessa negociação.
+
+interesse — a moto principal que o cliente quer (ou quer vender, se tipo_negocio for venda_para_loja/consignacao). marca e modelo como escritos normalmente (ex.: "Yamaha", "MT-07"). Use null quando não der para saber. ano: ano/modelo citado (ex.: "2022" ou "2021/2022") ou null.
+
+qualidade do atendimento (notas inteiras de 0 a 10; use 0 nas três se não houve resposta do vendedor):
+- cordialidade: educação, apresentação, tom.
+- proatividade: fez perguntas de qualificação, mandou fotos/vídeos/detalhes, ofereceu alternativas quando não tinha a moto, fez follow-up, puxou para o fechamento.
+- clareza: respondeu exatamente o que foi perguntado, com valores e condições claros.
+Não avalie tempo de resposta — ele é medido à parte.
+
+prioridade_retomada — vale a pena o vendedor voltar a chamar esse cliente hoje?
+- alta: cliente com intenção clara de compra que ficou sem retorno ou parou perto de fechar.
+- media: cliente qualificado que esfriou, ou que pode ser atendido com outra moto.
+- baixa: pouca chance, mas não descartado.
+- nenhuma: venda fechada, cliente comprou em outro lugar, sem interesse, ou sem nada a oferecer.
+
+resumo: 1 a 3 frases objetivas sobre o que aconteceu (o que o cliente queria, o que a loja ofereceu, como terminou).
+proximo_passo: uma ação concreta para o vendedor (ex.: "Enviar opções de MT-07 2021-2023 até R$ 45 mil com simulação em 48x"). Se nada a fazer, escreva "Nenhuma ação".
+comentario_atendimento: uma frase apontando o principal acerto ou falha do vendedor.
+cidade_lead: cidade/UF que o CLIENTE disse morar ou de onde fala, ou null. Ignore menções da própria loja a Goiânia."""
+
+CATEGORIAS = ["Naked", "Esportiva", "Trail/Adventure", "Custom/Cruiser", "Scooter", "Street/Urbana", "Não identificada"]
+GARGALOS = [
+    "VENDA_FECHADA", "SEM_RESPOSTA_VEND", "VEND_NAO_SEGUIU", "SEM_RESPOSTA_LEAD", "SEM_ESTOQUE",
+    "PRECO_ALTO", "SEM_ENTRADA", "FIN_REPROVADO", "COND_PAGTO", "AVALIACAO_TROCA", "FRETE_DISTANCIA",
+    "CONSORCIO", "COMPROU_OUTRO_LUGAR", "APENAS_CONSULTA", "SEM_INTERESSE", "NAO_IDENTIFICADO",
+]
+FORMAS_PAGTO = [
+    "Financiamento", "Financiamento + Troca", "À vista", "À vista + Troca", "Troca",
+    "Cartão", "Cartão + Troca", "Consórcio", "Não identificada",
+]
+
+
+def _nullable(tipo):
+    return {"type": [tipo, "null"]}
+
+
+OUTPUT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "tipo_negocio": {"type": "string", "enum": ["compra", "venda_para_loja", "consignacao", "troca", "outro"]},
+        "estagio_funil": {"type": "string", "enum": [
+            "sem_atendimento", "primeiro_contato", "sondagem", "simulacao", "proposta", "negociacao", "fechamento"]},
+        "gargalo": {"type": "string", "enum": GARGALOS},
+        "gargalo_descricao": {"type": "string"},
+        "interesse": {
+            "type": "object",
+            "properties": {
+                "marca": _nullable("string"),
+                "modelo": _nullable("string"),
+                "ano": _nullable("string"),
+                "categoria": {"type": "string", "enum": CATEGORIAS},
+            },
+            "required": ["marca", "modelo", "ano", "categoria"],
+            "additionalProperties": False,
+        },
+        "forma_pagamento": {"type": "string", "enum": FORMAS_PAGTO},
+        "financiamento_status": {"type": "string", "enum": ["nao_solicitado", "em_analise", "aprovado", "reprovado"]},
+        "urgencia": {"type": "string", "enum": ["Alta", "Média", "Baixa", "Muito Baixa"]},
+        "sentimento": {"type": "string", "enum": ["Positivo", "Neutro", "Negativo", "Frustrado"]},
+        "cidade_lead": _nullable("string"),
+        "cordialidade": {"type": "integer", "minimum": 0, "maximum": 10},
+        "proatividade": {"type": "integer", "minimum": 0, "maximum": 10},
+        "clareza": {"type": "integer", "minimum": 0, "maximum": 10},
+        "comentario_atendimento": {"type": "string"},
+        "prioridade_retomada": {"type": "string", "enum": ["alta", "media", "baixa", "nenhuma"]},
+        "resumo": {"type": "string"},
+        "proximo_passo": {"type": "string"},
+    },
+    "required": [
+        "tipo_negocio", "estagio_funil", "gargalo", "gargalo_descricao", "interesse", "forma_pagamento",
+        "financiamento_status", "urgencia", "sentimento", "cidade_lead", "cordialidade", "proatividade",
+        "clareza", "comentario_atendimento", "prioridade_retomada", "resumo", "proximo_passo",
+    ],
+    "additionalProperties": False,
+}
+
+MIDIA = {"image": "imagem", "audio": "áudio", "video": "vídeo", "document": "documento",
+         "sticker": "figurinha", "location": "localização", "vcard": "contato"}
+
+
+# ──────────────────────────────────────────────
+# MONTAGEM DAS REQUISIÇÕES
+# ──────────────────────────────────────────────
+
+RE_CPF = re.compile(r'\b\d{3}[.\s]?\d{3}[.\s]?\d{3}[-.\s]?\d{2}\b')
+RE_DATA_NASC = re.compile(r'\b\d{2}[./-]\d{2}[./-](19|20)\d{2}\b')
+RE_TELEFONE = re.compile(r'(\+?55\s?)?\(?\b\d{2}\)?\s?9?\d{4}[-\s]?\d{4}\b')
+
+
+TRANSCRICOES_PATH = os.path.join(BASE_DIR, "dados", "transcricoes.json")
+
+
+def _carregar_transcricoes():
+    """Transcrições feitas pelo 00_audios.py; chave = nome do arquivo no link do áudio."""
+    if not os.path.exists(TRANSCRICOES_PATH):
+        return {}
+    with open(TRANSCRICOES_PATH, "r", encoding="utf-8") as f:
+        return {k: v["texto"] for k, v in json.load(f).items()
+                if v.get("texto") and v["texto"] != "[sem fala]"}
+
+
+TRANSCRICOES = _carregar_transcricoes()
+
+
+def chave_audio(link):
+    return (link or "").split("?")[0].rsplit("/", 1)[-1]
+
+
+def mascarar_dados_pessoais(texto):
+    """LGPD: CPF, datas completas e telefones não são necessários para classificar."""
+    texto = RE_CPF.sub('[CPF]', texto)
+    texto = RE_DATA_NASC.sub('[DATA]', texto)
+    return RE_TELEFONE.sub('[TELEFONE]', texto)
+
+
+def formatar_conversa(conv, data_referencia):
+    """Transcrição compacta: [dd/mm HH:MM] AUTOR: texto (dados pessoais mascarados)"""
+    linhas = []
+    for m in conv['mensagens']:
+        try:
+            dt = datetime.strptime(m['criado_em'], "%d-%m-%Y %H:%M:%S").strftime("%d/%m/%y %H:%M")
+        except (ValueError, TypeError):
+            dt = "??"
+        autor = "LEAD" if m['is_lead'] else (m['autor'] or "VENDEDOR")
+        partes = []
+        transcricao = TRANSCRICOES.get(chave_audio(m.get('link'))) if m['tipo'] == 'audio' else None
+        if m['tipo'] == 'template':
+            partes.append("[mensagem automática]")
+        elif transcricao:
+            partes.append(f"[áudio transcrito] {mascarar_dados_pessoais(transcricao)}")
+        elif m['tipo'] in MIDIA:
+            partes.append(f"[{MIDIA[m['tipo']]}]")
+        if m.get('status') == 'Erro':
+            partes.append("[não entregue]")
+        if m.get('texto'):
+            partes.append(mascarar_dados_pessoais(m['texto']))
+        if partes:
+            linhas.append(f"[{dt}] {autor}: {' '.join(partes)}")
+    return (
+        f"Data da exportação: {data_referencia}\n"
+        f"Nome do chat no ChatGuru: {conv['chat_name']}\n"
+        f"DDD do cliente: {ddd_do_telefone(conv['phone'])}\n\n"
+        "Conversa:\n" + "\n".join(linhas)
+    )
+
+
+def ddd_do_telefone(phone):
+    digitos = re.sub(r'\D', '', phone or '')
+    if digitos.startswith('55') and len(digitos) >= 12:
+        return digitos[2:4]
+    return 'estrangeiro' if digitos else 'desconhecido'
+
+
+def hash_conversa(texto, modelo):
+    # A 1ª linha ("Data da exportação") muda a cada exportação sem que a conversa mude;
+    # fica fora do hash para não reclassificar tudo a cada novo CSV.
+    conteudo = texto.split("\n", 1)[1] if texto.startswith("Data da exportação:") else texto
+    return hashlib.sha256(f"{VERSAO_PROMPT}|{modelo}|{conteudo}".encode("utf-8")).hexdigest()[:16]
+
+
+def config_requisicao():
+    from google.genai import types
+    # O Batch API ignora response_json_schema (testado em 22/09/2026: 1.790 de 1.790
+    # respostas fora do formato). response_schema (formato OpenAPI do Gemini) é respeitado.
+    schema = types.Schema.from_json_schema(json_schema=types.JSONSchema(**OUTPUT_SCHEMA), api_option="GEMINI_API")
+    return {
+        "system_instruction": SYSTEM_PROMPT,
+        "response_mime_type": "application/json",
+        "response_schema": schema,
+        "thinking_config": {"thinking_level": NIVEL_RACIOCINIO},
+        "max_output_tokens": 8192,
+    }
+
+
+def validar(dados, schema=OUTPUT_SCHEMA, caminho=""):
+    """Confere campos obrigatórios, enums e tipos. Retorna a lista de problemas."""
+    if not isinstance(dados, dict):
+        return [f"{caminho or 'resposta'} não é objeto"]
+    problemas = []
+    for campo in schema["required"]:
+        if campo not in dados:
+            problemas.append(f"falta {caminho}{campo}")
+            continue
+        regra, valor = schema["properties"][campo], dados[campo]
+        tipos = regra.get("type")
+        tipos = tipos if isinstance(tipos, list) else [tipos]
+        if valor is None:
+            if "null" not in tipos:
+                problemas.append(f"{caminho}{campo} nulo")
+        elif "object" in tipos:
+            problemas += validar(valor, regra, f"{caminho}{campo}.")
+        elif "enum" in regra and valor not in regra["enum"]:
+            problemas.append(f"{caminho}{campo}={valor!r}")
+        elif "integer" in tipos and not isinstance(valor, int):
+            problemas.append(f"{caminho}{campo} não é inteiro")
+        elif "string" in tipos and not isinstance(valor, str):
+            problemas.append(f"{caminho}{campo} não é texto")
+    return problemas
+
+
+def ler_resposta(response):
+    """Recebe um GenerateContentResponse; retorna (dict, erro)."""
+    if response is None:
+        return None, "sem_resposta"
+    candidato = (response.candidates or [None])[0]
+    motivo = getattr(getattr(candidato, "finish_reason", None), "name", None)
+    if motivo and motivo != "STOP":
+        return None, f"finish_reason={motivo}"
+    texto = response.text
+    if not texto:
+        return None, "sem_texto"
+    try:
+        dados = json.loads(texto)
+    except json.JSONDecodeError:
+        return None, "json_invalido"
+    problemas = validar(dados)
+    if problemas:
+        return None, "fora_do_formato: " + "; ".join(problemas[:3])
+    for k in ("cordialidade", "proatividade", "clareza"):
+        dados[k] = max(0, min(10, int(dados.get(k) or 0)))
+    return dados, None
+
+
+def tokens_de(response):
+    u = getattr(response, "usage_metadata", None)
+    if not u:
+        return {}
+    return {
+        "entrada": u.prompt_token_count or 0,
+        "saida": (u.candidates_token_count or 0) + (u.thoughts_token_count or 0),
+        "cache_leitura": u.cached_content_token_count or 0,
+    }
+
+
+# ──────────────────────────────────────────────
+# PERSISTÊNCIA
+# ──────────────────────────────────────────────
+
+def carregar_json(path, padrao):
+    if os.path.exists(path):
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return padrao
+
+
+def salvar_json(path, dados):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(dados, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+
+
+def registrar(cache, chat_id, h, modelo, dados, tokens):
+    cache[chat_id] = {
+        "hash": h,
+        "modelo": modelo,
+        "classificado_em": datetime.now().strftime("%Y-%m-%dT%H:%M"),
+        "tokens": tokens,
+        "classificacao": dados,
+    }
+
+
+# ──────────────────────────────────────────────
+# EXECUÇÃO
+# ──────────────────────────────────────────────
+
+TENTATIVAS = 6
+
+
+def segundos_para_tentar_de_novo(erro):
+    """Extrai o 'Please retry in 45.6s' que a API manda no erro 429."""
+    m = re.search(r'retry in ([\d.]+)s', str(erro))
+    return float(m.group(1)) + 1 if m else None
+
+
+def rodar_direto(client, pendentes, modelo, cache):
+    import httpx
+    from google.genai import errors
+    config = config_requisicao()
+    falhas = 0
+    for i, (chat_id, h, texto) in enumerate(pendentes, 1):
+        resp = None
+        for tentativa in range(1, TENTATIVAS + 1):
+            try:
+                resp = client.models.generate_content(model=modelo, contents=texto, config=config)
+                break
+            except errors.APIError as e:
+                if e.code in (400, 401, 403, 404) or tentativa == TENTATIVAS:
+                    print(f"   [{i}/{len(pendentes)}] {chat_id}: erro da API {e.code} — {str(e.message)[:160]}")
+                    if e.code in (400, 401, 403, 404):
+                        raise
+                    break
+                # 429 (cota) informa quanto esperar; 5xx (sobrecarga) usa espera crescente
+                espera = segundos_para_tentar_de_novo(e) or min(120, 10 * 2 ** (tentativa - 1))
+                print(f"   [{i}/{len(pendentes)}] erro {e.code}, nova tentativa em {espera:.0f}s...")
+                time.sleep(espera)
+            except (httpx.TransportError, ConnectionError) as e:
+                # queda de internet / DNS: espera e tenta de novo
+                if tentativa == TENTATIVAS:
+                    print(f"   [{i}/{len(pendentes)}] {chat_id}: sem conexão ({e})")
+                    break
+                espera = min(120, 10 * 2 ** (tentativa - 1))
+                print(f"   [{i}/{len(pendentes)}] sem conexão, nova tentativa em {espera:.0f}s...")
+                time.sleep(espera)
+        if resp is None:
+            falhas += 1
+            continue
+        dados, erro = ler_resposta(resp)
+        if erro:
+            print(f"   [{i}/{len(pendentes)}] {chat_id}: {erro}")
+            falhas += 1
+            continue
+        registrar(cache, chat_id, h, modelo, dados, tokens_de(resp))
+        print(f"   [{i}/{len(pendentes)}] {chat_id}: {dados['estagio_funil']} / {dados['gargalo']}")
+        if i % 10 == 0:
+            salvar_json(OUTPUT_PATH, cache)
+    salvar_json(OUTPUT_PATH, cache)
+    return falhas
+
+
+def dividir_em_lotes(pendentes):
+    """Lote inline tem limite de 20 MB; cada requisição repete prompt e schema."""
+    base = len(json.dumps(
+        config_requisicao(), ensure_ascii=False,
+        default=lambda o: o.model_dump(exclude_none=True, mode="json"),  # Schema do SDK
+    ).encode("utf-8"))
+    lotes, atual, tamanho, tokens = [], [], 0, 0
+    for item in pendentes:
+        t = base + len(item[2].encode("utf-8")) + 200
+        tk = TOKENS_FIXOS_POR_REQUISICAO + len(item[2]) / 3.5
+        if atual and (tamanho + t > MAX_BYTES_POR_LOTE or tokens + tk > MAX_TOKENS_POR_LOTE):
+            lotes.append(atual)
+            atual, tamanho, tokens = [], 0, 0
+        atual.append(item)
+        tamanho += t
+        tokens += tk
+    if atual:
+        lotes.append(atual)
+    return lotes
+
+
+def enviar_lotes(client, pendentes, modelo):
+    from google.genai import errors
+    config = config_requisicao()
+    jobs = []
+    restantes = list(pendentes)
+    limite = None  # nº máximo de conversas por lote, reduzido quando a API recusa por cota
+    n = 0
+    while restantes:
+        lote = dividir_em_lotes(restantes)[0]
+        if limite:
+            lote = lote[:limite]
+        n += 1
+        requests = [
+            {
+                "contents": [{"role": "user", "parts": [{"text": texto}]}],
+                "config": config,
+                "metadata": {"chat_id": chat_id},
+            }
+            for chat_id, _, texto in lote
+        ]
+        try:
+            job = client.batches.create(
+                model=modelo,
+                src=requests,
+                config={"display_name": f"mrmotos-chatguru-{datetime.now():%Y%m%d-%H%M}-{n}"},
+            )
+        except errors.APIError as e:
+            if e.code != 429:
+                raise
+            # Cota de tokens enfileirados em lote. Na prática ela ficou abaixo dos 3M
+            # documentados para o Tier 1, então descobrimos o tamanho que cabe reduzindo pela metade.
+            if jobs:
+                print(f"   Cota de lote cheia (429). {len(restantes)} conversas ficam para a próxima execução.")
+                break
+            if len(lote) <= 50:
+                print("   Cota de lote esgotada mesmo com lote pequeno; tente mais tarde.")
+                break
+            limite = len(lote) // 2
+            print(f"   Lote de {len(lote)} recusado por cota (429); tentando com {limite}...")
+            n -= 1
+            continue
+        jobs.append({"nome": job.name, "chat_ids": [c for c, _, _ in lote]})
+        enviados = {c for c, _, _ in lote}
+        restantes = [p for p in restantes if p[0] not in enviados]
+        print(f"   Lote {n} enviado: {job.name} ({len(lote)} conversas; {len(restantes)} ainda pendentes)")
+        # grava a cada lote para poder retomar mesmo se cair no meio
+        salvar_json(BATCH_STATE_PATH, {
+            "modelo": modelo,
+            "enviado_em": datetime.now().strftime("%Y-%m-%dT%H:%M"),
+            "hashes": {chat_id: h for chat_id, h, _ in pendentes},
+            "jobs": jobs,
+        })
+
+
+ESTADOS_FINAIS = {"JOB_STATE_SUCCEEDED", "JOB_STATE_FAILED", "JOB_STATE_CANCELLED", "JOB_STATE_EXPIRED"}
+
+
+def acompanhar_lotes(client, cache):
+    estado = carregar_json(BATCH_STATE_PATH, None)
+    if not estado:
+        print("   Nenhum lote pendente.")
+        return 0
+    jobs = {j["nome"]: j for j in estado["jobs"]}
+    finalizados = {}
+    while len(finalizados) < len(jobs):
+        for nome in jobs:
+            if nome in finalizados:
+                continue
+            job = client.batches.get(name=nome)
+            if job.state.name in ESTADOS_FINAIS:
+                finalizados[nome] = job
+        pend = len(jobs) - len(finalizados)
+        print(f"   {datetime.now():%H:%M} {len(finalizados)}/{len(jobs)} lotes concluídos"
+              + (f", aguardando {pend}..." if pend else ""))
+        if pend:
+            time.sleep(60)
+
+    falhas = 0
+    motivos = Counter()
+    for nome, job in finalizados.items():
+        chat_ids = jobs[nome]["chat_ids"]
+        if job.state.name != "JOB_STATE_SUCCEEDED":
+            print(f"   Lote {nome} terminou como {job.state.name}; {len(chat_ids)} conversas ficam para a próxima execução")
+            falhas += len(chat_ids)
+            continue
+        for i, r in enumerate(job.dest.inlined_responses or []):
+            chat_id = (r.metadata or {}).get("chat_id") or chat_ids[i]
+            if r.error or not r.response:
+                falhas += 1
+                continue
+            dados, erro = ler_resposta(r.response)
+            if erro:
+                falhas += 1
+                motivos[erro.split(":")[0]] += 1
+                continue
+            registrar(cache, chat_id, estado["hashes"].get(chat_id), estado["modelo"], dados, tokens_de(r.response))
+    salvar_json(OUTPUT_PATH, cache)
+    os.remove(BATCH_STATE_PATH)
+    if motivos:
+        print(f"   Respostas descartadas (ficam pendentes): {dict(motivos)}")
+    return falhas
+
+
+def resumo_tokens(cache, chat_ids):
+    feitos = [cache[c]["tokens"] for c in chat_ids if c in cache and cache[c].get("tokens")]
+    if not feitos:
+        return
+    ent = sum(t.get("entrada", 0) for t in feitos)
+    sai = sum(t.get("saida", 0) for t in feitos)
+    print(f"   Tokens: {ent:,} entrada ({ent / len(feitos):,.0f}/conversa), "
+          f"{sai:,} saída incl. raciocínio ({sai / len(feitos):,.0f}/conversa)")
+
+
+def main():
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
+    ap = argparse.ArgumentParser(description="Classifica as conversas do ChatGuru com Gemini")
+    ap.add_argument("--modelo", default=MODELO_PADRAO)
+    ap.add_argument("--amostra", type=int, help="classifica N conversas pendentes (sorteadas) em chamadas diretas")
+    ap.add_argument("--estimar", action="store_true", help="só conta o que está pendente")
+    ap.add_argument("--retomar", action="store_true", help="acompanha/baixa lotes já enviados")
+    ap.add_argument("--limite", type=int, help="envia no máximo N conversas pendentes (lote de teste)")
+    args = ap.parse_args()
+
+    print("=" * 60)
+    print("FASE 1.5: CLASSIFICACAO COM IA")
+    print("=" * 60)
+
+    cache = carregar_json(OUTPUT_PATH, {})
+
+    if not args.estimar:
+        try:
+            from google import genai
+        except ImportError:
+            sys.exit("Pacote 'google-genai' não instalado. Rode: pip install google-genai")
+        if not (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")):
+            sys.exit("Defina a variável GEMINI_API_KEY (chave em https://aistudio.google.com/apikey).")
+        client = genai.Client()
+
+    if args.retomar or os.path.exists(BATCH_STATE_PATH):
+        if args.estimar:
+            print("   Existem lotes em andamento; rode com --retomar para baixá-los.")
+            return
+        print("\n[>] Retomando lotes em andamento...")
+        falhas = acompanhar_lotes(client, cache)
+        print(f"   [OK] Classificações salvas em {OUTPUT_PATH} ({falhas} falhas)")
+        return
+
+    with open(INPUT_PATH, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    conversas = data["conversas"]
+    iso_ref = max((c['metricas'].get('ultima_mensagem_iso') or '' for c in conversas), default='')
+    data_ref = datetime.strptime(iso_ref, "%Y-%m-%dT%H:%M").strftime("%d/%m/%Y %H:%M") if iso_ref else '—'
+
+    pendentes = []
+    for conv in conversas:
+        texto = formatar_conversa(conv, data_ref)
+        h = hash_conversa(texto, args.modelo)
+        atual = cache.get(conv['chat_id'])
+        if atual and atual.get("hash") == h:
+            continue
+        pendentes.append((conv['chat_id'], h, texto))
+
+    total_chars = sum(len(t) for _, _, t in pendentes)
+    print(f"\n   {len(conversas):,} conversas | {len(conversas) - len(pendentes):,} já classificadas | "
+          f"{len(pendentes):,} pendentes (~{total_chars / 3.5 / 1e6:.2f}M tokens de conversa)")
+    print(f"   Modelo: {args.modelo} (raciocínio: {NIVEL_RACIOCINIO})")
+
+    if args.estimar or not pendentes:
+        return
+
+    if args.limite:
+        pendentes = pendentes[:args.limite]
+
+    # Poucas conversas (atualização do dia): chamada direta é mais rápida que esperar a fila do lote
+    if len(pendentes) <= LIMITE_CHAMADA_DIRETA and not args.limite:
+        print(f"\n[>] {len(pendentes)} conversas: usando chamadas diretas (até {LIMITE_CHAMADA_DIRETA} não compensa lote)...")
+        falhas = rodar_direto(client, pendentes, args.modelo, cache)
+        resumo_tokens(cache, [c for c, _, _ in pendentes])
+        print(f"   [OK] {len(pendentes) - falhas} classificadas, {falhas} falhas → {OUTPUT_PATH}")
+        return
+
+    if args.amostra:
+        random.seed(42)
+        amostra = random.sample(pendentes, min(args.amostra, len(pendentes)))
+        print(f"\n[>] Piloto com {len(amostra)} conversas (chamadas diretas)...")
+        falhas = rodar_direto(client, amostra, args.modelo, cache)
+        resumo_tokens(cache, [c for c, _, _ in amostra])
+        print(f"   [OK] {len(amostra) - falhas} classificadas, {falhas} falhas → {OUTPUT_PATH}")
+        return
+
+    print(f"\n[>] Enviando {len(pendentes):,} conversas (Batch API)...")
+    enviar_lotes(client, pendentes, args.modelo)
+    print("   Aguardando processamento (normalmente minutos a poucas horas; limite 48h).")
+    print("   Pode fechar e rodar depois com --retomar.")
+    falhas = acompanhar_lotes(client, cache)
+    print(f"   [OK] Classificações salvas em {OUTPUT_PATH} ({falhas} falhas)")
+
+
+if __name__ == "__main__":
+    main()

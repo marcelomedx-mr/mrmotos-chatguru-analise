@@ -1,0 +1,240 @@
+# -*- coding: utf-8 -*-
+"""
+00_audios.py — Fase 0: baixa e transcreve os áudios das conversas.
+
+Os links de mídia da exportação do ChatGuru EXPIRAM 10 MINUTOS depois que o relatório
+é gerado. Por isso este script roda antes de tudo (o atualizar.py já faz isso):
+
+    1. Exporte o relatório de Mensagens no ChatGuru
+    2. Coloque o CSV em raw/ e rode `python atualizar.py` em seguida
+
+Etapas:
+    baixar       lê os CSVs de raw/, baixa os áudios ainda válidos para dados/audios/
+    transcrever  manda os áudios baixados e ainda não transcritos para o Gemini;
+                 resultado em dados/transcricoes.json (chave = nome do arquivo do áudio)
+
+O 02_classificar_ia.py usa as transcrições no lugar de "[áudio]" ao montar a conversa.
+
+Uso:
+    python 00_audios.py                 # baixa (raw/) e transcreve
+    python 00_audios.py --so-baixar
+    python 00_audios.py --so-transcrever
+    python 00_audios.py --estimar       # quantos áudios pendentes, sem chamar a API
+"""
+
+import argparse
+import csv
+import glob
+import importlib.util
+import io
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from datetime import datetime, timedelta, timezone
+
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RAW_DIR = os.path.join(BASE_DIR, "raw")
+AUDIOS_DIR = os.path.join(BASE_DIR, "dados", "audios")
+TRANSCRICOES_PATH = os.path.join(BASE_DIR, "dados", "transcricoes.json")
+
+MODELO = "gemini-3.8-flash"
+DOWNLOADS_PARALELOS = 16
+TRANSCRICOES_PARALELAS = 8
+TENTATIVAS = 5
+
+PROMPT_TRANSCRICAO = (
+    "Transcreva este áudio de WhatsApp (português do Brasil) de forma literal, sem resumir nem comentar. "
+    "Responda apenas com a transcrição. Se não houver fala compreensível, responda exatamente: [sem fala]"
+)
+
+# Reaproveita a leitura tolerante de CSV do pré-processamento (Excel, ';', Windows-1252)
+_spec = importlib.util.spec_from_file_location("pre", os.path.join(os.path.dirname(__file__), "01_preprocessar.py"))
+_pre = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_pre)
+
+
+def chave_audio(link):
+    """Nome do arquivo no link, sem a assinatura: estável entre exportações e único por mensagem."""
+    return (link or "").split("?")[0].rsplit("/", 1)[-1]
+
+
+def expira_em(link):
+    """Momento em que o link assinado deixa de valer (X-Amz-Date + X-Amz-Expires)."""
+    d = re.search(r"X-Amz-Date=(\d{8}T\d{6})Z", link or "")
+    e = re.search(r"X-Amz-Expires=(\d+)", link or "")
+    if not d or not e:
+        return None
+    return datetime.strptime(d.group(1), "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc) + timedelta(seconds=int(e.group(1)))
+
+
+def carregar_json(path):
+    if os.path.exists(path):
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return {}
+
+
+def salvar_json(path, dados):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(dados, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+
+
+# ──────────────────────────────────────────────
+# DOWNLOAD
+# ──────────────────────────────────────────────
+
+def links_de_audio_em_raw():
+    links = {}
+    for caminho in sorted(glob.glob(os.path.join(RAW_DIR, "*.csv"))):
+        encoding, delim = _pre.detectar_formato(caminho)
+        with open(caminho, "r", encoding=encoding, newline="") as f:
+            for row in csv.DictReader(f, delimiter=delim):
+                link = (row.get("Link") or "").strip()
+                if (row.get("Tipo") or "").strip() == "audio" and link:
+                    links[chave_audio(link)] = link
+    return links
+
+
+def baixar_um(chave, link):
+    destino = os.path.join(AUDIOS_DIR, chave)
+    req = urllib.request.Request(link, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        dados = resp.read()
+    with open(destino + ".part", "wb") as f:
+        f.write(dados)
+    os.replace(destino + ".part", destino)
+    return len(dados)
+
+
+def baixar():
+    os.makedirs(AUDIOS_DIR, exist_ok=True)
+    links = links_de_audio_em_raw()
+    pendentes = {k: v for k, v in links.items() if not os.path.exists(os.path.join(AUDIOS_DIR, k))}
+    print(f"\n[>] Áudios nos CSVs de raw/: {len(links):,} | já baixados: {len(links) - len(pendentes):,} | a baixar: {len(pendentes):,}")
+    if not pendentes:
+        return
+
+    agora = datetime.now(timezone.utc)
+    validades = [expira_em(v) for v in pendentes.values() if expira_em(v)]
+    if validades:
+        restante = (min(validades) - agora).total_seconds()
+        if restante <= 0:
+            print("   ⚠️  Os links já expiraram (valem 10 min após a exportação). Exporte de novo e rode logo em seguida.")
+            return
+        print(f"   ⏱️  Links válidos por mais ~{int(restante // 60)} min {int(restante % 60)} s")
+
+    ok = falhas = expirados = 0
+    total_bytes = 0
+    inicio = time.time()
+    with ThreadPoolExecutor(DOWNLOADS_PARALELOS) as ex:
+        futuros = {ex.submit(baixar_um, k, v): k for k, v in pendentes.items()}
+        for i, fut in enumerate(as_completed(futuros), 1):
+            try:
+                total_bytes += fut.result()
+                ok += 1
+            except urllib.error.HTTPError as e:
+                corpo = e.read()[:200].decode("utf-8", "replace")
+                if "expired" in corpo.lower():
+                    expirados += 1
+                else:
+                    falhas += 1
+            except Exception:
+                falhas += 1
+            if i % 200 == 0:
+                print(f"   ... {i:,}/{len(pendentes):,}")
+    print(f"   [OK] {ok:,} baixados ({total_bytes / 1e6:.1f} MB em {time.time() - inicio:.0f} s)"
+          + (f" | {expirados:,} expirados" if expirados else "") + (f" | {falhas:,} falhas" if falhas else ""))
+    if expirados:
+        print("   ⚠️  Parte dos links expirou antes do download. Para esses, exporte de novo só os áudios do período.")
+
+
+# ──────────────────────────────────────────────
+# TRANSCRIÇÃO
+# ──────────────────────────────────────────────
+
+def transcrever_um(client, chave):
+    from google.genai import errors, types
+    with open(os.path.join(AUDIOS_DIR, chave), "rb") as f:
+        audio = f.read()
+    config = types.GenerateContentConfig(thinking_config=types.ThinkingConfig(thinking_level="low"), max_output_tokens=4096)
+    for tentativa in range(1, TENTATIVAS + 1):
+        try:
+            resp = client.models.generate_content(
+                model=MODELO,
+                contents=[types.Part.from_bytes(data=audio, mime_type="audio/ogg"), PROMPT_TRANSCRICAO],
+                config=config,
+            )
+            texto = (resp.text or "").strip()
+            u = resp.usage_metadata
+            return texto, (u.prompt_token_count or 0) if u else 0, ((u.candidates_token_count or 0) + (u.thoughts_token_count or 0)) if u else 0
+        except errors.APIError as e:
+            if e.code in (400, 401, 403, 404) or tentativa == TENTATIVAS:
+                raise
+            m = re.search(r"retry in ([\d.]+)s", str(e))
+            time.sleep(float(m.group(1)) + 1 if m else min(60, 5 * 2 ** (tentativa - 1)))
+
+
+def transcrever(estimar=False):
+    cache = carregar_json(TRANSCRICOES_PATH)
+    arquivos = [os.path.basename(p) for p in glob.glob(os.path.join(AUDIOS_DIR, "*.ogg"))] if os.path.isdir(AUDIOS_DIR) else []
+    pendentes = [a for a in arquivos if a not in cache]
+    tamanho = sum(os.path.getsize(os.path.join(AUDIOS_DIR, a)) for a in pendentes)
+    # OGG/Opus de WhatsApp ≈ 2 KB por segundo; Gemini cobra 32 tokens por segundo de áudio
+    segundos = tamanho / 2000
+    print(f"\n[>] Áudios baixados: {len(arquivos):,} | transcritos: {len(arquivos) - len(pendentes):,} | pendentes: {len(pendentes):,}"
+          f" (~{segundos / 60:.0f} min de áudio, ~{segundos * 32 / 1e6:.2f}M tokens)")
+    if estimar or not pendentes:
+        return
+
+    if not (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")):
+        sys.exit("Defina a variável GEMINI_API_KEY para transcrever.")
+    from google import genai
+    client = genai.Client()
+
+    ok = falhas = tok_in = tok_out = 0
+    with ThreadPoolExecutor(TRANSCRICOES_PARALELAS) as ex:
+        futuros = {ex.submit(transcrever_um, client, a): a for a in pendentes}
+        for i, fut in enumerate(as_completed(futuros), 1):
+            chave = futuros[fut]
+            try:
+                texto, ti, to = fut.result()
+                cache[chave] = {"texto": texto, "modelo": MODELO, "transcrito_em": datetime.now().strftime("%Y-%m-%dT%H:%M")}
+                tok_in += ti
+                tok_out += to
+                ok += 1
+            except Exception as e:
+                falhas += 1
+                print(f"   {chave}: {str(e)[:150]}")
+            if i % 50 == 0:
+                salvar_json(TRANSCRICOES_PATH, cache)
+                print(f"   ... {i:,}/{len(pendentes):,}")
+    salvar_json(TRANSCRICOES_PATH, cache)
+    print(f"   [OK] {ok:,} transcritos, {falhas:,} falhas | tokens: {tok_in:,} entrada, {tok_out:,} saída → {TRANSCRICOES_PATH}")
+
+
+def main():
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
+    ap = argparse.ArgumentParser(description="Baixa e transcreve os áudios das conversas")
+    ap.add_argument("--so-baixar", action="store_true")
+    ap.add_argument("--so-transcrever", action="store_true")
+    ap.add_argument("--estimar", action="store_true")
+    args = ap.parse_args()
+
+    print("=" * 60)
+    print("FASE 0: ÁUDIOS (download + transcrição)")
+    print("=" * 60)
+    if not args.so_transcrever and not args.estimar:
+        baixar()
+    if not args.so_baixar:
+        transcrever(estimar=args.estimar)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,2 @@
+# Python 3.10+
+google-genai>=2.25   # classificação e transcrição com Gemini (scripts 00 e 02)
