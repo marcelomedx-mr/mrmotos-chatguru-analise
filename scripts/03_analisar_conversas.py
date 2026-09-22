@@ -924,6 +924,48 @@ def aplicar_ia(ia, funnel, bottleneck, quality, financing, urgency, sentiment, i
 
 
 # ──────────────────────────────────────────────
+# SINAIS DE FOLLOW-UP E BOAS PRÁTICAS
+# ──────────────────────────────────────────────
+
+def sinais_de_follow_up(mensagens):
+    """O que o painel precisa para a cadência de follow-up e o placar de boas práticas.
+
+    - ult_msg_cliente_iso: janela de 24h da Meta (dentro dela o vendedor pode escrever livre;
+      fora, só template aprovado)
+    - toques_apos_cliente: em quantos DIAS diferentes o vendedor escreveu depois da última
+      mensagem do cliente (uma rajada de mensagens no mesmo dia conta como um toque)
+    - reativacoes: templates enviados após 20h+ sem resposta do cliente (follow-up de verdade no WABA)
+    - midia_humana: vendedor mandou foto/vídeo/áudio pessoalmente (não conta template)
+    """
+    ms = []
+    for m in mensagens:
+        try:
+            ms.append((datetime.strptime(m['criado_em'], "%d-%m-%Y %H:%M:%S"), m))
+        except (ValueError, TypeError):
+            pass
+    ult_cliente = max((t for t, m in ms if m['is_lead']), default=None)
+    depois = [(t, m) for t, m in ms if not m['is_lead'] and m.get('status') != 'Erro' and (ult_cliente is None or t > ult_cliente)]
+    ult_vendedor = max((t for t, m in ms if not m['is_lead']), default=None)
+    reativacoes = respondidas = 0
+    ultimo_do_cliente = None
+    for t, m in ms:
+        if m['is_lead']:
+            ultimo_do_cliente = t
+        elif m['tipo'] == 'template' and ultimo_do_cliente and (t - ultimo_do_cliente).total_seconds() >= 20 * 3600:
+            reativacoes += 1
+            respondidas += any(m2['is_lead'] and t2 > t for t2, m2 in ms)
+    return {
+        'ult_msg_cliente_iso': ult_cliente.strftime("%Y-%m-%dT%H:%M") if ult_cliente else None,
+        'ult_msg_vendedor_iso': ult_vendedor.strftime("%Y-%m-%dT%H:%M") if ult_vendedor else None,
+        'toques_apos_cliente': len({t.date() for t, m in depois}),
+        'reativacoes': reativacoes,
+        'reativacoes_respondidas': respondidas,
+        'midia_humana': any(not m['is_lead'] and m['tipo'] in ('image', 'video', 'audio') and m.get('status') != 'Erro'
+                            for t, m in ms),
+    }
+
+
+# ──────────────────────────────────────────────
 # CONVERSAS PARA A FICHA DO LEAD
 # ──────────────────────────────────────────────
 
@@ -1164,9 +1206,12 @@ def main():
     # 6. Gerar data.js para o dashboard (versão compacta sem textos completos)
     print(f"\n[>] Gerando dados para dashboard: {DASHBOARD_DATA_PATH}")
     
+    sinais = {c['chat_id']: sinais_de_follow_up(c['mensagens']) for c in conversas}
+
     dashboard_conversas = []
     for r in resultados:
         dashboard_conversas.append({
+            **sinais.get(r['chat_id'], {}),
             'id': r['chat_id'],
             'nome': r['perfil_lead']['nome'],
             'telefone': r['phone'],

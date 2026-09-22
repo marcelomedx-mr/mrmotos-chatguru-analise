@@ -144,6 +144,7 @@
                 <div class="filter-group">
                     <label for="oppGrupo">Mostrar</label>
                     <select id="oppGrupo">
+                        <option value="hoje">O que fazer hoje (responder + follow-ups vencidos)</option>
                         <option value="aguardando">Cliente aguardando resposta</option>
                         <option value="esfriando">Esfriando (vendedor falou por último)</option>
                         <option value="todas">Todas as abertas</option>
@@ -152,8 +153,8 @@
                 <div class="filter-group">
                     <label for="oppPrioridade">Prioridade (IA)</label>
                     <select id="oppPrioridade">
-                        <option value="alta">🔥 Só alta</option>
-                        <option value="alta,media" selected>Alta + média</option>
+                        <option value="alta" selected>🔥 Só alta</option>
+                        <option value="alta,media">Alta + média</option>
                         <option value="alta,media,baixa">Alta, média e baixa</option>
                     </select>
                 </div>
@@ -161,8 +162,8 @@
                     <label for="oppJanela">Última mensagem</label>
                     <select id="oppJanela">
                         <option value="3">Até 3 dias</option>
-                        <option value="7">Até 7 dias</option>
-                        <option value="30" selected>Até 30 dias</option>
+                        <option value="7" selected>Até 7 dias</option>
+                        <option value="30">Até 30 dias</option>
                         <option value="">Qualquer data</option>
                     </select>
                 </div>
@@ -188,7 +189,7 @@
                             <th>Prioridade</th>
                             <th>Cliente</th>
                             <th>Moto / etapa</th>
-                            <th>Parado há</th>
+                            <th>Situação / próximo toque</th>
                             <th>Vendedor</th>
                             <th>Próximo passo sugerido</th>
                             <th>Ações</th>
@@ -212,6 +213,12 @@
                 <h3 class="chart-title">Placar do time</h3>
                 <p class="chart-help">Clique no nome para ver os atendimentos do vendedor. Passe o mouse nos títulos das colunas para ver como cada número é calculado.</p>
                 <div class="table-wrapper"><table class="leads-table data-table" id="tblVendedores"></table></div>
+            </div>
+
+            <div class="chart-card full-width">
+                <h3 class="chart-title">Boas práticas que mais convertem</h3>
+                <p class="chart-help" id="praticasEvidencia">—</p>
+                <div class="table-wrapper"><table class="leads-table data-table" id="tblPraticas"></table></div>
             </div>
 
             <div class="charts-grid-2">

@@ -1835,3 +1835,10 @@ button.funnel-stage:hover { background: var(--bg-card-hover); }
 .funnel-stage-pct { flex-basis: 135px; }
 .funnel-stage-label { flex-basis: 120px; }
 @media (max-width: 768px) { .funnel-stage-pct { flex-basis: auto; } }
+
+/* Cadência de follow-up na fila */
+.cadencia-responder > div:first-child { color: var(--accent-warning-light); font-weight: 600; }
+.cadencia-vencido > div:first-child { color: var(--accent-danger-light); font-weight: 600; }
+.cadencia-hoje > div:first-child { color: var(--accent-primary-light); font-weight: 600; }
+.cadencia-futuro > div:first-child, .cadencia-encerrada > div:first-child { color: var(--text-muted); }
+.opp-table .cell-date { white-space: normal; min-width: 170px; }

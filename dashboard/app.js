@@ -547,6 +547,15 @@ function renderInsights(R) {
         action: ['Ver leads fora do horário', () => drillTo('leads que chegaram fora do horário comercial', c => c._fora === true)],
     });
 
+    const reat = R.reduce((s, c) => s + (c.reativacoes || 0), 0);
+    const reatResp = R.reduce((s, c) => s + (c.reativacoes_respondidas || 0), 0);
+    const semFollowUp = R.filter(c => c._proposta && sumiuAposVendedor(c) && (c.toques_apos_cliente || 0) < 2);
+    if (reat >= 10 && semFollowUp.length) out.push({
+        type: 'critical', title: '🔁 Follow-up funciona e quase não é feito', metric: pct(reatResp, reat),
+        body: `dos templates de retomada tiveram resposta do cliente. Mesmo assim, ${fmt(semFollowUp.length)} leads que já tinham recebido proposta sumiram e ninguém voltou a chamar.`,
+        action: ['Ver quem retomar', () => drillTo('receberam proposta, sumiram e não tiveram follow-up', c => c._proposta && sumiuAposVendedor(c) && (c.toques_apos_cliente || 0) < 2)],
+    });
+
     const semEstoque = contar(R.filter(c => c.gargalo_cod === 'SEM_ESTOQUE' && c._mk), c => c._mk).slice(0, 3);
     if (semEstoque.length) out.push({
         type: 'warning', title: '📦 Procuradas e sem estoque', metric: fmt(R.filter(c => c.gargalo_cod === 'SEM_ESTOQUE').length),
@@ -777,10 +786,11 @@ function initOpportunities() {
 // Mesma ordem da tela; serve para distribuir a fila do dia por vendedor
 function exportarFila() {
     const lista = ordenarFila(filtrarOportunidades(baseRows()));
-    const headers = ['Prioridade', 'Cliente', 'Telefone', 'Link WhatsApp', 'Link ChatGuru', 'Moto', 'Etapa', 'Ultima mensagem',
-        'Quem falou por ultimo', 'Vendedor', 'Proximo passo', 'Resumo'];
+    const headers = ['Prioridade', 'Situacao / proximo toque', 'Janela 24h', 'Cliente', 'Telefone', 'Link WhatsApp', 'Link ChatGuru',
+        'Moto', 'Etapa', 'Ultima mensagem', 'Quem falou por ultimo', 'Vendedor', 'Proximo passo', 'Resumo'];
+    const semEmoji = t => t.replace(/^[^\p{L}\p{N}]+/u, '');
     const linhas = lista.map(c => [
-        PRIORITY_LABELS[c.prioridade], c.nome, c.telefone, whatsappUrl(c), chatguruUrl(c.id),
+        PRIORITY_LABELS[c.prioridade], semEmoji(cadencia(c).texto), semEmoji(janela24h(c)), c.nome, c.telefone, whatsappUrl(c), chatguruUrl(c.id),
         [c.marca, c.modelo, c.ano].filter(v => v && v !== 'N/I').join(' '), FUNNEL_LABELS[c.funil], c.ultima_msg,
         c.ultimo_autor === 'lead' ? 'Cliente' : 'Vendedor', c.vendedor_principal, c.proximo_passo, c.resumo,
     ].map(csvCell).join(';'));
@@ -788,8 +798,10 @@ function exportarFila() {
 }
 
 function ordenarFila(lista) {
+    const ordem = new Map(lista.map(c => [c.id, ORDEM_CADENCIA[cadencia(c).estado]]));
     return lista.sort((a, b) =>
-        (PRIORITY_WEIGHT[a.prioridade] - PRIORITY_WEIGHT[b.prioridade])
+        (ordem.get(a.id) - ordem.get(b.id))
+        || (PRIORITY_WEIGHT[a.prioridade] - PRIORITY_WEIGHT[b.prioridade])
         || (a.ultimo_autor === 'lead' ? 0 : 1) - (b.ultimo_autor === 'lead' ? 0 : 1)
         || (b.ultima_msg_iso || '').localeCompare(a.ultima_msg_iso || ''));
 }
@@ -802,6 +814,46 @@ function baixarCSV(linhas, nome) {
     link.click();
 }
 
+// Cadência de follow-up: depois da resposta do vendedor, novos toques em D+1, D+3, D+7, D+14 e D+21.
+// A mediana até a venda é de ~12 dias e 75% fecham em até 25: a cadência cobre essa janela.
+// O 1º toque depois da última mensagem do cliente é a própria resposta; os seguintes são follow-ups.
+const CADENCIA_INTERVALO_DIAS = [1, 2, 4, 7, 7];
+const ORDEM_CADENCIA = { responder: 0, vencido: 1, hoje: 2, futuro: 3, encerrada: 4 };
+
+function cadencia(c) {
+    if (c.ultimo_autor === 'lead' || !c.ult_msg_vendedor_iso) {
+        return { estado: 'responder', texto: `⏳ cliente aguardando há ${duracaoDesde(c.ult_msg_cliente_iso || c.ultima_msg_iso)}` };
+    }
+    const toques = Math.max(1, c.toques_apos_cliente || 0);
+    if (toques > CADENCIA_INTERVALO_DIAS.length) {
+        return { estado: 'encerrada', texto: `✋ cadência encerrada (${toques - 1} follow-ups sem resposta)` };
+    }
+    const vence = new Date(c.ult_msg_vendedor_iso).getTime() + CADENCIA_INTERVALO_DIAS[toques - 1] * 86400000;
+    const dias = (Date.now() - vence) / 86400000;
+    const n = `${toques}º follow-up`;
+    if (dias >= 1) return { estado: 'vencido', texto: `🔁 ${n} atrasado ${Math.floor(dias)} dia(s)` };
+    if (dias >= 0) return { estado: 'hoje', texto: `🔁 ${n}: fazer hoje` };
+    return { estado: 'futuro', texto: `📅 ${n} em ${Math.ceil(-dias)} dia(s)` };
+}
+
+// WhatsApp oficial (Meta): até 24h após a última mensagem do cliente o vendedor escreve livre;
+// depois disso, só template aprovado
+function janela24h(c) {
+    if (!c.ult_msg_cliente_iso) return '';
+    const fecha = new Date(c.ult_msg_cliente_iso).getTime() + 24 * 3600000;
+    if (Date.now() < fecha) {
+        const h = new Date(fecha);
+        return `💬 janela aberta: escreva livre até ${String(h.getHours()).padStart(2, '0')}:${String(h.getMinutes()).padStart(2, '0')}`;
+    }
+    return '📨 fora da janela de 24h: use template';
+}
+
+function duracaoDesde(iso) {
+    if (!iso) return '—';
+    const min = (Date.now() - new Date(iso).getTime()) / 60000;
+    return min < 60 ? `${Math.max(1, Math.round(min))} min` : min < 2880 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} dias`;
+}
+
 function filtrarOportunidades(R, { ignorarGrupo = false } = {}) {
     const grupo = document.getElementById('oppGrupo').value;
     const prios = document.getElementById('oppPrioridade').value.split(',');
@@ -811,6 +863,7 @@ function filtrarOportunidades(R, { ignorarGrupo = false } = {}) {
     return R.filter(c => {
         if (c.funil === 'fechamento' || !prios.includes(c.prioridade)) return false;
         if (janela && (c._diasParado == null || c._diasParado > Number(janela))) return false;
+        if (!ignorarGrupo && grupo === 'hoje' && !['responder', 'vencido', 'hoje'].includes(cadencia(c).estado)) return false;
         if (!ignorarGrupo && grupo === 'aguardando' && c.ultimo_autor !== 'lead') return false;
         if (!ignorarGrupo && grupo === 'esfriando' && c.ultimo_autor !== 'vendedor') return false;
         if (ocultar && isRetomado(c)) return false;
@@ -825,11 +878,15 @@ function renderOpportunities(R) {
     const ag = R.filter(c => naJanela(c) && c.ultimo_autor === 'lead' && !isRetomado(c));
     const esf = R.filter(c => naJanela(c) && c.ultimo_autor === 'vendedor' && c.prioridade === 'alta' && !isRetomado(c));
     const feitos = R.filter(c => isRetomado(c)).length;
+    const prios = document.getElementById('oppPrioridade').value.split(',');
+    const vencidos = R.filter(c => naJanela(c) && c.ultimo_autor === 'vendedor' && prios.includes(c.prioridade)
+        && !isRetomado(c) && ['vencido', 'hoje'].includes(cadencia(c).estado)).length;
 
     document.getElementById('oppKpis').innerHTML = [
         kpi('🔥', fmt(ag.filter(c => c.prioridade === 'alta').length), 'Aguardando resposta — alta', 'cliente escreveu por último', 'kpi-danger'),
         kpi('⏳', fmt(ag.filter(c => c.prioridade === 'media').length), 'Aguardando resposta — média', 'cliente escreveu por último', 'kpi-warning'),
         kpi('🧊', fmt(esf.length), 'Esfriando — alta', 'vendedor falou por último e o cliente sumiu', 'kpi-cyan'),
+        kpi('🔁', fmt(vencidos), 'Follow-ups para hoje', `cadência D+1, D+3, D+7, D+14, D+21 • prioridade ${prios.map(p => PRIORITY_LABELS[p].toLowerCase()).join('/')}`, 'kpi-accent'),
         kpi('✔', fmt(feitos), 'Marcados como retomados', modoServidor ? 'pelo time (compartilhado)' : 'neste navegador', 'kpi-success'),
     ].join('');
 
@@ -854,9 +911,9 @@ function renderOpportunities(R) {
             </td>
             <td data-label="Moto / etapa"><div><strong>${esc(veiculo)}</strong></div>
                 <span class="badge badge-funnel-${c.funil}">${FUNNEL_LABELS[c.funil]}</span></td>
-            <td class="cell-date" data-label="Parado há">
-                <div>${esc(timeAgo(c.ultima_msg_iso))}</div>
-                <div class="cell-sub">${c.ultimo_autor === 'lead' ? '⏳ cliente falou por último' : '🧊 vendedor falou por último'}</div>
+            <td class="cell-date cadencia-${cadencia(c).estado}" data-label="Situação / próximo toque">
+                <div>${esc(cadencia(c).texto)}</div>
+                <div class="cell-sub">${esc(janela24h(c))}</div>
             </td>
             <td data-label="Vendedor">${esc(shortName(c.vendedor_principal))}</td>
             <td class="cell-next" data-label="Próximo passo">${esc(c.proximo_passo || '—')}</td>
@@ -947,6 +1004,8 @@ function renderSellers(R) {
         footer: { vendedor: 'Time', ...time },
     });
 
+    renderPraticas(R, vendedores);
+
     mkChart('chartT1RBuckets', {
         type: 'bar',
         data: {
@@ -1001,6 +1060,63 @@ function renderSellers(R) {
             <div class="attention-lead">${esc(c.nome)} — ${esc([c.marca !== 'N/I' ? c.marca : '', c.modelo !== 'N/I' ? c.modelo : ''].join(' ').trim() || 'moto não identificada')}</div>
             <div class="attention-text">${esc(c.comentario_atendimento)}</div>
         </button>`).join('') : '<p class="empty">Nenhum ponto de atenção no filtro atual.</p>';
+}
+
+
+// Hábitos que andam junto com as conversas que avançam (medido nos dados da loja).
+// É correlação: clientes mais engajados também recebem mais mídia; mas a diferença é grande e consistente.
+const eComprador = c => c.tipo_negocio === 'compra' || c.tipo_negocio === 'troca';
+const pagtoDefinido = c => c.forma_pagto && c.forma_pagto !== 'Não identificada';
+const sumiuAposVendedor = c => c.ultimo_autor === 'vendedor' && c.funil !== 'fechamento'
+    && (c.prioridade === 'alta' || c.prioridade === 'media') && c.ult_msg_vendedor_iso
+    && (REF - new Date(c.ult_msg_vendedor_iso)) > 2 * 86400000;
+
+function statsPraticas(rows) {
+    const resp = rows.filter(c => c._respondeu);
+    const comp = resp.filter(eComprador);
+    const sumiram = rows.filter(sumiuAposVendedor);
+    const reat = rows.reduce((s, c) => s + (c.reativacoes || 0), 0);
+    const reatResp = rows.reduce((s, c) => s + (c.reativacoes_respondidas || 0), 0);
+    return {
+        leads: rows.length,
+        rapido: rows.length ? rows.filter(c => c.tempo_1a_resposta_util != null && c.tempo_1a_resposta_util <= 5).length / rows.length : null,
+        midia: resp.length ? resp.filter(c => c.midia_humana).length / resp.length : null,
+        pagto: comp.length ? comp.filter(pagtoDefinido).length / comp.length : null,
+        followup: sumiram.length ? sumiram.filter(c => (c.toques_apos_cliente || 0) >= 2).length / sumiram.length : null,
+        sumiram: sumiram.length,
+        reatResp: reat ? reatResp / reat : null,
+    };
+}
+
+function renderPraticas(R, vendedores) {
+    // Evidência calculada ao vivo sobre os compradores do filtro atual
+    const comp = R.filter(c => eComprador(c) && c._respondeu);
+    const taxa = rows => rows.length ? Math.round(rows.filter(c => c._proposta).length / rows.length * 100) + '%' : '—';
+    const reat = R.reduce((s, c) => s + (c.reativacoes || 0), 0), reatResp = R.reduce((s, c) => s + (c.reativacoes_respondidas || 0), 0);
+    document.getElementById('praticasEvidencia').textContent =
+        `Nos compradores deste filtro, quantos chegam a proposta: com foto/vídeo/áudio do vendedor ${taxa(comp.filter(c => c.midia_humana))} (sem: ${taxa(comp.filter(c => !c.midia_humana))}) • `
+        + `pagamento definido ${taxa(comp.filter(pagtoDefinido))} (não definido: ${taxa(comp.filter(c => !pagtoDefinido(c)))}) • `
+        + `resposta em até 5 min ${taxa(comp.filter(c => c.tempo_1a_resposta_util <= 5))} (mais lenta: ${taxa(comp.filter(c => c.tempo_1a_resposta_util > 5))}). `
+        + (reat ? `Templates de retomada: ${Math.round(reatResp / reat * 100)}% tiveram resposta do cliente. ` : '')
+        + 'É correlação, não prova de causa — mas são os hábitos das conversas que avançam.';
+
+    const linhas = vendedores.map(v => ({ vendedor: v, ...statsPraticas(R.filter(c => c.vendedor_principal === v)) }));
+    const time = statsPraticas(R.filter(c => c.vendedor_principal !== 'Sem vendedor'));
+    const acima = k => v => v != null && time[k] != null && v >= time[k] * 1.15;
+    const abaixo = k => v => v != null && time[k] != null && v <= time[k] * 0.85;
+    renderDataTable('tblPraticas', [
+        { key: 'vendedor', label: 'Vendedor', fmt: shortName },
+        { key: 'rapido', label: 'Respondeu em até 5 min', num: true, fmt: pctN, good: acima('rapido'), bad: abaixo('rapido'), title: '% dos leads com 1ª resposta humana em até 5 min de horário útil' },
+        { key: 'midia', label: 'Mandou foto/vídeo/áudio', num: true, fmt: pctN, good: acima('midia'), bad: abaixo('midia'), title: '% das conversas atendidas em que o vendedor mandou foto, vídeo ou áudio (não conta mensagem automática)' },
+        { key: 'pagto', label: 'Descobriu o pagamento', num: true, fmt: pctN, good: acima('pagto'), bad: abaixo('pagto'), title: '% dos compradores atendidos em que ficou claro como vão pagar (financiamento, à vista, troca…)' },
+        { key: 'followup', label: 'Fez follow-up quando o cliente sumiu', num: true, fmt: pctN, good: acima('followup'), bad: abaixo('followup'), title: 'Leads alta/média em que o vendedor falou por último há 2+ dias: % em que ele voltou a escrever em outro dia' },
+        { key: 'sumiram', label: 'Clientes que sumiram', num: true, fmt: fmt, title: 'Leads alta/média parados há 2+ dias com o vendedor tendo falado por último' },
+        { key: 'reatResp', label: 'Retomadas com resposta', num: true, fmt: pctN, title: '% dos templates de retomada (após 20h+ de silêncio) que o cliente respondeu' },
+    ], linhas, {
+        sort: 'sumiram',
+        onRow: r => drillTo(`clientes que sumiram — ${shortName(r.vendedor)}`, c => c.vendedor_principal === r.vendedor && sumiuAposVendedor(c) && (c.toques_apos_cliente || 0) < 2),
+        footer: { vendedor: 'Time', ...time },
+    });
 }
 
 

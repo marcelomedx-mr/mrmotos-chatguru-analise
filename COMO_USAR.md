@@ -19,6 +19,19 @@ desempenho do time e fila de follow-up.
 Pode exportar períodos que se sobrepõem: o que já foi registrado é ignorado.
 Se o Excel/Google Planilhas abrir e salvar o CSV, tudo bem — o script aceita `,` ou `;`.
 
+## Rotina de follow-up (aba Oportunidades)
+
+A fila abre em **"O que fazer hoje"**: primeiro quem está esperando resposta, depois os follow-ups vencidos.
+
+- **Cadência:** depois da resposta do vendedor, novos toques em **D+1, D+3, D+7, D+14 e D+21**
+  (a mediana até a venda é ~12 dias; 75% fecham em até 25). Depois do 5º toque sem resposta, a cadência encerra.
+- **Janela de 24h (WhatsApp oficial):** até 24h depois da última mensagem do cliente dá para escrever livre;
+  depois disso, só com **template aprovado**. A fila mostra qual é o caso de cada lead.
+- Nos dados da loja, **~65% dos clientes respondem a um template de retomada** — e 3 em cada 4 que sumiram
+  depois de receber proposta nunca foram chamados de novo.
+- Marque ✔ ao retomar; se o cliente responder, ele volta sozinho para a fila na próxima atualização.
+- Padrão da fila: prioridade alta, últimos 7 dias. Para um mutirão do acumulado, use "Alta + média" e "Até 30 dias".
+
 ## Acesso remoto (time)
 
 ```
