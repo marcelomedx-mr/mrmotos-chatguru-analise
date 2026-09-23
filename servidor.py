@@ -3,11 +3,15 @@
 servidor.py — publica o painel na rede com login, e guarda as retomadas e vendas registradas pelo time.
 
     python servidor.py --criar-usuario marcelo     # cria/troca a senha de um usuário (pede a senha)
+    python servidor.py --criar-usuario aliny --vendedor aliny   # login ligado ao vendedor: abre na fila dele
+    python servidor.py --vincular aliny aliny      # liga (ou troca) o vendedor de um login que já existe
+    python servidor.py --listar-usuarios
     python servidor.py --remover-usuario marcelo
     python servidor.py                             # sobe em http://0.0.0.0:8080 (rede local)
     python servidor.py --porta 9000
     python servidor.py --so-local                  # só neste computador (127.0.0.1)
     python servidor.py --sem-vigia                 # não processa sozinho os CSVs que caírem em raw/
+    python servidor.py --log                       # saída em dados/servidor.log (usado ao iniciar com o Windows)
 
 Segurança:
     - Só a pasta dashboard/ é servida. dados/, CSVs e áudios nunca saem por aqui.
@@ -17,7 +21,7 @@ Segurança:
       Cloudflare Tunnel (que criptografam) — nunca abra a porta direto no roteador.
 
 API usada pelo painel (POST só com Content-Type: application/json):
-    GET  /api/eu          → {"usuario": "..."}
+    GET  /api/eu          → {"usuario": "...", "vendedor": "..." ou null}
     GET  /api/status      → estado da última atualização automática (vigiar.py)
     GET  /api/retomadas   → {chat_id: [{"em", "por", "resultado", "proximo_em", "obs", "ultima_msg_iso"}, ...]}
     POST /api/retomadas   ← {"id", "resultado", "proximo_em", "obs", "ultima_msg_iso"} ou {"id", "desfazer": true}
@@ -32,6 +36,7 @@ import gzip
 import hashlib
 import hmac
 import http.server
+import ipaddress
 import json
 import os
 import re
@@ -40,6 +45,7 @@ import socket
 import sys
 import threading
 import time
+import unicodedata
 from datetime import datetime
 
 import vigiar   # vigia da pasta raw/ (mesmo diretório)
@@ -88,7 +94,35 @@ def hash_senha(senha, salt):
     return hashlib.pbkdf2_hmac("sha256", senha.encode("utf-8"), bytes.fromhex(salt), ITERACOES).hex()
 
 
-def criar_usuario(nome):
+def vendedores_conhecidos():
+    """Nomes dos vendedores como aparecem no painel (dashboard/data.js)."""
+    caminho = os.path.join(DASHBOARD_DIR, "data.js")
+    if not os.path.exists(caminho):
+        sys.exit("dashboard/data.js não existe ainda: rode o atualizar.py antes de ligar logins a vendedores.")
+    with open(caminho, "r", encoding="utf-8") as f:
+        texto = f.read()
+    dados = json.loads(texto[texto.index("{"):texto.rstrip().rstrip(";").rindex("}") + 1])
+    nomes = set()
+    for c in dados.get("conversas", []):
+        nomes.update(v for v in [c.get("vendedor_principal"), *(c.get("vendedores") or [])] if v and v != "Sem vendedor")
+    return sorted(nomes)
+
+
+def resolver_vendedor(busca):
+    """Aceita parte do nome, sem acento e sem diferenciar maiúsculas ("aliny" → "ALINY GONÇALVES")."""
+    norm = lambda t: " ".join(unicodedata.normalize("NFD", t).encode("ascii", "ignore").decode().lower().split())
+    nomes = vendedores_conhecidos()
+    exatos = [n for n in nomes if norm(n) == norm(busca)]
+    achados = exatos or [n for n in nomes if norm(busca) in norm(n)]
+    if len(achados) == 1:
+        return achados[0]
+    lista = "\n".join(f"  - {n}" for n in (achados or nomes))
+    sys.exit(f"{'Mais de um' if achados else 'Nenhum'} vendedor com '{busca}'. Use parte de um destes nomes:\n{lista}")
+
+
+def criar_usuario(nome, vendedor=None):
+    usuarios = carregar(USUARIOS_PATH, {})
+    vendedor = resolver_vendedor(vendedor) if vendedor else usuarios.get(nome, {}).get("vendedor")
     senha = getpass.getpass(f"Senha para '{nome}' (mín. 10 caracteres): ")
     if len(senha) < 10:
         sys.exit("Senha curta demais.")
@@ -97,8 +131,31 @@ def criar_usuario(nome):
     usuarios = carregar(USUARIOS_PATH, {})
     salt = secrets.token_hex(16)
     usuarios[nome] = {"salt": salt, "hash": hash_senha(senha, salt), "criado_em": datetime.now().strftime("%Y-%m-%d %H:%M")}
+    if vendedor:
+        usuarios[nome]["vendedor"] = vendedor
     salvar(USUARIOS_PATH, usuarios)
-    print(f"Usuário '{nome}' salvo. Usuários: {', '.join(usuarios)}")
+    print(f"Usuário '{nome}' salvo" + (f", ligado a {vendedor}" if vendedor else "") + f". Usuários: {', '.join(usuarios)}")
+
+
+def vincular(nome, vendedor):
+    """Liga um login a um vendedor ('-' desliga): ao entrar, o painel abre na fila dele."""
+    usuarios = carregar(USUARIOS_PATH, {})
+    if nome not in usuarios:
+        sys.exit(f"Usuário '{nome}' não existe. Crie com:  python servidor.py --criar-usuario {nome} --vendedor \"{vendedor}\"")
+    if vendedor == "-":
+        usuarios[nome].pop("vendedor", None)
+    else:
+        usuarios[nome]["vendedor"] = resolver_vendedor(vendedor)
+    salvar(USUARIOS_PATH, usuarios)
+    print(f"'{nome}' → {usuarios[nome].get('vendedor') or 'sem vendedor (vê o time todo)'}")
+
+
+def listar_usuarios():
+    usuarios = carregar(USUARIOS_PATH, {})
+    if not usuarios:
+        print("Nenhum usuário cadastrado.")
+    for nome, u in usuarios.items():
+        print(f"  {nome:<16} {u.get('vendedor') or '(time todo)'}")
 
 
 def remover_usuario(nome):
@@ -205,7 +262,20 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         super().__init__(*args, directory=DASHBOARD_DIR, **kwargs)
 
     def log_message(self, fmt, *args):
-        sys.stderr.write(f"[{datetime.now():%d/%m %H:%M:%S}] {self.client_address[0]} {getattr(self, 'usuario', '-')} {fmt % args}\n")
+        sys.stderr.write(f"[{datetime.now():%d/%m %H:%M:%S}] {self.origem()} {getattr(self, 'usuario', '-')} {fmt % args}\n")
+
+    def origem(self):
+        """Quem está acessando, para contar senhas erradas. Pelo Tailscale (tailscale serve), todo acesso
+        chega do próprio computador (127.0.0.1); aí vale o aparelho (X-Forwarded-For) ou a conta
+        (Tailscale-User-Login) que o Tailscale repassa, para uma pessoa errando a senha não bloquear o
+        time todo. Esses cabeçalhos só valem em conexões locais: de fora, ninguém consegue forjá-los."""
+        ip = self.client_address[0]
+        if ip in ("127.0.0.1", "::1"):
+            aparelho = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+            conta = (self.headers.get("Tailscale-User-Login") or "").strip()
+            if aparelho or conta:
+                return f"tailscale:{aparelho or conta}"
+        return ip
 
     def end_headers(self):
         self.send_header("Cache-Control", "no-store")          # dados pessoais: nada em cache
@@ -218,7 +288,7 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         if self.sem_senha:
             self.usuario = "local"
             return True
-        ip = self.client_address[0]
+        ip = self.origem()
         if ip_bloqueado(ip):
             self.send_error(429, "Muitas tentativas. Aguarde alguns minutos.")
             return False
@@ -250,7 +320,8 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         if not self._checar_acesso():
             return
         if self.path == "/api/eu":
-            return self._json(200, {"usuario": self.usuario})
+            vendedor = usuarios_atuais().get(self.usuario, {}).get("vendedor")
+            return self._json(200, {"usuario": self.usuario, "vendedor": vendedor})
         if self.path == "/api/retomadas":
             with _lock:
                 return self._json(200, carregar(RETOMADAS_PATH, {}))
@@ -366,13 +437,22 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
 
 
 def enderecos_locais():
+    """(rótulo, ip) da rede da loja e do Tailscale. Ignora adaptadores virtuais que não são rede de verdade
+    (ex.: o "Topaz Loopback" do módulo de segurança de banco anuncia um IP público)."""
     ips = set()
     try:
         for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
             ips.add(info[4][0])
     except OSError:
         pass
-    return sorted(ip for ip in ips if not ip.startswith("127."))
+    saida = []
+    for ip in sorted(ips):
+        end = ipaddress.ip_address(ip)
+        if end in ipaddress.ip_network("100.64.0.0/10"):
+            saida.append(("Pelo Tailscale:  ", ip))
+        elif end.is_private and not end.is_loopback and not end.is_link_local:
+            saida.append(("Na rede local:   ", ip))
+    return saida
 
 
 def main():
@@ -381,30 +461,48 @@ def main():
     ap.add_argument("--so-local", action="store_true", help="aceita conexões só deste computador")
     ap.add_argument("--sem-senha", action="store_true", help="dispensa login (só com --so-local, para testes)")
     ap.add_argument("--sem-vigia", action="store_true", help="não roda o atualizar.py quando um CSV cair em raw/")
-    ap.add_argument("--criar-usuario")
-    ap.add_argument("--remover-usuario")
+    ap.add_argument("--log", action="store_true", help="grava a saída em dados/servidor.log (para rodar sem janela)")
+    ap.add_argument("--criar-usuario", metavar="NOME")
+    ap.add_argument("--vendedor", help="com --criar-usuario: liga o login a um vendedor (parte do nome basta)")
+    ap.add_argument("--vincular", nargs=2, metavar=("USUARIO", "VENDEDOR"), help="liga um login existente a um vendedor ('-' desliga)")
+    ap.add_argument("--listar-usuarios", action="store_true")
+    ap.add_argument("--remover-usuario", metavar="NOME")
     args = ap.parse_args()
 
     if args.criar_usuario:
-        return criar_usuario(args.criar_usuario)
+        return criar_usuario(args.criar_usuario, args.vendedor)
+    if args.vincular:
+        return vincular(*args.vincular)
+    if args.listar_usuarios:
+        return listar_usuarios()
     if args.remover_usuario:
         return remover_usuario(args.remover_usuario)
+
+    if args.log:
+        # Rodando sem janela (tarefa do Windows): saída num arquivo, que é trocado ao passar de 5 MB
+        caminho = os.path.join(BASE, "dados", "servidor.log")
+        os.makedirs(os.path.dirname(caminho), exist_ok=True)
+        if os.path.exists(caminho) and os.path.getsize(caminho) > 5_000_000:
+            os.replace(caminho, caminho + ".1")
+        sys.stdout = sys.stderr = open(caminho, "a", encoding="utf-8", buffering=1)
+        print(f"\n=== {datetime.now():%d/%m/%Y %H:%M:%S} servidor iniciado ===")
 
     if args.sem_senha and not args.so_local:
         sys.exit("--sem-senha só é permitido junto com --so-local.")
     PainelHandler.sem_senha = args.sem_senha
     usuarios = usuarios_atuais()
     if not usuarios and not args.sem_senha:
-        sys.exit("Nenhum usuário cadastrado. Crie um antes:  python servidor.py --criar-usuario seu_nome")
+        # Sobe mesmo assim (ninguém entra até existir um login): usuário novo vale na hora, sem reiniciar
+        print("⚠️  Nenhum usuário cadastrado ainda: ninguém consegue entrar. Crie com:  python servidor.py --criar-usuario seu_nome")
     migrar_retomados()
 
     host = "127.0.0.1" if args.so_local else "0.0.0.0"
     srv = http.server.ThreadingHTTPServer((host, args.porta), PainelHandler)
-    print(f"Painel no ar (Ctrl+C para parar). Usuários: {', '.join(usuarios) or '— (sem senha)'}")
+    print(f"Painel no ar (Ctrl+C para parar). Usuários: {', '.join(usuarios) or ('— (sem senha)' if args.sem_senha else 'nenhum ainda')}")
     print(f"  Neste computador: http://localhost:{args.porta}")
     if not args.so_local:
-        for ip in enderecos_locais():
-            print(f"  Na rede local:    http://{ip}:{args.porta}")
+        for rotulo, ip in enderecos_locais():
+            print(f"  {rotulo} http://{ip}:{args.porta}")
     parar_vigia = threading.Event()
     if not args.sem_vigia:
         # Processa sozinho as exportações salvas em raw/ (os links de áudio expiram em 10 min)

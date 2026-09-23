@@ -40,6 +40,7 @@ let retomadas = lerLocal(RETOMADAS_STORAGE_KEY, migrarRetomadosLocais);   // cha
 let vendas = lerLocal(VENDAS_STORAGE_KEY);                               // chat_id → venda confirmada ou negada
 let modoServidor = false;
 let usuarioAtual = '';
+let vendedorAtual = '';   // login ligado a um vendedor (servidor.py --vincular): o painel abre na fila dele
 
 // ── CHART DEFAULTS ───────────────────────────────
 Chart.defaults.color = '#94a3b8';
@@ -928,13 +929,28 @@ async function sincronizar() {
     try {
         const eu = await fetch('/api/eu');
         if (!eu.ok) return;
-        usuarioAtual = (await eu.json()).usuario;
+        const quem = await eu.json();
+        usuarioAtual = quem.usuario;
+        vendedorAtual = quem.vendedor || '';
         if (!(await buscarRegistros())) return;
         modoServidor = true;
         document.querySelector('.results-hint').textContent =
-            `✔ registra o que aconteceu no contato (você: ${usuarioAtual}); o time todo vê. O lead volta para a fila na data combinada ou quando o cliente escrever.`;
+            `✔ registra o que aconteceu no contato (você: ${usuarioAtual}${vendedorAtual ? `, fila de ${shortName(vendedorAtual)}` : ''}); o time todo vê. O lead volta para a fila na data combinada ou quando o cliente escrever.`;
+        if (vendedorAtual) abrirMinhaFila();
         acompanharAtualizacao();
     } catch (e) { /* servidor estático sem API: segue no modo local */ }
+}
+
+// Cada vez que abre o painel, o vendedor cai direto na própria fila; o filtro Vendedor continua
+// livre para ver o time todo durante o uso
+function abrirMinhaFila() {
+    if (!D.conversas.some(c => c.vendedor_principal === vendedorAtual)) return;
+    G.vendedor = vendedorAtual;
+    try { localStorage.setItem(FILTROS_STORAGE_KEY, JSON.stringify(G)); } catch (e) {}
+    syncGlobalInputs();
+    ['overview', 'opportunities', 'sellers', 'products', 'bottlenecks', 'leads'].forEach(t => dirtyTabs.add(t));
+    renderHeader();
+    showTab('opportunities');
 }
 
 let assinaturaRegistros = '';

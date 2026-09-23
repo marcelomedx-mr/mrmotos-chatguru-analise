@@ -46,7 +46,10 @@ def rodar(caminho, *args):
     """Roda um script e devolve o código de saída."""
     print(f"\n{'─' * 60}\n▶ {os.path.basename(caminho)} {' '.join(args)}\n{'─' * 60}", flush=True)
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
-    return subprocess.run([sys.executable, caminho, *args], cwd=os.path.dirname(caminho), env=env).returncode
+    # Saída passada explicitamente: sem janela (pythonw, tarefa do Windows) a etapa não herdaria nenhuma
+    # e cairia no primeiro print, sem deixar rastro no log
+    return subprocess.run([sys.executable, caminho, *args], cwd=os.path.dirname(caminho), env=env,
+                          stdout=sys.stdout, stderr=sys.stderr).returncode
 
 
 def gravar_etapas(etapas, avisos):

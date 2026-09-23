@@ -12,7 +12,8 @@ rodar de novo após uma nova exportação do ChatGuru custa só a diferença.
 Uso:
     python 02_classificar_ia.py --estimar            # conta conversas pendentes, sem chamar a API
     python 02_classificar_ia.py --amostra 20         # piloto: 20 conversas em chamadas diretas
-    python 02_classificar_ia.py                      # todas as pendentes via Batch API (50% mais barato)
+    python 02_classificar_ia.py                      # pendentes: até 500 em chamadas diretas paralelas (minutos);
+                                                     # acima disso, Batch API (metade do preço, mas pode levar horas)
     python 02_classificar_ia.py --retomar            # volta a acompanhar lotes já enviados
     python 02_classificar_ia.py --modelo gemini-3.8-flash
 
@@ -43,7 +44,10 @@ MAX_BYTES_POR_LOTE = 15_000_000  # lote inline aceita até 20 MB; margem de segu
 # Medido: ~1.820 tokens de entrada por conversa (prompt + schema ≈ 1.400 + conversa).
 MAX_TOKENS_POR_LOTE = 2_500_000
 TOKENS_FIXOS_POR_REQUISICAO = 1_400
-LIMITE_CHAMADA_DIRETA = 50  # até isso, não vale esperar a fila do Batch API
+# Até isso, chamadas diretas em paralelo (minutos); o Batch API custa metade, mas a fila pode levar
+# horas: fica para reclassificações grandes (ex.: nova versão do prompt)
+LIMITE_CHAMADA_DIRETA = 500
+CHAMADAS_PARALELAS = 8
 VERSAO_PROMPT = "v2"  # mude ao alterar o prompt/schema para reclassificar tudo
 
 # ──────────────────────────────────────────────
@@ -357,47 +361,57 @@ def segundos_para_tentar_de_novo(erro):
     return float(m.group(1)) + 1 if m else None
 
 
-def rodar_direto(client, pendentes, modelo, cache):
+def chamar_uma(client, modelo, config, chat_id, texto):
+    """Uma conversa, com novas tentativas. Devolve a resposta ou None; erro de configuração (chave,
+    modelo, requisição inválida) interrompe tudo."""
     import httpx
     from google.genai import errors
+    for tentativa in range(1, TENTATIVAS + 1):
+        try:
+            return client.models.generate_content(model=modelo, contents=texto, config=config)
+        except errors.APIError as e:
+            if e.code in (400, 401, 403, 404):
+                raise
+            if tentativa == TENTATIVAS:
+                print(f"   {chat_id}: erro da API {e.code} — {str(e.message)[:160]}")
+                return None
+            # 429 (cota) informa quanto esperar; 5xx (sobrecarga) usa espera crescente
+            espera = segundos_para_tentar_de_novo(e) or min(120, 10 * 2 ** (tentativa - 1))
+            print(f"   {chat_id}: erro {e.code}, nova tentativa em {espera:.0f}s...")
+            time.sleep(espera)
+        except (httpx.TransportError, ConnectionError) as e:
+            # queda de internet / DNS: espera e tenta de novo
+            if tentativa == TENTATIVAS:
+                print(f"   {chat_id}: sem conexão ({e})")
+                return None
+            time.sleep(min(120, 10 * 2 ** (tentativa - 1)))
+    return None
+
+
+def rodar_direto(client, pendentes, modelo, cache):
+    """Chamadas diretas em paralelo: a atualização do dia (dezenas a centenas de conversas) termina em
+    poucos minutos, em vez de esperar a fila do Batch API (que pode levar horas)."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
     config = config_requisicao()
     falhas = 0
-    for i, (chat_id, h, texto) in enumerate(pendentes, 1):
-        resp = None
-        for tentativa in range(1, TENTATIVAS + 1):
-            try:
-                resp = client.models.generate_content(model=modelo, contents=texto, config=config)
-                break
-            except errors.APIError as e:
-                if e.code in (400, 401, 403, 404) or tentativa == TENTATIVAS:
-                    print(f"   [{i}/{len(pendentes)}] {chat_id}: erro da API {e.code} — {str(e.message)[:160]}")
-                    if e.code in (400, 401, 403, 404):
-                        raise
-                    break
-                # 429 (cota) informa quanto esperar; 5xx (sobrecarga) usa espera crescente
-                espera = segundos_para_tentar_de_novo(e) or min(120, 10 * 2 ** (tentativa - 1))
-                print(f"   [{i}/{len(pendentes)}] erro {e.code}, nova tentativa em {espera:.0f}s...")
-                time.sleep(espera)
-            except (httpx.TransportError, ConnectionError) as e:
-                # queda de internet / DNS: espera e tenta de novo
-                if tentativa == TENTATIVAS:
-                    print(f"   [{i}/{len(pendentes)}] {chat_id}: sem conexão ({e})")
-                    break
-                espera = min(120, 10 * 2 ** (tentativa - 1))
-                print(f"   [{i}/{len(pendentes)}] sem conexão, nova tentativa em {espera:.0f}s...")
-                time.sleep(espera)
-        if resp is None:
-            falhas += 1
-            continue
-        dados, erro = ler_resposta(resp)
-        if erro:
-            print(f"   [{i}/{len(pendentes)}] {chat_id}: {erro}")
-            falhas += 1
-            continue
-        registrar(cache, chat_id, h, modelo, dados, tokens_de(resp))
-        print(f"   [{i}/{len(pendentes)}] {chat_id}: {dados['estagio_funil']} / {dados['gargalo']}")
-        if i % 10 == 0:
-            salvar_json(OUTPUT_PATH, cache)
+    with ThreadPoolExecutor(CHAMADAS_PARALELAS) as ex:
+        futuros = {ex.submit(chamar_uma, client, modelo, config, chat_id, texto): (chat_id, h)
+                   for chat_id, h, texto in pendentes}
+        for i, fut in enumerate(as_completed(futuros), 1):
+            chat_id, h = futuros[fut]
+            resp = fut.result()   # erro de configuração sobe daqui e para tudo
+            if resp is None:
+                falhas += 1
+                continue
+            dados, erro = ler_resposta(resp)
+            if erro:
+                print(f"   [{i}/{len(pendentes)}] {chat_id}: {erro}")
+                falhas += 1
+                continue
+            registrar(cache, chat_id, h, modelo, dados, tokens_de(resp))   # só esta thread mexe no cache
+            print(f"   [{i}/{len(pendentes)}] {chat_id}: {dados['estagio_funil']} / {dados['gargalo']}")
+            if i % 25 == 0:
+                salvar_json(OUTPUT_PATH, cache)
     salvar_json(OUTPUT_PATH, cache)
     return falhas
 
@@ -598,7 +612,7 @@ def main():
 
     # Poucas conversas (atualização do dia): chamada direta é mais rápida que esperar a fila do lote
     if len(pendentes) <= LIMITE_CHAMADA_DIRETA and not args.limite:
-        print(f"\n[>] {len(pendentes)} conversas: usando chamadas diretas (até {LIMITE_CHAMADA_DIRETA} não compensa lote)...")
+        print(f"\n[>] {len(pendentes)} conversas: chamadas diretas, {CHAMADAS_PARALELAS} em paralelo (até {LIMITE_CHAMADA_DIRETA} não compensa esperar o lote)...")
         falhas = rodar_direto(client, pendentes, args.modelo, cache)
         resumo_tokens(cache, [c for c, _, _ in pendentes])
         print(f"   [OK] {len(pendentes) - falhas} classificadas, {falhas} falhas → {OUTPUT_PATH}")

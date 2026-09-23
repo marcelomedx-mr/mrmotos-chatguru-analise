@@ -92,14 +92,28 @@ setx MRMOTOS_BACKUP_SENHA "uma-senha-forte"
 ## Acesso remoto (time)
 
 ```
-python servidor.py --criar-usuario nome     # uma vez por pessoa (pede a senha)
-python servidor.py                          # deixe rodando (também processa sozinho o que cair em raw/)
+python servidor.py --criar-usuario nome                  # gerente: vê o time todo (pede a senha)
+python servidor.py --criar-usuario aliny --vendedor aliny  # vendedor: o painel abre na fila dele
+python servidor.py --vincular nome aliny                 # liga um login que já existe ('-' desliga)
+python servidor.py --listar-usuarios
+python iniciar_com_windows.py                            # uma vez: o servidor sobe sozinho a cada login no Windows
 ```
+
+**Servidor iniciando com o Windows:** `python iniciar_com_windows.py` cria a tarefa "MR Motos - Painel",
+que roda o servidor sem janela sempre que você entra no Windows; a saída fica em `dados/servidor.log`.
+`--status` mostra se está rodando, `--parar` para agora, `--remover` desfaz. Com a tarefa ativa, não abra
+`python servidor.py` num terminal ao mesmo tempo (os dois disputariam a porta 8080). O computador precisa
+estar ligado, com a sua conta aberta e sem suspender.
+
+**Login ligado ao vendedor:** a parte do nome basta (`aliny`, `mateus`, `diogo`); se houver dúvida, o comando
+lista os nomes. Ao entrar, o vendedor cai direto na aba Oportunidades com a própria fila; o filtro Vendedor
+continua livre para ver o time todo.
 
 - Na loja: `http://192.168.1.4:8080` · Pelo Tailscale: `http://marcelomed:8080`
 - HTTPS pelo Tailscale (recomendado): `tailscale serve --bg 8080` → `https://marcelomed.taild2c510.ts.net`
 - Pelo servidor, retomadas e vendas confirmadas são compartilhadas e registram quem fez.
 - Criar, trocar a senha ou remover usuário (`--remover-usuario nome`) vale na hora, sem reiniciar o servidor.
+- 10 senhas erradas em 10 minutos bloqueiam só o aparelho que errou (também pelo Tailscale), não o time todo.
 - **Nunca** abra a porta no roteador nem crie link público: o painel tem dados pessoais de clientes.
 
 ## Pastas
@@ -111,7 +125,7 @@ python servidor.py                          # deixe rodando (também processa so
 | `dados/` | Conversas processadas, classificações da IA, áudios e transcrições. **Dados pessoais — não compartilhar** |
 | `dashboard/` | O painel (`index.html`). `data.js` e `mensagens.js` são gerados pelo `atualizar.py` |
 | `scripts/` | `00a_juntar_exportacoes` → `00_audios` → `00b_estoque` → `01_preprocessar` → `02_classificar_ia` → `03_analisar_conversas` |
-| (raiz) | `atualizar.py` (roda tudo), `servidor.py` (painel remoto + vigia), `vigiar.py` (vigia sem servidor), `backup.py` |
+| (raiz) | `atualizar.py` (roda tudo), `servidor.py` (painel remoto + vigia), `iniciar_com_windows.py`, `vigiar.py` (vigia sem servidor), `backup.py` |
 
 ## Configurações
 
@@ -126,6 +140,8 @@ python servidor.py                          # deixe rodando (também processa so
 ## Custos (Gemini 3.8 Flash, preços até 31/12/2026)
 
 - Classificação: ~US$ 0,0015 por conversa (≈ US$ 5 para 3.400 conversas em lote; atualizações diárias custam centavos).
+  Até 500 conversas novas vão em chamadas diretas paralelas (poucos minutos); acima disso, em lote (metade do preço,
+  mas a fila do Google pode levar horas).
 - Transcrição: ~US$ 0,0008 por áudio de 30 s.
 
 ## Problemas comuns
@@ -140,4 +156,5 @@ python servidor.py                          # deixe rodando (também processa so
 | "Destino indisponível" no backup | O disco E: não está conectado; o backup roda na próxima atualização |
 | "Cota de lote cheia (429)" | Normal na conta nova; o script envia o restante na próxima rodada. Rode `atualizar.py` de novo depois |
 | "faltam as colunas …" | O CSV não é o relatório de **Mensagens** do ChatGuru, ou os cabeçalhos foram editados |
-| Classificação interrompida | `python scripts/02_classificar_ia.py --retomar` baixa o lote que ficou em andamento |
+| Atualização interrompida (servidor fechado no meio, Ctrl+C) | Nada a fazer: quando o servidor volta, a vigia conclui a rodada sozinha com o histórico |
+| Classificação em lote interrompida | `python scripts/02_classificar_ia.py --retomar` baixa o lote que ficou em andamento |

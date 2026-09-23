@@ -110,14 +110,15 @@ def rodar_atualizacao(arquivos, avisar=print, avisos_entrada=None):
     nomes = [os.path.basename(a) for a in arquivos]
     try:
         gravar_status(em_andamento=True, iniciado_em=iniciado_em, arquivos=nomes)
-        avisar(f"[vigia] {datetime.now():%H:%M:%S} processando {', '.join(nomes)}...")
+        avisar(f"[vigia] {datetime.now():%H:%M:%S} processando {', '.join(nomes) or 'só o histórico'}...")
         env = dict(os.environ, PYTHONIOENCODING="utf-8", MRMOTOS_ARQUIVOS_RAW=json.dumps(nomes),
                    MRMOTOS_AVISOS_ENTRADA=json.dumps(avisos_entrada or []))
         proc = subprocess.run([sys.executable, os.path.join(BASE, "atualizar.py"), "--sem-abrir"], cwd=BASE, env=env,
                               capture_output=True, text=True, encoding="utf-8", errors="replace")
-        registrar_log(", ".join(nomes), proc)
+        registrar_log(", ".join(nomes) or "só o histórico (concluindo a rodada anterior)", proc)
         ok = proc.returncode == 0 and not any(os.path.exists(a) for a in arquivos)
-        ultima_linha = next((l for l in reversed((proc.stdout + proc.stderr).strip().splitlines()) if l.strip()), "")
+        # Última linha útil: da saída normal (avisos de bibliotecas vão para a de erros); se não houver, da de erros
+        ultima_linha = next((l for texto in (proc.stdout, proc.stderr) for l in reversed(texto.strip().splitlines()) if l.strip()), "")
         etapas = ler_json(ETAPAS_PATH)
         avisos = etapas.get("avisos", []) if etapas.get("concluido_em", "") >= iniciado_em else []
         gravar_status(em_andamento=False, concluido_em=datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), ok=ok,
@@ -148,13 +149,21 @@ def vigiar(parar=None, avisar=print):
     exportação chegar no meio (a IA em lote pode demorar), baixa os áudios dela antes de vencerem.
     """
     os.makedirs(RAW_DIR, exist_ok=True)
-    if ler_status().get("em_andamento"):   # servidor foi fechado no meio de uma atualização
+    anterior = ler_status()
+    if anterior.get("em_andamento"):   # servidor foi fechado no meio de uma atualização
         gravar_status(em_andamento=False, concluido_em=datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), ok=False,
                       resumo="Atualização interrompida (servidor fechado no meio).", avisos=[])
     falhas = set()       # não insiste num arquivo que já falhou até ele mudar (ex.: CSV de outro relatório)
     capturados = set()   # arquivos cujos áudios já foram baixados durante outra atualização
     atual = {"thread": None, "arquivos": []}
     avisar(f"[vigia] observando {RAW_DIR} (a cada {INTERVALO} s)")
+
+    # A última rodada não terminou (fechado no meio, Ctrl+C, queda): os CSVs dela já podem estar em
+    # csv_processados/, então roda de novo só com o histórico para concluir IA e painel
+    if anterior.get("em_andamento") or anterior.get("ok") is False:
+        avisar(f"[vigia] {datetime.now():%H:%M:%S} a última atualização não terminou; concluindo com o histórico...")
+        atual["thread"] = threading.Thread(target=rodar_atualizacao, args=([], avisar), daemon=True)
+        atual["thread"].start()
     while not (parar and parar.is_set()):
         try:
             em_curso = atual["thread"] is not None and atual["thread"].is_alive()
