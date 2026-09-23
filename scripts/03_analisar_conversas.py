@@ -479,7 +479,8 @@ def classify_channel(conv):
                                    'me indicaram', 'recomendação', 'recomendacao']):
         return 'Indicação'
     
-    return 'Orgânico/Direto'
+    # Sem pista na conversa: não dá para afirmar que foi orgânico
+    return 'Origem não identificada'
 
 
 # ──────────────────────────────────────────────
@@ -934,8 +935,11 @@ def sinais_de_follow_up(mensagens):
       fora, só template aprovado)
     - toques_apos_cliente: em quantos DIAS diferentes o vendedor escreveu depois da última
       mensagem do cliente (uma rajada de mensagens no mesmo dia conta como um toque)
-    - reativacoes: templates enviados após 20h+ sem resposta do cliente (follow-up de verdade no WABA)
+    - reativacoes: templates enviados após 20h+ sem resposta do cliente (follow-up de verdade no WABA);
+      a resposta conta só para a última reativação antes dela
+    - envio_falhou_iso: o vendedor tentou mandar algo depois da última mensagem entregue e deu erro
     - midia_humana: vendedor mandou foto/vídeo/áudio pessoalmente (não conta template)
+    Mensagens com status Erro não chegaram ao cliente: não contam como toque nem como última do vendedor.
     """
     ms = []
     for m in mensagens:
@@ -943,22 +947,30 @@ def sinais_de_follow_up(mensagens):
             ms.append((datetime.strptime(m['criado_em'], "%d-%m-%Y %H:%M:%S"), m))
         except (ValueError, TypeError):
             pass
+    ms.sort(key=lambda x: x[0])
+    validas = [(t, m) for t, m in ms if m.get('status') != 'Erro']
     ult_cliente = max((t for t, m in ms if m['is_lead']), default=None)
-    depois = [(t, m) for t, m in ms if not m['is_lead'] and m.get('status') != 'Erro' and (ult_cliente is None or t > ult_cliente)]
-    ult_vendedor = max((t for t, m in ms if not m['is_lead']), default=None)
-    reativacoes = respondidas = 0
+    depois = [(t, m) for t, m in validas if not m['is_lead'] and (ult_cliente is None or t > ult_cliente)]
+    ult_vendedor = max((t for t, m in validas if not m['is_lead']), default=None)
+    ult_valida = max((t for t, m in validas), default=None)
+    falhou = max((t for t, m in ms if not m['is_lead'] and m.get('status') == 'Erro'
+                  and (ult_valida is None or t > ult_valida)), default=None)
+    reativacoes = []
     ultimo_do_cliente = None
-    for t, m in ms:
+    for t, m in validas:
         if m['is_lead']:
             ultimo_do_cliente = t
         elif m['tipo'] == 'template' and ultimo_do_cliente and (t - ultimo_do_cliente).total_seconds() >= 20 * 3600:
-            reativacoes += 1
-            respondidas += any(m2['is_lead'] and t2 > t for t2, m2 in ms)
+            reativacoes.append(t)
+    do_cliente = [t for t, m in ms if m['is_lead']]
+    limites = reativacoes[1:] + [datetime.max]
+    respondidas = sum(any(r < t2 < fim for t2 in do_cliente) for r, fim in zip(reativacoes, limites))
     return {
         'ult_msg_cliente_iso': ult_cliente.strftime("%Y-%m-%dT%H:%M") if ult_cliente else None,
         'ult_msg_vendedor_iso': ult_vendedor.strftime("%Y-%m-%dT%H:%M") if ult_vendedor else None,
+        'envio_falhou_iso': falhou.strftime("%Y-%m-%dT%H:%M") if falhou else None,
         'toques_apos_cliente': len({t.date() for t, m in depois}),
-        'reativacoes': reativacoes,
+        'reativacoes': len(reativacoes),
         'reativacoes_respondidas': respondidas,
         'midia_humana': any(not m['is_lead'] and m['tipo'] in ('image', 'video', 'audio') and m.get('status') != 'Erro'
                             for t, m in ms),
@@ -1005,11 +1017,12 @@ def gerar_mensagens_js(conversas):
                            ia.mascarar_dados_pessoais(texto), 1 if transcricao else 0, 1 if m.get('status') == 'Erro' else 0])
         saida[conv['chat_id']] = linhas
 
-    with open(MENSAGENS_JS_PATH, 'w', encoding='utf-8') as f:
+    with open(MENSAGENS_JS_PATH + '.tmp', 'w', encoding='utf-8') as f:
         f.write("// Gerado por 03_analisar_conversas.py — conversas com dados pessoais mascarados\n")
         f.write("window.MENSAGENS = ")
         json.dump(saida, f, ensure_ascii=False, separators=(',', ':'))
         f.write(";\n")
+    os.replace(MENSAGENS_JS_PATH + '.tmp', MENSAGENS_JS_PATH)
     print(f"   [OK] Conversas para a ficha: {MENSAGENS_JS_PATH} ({os.path.getsize(MENSAGENS_JS_PATH) / 1e6:.1f} MB)")
 
 
@@ -1277,11 +1290,13 @@ def main():
         'conversas': dashboard_conversas,
     }
     
-    with open(DASHBOARD_DATA_PATH, 'w', encoding='utf-8') as f:
+    # Grava ao lado e troca de uma vez: o servidor nunca entrega um arquivo pela metade
+    with open(DASHBOARD_DATA_PATH + '.tmp', 'w', encoding='utf-8') as f:
         f.write("// Dados gerados automaticamente - " + datetime.now().strftime("%d/%m/%Y %H:%M:%S") + "\n")
         f.write("const DASHBOARD_DATA = ")
         json.dump(dashboard_data, f, ensure_ascii=False, separators=(',', ':'))
         f.write(";\n")
+    os.replace(DASHBOARD_DATA_PATH + '.tmp', DASHBOARD_DATA_PATH)
     
     file_size_mb2 = os.path.getsize(DASHBOARD_DATA_PATH) / (1024 * 1024)
     print(f"   [OK] Arquivo salvo ({file_size_mb2:.1f} MB)")

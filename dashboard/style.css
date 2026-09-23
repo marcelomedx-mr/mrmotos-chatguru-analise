@@ -1870,3 +1870,67 @@ button.funnel-stage:hover { background: var(--bg-card-hover); }
 .header-update.ok { color: var(--accent-success-light); font-weight: 600; }
 .header-update.erro { color: var(--accent-danger-light); font-weight: 600; }
 .btn-link { background: none; border: none; padding: 0; margin-left: 0.25rem; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+
+/* Fila: registro de retomada, envio com falha, vendas a confirmar */
+.opp-reg { width: 2rem; height: 2rem; border-radius: 50%; border: 1px solid var(--border-color); background: var(--bg-input); color: var(--text-secondary); cursor: pointer; font-size: 0.9rem; line-height: 1; transition: all 0.2s ease; }
+.opp-reg:hover, .opp-reg:focus-visible { border-color: var(--accent-success); color: var(--accent-success-light); outline: none; }
+.opp-reg.feito { border-color: rgba(16, 185, 129, 0.5); background: rgba(16, 185, 129, 0.12); }
+.cell-reg { white-space: normal; max-width: 300px; color: var(--accent-success-light); }
+.cadencia-falhou > div:first-child { color: var(--accent-danger-light); font-weight: 600; }
+.cadencia-confirmar > div:first-child { color: var(--accent-warning-light); font-weight: 600; }
+.opp-nota { margin: 0.25rem 0 0; font-size: 0.75rem; color: var(--text-muted); }
+.header-update.aviso { color: var(--accent-warning-light); }
+
+/* Janela "Registrar retomada" */
+.modal-top { z-index: 1100; }
+.modal-small { max-width: 580px; }
+.retomada-form { gap: 1rem; }
+.retomada-opcoes { border: none; padding: 0; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+.retomada-opcoes legend { font-size: 0.8rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 0.5rem; padding: 0; }
+.retomada-opcao { display: flex; align-items: center; gap: 0.5rem; padding: 0.6rem 0.75rem; border: 1px solid var(--border-color); border-radius: var(--radius-sm); cursor: pointer; font-size: 0.82rem; transition: all 0.15s ease; }
+.retomada-opcao:hover { border-color: var(--accent-primary-light); }
+.retomada-opcao:has(input:checked) { border-color: var(--accent-primary); background: var(--accent-primary-glow); }
+.retomada-opcao input { accent-color: var(--accent-primary); margin: 0; }
+.campos, .venda-campos { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+.campos .campo[hidden], .venda-campos[hidden] { display: none; }
+.campo { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.75rem; color: var(--text-secondary); font-weight: 600; }
+.campo-largo { grid-column: 1 / -1; }
+.campo input, .campo select { background: var(--bg-input); border: 1px solid var(--border-color); color: var(--text-primary); padding: 0.5rem 0.65rem; border-radius: var(--radius-sm); font-family: var(--font); font-weight: 400; font-size: 0.85rem; }
+.campo input:focus, .campo select:focus { outline: none; border-color: var(--accent-primary); box-shadow: 0 0 0 2px var(--accent-primary-glow); }
+.form-erro { color: var(--accent-danger-light); font-size: 0.8rem; margin: 0; }
+.form-acoes { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.form-acoes .btn-link { margin-left: auto; color: var(--text-muted); font-size: 0.78rem; }
+.btn-export:disabled { opacity: 0.6; cursor: wait; transform: none; }
+.retomada-historico { border-top: 1px solid var(--border-subtle); padding-top: 0.75rem; }
+.hist-titulo { font-size: 0.75rem; font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 0.5rem; }
+.retomada-hist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.retomada-hist li { display: flex; flex-direction: column; gap: 0.15rem; padding: 0.5rem 0.75rem; border-left: 3px solid var(--accent-success); background: var(--bg-input); border-radius: 0 var(--radius-sm) var(--radius-sm) 0; font-size: 0.8rem; }
+.retomada-hist li.antigo { border-left-color: var(--border-color); }
+.hist-resultado { font-weight: 600; }
+.hist-meta { color: var(--text-muted); font-size: 0.75rem; }
+.hist-obs { color: var(--text-secondary); font-style: italic; }
+.hist-nota, .empty-inline { font-size: 0.75rem; color: var(--text-muted); margin: 0.4rem 0 0; }
+
+/* Ficha: venda e retomadas */
+.btn-action.btn-registrar { border-color: rgba(16, 185, 129, 0.5); }
+.registro-box { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.venda-box, .retomadas-box { padding: 1rem 1.25rem; border-radius: 12px; border: 1px solid var(--border-subtle); background: var(--bg-card); display: flex; flex-direction: column; gap: 0.6rem; font-size: 0.85rem; min-width: 0; }
+.retomadas-box .summary-header { margin-bottom: 0; }
+.retomadas-box #mRetomadas { max-height: 220px; overflow-y: auto; }
+.venda-box.sugerida { border-color: rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.07); }
+.venda-box.confirmada { border-color: rgba(16, 185, 129, 0.45); background: rgba(16, 185, 129, 0.07); }
+.venda-box.editando { border-color: var(--accent-primary); }
+.venda-box p { margin: 0; }
+.venda-form { display: flex; flex-direction: column; gap: 0.75rem; }
+.venda-titulo { font-weight: 700; font-size: 0.95rem; }
+.venda-quem { color: var(--text-muted); font-size: 0.75rem; }
+.venda-linha { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; color: var(--text-secondary); }
+
+@media (max-width: 640px) {
+    .registro-box, .retomada-opcoes, .campos, .venda-campos { grid-template-columns: 1fr; }
+    .modal-small { max-height: 95vh; }
+}
+
+/* 6 cartões: 3 + 3 em telas médias e uma linha só nas largas (em vez de 5 + 1) */
+@media (min-width: 900px) { .kpi-grid:has(> :nth-child(6):last-child) { grid-template-columns: repeat(3, 1fr); } }
+@media (min-width: 1500px) { .kpi-grid:has(> :nth-child(6):last-child) { grid-template-columns: repeat(6, 1fr); } }

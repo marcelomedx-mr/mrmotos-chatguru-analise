@@ -10,7 +10,7 @@
     {
       "name": "painel-servidor-teste",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["servidor.py", "--so-local", "--sem-senha", "--porta", "8766"],
+      "runtimeArgs": ["servidor.py", "--so-local", "--sem-senha", "--sem-vigia", "--porta", "8766"],
       "port": 8766
     }
   ]

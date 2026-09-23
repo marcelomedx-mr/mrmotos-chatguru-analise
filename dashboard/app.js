@@ -14,7 +14,9 @@ const OPP_PAGE_SIZE = 30;
 const CHATGURU_URL_TEMPLATE_PADRAO = 'https://s20.chatguru.app/chats#{id}';
 const CHATGURU_STORAGE_KEY = 'mrmotos.chatguruUrlTemplate';
 const FILTROS_STORAGE_KEY = 'mrmotos.filtrosGlobais';
-const RETOMADOS_STORAGE_KEY = 'mrmotos.retomados';
+const RETOMADOS_STORAGE_KEY = 'mrmotos.retomados';   // formato antigo, migrado para RETOMADAS
+const RETOMADAS_STORAGE_KEY = 'mrmotos.retomadas';
+const VENDAS_STORAGE_KEY = 'mrmotos.vendas';
 const ABA_STORAGE_KEY = 'mrmotos.abaAtual';
 
 // Horário comercial usado para separar "dentro" e "fora" do horário (dia_semana: 0 = segunda)
@@ -32,6 +34,12 @@ let oppPage = 1;
 let currentTab = 'overview';
 const dirtyTabs = new Set();
 const charts = {};
+
+// Registros do time (ver "Registros do time" na seção Oportunidades)
+let retomadas = lerLocal(RETOMADAS_STORAGE_KEY, migrarRetomadosLocais);   // chat_id → [registros, do mais antigo ao mais novo]
+let vendas = lerLocal(VENDAS_STORAGE_KEY);                               // chat_id → venda confirmada ou negada
+let modoServidor = false;
+let usuarioAtual = '';
 
 // ── CHART DEFAULTS ───────────────────────────────
 Chart.defaults.color = '#94a3b8';
@@ -146,13 +154,11 @@ const MODELOS = {};  // chave → { nome, marca } mais frequentes
         c._dia = (c.primeira_msg_iso || '').slice(0, 10);
         c._semana = inicioSemana(c._dia);
         c._diasParado = c.ultima_msg_iso ? Math.floor((REF - new Date(c.ultima_msg_iso)) / 86400000) : null;
-        c._venda = c.funil === 'fechamento' && (!c.tipo_negocio || c.tipo_negocio === 'compra' || c.tipo_negocio === 'troca');
         c._proposta = STAGE_IDX[c.funil] >= STAGE_IDX.proposta;
         c._fora = foraDoHorario(c);
         // Só conversas com resposta humana: mensagem automática sai com o nome do vendedor e a IA dá nota 0
         c._respondeu = c.tempo_1a_resposta != null;
         c._nota = c._respondeu ? (c.score_cordialidade + c.score_proatividade + c.score_clareza) / 3 : null;
-        c._desfecho = desfecho(c);
         if (c._mk) {
             nomes[c._mk] = nomes[c._mk] || { nome: {}, marca: {} };
             nomes[c._mk].nome[c.modelo] = (nomes[c._mk].nome[c.modelo] || 0) + 1;
@@ -161,7 +167,26 @@ const MODELOS = {};  // chave → { nome, marca } mais frequentes
     });
     const maisFrequente = obj => Object.entries(obj).sort((a, b) => b[1] - a[1])[0]?.[0] || '';
     Object.entries(nomes).forEach(([k, v]) => { MODELOS[k] = { nome: maisFrequente(v.nome), marca: maisFrequente(v.marca) }; });
+    aplicarVendas();
 })();
+
+// Venda: confirmada pelo time, ou indicada pela IA (fechamento de compra/troca) e ainda não conferida
+function statusVenda(c) {
+    const v = vendas[c.id];
+    if (v) return v.status;   // 'confirmada' | 'negada'
+    return c.funil === 'fechamento' && (!c.tipo_negocio || c.tipo_negocio === 'compra' || c.tipo_negocio === 'troca') ? 'sugerida' : '';
+}
+
+// _venda conta nos números (confirmada ou indicada pela IA); _fechado tira o lead da fila.
+// Chamada de novo sempre que alguém confirma ou nega uma venda.
+function aplicarVendas() {
+    D.conversas.forEach(c => {
+        c._vendaStatus = statusVenda(c);
+        c._venda = c._vendaStatus === 'confirmada' || c._vendaStatus === 'sugerida';
+        c._fechado = c._vendaStatus === 'confirmada' || (c.funil === 'fechamento' && c._vendaStatus !== 'negada');
+        c._desfecho = desfecho(c);
+    });
+}
 
 // ═══════════════════════════════════════════════
 // ESTOQUE DO SITE × LEADS
@@ -234,7 +259,7 @@ function foraDoHorario(c) {
 
 function desfecho(c) {
     if (c._venda) return 'vendido';
-    if (c.funil !== 'fechamento' && (c.prioridade === 'alta' || c.prioridade === 'media') && c._diasParado != null && c._diasParado <= 30) return 'aberto';
+    if (!c._fechado && (c.prioridade === 'alta' || c.prioridade === 'media') && c._diasParado != null && c._diasParado <= 30) return 'aberto';
     if (c.gargalo_cod === 'SEM_ESTOQUE') return 'estoque';
     if (MOTIVOS_DINHEIRO.has(c.gargalo_cod)) return 'dinheiro';
     if (MOTIVOS_SILENCIO.has(c.gargalo_cod)) return 'silencio';
@@ -249,10 +274,16 @@ function inicioSemana(dia) {
     return d.toISOString().slice(0, 10);
 }
 
-// Oportunidade "quente": prioridade alta, cliente esperando resposta, últimos 30 dias
-function isQuenteAguardando(c) {
-    return c.prioridade === 'alta' && c.ultimo_autor === 'lead' && c.funil !== 'fechamento'
-        && c._diasParado != null && c._diasParado <= 30;
+// Clientes "quentes": prioridade alta esperando resposta há até 30 dias, fora os já retomados.
+// É exatamente a lista que abrirQuentes() mostra na fila, então o número bate com o que se vê ao clicar.
+function quentesAguardando() {
+    return filtrarOportunidades(filaRows(), { grupo: 'aguardando', prios: ['alta'], janela: '30', ocultar: true, busca: '' });
+}
+
+function abrirQuentes() {
+    showTab('opportunities');
+    document.getElementById('oppJanela').value = '30';
+    aplicarFiltroFila('aguardando', 'alta');
 }
 
 
@@ -273,6 +304,12 @@ function baseRows(de = G.de, ate = G.ate) {
         if (G.negocio === 'outro' && !(c.tipo_negocio === 'outro' || !c.tipo_negocio)) return false;
         return true;
     });
+}
+
+// A fila de oportunidades é operacional: vale o que está pendente hoje, não a data do 1º contato.
+// Por isso ignora o período (vendedor, canal e negócio continuam valendo).
+function filaRows() {
+    return baseRows('', '');
 }
 
 function initGlobalFilters() {
@@ -344,6 +381,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initGlobalFilters();
     initTabs();
     initOpportunities();
+    initRegistros();
     initProductsControls();
     initLeads();
     initModal();
@@ -363,7 +401,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let aba = 'overview';
     try { aba = localStorage.getItem(ABA_STORAGE_KEY) || 'overview'; } catch (e) {}
     showTab(document.getElementById('tab-' + aba) ? aba : 'overview');
-    sincronizarRetomados();
+    sincronizar();
 });
 
 // Tudo depende de exportação manual do ChatGuru: mostrar de quando são os dados evita decidir com base velha
@@ -401,7 +439,7 @@ function renderTab(name) {
     const rows = baseRows();
     ({
         overview: renderOverview,
-        opportunities: renderOpportunities,
+        opportunities: () => renderOpportunities(filaRows()),
         sellers: renderSellers,
         products: renderProducts,
         bottlenecks: renderBottlenecks,
@@ -411,7 +449,7 @@ function renderTab(name) {
 
 function renderHeader() {
     const rows = baseRows();
-    const quentes = rows.filter(c => isQuenteAguardando(c) && !isRetomado(c)).length;
+    const quentes = quentesAguardando().length;
     document.getElementById('headerTotalConversas').textContent = fmt(rows.length);
     document.getElementById('headerVendas').textContent = fmt(rows.filter(c => c._venda).length);
     document.getElementById('headerPendentes').textContent = fmt(quentes);
@@ -463,13 +501,14 @@ function renderDrillBar() {
 // ═══════════════════════════════════════════════
 
 function renderOverview(R) {
-    const vendas = R.filter(c => c._venda);
+    const vendidos = R.filter(c => c._venda);
+    const confirmadas = vendidos.filter(c => c._vendaStatus === 'confirmada').length;
     const compradores = R.filter(c => c.tipo_negocio === 'compra' || c.tipo_negocio === 'troca');
     const semAtend = R.filter(c => c.funil === 'sem_atendimento');
     const t1r = R.map(c => c.tempo_1a_resposta).filter(t => t != null && t >= 0);
     const t1rFora = R.filter(c => c._fora === true).map(c => c.tempo_1a_resposta).filter(t => t != null && t >= 0);
     const t1rUtil = R.map(c => c.tempo_1a_resposta_util).filter(t => t != null && t >= 0);
-    const quentes = R.filter(c => isQuenteAguardando(c) && !isRetomado(c));
+    const quentes = quentesAguardando();   // igual à fila: sem período
     const nDias = new Set(R.map(c => c._dia).filter(Boolean)).size || 1;
 
     // Comparação com a janela anterior de mesmo tamanho
@@ -481,9 +520,10 @@ function renderOverview(R) {
     document.getElementById('kpiGrid').innerHTML = [
         kpi('💬', fmt(R.length) + delta(R.length, A && A.length, {}, ant), 'Leads no período', `${fmt(Math.round(R.length / nDias))} por dia com atividade`, 'kpi-primary',
             'Explorar todos', () => drillTo('todos os leads do filtro', null)),
-        kpi('✅', fmt(vendas.length) + delta(vendas.length, A && A.filter(c => c._venda).length, {}, ant), 'Vendas fechadas',
-            compradores.length ? `${pct(vendas.length, compradores.length)} dos compradores` : '—', 'kpi-success',
-            'Ver vendas', () => drillTo('vendas fechadas', c => c._venda)),
+        kpi('✅', fmt(vendidos.length) + delta(vendidos.length, A && A.filter(c => c._venda).length, {}, ant), 'Vendas',
+            `${fmt(confirmadas)} confirmadas • ${fmt(vendidos.length - confirmadas)} só pela IA`
+                + (compradores.length ? ` • ${pct(vendidos.length, compradores.length)} dos compradores` : ''), 'kpi-success',
+            'Ver vendas', () => drillTo('vendas (confirmadas e indicadas pela IA)', c => c._venda)),
         kpi('📄', pct(R.filter(c => c._proposta).length, R.length) + delta(taxaProp(R), A && taxaProp(A), { pontos: true, fmtAnt: pctN }, ant), 'Chegaram a proposta',
             `${fmt(R.filter(c => c._proposta).length)} leads receberam valor/condição`, 'kpi-warning',
             'Ver', () => drillTo('leads que chegaram a proposta ou além', c => c._proposta)),
@@ -493,7 +533,7 @@ function renderOverview(R) {
         kpi('⏱️', (t1r.length ? formatMinutes(median(t1r)) : '—') + delta(medT1R(R), A && medT1R(A), { menorMelhor: true, fmtAnt: formatMinutes }, ant), 'Mediana da 1ª resposta',
             `em horário útil ${t1rUtil.length ? formatMinutes(median(t1rUtil)) : '—'} • lead fora do horário espera ${t1rFora.length ? formatMinutes(median(t1rFora)) : '—'}`, 'kpi-cyan'),
         kpi('🔥', fmt(quentes.length), 'Quentes aguardando', 'prioridade alta, cliente esperando resposta', 'kpi-accent',
-            'Abrir fila', () => showTab('opportunities')),
+            'Abrir fila', abrirQuentes),
     ].join('');
     bindKpiActions('kpiGrid');
 
@@ -579,11 +619,19 @@ function renderInsights(R) {
     const out = [];
     if (!R.length) { grid.innerHTML = '<p class="empty">Nenhum lead no filtro atual.</p>'; return; }
 
-    const quentes = R.filter(c => isQuenteAguardando(c) && !isRetomado(c));
+    const quentes = quentesAguardando();
     if (quentes.length) out.push({
         type: 'critical', title: '🔥 Clientes quentes sem resposta', metric: fmt(quentes.length),
         body: `Leads com prioridade alta em que a última mensagem é do cliente. ${fmt(quentes.filter(c => c._diasParado <= 2).length)} deles escreveram nos últimos 2 dias.`,
-        action: ['Abrir fila de follow-up', () => showTab('opportunities')],
+        action: ['Abrir fila de follow-up', abrirQuentes],
+    });
+
+    // Lista de tarefas: vale para toda a base, como a fila
+    const aConfirmar = filaRows().filter(c => c._vendaStatus === 'sugerida');
+    if (aConfirmar.length) out.push({
+        type: 'warning', title: '✅ Vendas para confirmar', metric: fmt(aConfirmar.length),
+        body: 'clientes que a IA indica que compraram, sem confirmação do time. Confirme na ficha (moto, valor e data) ou marque "não comprou": é o que torna os números de venda confiáveis.',
+        action: ['Abrir lista', () => { showTab('opportunities'); aplicarFiltroFila('confirmar'); }],
     });
 
     const naoSeguiu = R.filter(c => c.gargalo_cod === 'VEND_NAO_SEGUIU' || c.gargalo_cod === 'SEM_RESPOSTA_VEND');
@@ -646,16 +694,16 @@ function renderInsights(R) {
     const melhor = modelos.sort((a, b) => (b.proposta / b.leads) - (a.proposta / a.leads))[0];
     if (melhor) out.push({
         type: 'success', title: '🏍️ Modelo que mais avança', metric: nomeModelo(melhor.key),
-        body: `${pct(melhor.proposta, melhor.leads)} dos ${fmt(melhor.leads)} leads chegaram a proposta ou além, com ${fmt(melhor.vendas)} venda(s). Modelo com boa saída para anunciar e manter em estoque.`,
+        body: `${pct(melhor.proposta, melhor.leads)} dos ${fmt(melhor.leads)} leads chegaram a proposta ou além, com ${fmt(melhor.vendas)} venda(s). Mostra interesse forte; para decidir estoque, pese também as vendas, a margem e o tempo parado.`,
         action: ['Ver leads do modelo', () => drillTo(`modelo ${nomeModelo(melhor.key)}`, c => c._mk === melhor.key)],
     });
 
-    const canais = contar(R, c => c.canal).filter(([, n]) => n >= 30)
+    const canais = contar(R, c => c.canal).filter(([canal, n]) => n >= 30 && canal !== 'Origem não identificada')
         .map(([canal, n]) => ({ canal, n, taxa: R.filter(c => c.canal === canal && c._proposta).length / n }))
         .sort((a, b) => b.taxa - a.taxa);
     if (canais.length >= 2) out.push({
-        type: 'success', title: '📣 Canal que mais converte', metric: canais[0].canal,
-        body: `${pct(canais[0].taxa * canais[0].n, canais[0].n)} dos leads chegam a proposta, contra ${pct(canais[canais.length - 1].taxa * canais[canais.length - 1].n, canais[canais.length - 1].n)} em ${canais[canais.length - 1].canal}.`,
+        type: 'success', title: '📣 Canal com mais propostas', metric: canais[0].canal,
+        body: `${pct(canais[0].taxa * canais[0].n, canais[0].n)} dos leads chegam a proposta, contra ${pct(canais[canais.length - 1].taxa * canais[canais.length - 1].n, canais[canais.length - 1].n)} em ${canais[canais.length - 1].canal}. Proposta não é venda: confira a coluna Vendas na tabela de canais.`,
     });
 
     grid.innerHTML = out.map((ins, i) => `
@@ -785,29 +833,136 @@ function renderCanais(R) {
 // OPORTUNIDADES (follow-up)
 // ═══════════════════════════════════════════════
 
-// Aberto pelo servidor.py: marcações compartilhadas pelo time (quem retomou e quando).
-// Aberto direto do arquivo: ficam só neste navegador.
-let retomados = (() => {
-    try { return JSON.parse(localStorage.getItem(RETOMADOS_STORAGE_KEY) || '{}'); } catch (e) { return {}; }
-})();
-let modoServidor = false;
-let usuarioAtual = '';
+// Registros do time: retomadas (com o resultado de cada contato) e vendas confirmadas.
+// Com o servidor.py ficam em dados/retomadas.json e dados/vendas.json, compartilhados e conferidos
+// a cada minuto; abrindo o arquivo direto, ficam só neste navegador.
 
-async function sincronizarRetomados() {
+// O que aconteceu na retomada. prazo = dias até o próximo contato sugerido; data = o vendedor informa
+// a data; encerra = sai da fila até o cliente escrever de novo
+const RESULTADOS = {
+    tentativa: { icone: '📤', label: 'Chamei, ainda sem resposta', prazo: 2 },
+    respondeu: { icone: '💬', label: 'Respondeu, conversa andando', prazo: 1 },
+    proposta: { icone: '📄', label: 'Proposta enviada', prazo: 2 },
+    visita: { icone: '🏍️', label: 'Visita ou test ride agendado', data: 'Data da visita' },
+    retorno: { icone: '📅', label: 'Pediu para chamar depois', data: 'Chamar de novo em' },
+    perdido: { icone: '✋', label: 'Sem interesse / comprou em outro lugar', encerra: true },
+    comprou: { icone: '✅', label: 'Comprou com a gente', encerra: true },
+};
+
+const VENDEDORES = [...new Set(D.conversas.map(c => c.vendedor_principal))].filter(v => v && v !== 'Sem vendedor').sort();
+
+function lerLocal(chave, migrar) {
+    try {
+        const v = localStorage.getItem(chave);
+        if (v) return JSON.parse(v);
+        return migrar ? migrar() : {};
+    } catch (e) { return {}; }
+}
+
+function salvarLocal(chave, valor) {
+    try { localStorage.setItem(chave, JSON.stringify(valor)); } catch (e) {}
+}
+
+// Marcações "retomado" da versão anterior viram o 1º registro (sem data: saem da fila até o cliente escrever)
+function migrarRetomadosLocais() {
+    const antigos = JSON.parse(localStorage.getItem(RETOMADOS_STORAGE_KEY) || '{}');
+    return Object.fromEntries(Object.entries(antigos).map(([id, r]) => {
+        const obj = r && typeof r === 'object' ? r : {};
+        const ultima = typeof r === 'string' ? r : obj.ultima_msg_iso;
+        return [id, [{ em: obj.em || ultima, por: obj.por || '', resultado: 'tentativa', proximo_em: null, obs: '', ultima_msg_iso: ultima }]];
+    }));
+}
+
+// Datas no fuso de quem usa o painel, no mesmo formato das mensagens exportadas
+function agoraLocal() {
+    return new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+function hojeISO() {
+    return agoraLocal().slice(0, 10);
+}
+
+function somarDias(dia, n) {
+    const d = new Date(dia + 'T12:00:00');
+    d.setDate(d.getDate() + n);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function diasEntre(de, ate) {
+    return Math.round((new Date(ate + 'T12:00:00') - new Date(de + 'T12:00:00')) / 86400000);
+}
+
+function ultimaRetomada(c) {
+    const l = retomadas[c.id];
+    return l && l.length ? l[l.length - 1] : null;
+}
+
+// O registro vale até o cliente escrever de novo depois dele
+function retomadaAtiva(c) {
+    const r = ultimaRetomada(c);
+    return r && !(c.ult_msg_cliente_iso && c.ult_msg_cliente_iso > (r.em || '')) ? r : null;
+}
+
+// Fora da fila por enquanto: o resultado encerra, ou o próximo contato combinado ainda não chegou
+function isRetomado(c) {
+    const r = retomadaAtiva(c);
+    if (!r) return false;
+    return !!RESULTADOS[r.resultado]?.encerra || !r.proximo_em || r.proximo_em > hojeISO();
+}
+
+// Chegou (ou passou) a data combinada: o lead volta para a fila, mesmo com prioridade baixa na IA
+function retornoDevido(c) {
+    const r = retomadaAtiva(c);
+    return r && !RESULTADOS[r.resultado]?.encerra && r.proximo_em && r.proximo_em <= hojeISO() ? r : null;
+}
+
+function descricaoRetomada(r, curta = false) {
+    const o = RESULTADOS[r.resultado] || { icone: '✔', label: r.resultado };
+    return `${o.icone} ${o.label} — ${r.por || 'sem nome'} em ${formatDate(r.em)}`
+        + (r.proximo_em ? ` • ${curta ? 'volta' : 'próximo contato'} ${formatDia(r.proximo_em)}` : '')
+        + (r.obs && !curta ? ` • ${r.obs}` : '');
+}
+
+async function sincronizar() {
     if (!location.protocol.startsWith('http')) return;
     try {
-        const [eu, lista] = await Promise.all([fetch('/api/eu'), fetch('/api/retomados')]);
-        if (!eu.ok || !lista.ok) return;
+        const eu = await fetch('/api/eu');
+        if (!eu.ok) return;
         usuarioAtual = (await eu.json()).usuario;
-        retomados = await lista.json();
+        if (!(await buscarRegistros())) return;
         modoServidor = true;
-        acompanharAtualizacao();
         document.querySelector('.results-hint').textContent =
-            `✔ marca o lead como retomado para todo o time (você: ${usuarioAtual}). Se o cliente mandar mensagem nova, ele volta para a fila.`;
-        ['overview', 'opportunities', 'sellers'].forEach(t => dirtyTabs.add(t));
-        renderHeader();
-        renderTab(currentTab);
+            `✔ registra o que aconteceu no contato (você: ${usuarioAtual}); o time todo vê. O lead volta para a fila na data combinada ou quando o cliente escrever.`;
+        acompanharAtualizacao();
     } catch (e) { /* servidor estático sem API: segue no modo local */ }
+}
+
+let assinaturaRegistros = '';
+
+// Busca retomadas e vendas do servidor; só redesenha se algo mudou (por exemplo, outra pessoa registrou)
+async function buscarRegistros() {
+    const [a, b] = await Promise.all([fetch('/api/retomadas'), fetch('/api/vendas')]);
+    if (!a.ok || !b.ok) return false;
+    const novos = [await a.json(), await b.json()];
+    const assinatura = JSON.stringify(novos);
+    if (assinatura !== assinaturaRegistros) {
+        assinaturaRegistros = assinatura;
+        [retomadas, vendas] = novos;
+        aoMudarRegistros();
+    }
+    return true;
+}
+
+// Depois de qualquer registro (daqui ou de outra pessoa): recalcula as vendas e redesenha o que depende delas.
+// A aba Leads só é redesenhada ao voltar para ela, para não perder a página de quem está navegando.
+function aoMudarRegistros() {
+    aplicarVendas();
+    ['overview', 'opportunities', 'sellers', 'products', 'bottlenecks', 'leads'].forEach(t => dirtyTabs.add(t));
+    renderHeader();
+    if (currentTab !== 'leads') renderTab(currentTab);
+    const aberto = document.getElementById('leadModal').style.display === 'flex';
+    const c = aberto && D.conversas.find(x => x.id === modalLeadId);
+    if (c && !document.getElementById('mVendaForm')) renderRegistrosFicha(c);
 }
 
 // Com o servidor, a vigia processa sozinha cada exportação que cai em raw/. O painel pergunta a cada
@@ -817,17 +972,23 @@ const CARREGADO_EM = new Date();
 function acompanharAtualizacao() {
     const el = document.getElementById('headerUpdate');
     const checar = async () => {
+        buscarRegistros().catch(() => {});
         let st;
         try { const r = await fetch('/api/status'); if (!r.ok) return; st = await r.json(); } catch (e) { return; }
         const concluido = st.concluido_em ? new Date(st.concluido_em) : null;
+        const avisos = (st.avisos || []).length ? ` ⚠️ ${st.avisos.join('; ')}.` : '';
+        const ultima = st.ultima_execucao || {};
         if (st.em_andamento) {
             el.hidden = false; el.className = 'header-update';
             el.textContent = `⏳ Processando nova exportação (${(st.arquivos || []).length} arquivo(s))…`;
         } else if (concluido && concluido > CARREGADO_EM) {
-            el.hidden = false; el.className = 'header-update ' + (st.ok ? 'ok' : 'erro');
+            el.hidden = false; el.className = 'header-update ' + (st.ok ? (avisos ? 'aviso' : 'ok') : 'erro');
             el.innerHTML = st.ok
-                ? `✅ Dados novos às ${esc(formatDate(st.concluido_em.slice(0, 16)))}. <button type="button" class="btn-link" onclick="location.reload()">Recarregar</button>`
-                : `⚠️ A atualização automática falhou (${esc(formatDate(st.concluido_em.slice(0, 16)))}). Veja dados/atualizacao.log no computador do servidor.`;
+                ? `✅ Dados novos às ${esc(formatDate(st.concluido_em.slice(0, 16)))}.${esc(avisos)} <button type="button" class="btn-link" onclick="location.reload()">Recarregar</button>`
+                : `⚠️ A atualização automática falhou (${esc(formatDate(st.concluido_em.slice(0, 16)))}). ${esc(st.resumo || '')} Veja dados/atualizacao.log no computador do servidor.`;
+        } else if ((ultima.avisos || []).length) {
+            el.hidden = false; el.className = 'header-update aviso';
+            el.textContent = `⚠️ Última atualização (${formatDate((ultima.concluido_em || '').slice(0, 16))}) com avisos: ${ultima.avisos.join('; ')}.`;
         } else {
             el.hidden = true;
         }
@@ -836,62 +997,346 @@ function acompanharAtualizacao() {
     setInterval(checar, 60000);
 }
 
-// Retomado = marcado depois da última mensagem conhecida; mensagem nova do cliente reabre
-function isRetomado(c) {
-    const r = retomados[c.id];
-    return (typeof r === 'string' ? r : r?.ultima_msg_iso) === c.ultima_msg_iso;
+async function postJSON(url, corpo) {
+    let r;
+    try {
+        r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
+    } catch (e) {
+        throw new Error('sem conexão com o servidor');
+    }
+    let dados = {};
+    try { dados = await r.json(); } catch (e) {}
+    if (!r.ok) throw new Error(dados.erro || `o servidor recusou (código ${r.status})`);
+    return dados;
 }
 
-function quemRetomou(c) {
-    const r = retomados[c.id];
-    return r && typeof r === 'object' && isRetomado(c) ? `${r.por} em ${formatDate(r.em)}` : '';
-}
-
-function setRetomado(c, feito) {
+// Grava primeiro e só então muda a tela: se o servidor recusar, nada fica marcado por engano
+async function gravarRetomada(c, dados) {
     if (modoServidor) {
-        const agora = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);  // hora local, como o servidor grava
-        if (feito) retomados[c.id] = { ultima_msg_iso: c.ultima_msg_iso, por: usuarioAtual, em: agora };
-        else delete retomados[c.id];
-        fetch('/api/retomados', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ id: c.id, ultima_msg_iso: c.ultima_msg_iso, feito }),
-        }).then(r => { if (!r.ok) throw new Error(r.status); })
-          .catch(() => alert('Não foi possível salvar no servidor. Verifique a conexão e marque de novo.'));
+        const r = await postJSON('/api/retomadas', { id: c.id, ultima_msg_iso: c.ultima_msg_iso, ...dados });
+        if (r.registros.length) retomadas[c.id] = r.registros; else delete retomadas[c.id];
         return;
     }
-    if (feito) retomados[c.id] = c.ultima_msg_iso; else delete retomados[c.id];
-    try { localStorage.setItem(RETOMADOS_STORAGE_KEY, JSON.stringify(retomados)); } catch (e) {}
+    const lista = [...(retomadas[c.id] || [])];
+    if (dados.desfazer) lista.pop();
+    else lista.push({ em: agoraLocal(), por: usuarioAtual || 'este navegador', resultado: dados.resultado,
+        proximo_em: dados.proximo_em || null, obs: dados.obs || '', ultima_msg_iso: c.ultima_msg_iso });
+    if (lista.length) retomadas[c.id] = lista; else delete retomadas[c.id];
+    salvarLocal(RETOMADAS_STORAGE_KEY, retomadas);
 }
 
+async function gravarVenda(c, dados) {
+    if (modoServidor) {
+        const r = await postJSON('/api/vendas', { id: c.id, ...dados });
+        if (r.venda) vendas[c.id] = r.venda; else delete vendas[c.id];
+        return;
+    }
+    if (dados.status) vendas[c.id] = { ...dados, por: usuarioAtual || 'este navegador', em: agoraLocal() };
+    else delete vendas[c.id];
+    salvarLocal(VENDAS_STORAGE_KEY, vendas);
+}
+
+function sugestaoMoto(c) {
+    if (c._estoque.length === 1) return c._estoque[0].nome;
+    return [c.marca, c.modelo, c.ano].filter(v => v && v !== 'N/I').join(' ');
+}
+
+function fmtReais(v) {
+    return v == null ? '' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 });
+}
+
+// "45.900", "45900", "R$ 45.900,00" e "45900,5" viram número
+function parseValor(txt) {
+    let t = String(txt).replace(/[^\d,.]/g, '');
+    if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
+    else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
+    const n = Number(t);
+    return t && isFinite(n) && n > 0 && n < 1e7 ? n : null;
+}
+
+function camposVendaHTML(c, v = {}) {
+    const vend = v.vendedor || c.vendedor_principal;
+    const opcoes = VENDEDORES.includes(vend) ? VENDEDORES : [vend, ...VENDEDORES].filter(Boolean);
+    return `
+        <label class="campo campo-largo"><span>Moto vendida</span>
+            <input type="text" name="moto" maxlength="120" required value="${esc(v.moto || sugestaoMoto(c))}"></label>
+        <label class="campo"><span>Valor (R$)</span>
+            <input type="text" name="valor" inputmode="decimal" placeholder="ex.: 45.900" value="${v.valor != null ? esc(String(v.valor).replace('.', ',')) : ''}"></label>
+        <label class="campo"><span>Data da venda</span>
+            <input type="date" name="data" required max="${hojeISO()}" value="${esc(v.data || hojeISO())}"></label>
+        <label class="campo campo-largo"><span>Vendedor</span>
+            <select name="vendedor">${opcoes.map(x => `<option value="${esc(x)}" ${x === vend ? 'selected' : ''}>${esc(shortName(x))}</option>`).join('')}</select></label>`;
+}
+
+function lerCamposVenda(box) {
+    const g = n => (box.querySelector(`[name="${n}"]`)?.value || '').trim();
+    if (!g('moto')) return { erro: 'Informe a moto vendida.' };
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(g('data'))) return { erro: 'Informe a data da venda.' };
+    const valor = g('valor') ? parseValor(g('valor')) : null;
+    if (g('valor') && valor == null) return { erro: 'Valor inválido. Use só números, ex.: 45900 ou 45.900,00.' };
+    return { moto: g('moto'), valor, data: g('data'), vendedor: g('vendedor'), obs: g('obs') };
+}
+
+function historicoHTML(c, limite = 0) {
+    const lista = [...(retomadas[c.id] || [])].reverse();
+    if (!lista.length) return '<p class="empty-inline">Nenhuma retomada registrada ainda.</p>';
+    const ativa = retomadaAtiva(c);
+    const itens = (limite ? lista.slice(0, limite) : lista).map((r, i) => {
+        const o = RESULTADOS[r.resultado] || { icone: '✔', label: r.resultado };
+        return `<li class="${i === 0 && ativa ? '' : 'antigo'}">
+            <span class="hist-resultado">${o.icone} ${esc(o.label)}</span>
+            <span class="hist-meta">${esc(r.por || '—')} • ${esc(formatDate(r.em))}${r.proximo_em ? ` • próximo contato ${esc(formatDia(r.proximo_em))}` : ''}</span>
+            ${r.obs ? `<span class="hist-obs">${esc(r.obs)}</span>` : ''}
+        </li>`;
+    }).join('');
+    return `<ul class="retomada-hist">${itens}</ul>`
+        + (!ativa ? '<p class="hist-nota">O cliente escreveu depois do último registro: voltou para a fila normal.</p>' : '')
+        + (limite && lista.length > limite ? `<p class="hist-nota">+ ${lista.length - limite} registro(s) anterior(es) na ficha.</p>` : '');
+}
+
+// ── Janela "Registrar retomada" ──
+let retomadaLeadId = null;
+
+function abrirRetomada(id) {
+    const c = D.conversas.find(x => x.id === id);
+    if (!c) return;
+    retomadaLeadId = id;
+    document.getElementById('rTitulo').textContent = `Retomada — ${c.nome}`;
+    document.getElementById('rSub').textContent = `${sugestaoMoto(c) || 'Moto não identificada'} • última mensagem ${c.ultima_msg || '—'} (${c.ultimo_autor === 'lead' ? 'do cliente' : 'do vendedor'})`;
+    document.getElementById('rOpcoes').innerHTML = '<legend>O que aconteceu?</legend>' + Object.entries(RESULTADOS).map(([k, o]) => `
+        <label class="retomada-opcao"><input type="radio" name="resultado" value="${k}"><span>${o.icone} ${esc(o.label)}</span></label>`).join('');
+    document.getElementById('rObs').value = '';
+    document.getElementById('rData').value = '';
+    document.getElementById('rDataCampo').hidden = true;
+    const venda = document.getElementById('rVendaCampos');
+    venda.innerHTML = camposVendaHTML(c);
+    venda.hidden = true;
+    venda.querySelectorAll('input, select').forEach(i => { i.disabled = true; });
+    document.getElementById('rErro').hidden = true;
+    document.getElementById('rDesfazer').hidden = !ultimaRetomada(c);
+    document.getElementById('rHistorico').innerHTML = historicoHTML(c, 3);
+    document.getElementById('retomadaModal').style.display = 'flex';
+    document.querySelector('#rOpcoes input').focus();
+}
+
+function fecharRetomada() {
+    document.getElementById('retomadaModal').style.display = 'none';
+    retomadaLeadId = null;
+}
+
+function retomadaAberta() {
+    return document.getElementById('retomadaModal').style.display === 'flex';
+}
+
+function aoEscolherResultado() {
+    const k = document.querySelector('#rOpcoes input:checked')?.value;
+    const o = RESULTADOS[k];
+    if (!o) return;
+    const data = document.getElementById('rData');
+    document.getElementById('rDataCampo').hidden = !!o.encerra;
+    document.getElementById('rDataLabel').textContent = o.data || 'Próximo contato em';
+    data.required = !!o.data;
+    data.disabled = !!o.encerra;
+    data.min = hojeISO();
+    data.value = o.prazo ? somarDias(hojeISO(), o.prazo) : '';
+    const venda = document.getElementById('rVendaCampos');
+    venda.hidden = k !== 'comprou';
+    venda.querySelectorAll('input, select').forEach(i => { i.disabled = k !== 'comprou'; });
+    document.getElementById('rErro').hidden = true;
+}
+
+function erroRetomada(msg) {
+    const el = document.getElementById('rErro');
+    el.textContent = msg;
+    el.hidden = false;
+}
+
+async function salvarRetomada(e) {
+    e.preventDefault();
+    const c = D.conversas.find(x => x.id === retomadaLeadId);
+    const k = document.querySelector('#rOpcoes input:checked')?.value;
+    if (!c || !RESULTADOS[k]) return erroRetomada('Escolha o que aconteceu.');
+    const o = RESULTADOS[k];
+    const proximo = o.encerra ? null : document.getElementById('rData').value || null;
+    if (o.data && !proximo) return erroRetomada(`Informe: ${o.data.toLowerCase()}.`);
+    let venda = null;
+    if (k === 'comprou') {
+        venda = lerCamposVenda(document.getElementById('rVendaCampos'));
+        if (venda.erro) return erroRetomada(venda.erro);
+    }
+    const botao = document.getElementById('rSalvar');
+    botao.disabled = true;
+    botao.textContent = 'Salvando…';
+    let vendaSalva = false;
+    try {
+        if (venda) {
+            await gravarVenda(c, { status: 'confirmada', ...venda });
+            vendaSalva = true;
+        }
+        await gravarRetomada(c, { resultado: k, proximo_em: proximo, obs: document.getElementById('rObs').value.trim() });
+        fecharRetomada();
+        aoMudarRegistros();
+    } catch (err) {
+        erroRetomada(`Não foi possível salvar: ${err.message}.` + (vendaSalva ? ' A venda foi confirmada; tente salvar a retomada de novo.' : ' Nada foi registrado.'));
+        if (vendaSalva) aoMudarRegistros();
+    } finally {
+        botao.disabled = false;
+        botao.textContent = 'Salvar';
+    }
+}
+
+async function desfazerRetomada() {
+    const c = D.conversas.find(x => x.id === retomadaLeadId);
+    const ult = c && ultimaRetomada(c);
+    if (!ult || !confirm(`Apagar o último registro?\n\n${descricaoRetomada(ult)}`)) return;
+    try {
+        await gravarRetomada(c, { desfazer: true });
+        fecharRetomada();
+        aoMudarRegistros();
+    } catch (err) {
+        erroRetomada(`Não foi possível apagar: ${err.message}.`);
+    }
+}
+
+// ── Ficha: venda e retomadas ──
+function renderRegistrosFicha(c) {
+    renderVendaFicha(c);
+    document.getElementById('mRetomadas').innerHTML = historicoHTML(c);
+}
+
+function renderVendaFicha(c, editando = false) {
+    const box = document.getElementById('mVenda');
+    const v = vendas[c.id];
+    const st = c._vendaStatus;
+    if (editando) {
+        box.className = 'venda-box editando';
+        box.innerHTML = `<form id="mVendaForm" class="venda-form">
+            <div class="venda-titulo">✅ Confirmar venda</div>
+            <div class="venda-campos">${camposVendaHTML(c, v && v.status === 'confirmada' ? v : {})}
+                <label class="campo campo-largo"><span>Observação (opcional)</span>
+                    <input type="text" name="obs" maxlength="300" value="${esc(v && v.status === 'confirmada' ? v.obs || '' : '')}"></label>
+            </div>
+            <p class="form-erro" hidden></p>
+            <div class="form-acoes">
+                <button type="submit" class="btn-export">Salvar venda</button>
+                <button type="button" class="btn-secondary" data-venda="cancelar">Cancelar</button>
+            </div>
+        </form>`;
+        box.querySelector('input[name="valor"]').focus();
+        return;
+    }
+    if (st === 'confirmada') {
+        box.className = 'venda-box confirmada';
+        box.innerHTML = `<div class="venda-titulo">✅ Venda confirmada</div>
+            <p>${esc(v.moto)}${v.valor != null ? ` • <strong>${esc(fmtReais(v.valor))}</strong>` : ''} • ${esc(formatDia(v.data))}${v.vendedor ? ` • ${esc(shortName(v.vendedor))}` : ''}</p>
+            <p class="venda-quem">Registrada por ${esc(v.por || '—')} em ${esc(formatDate(v.em))}${v.obs ? ` — ${esc(v.obs)}` : ''}</p>
+            <div class="form-acoes">
+                <button type="button" class="btn-secondary" data-venda="editar">Editar</button>
+                <button type="button" class="btn-link" data-venda="desfazer">Desfazer confirmação</button>
+            </div>`;
+    } else if (st === 'negada') {
+        box.className = 'venda-box negada';
+        box.innerHTML = `<div class="venda-titulo">✗ Não comprou</div>
+            <p class="venda-quem">A IA indicava venda; ${esc(v.por || '—')} marcou que não houve, em ${esc(formatDate(v.em))}.</p>
+            <div class="form-acoes">
+                <button type="button" class="btn-secondary" data-venda="editar">Na verdade comprou</button>
+                <button type="button" class="btn-link" data-venda="desfazer">Desfazer</button>
+            </div>`;
+    } else if (st === 'sugerida') {
+        box.className = 'venda-box sugerida';
+        box.innerHTML = `<div class="venda-titulo">🤔 A IA indica que este cliente comprou</div>
+            <p>Confirme com moto, valor e data para contar como venda, ou marque que não comprou.</p>
+            <div class="form-acoes">
+                <button type="button" class="btn-export" data-venda="editar">✅ Confirmar venda</button>
+                <button type="button" class="btn-secondary" data-venda="negar">✗ Não comprou</button>
+            </div>`;
+    } else {
+        box.className = 'venda-box';
+        box.innerHTML = `<div class="venda-titulo">💰 Venda</div>
+            <div class="venda-linha"><span>Fechou negócio com este cliente?</span>
+                <button type="button" class="btn-action" data-venda="editar">✅ Confirmar venda</button></div>`;
+    }
+}
+
+async function onVendaClick(e) {
+    const b = e.target.closest('[data-venda]');
+    const c = b && D.conversas.find(x => x.id === modalLeadId);
+    if (!c) return;
+    const acao = b.dataset.venda;
+    if (acao === 'editar') return renderVendaFicha(c, true);
+    if (acao === 'cancelar') return renderVendaFicha(c);
+    if (acao === 'desfazer' && !confirm('Desfazer o registro de venda deste cliente?')) return;
+    b.disabled = true;
+    try {
+        await gravarVenda(c, acao === 'negar' ? { status: 'negada' } : { status: null });
+        aoMudarRegistros();
+        renderVendaFicha(c);
+    } catch (err) {
+        alert(`Não foi possível salvar: ${err.message}.`);
+        b.disabled = false;
+    }
+}
+
+async function onVendaSubmit(e) {
+    e.preventDefault();
+    const c = D.conversas.find(x => x.id === modalLeadId);
+    const form = e.target;
+    const erro = form.querySelector('.form-erro');
+    const v = lerCamposVenda(form);
+    if (v.erro) { erro.textContent = v.erro; erro.hidden = false; return; }
+    const botao = form.querySelector('[type="submit"]');
+    botao.disabled = true;
+    try {
+        await gravarVenda(c, { status: 'confirmada', ...v });
+        renderVendaFicha(c);
+        aoMudarRegistros();
+    } catch (err) {
+        erro.textContent = `Não foi possível salvar: ${err.message}.`;
+        erro.hidden = false;
+        botao.disabled = false;
+    }
+}
+
+function initRegistros() {
+    document.getElementById('rForm').addEventListener('submit', salvarRetomada);
+    document.getElementById('rOpcoes').addEventListener('change', aoEscolherResultado);
+    document.getElementById('rFechar').addEventListener('click', fecharRetomada);
+    document.getElementById('rCancelar').addEventListener('click', fecharRetomada);
+    document.getElementById('rDesfazer').addEventListener('click', desfazerRetomada);
+    const modal = document.getElementById('retomadaModal');
+    modal.addEventListener('click', e => { if (e.target === modal) fecharRetomada(); });
+    document.getElementById('mRegistrar').addEventListener('click', () => abrirRetomada(modalLeadId));
+    document.getElementById('mVenda').addEventListener('click', onVendaClick);
+    document.getElementById('mVenda').addEventListener('submit', onVendaSubmit);
+}
+
+// ── Fila ──
 function initOpportunities() {
     ['oppGrupo', 'oppPrioridade', 'oppJanela', 'oppOcultarFeitos'].forEach(id =>
-        document.getElementById(id).addEventListener('change', () => { oppPage = 1; renderOpportunities(baseRows()); }));
-    document.getElementById('oppBusca').addEventListener('input', debounce(() => { oppPage = 1; renderOpportunities(baseRows()); }, 250));
-
-    document.getElementById('oppBody').addEventListener('change', e => {
-        if (!e.target.matches('.opp-done')) return;
-        const c = D.conversas.find(x => x.id === e.target.dataset.id);
-        setRetomado(c, e.target.checked);
-        e.target.closest('tr').classList.toggle('row-done', e.target.checked);
-        renderHeader();
-        dirtyTabs.add('overview');
+        document.getElementById(id).addEventListener('change', () => { oppPage = 1; renderOpportunities(filaRows()); }));
+    document.getElementById('oppBusca').addEventListener('input', debounce(() => { oppPage = 1; renderOpportunities(filaRows()); }, 250));
+    document.getElementById('oppBody').addEventListener('click', e => {
+        const b = e.target.closest('.opp-reg');
+        if (b) return abrirRetomada(b.dataset.reg);
+        onLeadActionClick(e);
     });
-    document.getElementById('oppBody').addEventListener('click', onLeadActionClick);
     document.getElementById('btnExportFila').addEventListener('click', exportarFila);
 }
 
 // Mesma ordem da tela; serve para distribuir a fila do dia por vendedor
 function exportarFila() {
-    const lista = ordenarFila(filtrarOportunidades(baseRows()));
+    const lista = ordenarFila(filtrarOportunidades(filaRows()));
     const headers = ['Prioridade', 'Situacao / proximo toque', 'Janela 24h', 'Cliente', 'Telefone', 'Link WhatsApp', 'Link ChatGuru',
-        'Moto', 'Etapa', 'Ultima mensagem', 'Quem falou por ultimo', 'Vendedor', 'Proximo passo', 'Resumo'];
+        'Moto', 'Etapa', 'Ultima mensagem', 'Quem falou por ultimo', 'Vendedor', 'Ultima retomada registrada', 'Proximo passo', 'Resumo'];
     const semEmoji = t => t.replace(/^[^\p{L}\p{N}]+/u, '');
-    const linhas = lista.map(c => [
-        PRIORITY_LABELS[c.prioridade], semEmoji(cadencia(c).texto), semEmoji(janela24h(c)), c.nome, c.telefone, whatsappUrl(c), chatguruUrl(c.id),
-        [c.marca, c.modelo, c.ano].filter(v => v && v !== 'N/I').join(' '), FUNNEL_LABELS[c.funil], c.ultima_msg,
-        c.ultimo_autor === 'lead' ? 'Cliente' : 'Vendedor', c.vendedor_principal, c.proximo_passo, c.resumo,
-    ].map(csvCell).join(';'));
+    const linhas = lista.map(c => {
+        const r = ultimaRetomada(c);
+        return [
+            PRIORITY_LABELS[c.prioridade], semEmoji(cadencia(c).texto), semEmoji(janela24h(c)), c.nome, c.telefone, whatsappUrl(c), chatguruUrl(c.id),
+            [c.marca, c.modelo, c.ano].filter(v => v && v !== 'N/I').join(' '), FUNNEL_LABELS[c.funil], c.ultima_msg,
+            c.ultimo_autor === 'lead' ? 'Cliente' : 'Vendedor', c.vendedor_principal, r ? semEmoji(descricaoRetomada(r)) : '', c.proximo_passo, c.resumo,
+        ].map(csvCell).join(';');
+    });
     baixarCSV([headers.join(';'), ...linhas], `fila_follow_up_${D.meta.data_referencia_iso ? D.meta.data_referencia_iso.slice(0, 10) : 'mr_motos'}.csv`);
 }
 
@@ -905,7 +1350,7 @@ function ordenarFila(lista) {
 }
 
 function baixarCSV(linhas, nome) {
-    const blob = new Blob(['\ufeff' + linhas.join('\n') + '\n'], { type: 'text/csv;charset=utf-8;' });
+    const blob = new Blob(['﻿' + linhas.join('\n') + '\n'], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
     link.download = nome;
@@ -916,22 +1361,47 @@ function baixarCSV(linhas, nome) {
 // A mediana até a venda é de ~12 dias e 75% fecham em até 25: a cadência cobre essa janela.
 // O 1º toque depois da última mensagem do cliente é a própria resposta; os seguintes são follow-ups.
 const CADENCIA_INTERVALO_DIAS = [1, 2, 4, 7, 7];
-const ORDEM_CADENCIA = { responder: 0, vencido: 1, hoje: 2, futuro: 3, encerrada: 4 };
+const ORDEM_CADENCIA = { falhou: 0, responder: 0, vencido: 1, hoje: 2, futuro: 3, encerrada: 4, confirmar: 5 };
 
+// Situação do lead na fila. desde = quando a pendência começou (para a janela "parada há até N dias");
+// retorno = a data foi combinada numa retomada registrada (vale mais que a cadência padrão)
 function cadencia(c) {
+    const devido = retornoDevido(c);
+    if (devido) {
+        const o = RESULTADOS[devido.resultado];
+        const atraso = diasEntre(devido.proximo_em, hojeISO());
+        return {
+            estado: atraso >= 1 ? 'vencido' : 'hoje', retorno: true,
+            desde: new Date(devido.proximo_em + 'T00:00:00').getTime(),
+            texto: `${o.icone} ${o.label}: retorno combinado ${atraso >= 1 ? `para ${formatDia(devido.proximo_em).slice(0, 5)} (atrasado ${atraso} dia(s))` : 'para hoje'}`,
+        };
+    }
+    if (c.envio_falhou_iso) {
+        return {
+            estado: 'falhou', desde: new Date(c.envio_falhou_iso).getTime(),
+            texto: `⚠️ Envio falhou em ${formatDate(c.envio_falhou_iso)}: o cliente não recebeu`
+                + (c.ultimo_autor === 'lead' ? ` e espera há ${duracaoDesde(c.ult_msg_cliente_iso)}` : ''),
+        };
+    }
     if (c.ultimo_autor === 'lead' || !c.ult_msg_vendedor_iso) {
-        return { estado: 'responder', texto: `⏳ cliente aguardando há ${duracaoDesde(c.ult_msg_cliente_iso || c.ultima_msg_iso)}` };
+        const desde = c.ult_msg_cliente_iso || c.ultima_msg_iso;
+        return { estado: 'responder', desde: desde ? new Date(desde).getTime() : null, texto: `⏳ cliente aguardando há ${duracaoDesde(desde)}` };
     }
     const toques = Math.max(1, c.toques_apos_cliente || 0);
     if (toques > CADENCIA_INTERVALO_DIAS.length) {
-        return { estado: 'encerrada', texto: `✋ cadência encerrada (${toques - 1} follow-ups sem resposta)` };
+        return { estado: 'encerrada', desde: new Date(c.ultima_msg_iso).getTime(), texto: `✋ cadência encerrada (${toques - 1} follow-ups sem resposta)` };
     }
     const vence = new Date(c.ult_msg_vendedor_iso).getTime() + CADENCIA_INTERVALO_DIAS[toques - 1] * 86400000;
     const dias = (Date.now() - vence) / 86400000;
     const n = `${toques}º follow-up`;
-    if (dias >= 1) return { estado: 'vencido', texto: `🔁 ${n} atrasado ${Math.floor(dias)} dia(s)` };
-    if (dias >= 0) return { estado: 'hoje', texto: `🔁 ${n}: fazer hoje` };
-    return { estado: 'futuro', texto: `📅 ${n} em ${Math.ceil(-dias)} dia(s)` };
+    if (dias >= 1) return { estado: 'vencido', desde: vence, texto: `🔁 ${n} atrasado ${Math.floor(dias)} dia(s)` };
+    if (dias >= 0) return { estado: 'hoje', desde: vence, texto: `🔁 ${n}: fazer hoje` };
+    return { estado: 'futuro', desde: null, texto: `📅 ${n} em ${Math.ceil(-dias)} dia(s)` };
+}
+
+// Há quantos dias a pendência está parada (0 = ainda não venceu)
+function diasPendente(est) {
+    return est.desde ? Math.max(0, Math.floor((Date.now() - est.desde) / 86400000)) : 0;
 }
 
 // WhatsApp oficial (Meta): até 24h após a última mensagem do cliente o vendedor escreve livre;
@@ -957,7 +1427,7 @@ function aplicarFiltroFila(grupo, prio) {
     if (prio) document.getElementById('oppPrioridade').value = prio;
     if (grupo !== 'retomados') document.getElementById('oppOcultarFeitos').checked = true;  // os cartões não contam retomados
     oppPage = 1;
-    renderOpportunities(baseRows());
+    renderOpportunities(filaRows());
     // No celular os cartões empilham e empurram a lista para baixo: rola até ela
     const alvo = document.querySelector('#content-opportunities .results-bar');
     const topo = alvo.getBoundingClientRect().top;
@@ -968,60 +1438,68 @@ function aplicarFiltroFila(grupo, prio) {
     }
 }
 
-function filtrarOportunidades(R, { ignorarGrupo = false } = {}) {
-    const grupo = document.getElementById('oppGrupo').value;
-    const prios = document.getElementById('oppPrioridade').value.split(',');
-    const janela = document.getElementById('oppJanela').value;
-    const ocultar = document.getElementById('oppOcultarFeitos').checked;
-    const busca = document.getElementById('oppBusca').value.toLowerCase().trim();
+function lerFiltrosFila() {
+    return {
+        grupo: document.getElementById('oppGrupo').value,
+        prios: document.getElementById('oppPrioridade').value.split(','),
+        janela: document.getElementById('oppJanela').value,
+        ocultar: document.getElementById('oppOcultarFeitos').checked,
+        busca: document.getElementById('oppBusca').value.toLowerCase().trim(),
+    };
+}
+
+// Os cartões chamam com filtros próprios: o número do cartão é sempre o tamanho da lista que ele abre
+function filtrarOportunidades(R, f = lerFiltrosFila()) {
+    const { grupo, prios, janela, ocultar, busca } = f;
     const casaBusca = c => !busca || `${c.nome} ${c.marca} ${c.modelo} ${c.proximo_passo} ${c.resumo}`.toLowerCase().includes(busca);
-    // "Já retomados" mostra todas as marcações (mesmo número do cartão), sem os outros filtros da fila
-    if (!ignorarGrupo && grupo === 'retomados') return R.filter(c => isRetomado(c) && casaBusca(c));
-    // Quem desistiu por falta da moto costuma ter prioridade baixa na IA ("nada a oferecer"): ignora prioridade e janela
-    if (!ignorarGrupo && grupo === 'estoque') return R.filter(c => perdeuPorFaltaTemAgora(c) && !(ocultar && isRetomado(c)) && casaBusca(c));
+    // Listas especiais: ignoram prioridade e janela
+    if (grupo === 'retomados') return R.filter(c => retomadaAtiva(c) && casaBusca(c));
+    if (grupo === 'confirmar') return R.filter(c => c._vendaStatus === 'sugerida' && casaBusca(c));
+    // Quem desistiu por falta da moto costuma ter prioridade baixa na IA ("nada a oferecer")
+    if (grupo === 'estoque') return R.filter(c => perdeuPorFaltaTemAgora(c) && !(ocultar && isRetomado(c)) && casaBusca(c));
     return R.filter(c => {
-        if (c.funil === 'fechamento' || !prios.includes(c.prioridade)) return false;
-        if (janela && (c._diasParado == null || c._diasParado > Number(janela))) return false;
-        if (!ignorarGrupo && grupo === 'hoje' && !['responder', 'vencido', 'hoje'].includes(cadencia(c).estado)) return false;
-        if (!ignorarGrupo && grupo === 'followups' && !['vencido', 'hoje'].includes(cadencia(c).estado)) return false;
-        if (!ignorarGrupo && grupo === 'aguardando' && c.ultimo_autor !== 'lead') return false;
-        if (!ignorarGrupo && grupo === 'esfriando' && c.ultimo_autor !== 'vendedor') return false;
-        if (ocultar && isRetomado(c)) return false;
-        if (busca && !(`${c.nome} ${c.marca} ${c.modelo} ${c.proximo_passo} ${c.resumo}`.toLowerCase().includes(busca))) return false;
-        return true;
+        if (c._fechado || (ocultar && isRetomado(c))) return false;
+        const est = cadencia(c);
+        // Retorno combinado numa retomada aparece mesmo com prioridade baixa ou fora da janela
+        if (!est.retorno && !prios.includes(c.prioridade)) return false;
+        if (!est.retorno && janela && diasPendente(est) > Number(janela)) return false;
+        if (grupo === 'hoje' && !['falhou', 'responder', 'vencido', 'hoje'].includes(est.estado)) return false;
+        if (grupo === 'followups' && !['vencido', 'hoje'].includes(est.estado)) return false;
+        if (grupo === 'aguardando' && c.ultimo_autor !== 'lead') return false;
+        if (grupo === 'esfriando' && c.ultimo_autor !== 'vendedor') return false;
+        return casaBusca(c);
     });
 }
 
 function renderOpportunities(R) {
-    const janela = document.getElementById('oppJanela').value;
-    const naJanela = c => c.funil !== 'fechamento' && (!janela || (c._diasParado != null && c._diasParado <= Number(janela)));
-    const ag = R.filter(c => naJanela(c) && c.ultimo_autor === 'lead' && !isRetomado(c));
-    const esf = R.filter(c => naJanela(c) && c.ultimo_autor === 'vendedor' && c.prioridade === 'alta' && !isRetomado(c));
-    const feitos = R.filter(c => isRetomado(c)).length;
-    const prios = document.getElementById('oppPrioridade').value.split(',');
-    const vencidos = R.filter(c => naJanela(c) && c.ultimo_autor === 'vendedor' && prios.includes(c.prioridade)
-        && !isRetomado(c) && ['vencido', 'hoje'].includes(cadencia(c).estado)).length;
+    const f = lerFiltrosFila();
+    const base = { ...f, ocultar: true, busca: '' };
+    const conta = (grupo, prios = f.prios) => filtrarOportunidades(R, { ...base, grupo, prios }).length;
+    const registradas = R.filter(c => retomadaAtiva(c));
+    const agendadas = registradas.filter(c => isRetomado(c) && !RESULTADOS[retomadaAtiva(c).resultado]?.encerra).length;
+    document.getElementById('oppPeriodoNota').hidden = !(G.de || G.ate);
 
     // Cada cartão aplica o filtro que reproduz exatamente o número dele; clicar de novo volta ao padrão
-    const grupo = document.getElementById('oppGrupo').value;
-    const prioSel = document.getElementById('oppPrioridade').value;
-    const ativo = (g, p) => grupo === g && (!p || prioSel === p);
+    const prioSel = f.prios.join(',');
+    const ativo = (g, p) => f.grupo === g && (!p || prioSel === p);
     const filtro = (g, p) => () => ativo(g, p) ? aplicarFiltroFila('hoje', 'alta') : aplicarFiltroFila(g, p);
     document.getElementById('oppKpis').innerHTML = [
-        kpi('🔥', fmt(ag.filter(c => c.prioridade === 'alta').length), 'Aguardando resposta — alta', 'cliente escreveu por último', 'kpi-danger',
+        kpi('🔥', fmt(conta('aguardando', ['alta'])), 'Aguardando resposta — alta', 'cliente escreveu por último', 'kpi-danger',
             null, filtro('aguardando', 'alta'), ativo('aguardando', 'alta')),
-        kpi('⏳', fmt(ag.filter(c => c.prioridade === 'media').length), 'Aguardando resposta — média', 'cliente escreveu por último', 'kpi-warning',
+        kpi('⏳', fmt(conta('aguardando', ['media'])), 'Aguardando resposta — média', 'cliente escreveu por último', 'kpi-warning',
             null, filtro('aguardando', 'media'), ativo('aguardando', 'media')),
-        kpi('🧊', fmt(esf.length), 'Esfriando — alta', 'vendedor falou por último e o cliente sumiu', 'kpi-cyan',
+        kpi('🧊', fmt(conta('esfriando', ['alta'])), 'Esfriando — alta', 'vendedor falou por último e o cliente sumiu', 'kpi-cyan',
             null, filtro('esfriando', 'alta'), ativo('esfriando', 'alta')),
-        kpi('🔁', fmt(vencidos), 'Follow-ups para hoje', `cadência D+1, D+3, D+7, D+14, D+21 • prioridade ${prios.map(p => PRIORITY_LABELS[p].toLowerCase()).join('/')}`, 'kpi-accent',
+        kpi('🔁', fmt(conta('followups')), 'Follow-ups para hoje', `cadência D+1 a D+21 e retornos combinados • prioridade ${f.prios.map(p => PRIORITY_LABELS[p].toLowerCase()).join('/')}`, 'kpi-accent',
             null, filtro('followups'), ativo('followups')),
-        kpi('✔', fmt(feitos), 'Marcados como retomados', modoServidor ? 'pelo time (compartilhado)' : 'neste navegador', 'kpi-success',
+        kpi('📝', fmt(registradas.length), 'Retomadas registradas', `${fmt(agendadas)} com retorno marcado • ${modoServidor ? 'time todo' : 'neste navegador'}`, 'kpi-success',
             null, filtro('retomados'), ativo('retomados')),
+        kpi('✅', fmt(conta('confirmar')), 'Vendas a confirmar', 'a IA indica venda e ninguém confirmou', 'kpi-warning',
+            null, filtro('confirmar'), ativo('confirmar')),
     ].join('');
     bindKpiActions('oppKpis');
 
-    const lista = ordenarFila(filtrarOportunidades(R));
+    const lista = ordenarFila(filtrarOportunidades(R, f));
 
     document.getElementById('oppCount').textContent = `${fmt(lista.length)} oportunidade(s)`;
     const pages = Math.max(1, Math.ceil(lista.length / OPP_PAGE_SIZE));
@@ -1029,11 +1507,14 @@ function renderOpportunities(R) {
     const slice = lista.slice((oppPage - 1) * OPP_PAGE_SIZE, oppPage * OPP_PAGE_SIZE);
 
     document.getElementById('oppBody').innerHTML = slice.length ? slice.map(c => {
-        const feito = isRetomado(c);
+        const r = retomadaAtiva(c);
+        const est = f.grupo === 'confirmar' ? { estado: 'confirmar', texto: '🤔 A IA indica que comprou: confirme na ficha' } : cadencia(c);
         const veiculo = [c.marca !== 'N/I' ? c.marca : '', c.modelo !== 'N/I' ? c.modelo : '', c.ano !== 'N/I' ? c.ano : ''].filter(Boolean).join(' ') || 'Moto não identificada';
-        return `<tr class="${feito ? 'row-done' : ''}">
-            <td><input type="checkbox" class="opp-done" data-id="${c.id}" ${feito ? 'checked' : ''} aria-label="Marcar ${esc(c.nome)} como retomado"
-                title="${esc(quemRetomou(c) ? 'Retomado por ' + quemRetomou(c) : 'Marcar como retomado')}"></td>
+        const botao = r
+            ? `<button type="button" class="opp-reg feito" data-reg="${c.id}" title="${esc(descricaoRetomada(r) + ' — clique para registrar de novo')}" aria-label="Registrar nova retomada de ${esc(c.nome)}">${RESULTADOS[r.resultado]?.icone || '✔'}</button>`
+            : `<button type="button" class="opp-reg" data-reg="${c.id}" title="Registrar retomada" aria-label="Registrar retomada de ${esc(c.nome)}">✔</button>`;
+        return `<tr class="${isRetomado(c) ? 'row-done' : ''}">
+            <td>${botao}</td>
             <td><span class="badge badge-prio-${c.prioridade}">${PRIORITY_LABELS[c.prioridade]}</span></td>
             <td data-label="Cliente">
                 <div><strong>${esc(c.nome)}</strong></div>
@@ -1042,8 +1523,9 @@ function renderOpportunities(R) {
             </td>
             <td data-label="Moto / etapa"><div><strong>${esc(veiculo)}</strong></div>
                 <span class="badge badge-funnel-${c.funil}">${FUNNEL_LABELS[c.funil]}</span>${tagEstoque(c)}</td>
-            <td class="cell-date cadencia-${cadencia(c).estado}" data-label="Situação / próximo toque">
-                <div>${esc(cadencia(c).texto)}</div>
+            <td class="cell-date cadencia-${est.estado}" data-label="Situação / próximo toque">
+                <div>${esc(est.texto)}</div>
+                ${r ? `<div class="cell-sub cell-reg" title="${esc(descricaoRetomada(r))}">📝 ${esc(descricaoRetomada(r, true))}</div>` : ''}
                 <div class="cell-sub">${esc(janela24h(c))}</div>
             </td>
             <td data-label="Vendedor">${esc(shortName(c.vendedor_principal))}</td>
@@ -1056,10 +1538,10 @@ function renderOpportunities(R) {
         </tr>`;
     }).join('') : '<tr><td colspan="8" class="empty">Nenhuma oportunidade com esses critérios. 🎉</td></tr>';
 
-    renderPager('oppPagination', oppPage, pages, p => { oppPage = p; renderOpportunities(baseRows()); });
+    renderPager('oppPagination', oppPage, pages, p => { oppPage = p; renderOpportunities(filaRows()); });
 
     // Pendências por vendedor (todos os grupos)
-    const abertas = filtrarOportunidades(R, { ignorarGrupo: true });
+    const abertas = filtrarOportunidades(R, { ...f, grupo: 'todas', busca: '' });
     const vend = contar(abertas, c => c.vendedor_principal).map(([v]) => v);
     mkChart('chartOppSeller', {
         type: 'bar',
@@ -1079,6 +1561,42 @@ function renderOpportunities(R) {
             ...onChartClick(i => { G.vendedor = vend[i]; onGlobalChange(); }),
         },
     });
+
+    renderResultadoRetomadas(R);
+}
+
+// Por quem registrou, no período do topo (pela data do registro). Mostra o que aconteceu DEPOIS da
+// retomada; não prova que a resposta ou a venda aconteceram por causa dela.
+function renderResultadoRetomadas(R) {
+    const noPeriodo = r => (!G.de || (r.em || '').slice(0, 10) >= G.de) && (!G.ate || (r.em || '').slice(0, 10) <= G.ate);
+    const novo = quem => ({ quem, registros: 0, clientes: new Set(), responderam: new Set(), avancos: 0, perdidos: 0, vendas: new Set() });
+    const por = {}, time = novo('Time');
+    R.forEach(c => (retomadas[c.id] || []).filter(noPeriodo).forEach(r => {
+        const quem = r.por || '—';
+        [por[quem] = por[quem] || novo(quem), time].forEach(p => {
+            p.registros++;
+            p.clientes.add(c.id);
+            if (c.ult_msg_cliente_iso && c.ult_msg_cliente_iso > r.em) p.responderam.add(c.id);
+            if (r.resultado === 'proposta' || r.resultado === 'visita') p.avancos++;
+            if (r.resultado === 'perdido') p.perdidos++;
+            const v = vendas[c.id];
+            if (v && v.status === 'confirmada' && v.data >= (r.em || '').slice(0, 10)) p.vendas.add(c.id);
+        });
+    }));
+    const linha = p => ({ quem: p.quem, registros: p.registros, clientes: p.clientes.size,
+        responderam: p.clientes.size ? p.responderam.size / p.clientes.size : null, avancos: p.avancos, perdidos: p.perdidos, vendas: p.vendas.size });
+    document.getElementById('retomadasInfo').textContent = time.registros
+        ? `${fmt(time.registros)} registro(s) em ${fmt(time.clientes.size)} cliente(s)${G.de || G.ate ? ' no período' : ''}: ${pct(time.responderam.size, time.clientes.size)} responderam depois e ${fmt(time.vendas.size)} viraram venda confirmada. É o que aconteceu depois da retomada, não prova de que foi por causa dela.`
+        : 'Nenhuma retomada registrada no período. Use o ✔ na fila (ou "Registrar retomada" na ficha) para anotar o resultado de cada contato.';
+    renderDataTable('tblRetomadas', [
+        { key: 'quem', label: 'Quem registrou' },
+        { key: 'registros', label: 'Registros', num: true, fmt: fmt },
+        { key: 'clientes', label: 'Clientes', num: true, fmt: fmt },
+        { key: 'responderam', label: 'Responderam depois', num: true, fmt: v => v == null ? '—' : pctN(v), title: '% dos clientes retomados que mandaram mensagem depois do registro' },
+        { key: 'avancos', label: 'Propostas / visitas', num: true, fmt: fmt },
+        { key: 'perdidos', label: 'Perdidos', num: true, fmt: fmt },
+        { key: 'vendas', label: 'Vendas depois', num: true, fmt: fmt, title: 'Clientes com venda confirmada com data igual ou posterior à retomada' },
+    ], Object.values(por).map(linha), { sort: 'registros', footer: time.registros ? linha(time) : null });
 }
 
 
@@ -1109,14 +1627,17 @@ function statsVendedor(rows) {
         proposta: rows.filter(c => c._proposta).length / (n || 1),
         vendas: rows.filter(c => c._venda).length,
         nota: notas.length ? notas.reduce((a, b) => a + b, 0) / notas.length : null,
-        quentes: rows.filter(c => isQuenteAguardando(c) && !isRetomado(c)).length,
     };
 }
 
 function renderSellers(R) {
     const vendedores = contar(R.filter(c => c.vendedor_principal !== 'Sem vendedor'), c => c.vendedor_principal).map(([v]) => v);
-    const linhas = vendedores.map(v => ({ vendedor: v, ...statsVendedor(R.filter(c => c.vendedor_principal === v)) }));
-    const time = statsVendedor(R.filter(c => c.vendedor_principal !== 'Sem vendedor'));
+    // "Quentes esperando" é a pendência de hoje: conta como a fila, sem o período
+    const quentes = quentesAguardando();
+    const linhas = vendedores.map(v => ({ vendedor: v, ...statsVendedor(R.filter(c => c.vendedor_principal === v)),
+        quentes: quentes.filter(c => c.vendedor_principal === v).length }));
+    const time = { ...statsVendedor(R.filter(c => c.vendedor_principal !== 'Sem vendedor')),
+        quentes: quentes.filter(c => c.vendedor_principal !== 'Sem vendedor').length };
 
     renderDataTable('tblVendedores', [
         { key: 'vendedor', label: 'Vendedor', fmt: shortName },
@@ -1128,7 +1649,7 @@ function renderSellers(R) {
         { key: 'proposta', label: 'Chegou a proposta', num: true, fmt: pctN, good: v => v > time.proposta * 1.15, title: '% dos leads que receberam valor/condição ou foram além' },
         { key: 'vendas', label: 'Vendas', num: true, fmt: fmt },
         { key: 'nota', label: 'Nota da conversa', num: true, fmt: v => v == null ? '—' : v.toFixed(1), bad: v => v != null && v < 5, good: v => v != null && v >= 7, title: 'Média de cordialidade, proatividade e clareza (IA, 0–10)' },
-        { key: 'quentes', label: '🔥 Quentes esperando', num: true, fmt: fmt, bad: v => v >= 5, title: 'Prioridade alta com o cliente aguardando resposta (30 dias)' },
+        { key: 'quentes', label: '🔥 Quentes esperando', num: true, fmt: fmt, bad: v => v >= 5, title: 'Prioridade alta com o cliente aguardando resposta há até 30 dias, fora os já retomados (independe do período escolhido)' },
     ], linhas, {
         sort: 'leads',
         onRow: r => drillTo(`atendimentos de ${shortName(r.vendedor)}`, c => c.vendedor_principal === r.vendedor),
@@ -1198,7 +1719,7 @@ function renderSellers(R) {
 // É correlação: clientes mais engajados também recebem mais mídia; mas a diferença é grande e consistente.
 const eComprador = c => c.tipo_negocio === 'compra' || c.tipo_negocio === 'troca';
 const pagtoDefinido = c => c.forma_pagto && c.forma_pagto !== 'Não identificada';
-const sumiuAposVendedor = c => c.ultimo_autor === 'vendedor' && c.funil !== 'fechamento'
+const sumiuAposVendedor = c => c.ultimo_autor === 'vendedor' && !c._fechado
     && (c.prioridade === 'alta' || c.prioridade === 'media') && c.ult_msg_vendedor_iso
     && (REF - new Date(c.ult_msg_vendedor_iso)) > 2 * 86400000;
 
@@ -1290,7 +1811,7 @@ function renderEstoque(R) {
         document.getElementById('tblEstoque').innerHTML = '';
         return;
     }
-    const aberto = c => c.funil !== 'fechamento' && (c.prioridade === 'alta' || c.prioridade === 'media') && c._diasParado != null && c._diasParado <= 60;
+    const aberto = c => !c._fechado && (c.prioridade === 'alta' || c.prioridade === 'media') && c._diasParado != null && c._diasParado <= 60;
     const linhas = ESTOQUE.map(it => {
         const leads = R.filter(c => c._estoque.includes(it));
         return {
@@ -1617,7 +2138,11 @@ function initModal() {
     document.getElementById('btnCloseModal').addEventListener('click', closeLeadModal);
     const modalEl = document.getElementById('leadModal');
     modalEl.addEventListener('click', e => { if (e.target === modalEl) closeLeadModal(); });
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeLeadModal(); });
+    // Esc fecha só a janela de cima (a de retomada abre por cima da ficha)
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'Escape') return;
+        if (retomadaAberta()) fecharRetomada(); else closeLeadModal();
+    });
     document.getElementById('mLinkChatguru').addEventListener('click', onLeadActionClick);
     document.getElementById('mCopyPhone').addEventListener('click', onLeadActionClick);
 }
@@ -1787,6 +2312,7 @@ function openLeadModal(leadId) {
     document.getElementById('btnCloseModal').focus();
     renderConversa(c);
     renderEstoqueFicha(c);
+    renderRegistrosFicha(c);
 }
 
 function renderEstoqueFicha(c) {

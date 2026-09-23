@@ -92,7 +92,7 @@ def salvar_json(path, dados):
 
 def links_de_audio_em_raw():
     links = {}
-    for caminho in sorted(glob.glob(os.path.join(RAW_DIR, "*.csv"))):
+    for caminho in _pre.arquivos_raw():   # respeita MRMOTOS_ARQUIVOS_RAW (só os arquivos da rodada)
         encoding, delim = _pre.detectar_formato(caminho)
         with open(caminho, "r", encoding=encoding, newline="") as f:
             for row in csv.DictReader(f, delimiter=delim):
@@ -107,9 +107,10 @@ def baixar_um(chave, link):
     req = urllib.request.Request(link, headers={"User-Agent": "Mozilla/5.0"})
     with urllib.request.urlopen(req, timeout=60) as resp:
         dados = resp.read()
-    with open(destino + ".part", "wb") as f:
+    parcial = f"{destino}.{os.getpid()}.part"   # a vigia pode baixar ao mesmo tempo que o atualizar.py
+    with open(parcial, "wb") as f:
         f.write(dados)
-    os.replace(destino + ".part", destino)
+    os.replace(parcial, destino)
     return len(dados)
 
 
@@ -121,16 +122,19 @@ def baixar():
     if not pendentes:
         return
 
+    # Validade por link: um CSV antigo esquecido em raw/ não pode impedir o download dos novos
     agora = datetime.now(timezone.utc)
+    vencidos = {k for k, v in pendentes.items() if expira_em(v) and expira_em(v) <= agora}
+    pendentes = {k: v for k, v in pendentes.items() if k not in vencidos}
+    if vencidos:
+        print(f"   ⚠️  {len(vencidos):,} link(s) já expiraram (valem 10 min após a exportação). Para esses, exporte de novo.")
     validades = [expira_em(v) for v in pendentes.values() if expira_em(v)]
     if validades:
         restante = (min(validades) - agora).total_seconds()
-        if restante <= 0:
-            print("   ⚠️  Os links já expiraram (valem 10 min após a exportação). Exporte de novo e rode logo em seguida.")
-            return
         print(f"   ⏱️  Links válidos por mais ~{int(restante // 60)} min {int(restante % 60)} s")
 
-    ok = falhas = expirados = 0
+    ok = falhas = 0
+    expirados = len(vencidos)
     total_bytes = 0
     inicio = time.time()
     with ThreadPoolExecutor(DOWNLOADS_PARALELOS) as ex:
@@ -153,6 +157,7 @@ def baixar():
           + (f" | {expirados:,} expirados" if expirados else "") + (f" | {falhas:,} falhas" if falhas else ""))
     if expirados:
         print("   ⚠️  Parte dos links expirou antes do download. Para esses, exporte de novo só os áudios do período.")
+    return expirados
 
 
 # ──────────────────────────────────────────────
@@ -230,10 +235,13 @@ def main():
     print("=" * 60)
     print("FASE 0: ÁUDIOS (download + transcrição)")
     print("=" * 60)
+    expirados = 0
     if not args.so_transcrever and not args.estimar:
-        baixar()
+        expirados = baixar() or 0
     if not args.so_baixar:
         transcrever(estimar=args.estimar)
+    if expirados:
+        sys.exit(2)   # o atualizar.py mostra como aviso: parte dos áudios não pôde ser baixada
 
 
 if __name__ == "__main__":

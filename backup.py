@@ -8,7 +8,7 @@ backup.py — cópia criptografada (7-Zip, AES-256) do que não dá para recriar
 
 O que entra: exportações do ChatGuru (csv_processados/), classificações da IA e transcrições
 (foram pagas), áudios (os links expiram: não dá para baixar de novo), retomados do time,
-logins do painel e estoque. O que o pipeline recria sozinho (conversas_processadas.json,
+logins do painel, estoque, retomadas registradas e vendas confirmadas. O que o pipeline recria sozinho (conversas_processadas.json,
 analise_completa.json, dashboard/data.js) fica de fora.
 
 Configuração (variáveis de ambiente do usuário, via setx):
@@ -40,6 +40,8 @@ INCLUIR = [
     os.path.join("dados", "transcricoes.json"),
     os.path.join("dados", "audios"),
     os.path.join("dados", "retomados.json"),
+    os.path.join("dados", "retomadas.json"),
+    os.path.join("dados", "vendas.json"),
     os.path.join("dados", "painel_usuarios.json"),
     os.path.join("dados", "estoque.json"),
 ]
@@ -124,8 +126,10 @@ def main():
             print(f"{os.path.basename(b)}  {os.path.getsize(b) / 1e6:.0f} MB")
         return
 
+    # Códigos de saída que o atualizar.py mostra como aviso: 2 = falta a senha, 3 = disco ausente
     if not os.path.isdir(os.path.splitdrive(destino)[0] + os.sep):
-        sys.exit(f"⚠️  Destino indisponível ({destino}). O disco de backup está conectado?")
+        print(f"⚠️  Destino indisponível ({destino}). O disco de backup está conectado?")
+        sys.exit(3)
     if args.se_vencido:
         existentes = listar(destino)
         if existentes and datetime.now() - datetime.fromtimestamp(os.path.getmtime(existentes[-1])) < INTERVALO:
@@ -134,9 +138,10 @@ def main():
 
     senha = var_usuario("MRMOTOS_BACKUP_SENHA")
     if not senha:
-        sys.exit("⚠️  Defina a senha do backup antes (uma vez), num terminal:\n"
-                 '       setx MRMOTOS_BACKUP_SENHA "uma-senha-forte"\n'
-                 "   Guarde essa senha num cofre de senhas: sem ela o backup não abre.")
+        print("⚠️  Defina a senha do backup antes (uma vez), num terminal:\n"
+              '       setx MRMOTOS_BACKUP_SENHA "uma-senha-forte"\n'
+              "   Guarde essa senha num cofre de senhas: sem ela o backup não abre.")
+        sys.exit(2)
     sete_zip = achar_7zip()
     if not sete_zip:
         sys.exit("⚠️  7-Zip não encontrado. Instale em https://www.7-zip.org")

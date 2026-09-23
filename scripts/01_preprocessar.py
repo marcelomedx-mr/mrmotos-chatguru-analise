@@ -472,11 +472,22 @@ def chave_mensagem(row):
             row.get('Tipo', '').strip(), row.get('Texto', ''), link)
 
 
+def arquivos_raw():
+    """CSVs de raw/, do mais antigo para o mais novo. Com MRMOTOS_ARQUIVOS_RAW (lista JSON de nomes,
+    definida pelo atualizar.py), só os daquela rodada: o que chegar durante a execução fica para a
+    próxima, em vez de ser movido para csv_processados/ sem os áudios baixados."""
+    todos = glob.glob(os.path.join(RAW_DIR, "*.csv"))
+    so = os.environ.get("MRMOTOS_ARQUIVOS_RAW")
+    if so:
+        nomes = set(json.loads(so))
+        todos = [c for c in todos if os.path.basename(c) in nomes]
+    return sorted(todos, key=os.path.getmtime)
+
+
 def listar_csvs():
     """Histórico e caixa de entrada, cada um do arquivo mais antigo para o mais novo."""
     hist = sorted(glob.glob(os.path.join(PROCESSADOS_DIR, "*.csv")), key=os.path.getmtime)
-    novos = sorted(glob.glob(os.path.join(RAW_DIR, "*.csv")), key=os.path.getmtime)
-    return hist, novos
+    return hist, arquivos_raw()
 
 
 def ler_linhas(caminhos, relatorio, novos):
@@ -573,6 +584,14 @@ def main():
             skipped_rows += 1
             continue
 
+        conv = conversations[chat_id]
+        conv['chat_id'] = chat_id
+        # arquivos são lidos do mais antigo ao mais novo: nome/telefone da exportação mais recente.
+        # Antes da deduplicação: uma exportação sem mensagem nova, só com o nome trocado
+        # (ex.: marca COMPROU), também atualiza o chat
+        conv['chat_name'] = row.get('Chat', '').strip()
+        conv['phone'] = row.get('Nº do Chat', '').strip()
+
         chave = chave_mensagem(row)
         no_arquivo[chave] += 1
         if no_arquivo[chave] <= aceitas[chave]:
@@ -580,12 +599,6 @@ def main():
             continue
         aceitas[chave] += 1
         relatorio_arquivos[-1]['mensagens_ineditas'] += 1
-
-        conv = conversations[chat_id]
-        conv['chat_id'] = chat_id
-        # arquivos são lidos do mais antigo ao mais novo: nome/telefone da exportação mais recente
-        conv['chat_name'] = row.get('Chat', '').strip()
-        conv['phone'] = row.get('Nº do Chat', '').strip()
 
         # Processar mensagem
         autor = row.get('Autor', '').strip()
@@ -697,7 +710,8 @@ def main():
         duracao_dias = (max(all_dates) - min(all_dates)).days if len(all_dates) > 1 else 0
         primeira_msg_iso = min(all_dates).strftime("%Y-%m-%dT%H:%M") if all_dates else None
         ultima_msg_iso = max(all_dates).strftime("%Y-%m-%dT%H:%M") if all_dates else None
-        ultima_msg_obj = next((m for m in reversed(conv['messages']) if m['_dt']), None)
+        # Tentativa de envio com erro não conta: o cliente não recebeu nada e continua esperando
+        ultima_msg_obj = next((m for m in reversed(conv['messages']) if m['_dt'] and m.get('status') != 'Erro'), None)
         ultimo_autor = None if not ultima_msg_obj else ('lead' if ultima_msg_obj['is_lead'] else 'vendedor')
         
         # Concatenar todo o texto da conversa para análise

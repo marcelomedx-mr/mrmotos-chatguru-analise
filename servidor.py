@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-servidor.py — publica o painel na rede com login, e guarda os "retomados" do time.
+servidor.py — publica o painel na rede com login, e guarda as retomadas e vendas registradas pelo time.
 
     python servidor.py --criar-usuario marcelo     # cria/troca a senha de um usuário (pede a senha)
     python servidor.py --remover-usuario marcelo
@@ -12,14 +12,17 @@ servidor.py — publica o painel na rede com login, e guarda os "retomados" do t
 Segurança:
     - Só a pasta dashboard/ é servida. dados/, CSVs e áudios nunca saem por aqui.
     - Todo acesso exige usuário e senha (senhas guardadas com PBKDF2, nunca em texto).
+      Criar, trocar ou remover usuário vale na hora, sem reiniciar o servidor.
     - A senha trafega sem criptografia em HTTP puro: fora da rede da loja, use Tailscale ou
       Cloudflare Tunnel (que criptografam) — nunca abra a porta direto no roteador.
 
-API usada pelo painel:
+API usada pelo painel (POST só com Content-Type: application/json):
     GET  /api/eu          → {"usuario": "..."}
-    GET  /api/retomados   → {chat_id: {"ultima_msg_iso", "por", "em"}}
     GET  /api/status      → estado da última atualização automática (vigiar.py)
-    POST /api/retomados   ← {"id", "ultima_msg_iso", "feito": true|false}
+    GET  /api/retomadas   → {chat_id: [{"em", "por", "resultado", "proximo_em", "obs", "ultima_msg_iso"}, ...]}
+    POST /api/retomadas   ← {"id", "resultado", "proximo_em", "obs", "ultima_msg_iso"} ou {"id", "desfazer": true}
+    GET  /api/vendas      → {chat_id: {"status": "confirmada"|"negada", "moto", "valor", "data", "vendedor", "obs", "por", "em"}}
+    POST /api/vendas      ← {"id", "status": "confirmada"|"negada"|null, "moto", "valor", "data", "vendedor", "obs"}
 """
 
 import argparse
@@ -31,6 +34,7 @@ import hmac
 import http.server
 import json
 import os
+import re
 import secrets
 import socket
 import sys
@@ -43,7 +47,15 @@ import vigiar   # vigia da pasta raw/ (mesmo diretório)
 BASE = os.path.dirname(os.path.abspath(__file__))
 DASHBOARD_DIR = os.path.join(BASE, "dashboard")
 USUARIOS_PATH = os.path.join(BASE, "dados", "painel_usuarios.json")
-RETOMADOS_PATH = os.path.join(BASE, "dados", "retomados.json")
+RETOMADOS_PATH = os.path.join(BASE, "dados", "retomados.json")     # formato antigo (só "retomado sim/não")
+RETOMADAS_PATH = os.path.join(BASE, "dados", "retomadas.json")     # histórico de retomadas com resultado
+VENDAS_PATH = os.path.join(BASE, "dados", "vendas.json")           # vendas confirmadas / negadas pelo time
+
+RESULTADOS = {"tentativa", "respondeu", "retorno", "proposta", "visita", "perdido", "comprou"}
+MAX_REGISTROS_POR_LEAD = 100
+RE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+RE_DIA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+RE_MINUTO = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$")
 
 ITERACOES = 200_000
 MAX_FALHAS = 10            # tentativas erradas por IP...
@@ -97,7 +109,23 @@ def remover_usuario(nome):
     print(f"Usuário '{nome}' removido.")
 
 
-_sessoes = {}          # sha256(cabeçalho) → (usuário, validade): evita refazer o PBKDF2 a cada arquivo
+_usuarios = {"mtime": None, "dados": {}}
+
+
+def usuarios_atuais():
+    """Relê painel_usuarios.json quando ele muda: --criar-usuario / --remover-usuario valem na hora."""
+    try:
+        mtime = os.path.getmtime(USUARIOS_PATH)
+    except OSError:
+        mtime = None
+    with _lock:
+        if mtime != _usuarios["mtime"]:
+            _usuarios["mtime"] = mtime
+            _usuarios["dados"] = carregar(USUARIOS_PATH, {}) if mtime else {}
+        return _usuarios["dados"]
+
+
+_sessoes = {}          # sha256(cabeçalho) → (usuário, validade, hash da senha): evita refazer o PBKDF2 a cada arquivo
 SESSAO_SEGUNDOS = 10 * 60
 
 
@@ -107,7 +135,8 @@ def autenticar(cabecalho, usuarios):
     chave = hashlib.sha256(cabecalho.encode("utf-8")).hexdigest()
     with _lock:
         s = _sessoes.get(chave)
-        if s and s[1] > time.time() and s[0] in usuarios:
+        # a sessão cai se o usuário for removido ou trocar de senha
+        if s and s[1] > time.time() and usuarios.get(s[0], {}).get("hash") == s[2]:
             return s[0]
     try:
         nome, senha = base64.b64decode(cabecalho[6:]).decode("utf-8").split(":", 1)
@@ -116,9 +145,25 @@ def autenticar(cabecalho, usuarios):
     u = usuarios.get(nome)
     if u and hmac.compare_digest(hash_senha(senha, u["salt"]), u["hash"]):
         with _lock:
-            _sessoes[chave] = (nome, time.time() + SESSAO_SEGUNDOS)
+            _sessoes[chave] = (nome, time.time() + SESSAO_SEGUNDOS, u["hash"])
         return nome
     return None
+
+
+def migrar_retomados():
+    """Marcações do formato antigo viram o primeiro registro de retomada (resultado "tentativa")."""
+    if os.path.exists(RETOMADAS_PATH) or not os.path.exists(RETOMADOS_PATH):
+        return
+    antigos = carregar(RETOMADOS_PATH, {})
+    salvar(RETOMADAS_PATH, {
+        cid: [{"em": r.get("em") or r.get("ultima_msg_iso"), "por": r.get("por", ""), "resultado": "tentativa",
+               "proximo_em": None, "obs": "", "ultima_msg_iso": r.get("ultima_msg_iso")}]
+        for cid, r in antigos.items() if isinstance(r, dict)
+    })
+
+
+def texto(valor, limite):
+    return ("" if valor is None else str(valor)).strip()[:limite]
 
 
 _cache_gzip = {}   # caminho → (mtime, bytes comprimidos); o atualizar.py troca o arquivo e o mtime muda
@@ -154,7 +199,6 @@ def registrar_falha(ip):
 # ──────────────────────────────────────────────
 
 class PainelHandler(http.server.SimpleHTTPRequestHandler):
-    usuarios = {}
     sem_senha = False
 
     def __init__(self, *args, **kwargs):
@@ -178,7 +222,7 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         if ip_bloqueado(ip):
             self.send_error(429, "Muitas tentativas. Aguarde alguns minutos.")
             return False
-        self.usuario = autenticar(self.headers.get("Authorization"), self.usuarios)
+        self.usuario = autenticar(self.headers.get("Authorization"), usuarios_atuais())
         if self.usuario:
             return True
         if self.headers.get("Authorization"):
@@ -207,11 +251,15 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             return
         if self.path == "/api/eu":
             return self._json(200, {"usuario": self.usuario})
-        if self.path == "/api/retomados":
+        if self.path == "/api/retomadas":
             with _lock:
-                return self._json(200, carregar(RETOMADOS_PATH, {}))
+                return self._json(200, carregar(RETOMADAS_PATH, {}))
+        if self.path == "/api/vendas":
+            with _lock:
+                return self._json(200, carregar(VENDAS_PATH, {}))
         if self.path == "/api/status":
-            return self._json(200, vigiar.ler_status())
+            # ultima_execucao: etapas e avisos da última rodada (também quando o atualizar.py foi rodado à mão)
+            return self._json(200, dict(vigiar.ler_status(), ultima_execucao=vigiar.ler_json(vigiar.ETAPAS_PATH)))
         if "gzip" in self.headers.get("Accept-Encoding", "") and self._enviar_comprimido():
             return
         return super().do_GET()
@@ -239,24 +287,82 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
     def do_POST(self):
         if not self._checar_acesso():
             return
-        if self.path != "/api/retomados":
+        if self.path not in ("/api/retomadas", "/api/vendas"):
             return self.send_error(404)
+        # Formulário de outro site não consegue mandar JSON sem pré-verificação do navegador (proteção CSRF)
+        if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
+            return self._json(415, {"erro": "envie JSON"})
         try:
             tamanho = int(self.headers.get("Content-Length", 0))
-            if tamanho > 10_000:
-                return self.send_error(413)
+        except ValueError:
+            tamanho = -1
+        if not 0 <= tamanho <= 10_000:
+            return self.send_error(413)
+        try:
             req = json.loads(self.rfile.read(tamanho) or b"{}")
-            chat_id, iso, feito = str(req["id"]), str(req.get("ultima_msg_iso") or ""), bool(req["feito"])
-        except (ValueError, KeyError):
+        except ValueError:
+            req = None
+        if not isinstance(req, dict) or not RE_ID.match(str(req.get("id", ""))):
             return self._json(400, {"erro": "requisição inválida"})
+        chat_id = str(req["id"])
+        agora = datetime.now().strftime("%Y-%m-%dT%H:%M")
+        if self.path == "/api/retomadas":
+            return self._post_retomada(chat_id, req, agora)
+        return self._post_venda(chat_id, req, agora)
+
+    def _post_retomada(self, chat_id, req, agora):
+        if not req.get("desfazer"):
+            resultado = req.get("resultado")
+            proximo = req.get("proximo_em") or None
+            ultima = req.get("ultima_msg_iso") or None
+            if resultado not in RESULTADOS:
+                return self._json(400, {"erro": "resultado inválido"})
+            if proximo is not None and not RE_DIA.match(str(proximo)):
+                return self._json(400, {"erro": "data do próximo contato inválida"})
+            if resultado in ("retorno", "visita") and not proximo:
+                return self._json(400, {"erro": "informe a data"})
+            if ultima is not None and not RE_MINUTO.match(str(ultima)):
+                return self._json(400, {"erro": "data da última mensagem inválida"})
+            registro = {"em": agora, "por": self.usuario, "resultado": resultado, "proximo_em": proximo,
+                        "obs": texto(req.get("obs"), 300), "ultima_msg_iso": ultima}
         with _lock:
-            dados = carregar(RETOMADOS_PATH, {})
-            if feito:
-                dados[chat_id] = {"ultima_msg_iso": iso, "por": self.usuario, "em": datetime.now().strftime("%Y-%m-%dT%H:%M")}
+            dados = carregar(RETOMADAS_PATH, {})
+            lista = dados.get(chat_id, [])
+            if req.get("desfazer"):
+                lista = lista[:-1]
+            else:
+                lista = (lista + [registro])[-MAX_REGISTROS_POR_LEAD:]
+            if lista:
+                dados[chat_id] = lista
             else:
                 dados.pop(chat_id, None)
-            salvar(RETOMADOS_PATH, dados)
-        self._json(200, {"ok": True})
+            salvar(RETOMADAS_PATH, dados)
+        self._json(200, {"ok": True, "registros": lista})
+
+    def _post_venda(self, chat_id, req, agora):
+        status = req.get("status")
+        venda = None
+        if status == "confirmada":
+            moto, dia = texto(req.get("moto"), 120), str(req.get("data") or "")
+            valor = req.get("valor")
+            if not moto or not RE_DIA.match(dia):
+                return self._json(400, {"erro": "informe a moto e a data da venda"})
+            if valor is not None and (isinstance(valor, bool) or not isinstance(valor, (int, float)) or not 0 < valor < 10_000_000):
+                return self._json(400, {"erro": "valor inválido"})
+            venda = {"status": status, "moto": moto, "valor": valor, "data": dia, "vendedor": texto(req.get("vendedor"), 80),
+                     "obs": texto(req.get("obs"), 300), "por": self.usuario, "em": agora}
+        elif status == "negada":
+            venda = {"status": status, "obs": texto(req.get("obs"), 300), "por": self.usuario, "em": agora}
+        elif status is not None:
+            return self._json(400, {"erro": "status inválido"})
+        with _lock:
+            dados = carregar(VENDAS_PATH, {})
+            if venda:
+                dados[chat_id] = venda
+            else:
+                dados.pop(chat_id, None)
+            salvar(VENDAS_PATH, dados)
+        self._json(200, {"ok": True, "venda": venda})
 
 
 def enderecos_locais():
@@ -287,13 +393,14 @@ def main():
     if args.sem_senha and not args.so_local:
         sys.exit("--sem-senha só é permitido junto com --so-local.")
     PainelHandler.sem_senha = args.sem_senha
-    PainelHandler.usuarios = carregar(USUARIOS_PATH, {})
-    if not PainelHandler.usuarios and not args.sem_senha:
+    usuarios = usuarios_atuais()
+    if not usuarios and not args.sem_senha:
         sys.exit("Nenhum usuário cadastrado. Crie um antes:  python servidor.py --criar-usuario seu_nome")
+    migrar_retomados()
 
     host = "127.0.0.1" if args.so_local else "0.0.0.0"
     srv = http.server.ThreadingHTTPServer((host, args.porta), PainelHandler)
-    print(f"Painel no ar (Ctrl+C para parar). Usuários: {', '.join(PainelHandler.usuarios) or '— (sem senha)'}")
+    print(f"Painel no ar (Ctrl+C para parar). Usuários: {', '.join(usuarios) or '— (sem senha)'}")
     print(f"  Neste computador: http://localhost:{args.porta}")
     if not args.so_local:
         for ip in enderecos_locais():

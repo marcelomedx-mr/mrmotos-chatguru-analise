@@ -151,7 +151,8 @@
                         <option value="followups">Só follow-ups (vencidos e de hoje)</option>
                         <option value="todas">Todas as abertas</option>
                         <option value="estoque">🏍️ Perderam por falta — a moto está no estoque</option>
-                        <option value="retomados">✔ Já retomados</option>
+                        <option value="retomados">📝 Retomadas registradas</option>
+                        <option value="confirmar">✅ Vendas a confirmar (a IA indica venda)</option>
                     </select>
                 </div>
                 <div class="filter-group">
@@ -164,16 +165,16 @@
                     </select>
                 </div>
                 <div class="filter-group">
-                    <label for="oppJanela">Última mensagem</label>
+                    <label for="oppJanela" title="Cliente esperando: desde a mensagem dele. Follow-up: desde o dia em que venceu. Retornos combinados aparecem sempre.">Pendência parada há</label>
                     <select id="oppJanela">
                         <option value="3">Até 3 dias</option>
                         <option value="7" selected>Até 7 dias</option>
                         <option value="30">Até 30 dias</option>
-                        <option value="">Qualquer data</option>
+                        <option value="">Qualquer tempo</option>
                     </select>
                 </div>
                 <div class="filter-group filter-check">
-                    <label><input type="checkbox" id="oppOcultarFeitos" checked> Ocultar já retomados</label>
+                    <label title="Quem já foi retomado some da fila até a data combinada ou até o cliente escrever"><input type="checkbox" id="oppOcultarFeitos" checked> Ocultar já retomados</label>
                 </div>
                 <div class="filter-group filter-search">
                     <label for="oppBusca">Buscar</label>
@@ -181,16 +182,17 @@
                 </div>
             </div>
 
+            <p class="opp-nota" id="oppPeriodoNota" hidden>A fila ignora o período escolhido no topo: mostra o que está pendente hoje. Vendedor, canal e negócio continuam valendo.</p>
             <div class="results-bar">
                 <span id="oppCount">—</span>
-                <span class="results-hint">✔ marca o lead como retomado neste navegador. Se o cliente mandar mensagem nova, ele volta para a fila.</span>
+                <span class="results-hint">✔ registra o que aconteceu no contato (fica neste navegador). O lead volta para a fila na data combinada ou quando o cliente escrever.</span>
                 <button type="button" id="btnExportFila" class="btn-export">📥 Exportar fila</button>
             </div>
             <div class="table-wrapper">
                 <table class="leads-table opp-table">
                     <thead>
                         <tr>
-                            <th title="Marcar como retomado">✔</th>
+                            <th title="Registrar retomada">✔</th>
                             <th>Prioridade</th>
                             <th>Cliente</th>
                             <th>Moto / etapa</th>
@@ -209,6 +211,12 @@
                 <h3 class="chart-title">Oportunidades abertas por vendedor</h3>
                 <p class="chart-help">Leads com prioridade alta/média, de todos os grupos, dentro da janela escolhida. Clique para filtrar a fila pelo vendedor.</p>
                 <div class="chart-container"><canvas id="chartOppSeller"></canvas></div>
+            </div>
+
+            <div class="chart-card full-width">
+                <h3 class="chart-title">Resultado das retomadas registradas</h3>
+                <p class="chart-help" id="retomadasInfo">—</p>
+                <div class="table-wrapper"><table class="leads-table data-table" id="tblRetomadas"></table></div>
             </div>
         </section>
 
@@ -457,6 +465,38 @@
         <p>MR Motos Goiânia — <span id="footerFonte">—</span> • Processado em <span id="footerDate">—</span></p>
     </footer>
 
+    <!-- REGISTRAR RETOMADA (abre por cima da fila ou da ficha) -->
+    <div class="modal-overlay modal-top" id="retomadaModal" style="display: none;">
+        <div class="modal-container modal-small" role="dialog" aria-modal="true" aria-labelledby="rTitulo">
+            <div class="modal-header">
+                <div>
+                    <h2 class="modal-lead-name" id="rTitulo">Registrar retomada</h2>
+                    <div class="modal-lead-meta" id="rSub"></div>
+                </div>
+                <button class="modal-close" id="rFechar" type="button" title="Fechar (Esc)">&times;</button>
+            </div>
+            <form class="modal-body retomada-form" id="rForm" novalidate>
+                <fieldset class="retomada-opcoes" id="rOpcoes"></fieldset>
+                <div class="campos">
+                    <label class="campo" id="rDataCampo" hidden><span id="rDataLabel">Próximo contato em</span><input type="date" id="rData"></label>
+                    <label class="campo campo-largo"><span>Observação (opcional)</span>
+                        <input type="text" id="rObs" maxlength="300" placeholder="Ex.: vai ver com a esposa; quer parcela até R$ 900"></label>
+                </div>
+                <div class="venda-campos" id="rVendaCampos" hidden></div>
+                <p class="form-erro" id="rErro" role="alert" hidden></p>
+                <div class="form-acoes">
+                    <button type="submit" class="btn-export" id="rSalvar">Salvar</button>
+                    <button type="button" class="btn-secondary" id="rCancelar">Cancelar</button>
+                    <button type="button" class="btn-link" id="rDesfazer" hidden>Apagar o último registro</button>
+                </div>
+                <div class="retomada-historico">
+                    <div class="hist-titulo">Registros anteriores</div>
+                    <div id="rHistorico"></div>
+                </div>
+            </form>
+        </div>
+    </div>
+
     <!-- MODAL DOSSIÊ DO LEAD (OS 5 PILARES) -->
     <div class="modal-overlay" id="leadModal" style="display: none;">
         <div class="modal-container" role="dialog" aria-modal="true" aria-labelledby="mNome">
@@ -474,6 +514,7 @@
                             <a class="btn-action btn-chatguru" id="mLinkChatguru" href="#" target="_blank" rel="noopener">💬 Abrir no ChatGuru</a>
                             <a class="btn-action btn-whatsapp" id="mLinkWhatsapp" href="#" target="_blank" rel="noopener">📱 WhatsApp</a>
                             <button class="btn-action" id="mCopyPhone" type="button">📋 Copiar telefone</button>
+                            <button class="btn-action btn-registrar" id="mRegistrar" type="button">📝 Registrar retomada</button>
                         </div>
                     </div>
                 </div>
@@ -493,6 +534,17 @@
                         <p><strong>Atendimento:</strong> <span id="mComentario">—</span></p>
                     </div>
                     <p class="summary-source" id="mFonte">—</p>
+                </div>
+
+                <div class="registro-box">
+                    <div class="venda-box" id="mVenda"></div>
+                    <div class="retomadas-box">
+                        <div class="summary-header">
+                            <span class="pillar-icon">📝</span>
+                            <h4>Retomadas registradas</h4>
+                        </div>
+                        <div id="mRetomadas"></div>
+                    </div>
                 </div>
 
                 <div class="estoque-box" id="mEstoqueBox" hidden>
