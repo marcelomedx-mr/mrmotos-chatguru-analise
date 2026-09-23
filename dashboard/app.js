@@ -486,20 +486,23 @@ function tituloAnt(ant, valor) {
 const kpiActions = {};
 let kpiSeq = 0;
 
-function kpi(icon, value, label, sub, cls, actionLabel, action) {
-    let btn = '';
+// Com ação, o cartão inteiro é clicável (mouse e teclado); actionLabel vira só uma dica visual.
+// ativo = o filtro do cartão é o que está aplicado agora.
+function kpi(icon, value, label, sub, cls, actionLabel, action, ativo = false) {
+    let attrs = '', dica = '';
     if (action) {
         const id = 'k' + (++kpiSeq);
         kpiActions[id] = action;
-        btn = `<button type="button" class="kpi-action" data-kpi="${id}">${esc(actionLabel)} →</button>`;
+        attrs = ` data-kpi="${id}" role="button" tabindex="0" aria-pressed="${ativo}" title="${esc(ativo ? 'Filtro aplicado (clique para voltar)' : 'Clique para ver na lista')}"`;
+        if (actionLabel) dica = `<span class="kpi-action">${esc(actionLabel)} →</span>`;
     }
-    return `<div class="kpi-card ${cls}">
+    return `<div class="kpi-card ${cls}${action ? ' kpi-clickable' : ''}${ativo ? ' kpi-active' : ''}"${attrs}>
         <div class="kpi-icon">${icon}</div>
         <div class="kpi-details">
             <span class="kpi-value">${value}</span>
             <span class="kpi-label">${esc(label)}</span>
             ${sub ? `<span class="kpi-sub">${esc(sub)}</span>` : ''}
-            ${btn}
+            ${dica}
         </div>
     </div>`;
 }
@@ -510,6 +513,9 @@ function bindKpiActions(containerId) {
     Object.keys(kpiActions).forEach(k => { if (!vivos.has(k)) delete kpiActions[k]; });
     document.getElementById(containerId).querySelectorAll('[data-kpi]').forEach(b => {
         b.addEventListener('click', () => kpiActions[b.dataset.kpi]());
+        b.addEventListener('keydown', e => {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); kpiActions[b.dataset.kpi](); }
+        });
     });
 }
 
@@ -854,16 +860,36 @@ function duracaoDesde(iso) {
     return min < 60 ? `${Math.max(1, Math.round(min))} min` : min < 2880 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} dias`;
 }
 
+function aplicarFiltroFila(grupo, prio) {
+    document.getElementById('oppGrupo').value = grupo;
+    if (prio) document.getElementById('oppPrioridade').value = prio;
+    if (grupo !== 'retomados') document.getElementById('oppOcultarFeitos').checked = true;  // os cartões não contam retomados
+    oppPage = 1;
+    renderOpportunities(baseRows());
+    // No celular os cartões empilham e empurram a lista para baixo: rola até ela
+    const alvo = document.querySelector('#content-opportunities .results-bar');
+    const topo = alvo.getBoundingClientRect().top;
+    if (topo > window.innerHeight * 0.6) {
+        const barra = document.querySelector('.sticky-bar');
+        const fixa = getComputedStyle(barra).position === 'sticky' ? barra.offsetHeight : 0;
+        window.scrollTo({ top: window.scrollY + topo - fixa - 12, behavior: 'smooth' });
+    }
+}
+
 function filtrarOportunidades(R, { ignorarGrupo = false } = {}) {
     const grupo = document.getElementById('oppGrupo').value;
     const prios = document.getElementById('oppPrioridade').value.split(',');
     const janela = document.getElementById('oppJanela').value;
     const ocultar = document.getElementById('oppOcultarFeitos').checked;
     const busca = document.getElementById('oppBusca').value.toLowerCase().trim();
+    const casaBusca = c => !busca || `${c.nome} ${c.marca} ${c.modelo} ${c.proximo_passo} ${c.resumo}`.toLowerCase().includes(busca);
+    // "Já retomados" mostra todas as marcações (mesmo número do cartão), sem os outros filtros da fila
+    if (!ignorarGrupo && grupo === 'retomados') return R.filter(c => isRetomado(c) && casaBusca(c));
     return R.filter(c => {
         if (c.funil === 'fechamento' || !prios.includes(c.prioridade)) return false;
         if (janela && (c._diasParado == null || c._diasParado > Number(janela))) return false;
         if (!ignorarGrupo && grupo === 'hoje' && !['responder', 'vencido', 'hoje'].includes(cadencia(c).estado)) return false;
+        if (!ignorarGrupo && grupo === 'followups' && !['vencido', 'hoje'].includes(cadencia(c).estado)) return false;
         if (!ignorarGrupo && grupo === 'aguardando' && c.ultimo_autor !== 'lead') return false;
         if (!ignorarGrupo && grupo === 'esfriando' && c.ultimo_autor !== 'vendedor') return false;
         if (ocultar && isRetomado(c)) return false;
@@ -882,13 +908,24 @@ function renderOpportunities(R) {
     const vencidos = R.filter(c => naJanela(c) && c.ultimo_autor === 'vendedor' && prios.includes(c.prioridade)
         && !isRetomado(c) && ['vencido', 'hoje'].includes(cadencia(c).estado)).length;
 
+    // Cada cartão aplica o filtro que reproduz exatamente o número dele; clicar de novo volta ao padrão
+    const grupo = document.getElementById('oppGrupo').value;
+    const prioSel = document.getElementById('oppPrioridade').value;
+    const ativo = (g, p) => grupo === g && (!p || prioSel === p);
+    const filtro = (g, p) => () => ativo(g, p) ? aplicarFiltroFila('hoje', 'alta') : aplicarFiltroFila(g, p);
     document.getElementById('oppKpis').innerHTML = [
-        kpi('🔥', fmt(ag.filter(c => c.prioridade === 'alta').length), 'Aguardando resposta — alta', 'cliente escreveu por último', 'kpi-danger'),
-        kpi('⏳', fmt(ag.filter(c => c.prioridade === 'media').length), 'Aguardando resposta — média', 'cliente escreveu por último', 'kpi-warning'),
-        kpi('🧊', fmt(esf.length), 'Esfriando — alta', 'vendedor falou por último e o cliente sumiu', 'kpi-cyan'),
-        kpi('🔁', fmt(vencidos), 'Follow-ups para hoje', `cadência D+1, D+3, D+7, D+14, D+21 • prioridade ${prios.map(p => PRIORITY_LABELS[p].toLowerCase()).join('/')}`, 'kpi-accent'),
-        kpi('✔', fmt(feitos), 'Marcados como retomados', modoServidor ? 'pelo time (compartilhado)' : 'neste navegador', 'kpi-success'),
+        kpi('🔥', fmt(ag.filter(c => c.prioridade === 'alta').length), 'Aguardando resposta — alta', 'cliente escreveu por último', 'kpi-danger',
+            null, filtro('aguardando', 'alta'), ativo('aguardando', 'alta')),
+        kpi('⏳', fmt(ag.filter(c => c.prioridade === 'media').length), 'Aguardando resposta — média', 'cliente escreveu por último', 'kpi-warning',
+            null, filtro('aguardando', 'media'), ativo('aguardando', 'media')),
+        kpi('🧊', fmt(esf.length), 'Esfriando — alta', 'vendedor falou por último e o cliente sumiu', 'kpi-cyan',
+            null, filtro('esfriando', 'alta'), ativo('esfriando', 'alta')),
+        kpi('🔁', fmt(vencidos), 'Follow-ups para hoje', `cadência D+1, D+3, D+7, D+14, D+21 • prioridade ${prios.map(p => PRIORITY_LABELS[p].toLowerCase()).join('/')}`, 'kpi-accent',
+            null, filtro('followups'), ativo('followups')),
+        kpi('✔', fmt(feitos), 'Marcados como retomados', modoServidor ? 'pelo time (compartilhado)' : 'neste navegador', 'kpi-success',
+            null, filtro('retomados'), ativo('retomados')),
     ].join('');
+    bindKpiActions('oppKpis');
 
     const lista = ordenarFila(filtrarOportunidades(R));
 

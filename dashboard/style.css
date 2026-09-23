@@ -1842,3 +1842,12 @@ button.funnel-stage:hover { background: var(--bg-card-hover); }
 .cadencia-hoje > div:first-child { color: var(--accent-primary-light); font-weight: 600; }
 .cadencia-futuro > div:first-child, .cadencia-encerrada > div:first-child { color: var(--text-muted); }
 .opp-table .cell-date { white-space: normal; min-width: 170px; }
+
+/* Cartões: só os clicáveis reagem ao mouse (antes todos subiam, sugerindo um clique que não fazia nada) */
+.kpi-card:hover { transform: none; box-shadow: none; border-color: var(--border-subtle); }
+.kpi-clickable { cursor: pointer; }
+.kpi-clickable:hover { transform: translateY(-2px); border-color: var(--border-color); box-shadow: 0 8px 25px rgba(0, 0, 0, 0.3); }
+.kpi-clickable:focus-visible { outline: 2px solid var(--accent-primary-light); outline-offset: 2px; }
+.kpi-active, .kpi-active:hover { border-color: var(--accent-primary); background: var(--bg-card-hover); box-shadow: 0 0 0 1px var(--accent-primary), 0 8px 25px rgba(99, 102, 241, 0.18); }
+.kpi-active .kpi-label { color: var(--text-primary); }
+@media (max-width: 768px) { .opp-controls { align-items: stretch; } .opp-controls .filter-check label { padding-bottom: 0; } }
