@@ -7,6 +7,7 @@ servidor.py — publica o painel na rede com login, e guarda os "retomados" do t
     python servidor.py                             # sobe em http://0.0.0.0:8080 (rede local)
     python servidor.py --porta 9000
     python servidor.py --so-local                  # só neste computador (127.0.0.1)
+    python servidor.py --sem-vigia                 # não processa sozinho os CSVs que caírem em raw/
 
 Segurança:
     - Só a pasta dashboard/ é servida. dados/, CSVs e áudios nunca saem por aqui.
@@ -17,6 +18,7 @@ Segurança:
 API usada pelo painel:
     GET  /api/eu          → {"usuario": "..."}
     GET  /api/retomados   → {chat_id: {"ultima_msg_iso", "por", "em"}}
+    GET  /api/status      → estado da última atualização automática (vigiar.py)
     POST /api/retomados   ← {"id", "ultima_msg_iso", "feito": true|false}
 """
 
@@ -35,6 +37,8 @@ import sys
 import threading
 import time
 from datetime import datetime
+
+import vigiar   # vigia da pasta raw/ (mesmo diretório)
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 DASHBOARD_DIR = os.path.join(BASE, "dashboard")
@@ -206,6 +210,8 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         if self.path == "/api/retomados":
             with _lock:
                 return self._json(200, carregar(RETOMADOS_PATH, {}))
+        if self.path == "/api/status":
+            return self._json(200, vigiar.ler_status())
         if "gzip" in self.headers.get("Accept-Encoding", "") and self._enviar_comprimido():
             return
         return super().do_GET()
@@ -268,6 +274,7 @@ def main():
     ap.add_argument("--porta", type=int, default=8080)
     ap.add_argument("--so-local", action="store_true", help="aceita conexões só deste computador")
     ap.add_argument("--sem-senha", action="store_true", help="dispensa login (só com --so-local, para testes)")
+    ap.add_argument("--sem-vigia", action="store_true", help="não roda o atualizar.py quando um CSV cair em raw/")
     ap.add_argument("--criar-usuario")
     ap.add_argument("--remover-usuario")
     args = ap.parse_args()
@@ -291,6 +298,11 @@ def main():
     if not args.so_local:
         for ip in enderecos_locais():
             print(f"  Na rede local:    http://{ip}:{args.porta}")
+    parar_vigia = threading.Event()
+    if not args.sem_vigia:
+        # Processa sozinho as exportações salvas em raw/ (os links de áudio expiram em 10 min)
+        threading.Thread(target=vigiar.vigiar, args=(parar_vigia,), kwargs={"avisar": lambda m: print(m, flush=True)},
+                         daemon=True).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

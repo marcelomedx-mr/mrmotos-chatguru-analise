@@ -7,14 +7,19 @@ desempenho do time e fila de follow-up.
 
 1. No ChatGuru: **Relatórios → Mensagens**, filtre o período e clique em **Exportar Relatório**.
 2. Salve o CSV na pasta `raw/`.
-3. **Em até 10 minutos** (os links dos áudios expiram), rode:
+3. **Com o `servidor.py` rodando, é só isso:** ele vigia a pasta e processa sozinho em ~20 segundos.
+   Quem estiver com o painel aberto vê "✅ Dados novos — Recarregar".
+   Dica: configure o navegador para baixar direto em `raw/` (ou para perguntar onde salvar).
+
+   Sem o servidor, rode **em até 10 minutos** (os links dos áudios expiram):
 
    ```
    python atualizar.py
    ```
 
-   Ele baixa e transcreve os áudios, junta com o histórico (descartando mensagens repetidas),
-   classifica com IA só as conversas novas/alteradas e gera o painel. No fim abre o `dashboard/index.html`.
+   Ele baixa e transcreve os áudios, lê o estoque do site, junta com o histórico (descartando mensagens
+   repetidas), classifica com IA só as conversas novas/alteradas, gera o painel e faz o backup semanal.
+   A saída da vigia fica em `dados/atualizacao.log`.
 
 Pode exportar períodos que se sobrepõem: o que já foi registrado é ignorado.
 Se o Excel/Google Planilhas abrir e salvar o CSV, tudo bem — o script aceita `,` ou `;`.
@@ -32,11 +37,38 @@ A fila abre em **"O que fazer hoje"**: primeiro quem está esperando resposta, d
 - Marque ✔ ao retomar; se o cliente responder, ele volta sozinho para a fila na próxima atualização.
 - Padrão da fila: prioridade alta, últimos 7 dias. Para um mutirão do acumulado, use "Alta + média" e "Até 30 dias".
 
+## Estoque × leads
+
+A cada atualização o estoque de **mrmotos.com.br/produtos** é lido (nome, ano, preço, foto) e cruzado com os leads:
+
+- **Aba Motos → "Estoque atual × quem procurou":** cada moto do site com quantos leads a pediram,
+  quantos **desistiram por falta dela** e quantos seguem em aberto. Clique para ver a lista.
+- **Oportunidades → Mostrar "Perderam por falta — a moto está no estoque":** quem chamar de volta.
+- **Fila e leads:** marcação "🏍️ em estoque". **Ficha:** a moto que o cliente pediu (com foto e link)
+  ou, se não houver, até 3 parecidas da mesma categoria.
+- Se o site mudar de layout ou estiver fora do ar, o painel usa o último estoque lido.
+
+## Backup
+
+Semanal e automático pelo `atualizar.py`, criptografado (7-Zip, AES-256, nomes de arquivo inclusos), em
+`E:\Backups MR Motos ChatGuru` (disco "MED - Backup"); guarda os 8 mais recentes.
+Entram: exportações, classificações e transcrições (pagas), áudios (irrecuperáveis), retomados, logins e estoque.
+
+**Uma vez**, defina a senha (e guarde num cofre de senhas — sem ela o backup não abre):
+
+```
+setx MRMOTOS_BACKUP_SENHA "uma-senha-forte"
+```
+
+- Fazer agora: `python backup.py` · Ver os existentes: `python backup.py --listar`
+- Outro destino: `setx MRMOTOS_BACKUP_DESTINO "X:\pasta"`
+- Restaurar: abra o `.7z` no 7-Zip, digite a senha e extraia na pasta do projeto; depois rode `python atualizar.py`.
+
 ## Acesso remoto (time)
 
 ```
 python servidor.py --criar-usuario nome     # uma vez por pessoa (pede a senha)
-python servidor.py                          # deixe rodando
+python servidor.py                          # deixe rodando (também processa sozinho o que cair em raw/)
 ```
 
 - Na loja: `http://192.168.1.4:8080` · Pelo Tailscale: `http://marcelomed:8080`
@@ -53,7 +85,8 @@ python servidor.py                          # deixe rodando
 | `csv_processados/` | Histórico de todas as exportações já incorporadas |
 | `dados/` | Conversas processadas, classificações da IA, áudios e transcrições. **Dados pessoais — não compartilhar** |
 | `dashboard/` | O painel (`index.html`). `data.js` e `mensagens.js` são gerados pelo `atualizar.py` |
-| `scripts/` | `00_audios` → `01_preprocessar` → `02_classificar_ia` → `03_analisar_conversas` |
+| `scripts/` | `00_audios` → `00b_estoque` → `01_preprocessar` → `02_classificar_ia` → `03_analisar_conversas` |
+| (raiz) | `atualizar.py` (roda tudo), `servidor.py` (painel remoto + vigia), `vigiar.py` (vigia sem servidor), `backup.py` |
 
 ## Configurações
 
@@ -74,7 +107,10 @@ python servidor.py                          # deixe rodando
 
 | Mensagem | O que fazer |
 |---|---|
-| "Os links já expiraram" | Exporte de novo e rode o `atualizar.py` logo em seguida |
+| "Os links já expiraram" | Exporte de novo e salve em `raw/` logo em seguida (com o servidor rodando, o resto é automático) |
+| "⚠️ A atualização automática falhou" no painel | Veja o fim de `dados/atualizacao.log`; corrija o CSV (ou apague-o de `raw/`) |
+| "Defina a senha do backup" | Rode uma vez `setx MRMOTOS_BACKUP_SENHA "..."` |
+| "Destino indisponível" no backup | O disco E: não está conectado; o backup roda na próxima atualização |
 | "Cota de lote cheia (429)" | Normal na conta nova; o script envia o restante na próxima rodada. Rode `atualizar.py` de novo depois |
 | "faltam as colunas …" | O CSV não é o relatório de **Mensagens** do ChatGuru, ou os cabeçalhos foram editados |
 | Classificação interrompida | `python scripts/02_classificar_ia.py --retomar` baixa o lote que ficou em andamento |

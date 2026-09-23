@@ -5,8 +5,8 @@ atualizar.py — roda o pipeline completo e abre o painel.
     1. Coloque a exportação do ChatGuru (relatório de Mensagens, CSV) na pasta raw/
     2. Rode:  python atualizar.py   — em até 10 minutos após exportar (os links de áudio expiram)
 
-Etapas: 00_audios (baixa e transcreve áudios) → 01_preprocessar (junta CSVs e descarta repetidas) → 02_classificar_ia (só conversas
-novas/alteradas vão para o Gemini) → 03_analisar_conversas (gera dashboard/data.js).
+Etapas: 00_audios (baixa e transcreve áudios) → 00b_estoque (estoque do site) → 01_preprocessar (junta CSVs e descarta repetidas) → 02_classificar_ia (só conversas
+novas/alteradas vão para o Gemini) → 03_analisar_conversas (gera dashboard/data.js) → backup semanal.
 Se a IA falhar, o painel é gerado mesmo assim com as classificações que já existiam.
 """
 
@@ -50,6 +50,10 @@ def main():
     if not rodar("00_audios.py", *([] if tem_chave else ["--so-baixar"])):
         print("\n⚠️  Etapa de áudios falhou; seguindo sem as transcrições novas.")
 
+    # Estoque do site: independente das conversas; se falhar, o painel usa o último lido
+    if not rodar("00b_estoque.py"):
+        print("\n⚠️  Leitura do estoque falhou; seguindo com o último estoque salvo.")
+
     if not rodar("01_preprocessar.py"):
         sys.exit("\n❌ Pré-processamento falhou; nada foi alterado no painel.")
 
@@ -64,6 +68,13 @@ def main():
 
     if not rodar("03_analisar_conversas.py"):
         sys.exit("\n❌ Geração do painel falhou.")
+
+    # Backup semanal criptografado (só roda se o último tiver mais de 7 dias); falha aqui não afeta o painel
+    print(f"\n{'─' * 60}\n▶ backup.py --se-vencido\n{'─' * 60}", flush=True)
+    b = subprocess.run([sys.executable, os.path.join(BASE, "backup.py"), "--se-vencido"], cwd=BASE,
+                       env=dict(os.environ, PYTHONIOENCODING="utf-8"))
+    if b.returncode != 0:
+        print("⚠️  Backup não foi feito nesta rodada (veja a mensagem acima).")
 
     painel = os.path.join(BASE, "dashboard", "index.html")
     print(f"\n✅ Painel atualizado{'' if ia_ok else ' (sem IA nesta rodada)'}: {painel}")

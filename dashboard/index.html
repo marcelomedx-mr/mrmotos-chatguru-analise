@@ -21,6 +21,7 @@
                     <h1>MR Motos — Análise de Atendimento</h1>
                     <p class="header-subtitle">WhatsApp / ChatGuru • dados de <span id="headerPeriod">—</span></p>
                     <p class="header-freshness" id="headerFreshness"></p>
+                    <p class="header-update" id="headerUpdate" hidden></p>
                 </div>
             </div>
             <div class="header-right">
@@ -149,6 +150,7 @@
                         <option value="esfriando">Esfriando (vendedor falou por último)</option>
                         <option value="followups">Só follow-ups (vencidos e de hoje)</option>
                         <option value="todas">Todas as abertas</option>
+                        <option value="estoque">🏍️ Perderam por falta — a moto está no estoque</option>
                         <option value="retomados">✔ Já retomados</option>
                     </select>
                 </div>
@@ -246,6 +248,20 @@
 
         <!-- TAB: MOTOS -->
         <section class="tab-content" id="content-products">
+            <div class="chart-card full-width">
+                <div class="card-head">
+                    <h3 class="chart-title">Estoque atual × quem procurou</h3>
+                    <div class="card-tools">
+                        <select id="estoqueFiltro" aria-label="Quais motos mostrar">
+                            <option value="demanda" selected>Com interessados</option>
+                            <option value="todas">Todas do estoque</option>
+                        </select>
+                    </div>
+                </div>
+                <p class="chart-help" id="estoqueInfo">—</p>
+                <div class="table-wrapper table-scroll"><table class="leads-table data-table" id="tblEstoque"></table></div>
+            </div>
+
             <div class="chart-card full-width">
                 <h3 class="chart-title">Demanda × resultado — top 15 modelos</h3>
                 <p class="chart-help">Como terminou cada lead do modelo. Clique numa barra para ver os leads.</p>
@@ -477,6 +493,14 @@
                         <p><strong>Atendimento:</strong> <span id="mComentario">—</span></p>
                     </div>
                     <p class="summary-source" id="mFonte">—</p>
+                </div>
+
+                <div class="estoque-box" id="mEstoqueBox" hidden>
+                    <div class="summary-header">
+                        <span class="pillar-icon">🏍️</span>
+                        <h4 id="mEstoqueTitulo">No estoque agora</h4>
+                    </div>
+                    <div class="estoque-lista" id="mEstoque"></div>
                 </div>
 
                 <div class="conversation-box">

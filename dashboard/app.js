@@ -163,6 +163,61 @@ const MODELOS = {};  // chave → { nome, marca } mais frequentes
     Object.entries(nomes).forEach(([k, v]) => { MODELOS[k] = { nome: maisFrequente(v.nome), marca: maisFrequente(v.marca) }; });
 })();
 
+// ═══════════════════════════════════════════════
+// ESTOQUE DO SITE × LEADS
+// ═══════════════════════════════════════════════
+
+// Uma moto do estoque "casa" com um lead quando o modelo que o lead pediu aparece no nome dela
+// (ex.: lead "MT-07" × estoque "YAMAHA MT-07 ABS 2023/2023"), ou o contrário para nomes curtos
+// do site (estoque "CB600F" × lead "CB 600F Hornet"). Marca precisa bater quando conhecida.
+const ESTOQUE = (D.estoque && D.estoque.itens) || [];
+const MARCAS_SITE = ['HARLEYDAVIDSON', 'ROYALENFIELD', 'HONDA', 'YAMAHA', 'BMW', 'TRIUMPH', 'KAWASAKI', 'SUZUKI', 'DUCATI', 'KTM', 'SHINERAY', 'ZONTES', 'BAJAJ', 'CFMOTO', 'DAFRA', 'HAOJUE'];
+
+(function cruzarEstoque() {
+    const norm = t => (t || '').toUpperCase().normalize('NFD').replace(/[^A-Z0-9]/g, '');
+    const catPorChave = {};
+    D.conversas.forEach(c => {
+        if (!c._mk || !c.categoria || c.categoria === 'Não identificada' || c.categoria === 'N/I') return;
+        (catPorChave[c._mk] = catPorChave[c._mk] || {})[c.categoria] = (catPorChave[c._mk][c.categoria] || 0) + 1;
+    });
+    // chaves com letra e 3+ caracteres: "125" ou "160" sozinhos casariam com qualquer moto
+    const chaves = Object.keys(MODELOS).filter(k => k.length >= 3 && /[A-Z]/.test(k));
+    const porChave = {};
+    ESTOQUE.forEach(it => {
+        let mod = norm(it.nome.replace(/\b(19|20)\d{2}\s*\/\s*(19|20)\d{2}\b/g, ''));
+        const marca = MARCAS_SITE.find(m => mod.startsWith(m));
+        if (marca) mod = mod.slice(marca.length);
+        const marcaIt = norm(it.marca);
+        it._chaves = chaves.filter(k => {
+            const casa = mod.includes(k) || (mod.length >= 4 && k.includes(mod));
+            const mk = MODELOS[k].marca;
+            return casa && (!mk || norm(mk) === marcaIt);
+        });
+        it._chaves.forEach(k => (porChave[k] = porChave[k] || []).push(it));
+        const cats = {};
+        it._chaves.forEach(k => Object.entries(catPorChave[k] || {}).forEach(([cat, n]) => { cats[cat] = (cats[cat] || 0) + n; }));
+        it._categoria = Object.entries(cats).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+    });
+    D.conversas.forEach(c => { c._estoque = (c._mk && porChave[c._mk]) || []; });
+})();
+
+// Sem a moto pedida no estoque: até 3 da mesma categoria, preferindo a mesma marca e ano próximo do desejado
+function alternativasEstoque(c) {
+    if (c._estoque.length || !c.categoria || c.categoria === 'Não identificada') return [];
+    const ano = parseInt(String(c.ano).match(/(19|20)\d{2}/)?.[0]) || null;
+    return ESTOQUE.filter(it => it._categoria === c.categoria)
+        .map(it => ({ it, custo: (it.marca && c.marca && it.marca.toUpperCase() === c.marca.toUpperCase() ? 0 : 5) + (ano && it.ano_modelo ? Math.abs(it.ano_modelo - ano) : 3) }))
+        .sort((a, b) => a.custo - b.custo).slice(0, 3).map(x => x.it);
+}
+
+const perdeuPorFaltaTemAgora = c => c.gargalo_cod === 'SEM_ESTOQUE' && c._estoque.length > 0 && !c._venda;
+
+function tagEstoque(c) {
+    if (!c._estoque.length) return '';
+    const lista = c._estoque.slice(0, 3).map(it => `${it.nome} — ${it.preco_texto}`).join('\n');
+    return `<span class="estoque-tag" title="${esc('No estoque agora:\n' + lista)}">🏍️ em estoque${c._estoque.length > 1 ? ` (${c._estoque.length})` : ''}</span>`;
+}
+
 function nomeModelo(k, comMarca = true) {
     const m = MODELOS[k];
     if (!m) return k;
@@ -553,6 +608,16 @@ function renderInsights(R) {
         action: ['Ver leads fora do horário', () => drillTo('leads que chegaram fora do horário comercial', c => c._fora === true)],
     });
 
+    const voltouEstoque = R.filter(perdeuPorFaltaTemAgora);
+    if (voltouEstoque.length) {
+        const top = contar(voltouEstoque, c => c._estoque[0].nome).slice(0, 3);
+        out.push({
+            type: 'success', title: '🏍️ A moto que eles queriam chegou', metric: fmt(voltouEstoque.length),
+            body: `leads desistiram por falta da moto que hoje está no estoque do site. Mais procuradas: ${top.map(([n, q]) => `${n} (${q})`).join(', ')}.`,
+            action: ['Ver quem chamar', () => { showTab('opportunities'); aplicarFiltroFila('estoque'); }],
+        });
+    }
+
     const reat = R.reduce((s, c) => s + (c.reativacoes || 0), 0);
     const reatResp = R.reduce((s, c) => s + (c.reativacoes_respondidas || 0), 0);
     const semFollowUp = R.filter(c => c._proposta && sumiuAposVendedor(c) && (c.toques_apos_cliente || 0) < 2);
@@ -736,12 +801,39 @@ async function sincronizarRetomados() {
         usuarioAtual = (await eu.json()).usuario;
         retomados = await lista.json();
         modoServidor = true;
+        acompanharAtualizacao();
         document.querySelector('.results-hint').textContent =
             `✔ marca o lead como retomado para todo o time (você: ${usuarioAtual}). Se o cliente mandar mensagem nova, ele volta para a fila.`;
         ['overview', 'opportunities', 'sellers'].forEach(t => dirtyTabs.add(t));
         renderHeader();
         renderTab(currentTab);
     } catch (e) { /* servidor estático sem API: segue no modo local */ }
+}
+
+// Com o servidor, a vigia processa sozinha cada exportação que cai em raw/. O painel pergunta a cada
+// minuto e avisa quando há dados novos (sem recarregar sozinho para não atrapalhar quem está usando).
+const CARREGADO_EM = new Date();
+
+function acompanharAtualizacao() {
+    const el = document.getElementById('headerUpdate');
+    const checar = async () => {
+        let st;
+        try { const r = await fetch('/api/status'); if (!r.ok) return; st = await r.json(); } catch (e) { return; }
+        const concluido = st.concluido_em ? new Date(st.concluido_em) : null;
+        if (st.em_andamento) {
+            el.hidden = false; el.className = 'header-update';
+            el.textContent = `⏳ Processando nova exportação (${(st.arquivos || []).length} arquivo(s))…`;
+        } else if (concluido && concluido > CARREGADO_EM) {
+            el.hidden = false; el.className = 'header-update ' + (st.ok ? 'ok' : 'erro');
+            el.innerHTML = st.ok
+                ? `✅ Dados novos às ${esc(formatDate(st.concluido_em.slice(0, 16)))}. <button type="button" class="btn-link" onclick="location.reload()">Recarregar</button>`
+                : `⚠️ A atualização automática falhou (${esc(formatDate(st.concluido_em.slice(0, 16)))}). Veja dados/atualizacao.log no computador do servidor.`;
+        } else {
+            el.hidden = true;
+        }
+    };
+    checar();
+    setInterval(checar, 60000);
 }
 
 // Retomado = marcado depois da última mensagem conhecida; mensagem nova do cliente reabre
@@ -885,6 +977,8 @@ function filtrarOportunidades(R, { ignorarGrupo = false } = {}) {
     const casaBusca = c => !busca || `${c.nome} ${c.marca} ${c.modelo} ${c.proximo_passo} ${c.resumo}`.toLowerCase().includes(busca);
     // "Já retomados" mostra todas as marcações (mesmo número do cartão), sem os outros filtros da fila
     if (!ignorarGrupo && grupo === 'retomados') return R.filter(c => isRetomado(c) && casaBusca(c));
+    // Quem desistiu por falta da moto costuma ter prioridade baixa na IA ("nada a oferecer"): ignora prioridade e janela
+    if (!ignorarGrupo && grupo === 'estoque') return R.filter(c => perdeuPorFaltaTemAgora(c) && !(ocultar && isRetomado(c)) && casaBusca(c));
     return R.filter(c => {
         if (c.funil === 'fechamento' || !prios.includes(c.prioridade)) return false;
         if (janela && (c._diasParado == null || c._diasParado > Number(janela))) return false;
@@ -947,7 +1041,7 @@ function renderOpportunities(R) {
                     <button class="btn-icon" data-action="copy" data-id="${c.id}" title="Copiar telefone">📋</button></div>
             </td>
             <td data-label="Moto / etapa"><div><strong>${esc(veiculo)}</strong></div>
-                <span class="badge badge-funnel-${c.funil}">${FUNNEL_LABELS[c.funil]}</span></td>
+                <span class="badge badge-funnel-${c.funil}">${FUNNEL_LABELS[c.funil]}</span>${tagEstoque(c)}</td>
             <td class="cell-date cadencia-${cadencia(c).estado}" data-label="Situação / próximo toque">
                 <div>${esc(cadencia(c).texto)}</div>
                 <div class="cell-sub">${esc(janela24h(c))}</div>
@@ -1186,9 +1280,44 @@ function agruparModelos(R) {
 function initProductsControls() {
     document.getElementById('modelBusca').addEventListener('input', debounce(() => renderModelTable(baseRows()), 200));
     document.getElementById('modelMin').addEventListener('change', () => renderModelTable(baseRows()));
+    document.getElementById('estoqueFiltro').addEventListener('change', () => renderEstoque(baseRows()));
+}
+
+function renderEstoque(R) {
+    const info = document.getElementById('estoqueInfo');
+    if (!ESTOQUE.length) {
+        info.textContent = 'Estoque ainda não lido. Rode o atualizar.py (ele lê mrmotos.com.br/produtos).';
+        document.getElementById('tblEstoque').innerHTML = '';
+        return;
+    }
+    const aberto = c => c.funil !== 'fechamento' && (c.prioridade === 'alta' || c.prioridade === 'media') && c._diasParado != null && c._diasParado <= 60;
+    const linhas = ESTOQUE.map(it => {
+        const leads = R.filter(c => c._estoque.includes(it));
+        return {
+            it, nome: it.nome, preco: it.preco, ano: it.ano_modelo,
+            perdidos: leads.filter(c => c.gargalo_cod === 'SEM_ESTOQUE' && !c._venda).length,
+            abertos: leads.filter(aberto).length,
+            total: leads.length,
+        };
+    }).filter(l => document.getElementById('estoqueFiltro').value === 'todas' || l.total > 0);
+    const perdidosTotal = R.filter(perdeuPorFaltaTemAgora).length;
+    info.textContent = `${ESTOQUE.length} motos no site (lido em ${formatDate(D.estoque.lido_em)}). `
+        + `${fmt(perdidosTotal)} leads que desistiram por falta da moto podem ser chamados agora: ela está no estoque. `
+        + 'Clique numa moto para ver quem procurou.';
+    renderDataTable('tblEstoque', [
+        { key: 'nome', label: 'Moto', html: l => `<a href="${esc(l.it.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${esc(l.nome)} ↗</a>` },
+        { key: 'preco', label: 'Preço', num: true, fmt: v => v == null ? '—' : 'R$ ' + fmt(Math.round(v)) },
+        { key: 'perdidos', label: 'Perderam por falta dela', num: true, fmt: fmt, good: v => v > 0, title: 'Leads cujo motivo de perda foi "sem estoque" para este modelo: agora dá para chamar de volta' },
+        { key: 'abertos', label: 'Interessados em aberto', num: true, fmt: fmt, title: 'Prioridade alta/média, não fechados, com mensagem nos últimos 60 dias' },
+        { key: 'total', label: 'Procura total', num: true, fmt: fmt, title: 'Todos os leads que pediram este modelo no período do filtro' },
+    ], linhas, {
+        sort: 'perdidos',
+        onRow: l => drillTo(`quem procurou ${l.nome}`, c => c._estoque.includes(l.it)),
+    });
 }
 
 function renderProducts(R) {
+    renderEstoque(R);
     const modelos = agruparModelos(R).sort((a, b) => b.leads - a.leads);
     const top = modelos.slice(0, 15);
 
@@ -1427,6 +1556,7 @@ function renderDataTable(id, cols, rows, opts = {}) {
         return st.dir === 'asc' ? r : -r;
     });
     const cell = (col, r) => {
+        if (col.html) return `<td class="${col.num ? 'num' : ''}">${col.html(r)}</td>`;  // col.html escapa por conta própria
         const v = r[col.key];
         const cls = [col.num ? 'num' : '', col.bad && col.bad(v) ? 'cell-bad' : '', col.good && col.good(v) ? 'cell-good' : ''].filter(Boolean).join(' ');
         return `<td class="${cls}">${esc(col.fmt ? col.fmt(v) : (v ?? '—'))}</td>`;
@@ -1566,7 +1696,7 @@ function renderTable() {
                     <span>${esc(c.telefone)}</span>
                     <button class="btn-icon" data-action="copy" data-id="${c.id}" title="Copiar telefone">📋</button>
                 </div>
-                ${retomar}${aguardando}
+                ${retomar}${aguardando}${tagEstoque(c)}
             </td>
             <td><span class="cell-loc">📍 ${esc(c.localizacao)}</span></td>
             <td><strong>${esc(veiculo)}</strong>${anoStr}</td>
@@ -1656,6 +1786,24 @@ function openLeadModal(leadId) {
     document.body.style.overflow = 'hidden';
     document.getElementById('btnCloseModal').focus();
     renderConversa(c);
+    renderEstoqueFicha(c);
+}
+
+function renderEstoqueFicha(c) {
+    const box = document.getElementById('mEstoqueBox');
+    const exatas = c._estoque, alternativas = alternativasEstoque(c);
+    const itens = exatas.length ? exatas : alternativas;
+    box.hidden = !itens.length;
+    if (!itens.length) return;
+    document.getElementById('mEstoqueTitulo').textContent = exatas.length
+        ? `A moto que ${c.nome.split(' ')[0]} procurou está no estoque`
+        : `Não temos a moto pedida — parecidas no estoque (${c.categoria})`;
+    document.getElementById('mEstoque').innerHTML = itens.map(it => `
+        <a class="estoque-item" href="${esc(it.url)}" target="_blank" rel="noopener">
+            ${it.imagem ? `<img src="${esc(it.imagem)}" alt="" loading="lazy">` : ''}
+            <span class="estoque-nome">${esc(it.nome)}</span>
+            <span class="estoque-preco">${esc(it.preco_texto)}</span>
+        </a>`).join('');
 }
 
 // mensagens.js (~5 MB) só é baixado na primeira vez que alguém abre uma ficha

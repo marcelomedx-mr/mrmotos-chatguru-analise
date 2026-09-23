@@ -974,6 +974,15 @@ TIPOS_MSG = {'chat': '', 'image': 'imagem', 'audio': 'áudio', 'video': 'vídeo'
              'sticker': 'figurinha', 'location': 'localização', 'vcard': 'contato', 'template': 'mensagem automática'}
 
 
+def carregar_estoque():
+    caminho = os.path.join(BASE_DIR, "dados", "estoque.json")
+    if not os.path.exists(caminho):
+        return None
+    with open(caminho, "r", encoding="utf-8") as f:
+        dados = json.load(f)
+    return {"lido_em": dados.get("lido_em"), "fonte": dados.get("fonte"), "itens": dados.get("itens", [])}
+
+
 def gerar_mensagens_js(conversas):
     """dashboard/mensagens.js: a conversa de cada lead para a ficha, carregado só quando uma ficha é aberta.
     Mesmo mascaramento das instruções da IA (CPF, datas completas, telefones); áudios com transcrição."""
@@ -1263,6 +1272,8 @@ def main():
     dashboard_data = {
         'meta': output['meta'],
         # estatísticas agregadas ficam só em analise_completa.json: o painel recalcula tudo com os filtros
+        # estoque do site (00b_estoque.py): o painel cruza com os leads
+        'estoque': carregar_estoque(),
         'conversas': dashboard_conversas,
     }
     
