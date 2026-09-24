@@ -1108,6 +1108,8 @@ def carregar_estoque():
             it["desde"] = h["primeira_vez"]
             it["desde_inicio"] = h["primeira_vez"] == inicio   # já estava na 1ª leitura: idade real é maior
             it["precos"] = h.get("precos", [])
+            it["km"] = h.get("km")
+            it["documentacao_ok"] = h.get("documentacao_ok")
     lido = (dados.get("lido_em") or datetime.now().strftime("%Y-%m-%d"))[:10]
     limite = (datetime.strptime(lido, "%Y-%m-%d") - timedelta(days=SAIDAS_DIAS)).strftime("%Y-%m-%d")
     saidas = []
@@ -1116,7 +1118,7 @@ def carregar_estoque():
         if saiu and h["ausente_desde"] >= limite:
             saidas.append({"url": url, "nome": h["nome"], "marca": h.get("marca"), "ano_modelo": h.get("ano_modelo"),
                            "desde": h["primeira_vez"], "desde_inicio": h["primeira_vez"] == inicio,
-                           "saiu_em": h["ausente_desde"], "precos": h.get("precos", [])})
+                           "saiu_em": h["ausente_desde"], "precos": h.get("precos", []), "km": h.get("km")})
     return {"lido_em": dados.get("lido_em"), "fonte": dados.get("fonte"), "itens": itens,
             "inicio_historico": inicio, "saidas": saidas}
 

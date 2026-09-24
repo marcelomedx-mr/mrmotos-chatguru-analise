@@ -15,6 +15,11 @@ reduções de preço, motos paradas e giro. Uma moto só conta como "saiu" depoi
 leituras de dois dias diferentes (uma página que falhou num dia não vira venda). Não dá para
 recriar este arquivo: ele entra no backup.
 
+Data de publicação e km: a listagem não traz isso, só a página de cada moto. Por isso só é lida
+1x por moto (na 1ª vez que ela aparece no histórico) — depois fica guardada, sem ler de novo todo
+dia. A data de publicação (do WordPress, em UTC) substitui a estimativa por "1ª vez que o painel
+viu": corrige a idade de uma moto que já estava no site antes de começarmos a guardar histórico.
+
 Uso:  python 00b_estoque.py
 """
 
@@ -25,7 +30,7 @@ import re
 import sys
 import time
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ESTOQUE_PATH = os.path.join(BASE_DIR, "dados", "estoque.json")
@@ -35,6 +40,7 @@ URL_PAGINA = "https://mrmotos.com.br/produtos/page/{n}/"
 MAX_PAGINAS = 30          # trava de segurança caso a paginação mude
 PAUSA_ENTRE_PAGINAS = 1   # segundos: leitura educada do próprio site
 MINIMO_DO_ANTERIOR = 0.5  # leitura com menos da metade das motos da anterior é tratada como falha
+FUSO_BR = timezone(timedelta(hours=-3))   # o site grava em UTC; sem isso um anúncio de madrugada muda de dia
 
 RE_CARD = re.compile(r'<div class="col-12 col-sm-12 col-md-12 col-lg-6 col-xl-4">(.*?)(?=<div class="col-12 col-sm-12 col-md-12 col-lg-6 col-xl-4">|</main>|$)', re.S)
 RE_LINK = re.compile(r'href="(https://mrmotos\.com\.br/produtos/[^"/]+/)"')
@@ -44,6 +50,10 @@ RE_NOME = re.compile(r'<h3 class="heading-size-xs[^"]*">\s*(.*?)\s*</h3>', re.S)
 RE_PRECO = re.compile(r'blocopreco.*?<h3>\s*(.*?)\s*</h3>', re.S)
 RE_ANOS = re.compile(r'\b((?:19|20)\d{2})\s*/\s*((?:19|20)\d{2})\b')
 RE_PAGINAS = re.compile(r'/produtos/page/(\d+)/')
+RE_LDJSON = re.compile(r'<script type="application/ld\+json"[^>]*>(.*?)</script>', re.S)
+RE_DATA_PUBLICACAO = re.compile(r'"datePublished"\s*:\s*"([^"]+)"')
+RE_KM = re.compile(r'([\d.]+)\s*quil[ôo]metros', re.I)
+RE_DOC_OK = re.compile(r'documenta[çc][ãa]o\s+ok', re.I)
 
 
 def ler_json(caminho):
@@ -66,19 +76,45 @@ def gravar_json(caminho, dados):
     os.replace(caminho + ".tmp", caminho)
 
 
-def atualizar_historico(historico, itens, hoje):
+def ler_detalhe(url):
+    """Página individual da moto (a listagem não traz isso): data real de publicação (JSON-LD do
+    WordPress/Yoast, em UTC — convertida para o fuso do Brasil), km rodados e status da documentação.
+    Devolve campos None quando a página não informa (não é erro: nem todo anúncio traz tudo)."""
+    pagina = baixar(url)
+    publicado = None
+    for bloco in RE_LDJSON.findall(pagina):
+        m = RE_DATA_PUBLICACAO.search(bloco)
+        if m:
+            utc = datetime.strptime(m.group(1)[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+            publicado = utc.astimezone(FUSO_BR).strftime("%Y-%m-%d")
+            break
+    texto = html.unescape(re.sub(r"<[^>]+>", " ", pagina))
+    km = RE_KM.search(texto)
+    return {
+        "data_publicacao_site": publicado,
+        "km": int(km.group(1).replace(".", "")) if km else None,
+        "documentacao_ok": bool(RE_DOC_OK.search(texto)) or None,   # None = anúncio não menciona (não é "não ok")
+    }
+
+
+def atualizar_historico(historico, itens, hoje, buscar_detalhe=ler_detalhe, avisar=print):
     """Junta a leitura de hoje (AAAA-MM-DD) ao histórico e devolve o histórico atualizado.
 
     motos[url] = {nome, marca, ano_modelo, primeira_vez, ultima_vez, precos: [[dia, preço], ...],
-                  ausente_desde, ausente_ate}
+                  ausente_desde, ausente_ate, data_publicacao_site, km, documentacao_ok}
     Uma moto some do site: ausente_desde = 1º dia sem ela; ausente_ate = último dia de leitura sem ela.
     Quando ausente_ate > ausente_desde (faltou em dois dias), o painel considera que saiu. Se voltar,
     os dois campos são limpos (foi só uma página que não carregou, ou a moto voltou ao anúncio).
+
+    Data de publicação, km e documentação vêm da página de cada moto, lida só 1x (na 1ª vez que ela
+    aparece no histórico, ou de novo se a leitura anterior falhou): motos antigas não são reconsultadas
+    todo dia. Quando a data real vem, ela substitui a estimativa e a idade deixa de ser "≥".
     """
     historico = dict(historico or {})
     historico.setdefault("inicio", hoje)   # motos da 1ª leitura: idade desconhecida ("há pelo menos N dias")
     motos = historico.setdefault("motos", {})
     presentes = set()
+    novas = 0
     for it in itens:
         url = it["url"]
         presentes.add(url)
@@ -89,6 +125,21 @@ def atualizar_historico(historico, itens, hoje):
                  ausente_desde=None, ausente_ate=None)
         if it.get("preco") is not None and (not h["precos"] or h["precos"][-1][1] != it["preco"]):
             h["precos"].append([hoje, it["preco"]])
+        if h.get("data_publicacao_site") is None:   # ainda não conseguimos ler a página desta moto
+            novas += 1
+            try:
+                detalhe = buscar_detalhe(url)
+            except Exception as e:
+                avisar(f"   ⚠️  Não li a página de {it['nome']} ({e}); tento de novo na próxima leitura.")
+                detalhe = {}
+            if detalhe.get("data_publicacao_site"):
+                h["primeira_vez"] = detalhe["data_publicacao_site"]   # data real: melhor que a estimativa
+            h["data_publicacao_site"] = detalhe.get("data_publicacao_site") or h.get("data_publicacao_site")
+            h["km"] = detalhe.get("km") if detalhe.get("km") is not None else h.get("km")
+            h["documentacao_ok"] = detalhe.get("documentacao_ok") if detalhe.get("documentacao_ok") is not None else h.get("documentacao_ok")
+            time.sleep(PAUSA_ENTRE_PAGINAS)
+    if novas:
+        avisar(f"   [>] {novas} moto(s) nova(s) no histórico: lendo a página de cada uma (data de publicação, km)...")
     for url, h in motos.items():
         if url not in presentes:
             h["ausente_desde"] = h.get("ausente_desde") or hoje

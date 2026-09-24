@@ -2225,7 +2225,7 @@ function renderEstoque(R) {
         const leads = R.filter(c => c._estoque.includes(it));
         return {
             it, nome: it.nome, preco: it.preco, ano: it.ano_modelo, dias: diasNoSite(it), reducao: reducaoPreco(it),
-            procura30: it._procura30 || 0,
+            km: it.km, procura30: it._procura30 || 0,
             perdidos: leads.filter(c => c.gargalo_cod === 'SEM_ESTOQUE' && !c._venda).length,
             abertos: leads.filter(aberto).length,
             total: leads.length,
@@ -2244,7 +2244,8 @@ function renderEstoque(R) {
         { key: 'preco', label: 'Preço', num: true, html: l => `<div>${l.preco == null ? '—' : 'R$ ' + fmt(Math.round(l.preco))}</div>`
             + (l.reducao ? `<div class="cell-sub" title="${esc(historicoPrecos(l.it))}">▼ R$ ${fmt(Math.round(l.reducao))} desde que entrou</div>` : '') },
         { key: 'dias', label: 'No site há', num: true, fmt: (v, l) => l ? idadeTexto(l.it) : v, bad: v => v != null && v >= DIAS_PARADA,
-          title: 'Dias desde que a moto apareceu no site (≥: já estava quando o histórico começou)' },
+          title: 'Dias desde que a moto apareceu no site (≥: não conseguimos ler a data real de publicação)' },
+        { key: 'km', label: 'Km', num: true, fmt: v => v == null ? '—' : fmt(v) },
         { key: 'procura30', label: 'Leads (30 dias)', num: true, fmt: fmt, title: 'Leads que pediram este modelo e conversaram nos últimos 30 dias (qualquer período do filtro)' },
         { key: 'perdidos', label: 'Perderam por falta dela', num: true, fmt: fmt, good: v => v > 0, title: 'Leads cujo motivo de perda foi "sem estoque" para este modelo: agora dá para chamar de volta' },
         { key: 'abertos', label: 'Interessados em aberto', num: true, fmt: fmt, title: 'Prioridade alta/média, não fechados, com mensagem nos últimos 60 dias' },
@@ -2961,6 +2962,7 @@ function renderEstoqueFicha(c) {
             ${it.imagem ? `<img src="${esc(it.imagem)}" alt="" loading="lazy">` : ''}
             <span class="estoque-nome">${esc(it.nome)}</span>
             <span class="estoque-preco">${esc(it.preco_texto)}</span>
+            ${it.km != null ? `<span class="estoque-km">${esc(fmt(it.km))} km</span>` : ''}
         </a>`).join('');
 }
 

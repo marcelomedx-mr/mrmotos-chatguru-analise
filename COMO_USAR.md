@@ -97,7 +97,13 @@ Toda mudança em venda, retomada ou meta também fica em `dados/registros_log.js
 
 A cada atualização o estoque de **mrmotos.com.br/produtos** é lido (nome, ano, preço, foto), cruzado com os leads e
 guardado num histórico (`dados/estoque_historico.json`): quando cada moto apareceu no site, os preços que teve e
-quando saiu. As idades contam a partir da primeira leitura do histórico (motos que já estavam lá aparecem com "≥").
+quando saiu.
+
+**Data de publicação e km:** a listagem não traz isso — só a página de cada moto. Por isso, na primeira vez que
+uma moto aparece no histórico, o script também abre a página dela e lê a data real de publicação (substitui a
+estimativa: a idade deixa de aparecer com "≥") e a quilometragem. Motos já lidas não são reconsultadas todo dia.
+Se a página de uma moto não abrir (aconteceu com 8 das 76 no primeiro backfill — links da listagem que dão 404
+no site; vale avisar quem cuida do site), o script tenta de novo sozinho na próxima leitura, sem travar o resto.
 
 **Checagem diária, mesmo sem exportação do ChatGuru:** o histórico perde precisão se passar um dia sem olhar o
 site (uma moto só conta como "saiu" depois de faltar em duas leituras de dias diferentes). Por isso, com o

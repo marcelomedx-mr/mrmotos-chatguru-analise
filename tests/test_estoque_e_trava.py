@@ -77,25 +77,65 @@ def test_trava_impede_duas_atualizacoes(projeto, tmp_path):
     assert atualizar.travar(caminho) is not None
 
 
+SEM_DETALHE = lambda url: {}   # simula "não deu para ler a página desta moto" (sem rede no teste)
+
+
 def test_historico_idade_precos_e_saida(estoque):
     it = lambda url, preco: {"url": url, "nome": url.upper(), "marca": "Yamaha", "ano_modelo": 2022, "preco": preco}
-    h = estoque.atualizar_historico({}, [it("a", 40000), it("b", 30000)], "2026-09-01")
+    h = estoque.atualizar_historico({}, [it("a", 40000), it("b", 30000)], "2026-09-01", buscar_detalhe=SEM_DETALHE)
     assert h["inicio"] == "2026-09-01"
-    h = estoque.atualizar_historico(h, [it("a", 38500), it("b", 30000), it("c", 20000)], "2026-09-05")
+    h = estoque.atualizar_historico(h, [it("a", 38500), it("b", 30000), it("c", 20000)], "2026-09-05", buscar_detalhe=SEM_DETALHE)
     assert h["motos"]["a"]["precos"] == [["2026-09-01", 40000], ["2026-09-05", 38500]]
     assert h["motos"]["c"]["primeira_vez"] == "2026-09-05"
     # "b" some num dia: ainda não conta como saída (pode ter sido uma página que falhou)
-    h = estoque.atualizar_historico(h, [it("a", 38500), it("c", 20000)], "2026-09-06")
+    h = estoque.atualizar_historico(h, [it("a", 38500), it("c", 20000)], "2026-09-06", buscar_detalhe=SEM_DETALHE)
     b = h["motos"]["b"]
     assert b["ausente_desde"] == "2026-09-06" and not b["ausente_ate"] > b["ausente_desde"]
     # volta no dia seguinte: a ausência é esquecida
-    h = estoque.atualizar_historico(h, [it("a", 38500), it("b", 30000), it("c", 20000)], "2026-09-07")
+    h = estoque.atualizar_historico(h, [it("a", 38500), it("b", 30000), it("c", 20000)], "2026-09-07", buscar_detalhe=SEM_DETALHE)
     assert h["motos"]["b"]["ausente_desde"] is None
     # some em dois dias diferentes: agora saiu (desde o 1º dia sem ela)
-    h = estoque.atualizar_historico(h, [it("a", 38500), it("c", 20000)], "2026-09-08")
-    h = estoque.atualizar_historico(h, [it("a", 38500), it("c", 20000)], "2026-09-09")
+    h = estoque.atualizar_historico(h, [it("a", 38500), it("c", 20000)], "2026-09-08", buscar_detalhe=SEM_DETALHE)
+    h = estoque.atualizar_historico(h, [it("a", 38500), it("c", 20000)], "2026-09-09", buscar_detalhe=SEM_DETALHE)
     b = h["motos"]["b"]
     assert b["ausente_desde"] == "2026-09-08" and b["ausente_ate"] == "2026-09-09"
+
+
+def test_detalhe_le_so_1x_por_moto_e_corrige_a_idade(estoque):
+    """A data de publicação real substitui a estimativa (o painel deixa de mostrar "≥"), e a página
+    só é consultada de novo enquanto ela não vier (moto nova ou leitura anterior que falhou)."""
+    it = lambda url: {"url": url, "nome": url.upper(), "marca": "Yamaha", "ano_modelo": 2022, "preco": 30000}
+    chamadas = []
+
+    def detalhe_ok(url):
+        chamadas.append(url)
+        return {"data_publicacao_site": "2026-05-19", "km": 51179, "documentacao_ok": True}
+
+    h = estoque.atualizar_historico({}, [it("a")], "2026-09-24", buscar_detalhe=detalhe_ok)
+    assert chamadas == ["a"]                              # consultou a única moto nova
+    assert h["motos"]["a"]["primeira_vez"] == "2026-05-19"   # data real, não "2026-09-24" (o dia da leitura)
+    assert h["motos"]["a"]["km"] == 51179
+    assert h["motos"]["a"]["documentacao_ok"] is True
+
+    h = estoque.atualizar_historico(h, [it("a")], "2026-09-25", buscar_detalhe=detalhe_ok)
+    assert chamadas == ["a"]                              # não consultou de novo: já tinha a data
+
+
+def test_detalhe_falhou_tenta_de_novo_na_proxima_leitura(estoque):
+    it = lambda url: {"url": url, "nome": url.upper(), "marca": "Yamaha", "ano_modelo": 2022, "preco": 30000}
+    chamadas = []
+
+    def detalhe_falha(url):
+        chamadas.append(url)
+        raise OSError("timeout")
+
+    h = estoque.atualizar_historico({}, [it("a")], "2026-09-24", buscar_detalhe=detalhe_falha)
+    assert chamadas == ["a"]
+    assert h["motos"]["a"]["primeira_vez"] == "2026-09-24"   # sem data real: fica a estimativa ("≥")
+    assert h["motos"]["a"].get("data_publicacao_site") is None
+
+    h = estoque.atualizar_historico(h, [it("a")], "2026-09-25", buscar_detalhe=detalhe_falha)
+    assert chamadas == ["a", "a"]   # tenta de novo: a leitura anterior não trouxe a data
 
 
 def test_painel_recebe_idade_e_saidas(base_pronta):
