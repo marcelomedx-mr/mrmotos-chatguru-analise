@@ -76,6 +76,35 @@ async function esperarPorta(url, tentativas = 50) {
                 if (prints) await page.screenshot({ path: path.join(prints, `${nome}-ficha.png`) });
                 await page.keyboard.press('Escape');
             }
+            // Busca global: Ctrl+K, digita, Enter abre a ficha
+            await page.keyboard.press('Control+k');
+            await page.fill('#buscaInput', 'a');
+            await page.waitForTimeout(200);
+            if (!(await page.$('#buscaResultados li[data-i]'))) problemas.push(`[${nome}] busca sem resultados`);
+            await page.keyboard.press('Enter');
+            await page.waitForTimeout(300);
+            if (!(await page.evaluate(() => document.getElementById('leadModal').style.display === 'flex'))) problemas.push(`[${nome}] busca não abriu a ficha`);
+            await page.keyboard.press('Escape');
+            // Modo atendimento: abre com a fila, registra com a tecla 1 e o cliente sai da lista
+            await page.click('#btnAtender');
+            await page.waitForTimeout(400);
+            const antes = await page.textContent('#atPosicao');
+            if (prints) await page.screenshot({ path: path.join(prints, `${nome}-atender.png`), fullPage: false });
+            if (antes) {
+                await page.keyboard.press('1');
+                await page.waitForTimeout(400);
+                const depois = await page.textContent('#atPosicao');
+                const total = s => parseInt((s || '').split(' de ')[1] || '0', 10);
+                if (!(total(depois) === total(antes) - 1 || (total(antes) === 1 && !depois))) problemas.push(`[${nome}] registro no modo atendimento não tirou o cliente da lista (${antes} → ${depois})`);
+                await page.keyboard.press('j');
+            }
+            await page.keyboard.press('Escape');
+            if (await page.evaluate(() => !document.getElementById('atender').hidden)) problemas.push(`[${nome}] Esc não fechou o modo atendimento`);
+            // Tema claro
+            await page.click('#btnTema');
+            await page.waitForTimeout(300);
+            if (prints) await page.screenshot({ path: path.join(prints, `${nome}-claro.png`), fullPage: false });
+            await page.click('#btnTema');
             const pwned = await page.evaluate(() => window.__pwned);
             if (pwned) problemas.push(`[${nome}] código injetado pelo nome do cliente executou (__pwned=${pwned})`);
             await page.close();

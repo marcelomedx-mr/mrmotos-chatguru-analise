@@ -8,6 +8,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <script src="tema.js"></script>
     <!-- Chart.js 4.4.4 (MIT) servido junto com o painel: funciona sem internet e sem script de terceiros -->
     <script src="vendor/chart.umd.min.js"></script>
     <link rel="stylesheet" href="style.css">
@@ -24,6 +25,11 @@
                     <p class="header-freshness" id="headerFreshness"></p>
                     <p class="header-update" id="headerUpdate" hidden></p>
                 </div>
+            </div>
+            <div class="header-tools">
+                <button type="button" class="btn-tool" id="btnBusca" title="Buscar cliente (Ctrl+K ou /)">🔍 <span>Buscar</span></button>
+                <button type="button" class="btn-tool btn-tool-destaque" id="btnAtender" title="Atender a fila, um cliente por vez">▶ <span>Atender</span></button>
+                <button type="button" class="btn-tool" id="btnTema" title="Alternar tema claro/escuro">🌓</button>
             </div>
             <div class="header-right">
                 <div class="header-stat">
@@ -66,7 +72,8 @@
         </button>
     </nav>
 
-    <!-- GLOBAL FILTERS -->
+    <!-- GLOBAL FILTERS (em tela estreita ficam recolhidos atrás do botão) -->
+    <button type="button" class="gf-toggle" id="gfToggle" aria-expanded="false" aria-controls="globalFilters">⚙️ Filtros <span id="gfResumo"></span></button>
     <div class="global-filters" id="globalFilters">
         <div class="gf-presets" role="group" aria-label="Período">
             <button type="button" class="gf-preset" data-dias="7">7 dias</button>
@@ -117,6 +124,12 @@
                 <h3 class="chart-title">Evolução semanal — leads, propostas e vendas</h3>
                 <p class="chart-help">Semana do 1º contato (semanas com menos de 5 leads no início foram omitidas). Semana marcada com * ainda está em andamento. Clique numa barra para ver os leads daquela semana.</p>
                 <div class="chart-container"><canvas id="chartWeekly"></canvas></div>
+            </div>
+
+            <div class="chart-card full-width">
+                <h3 class="chart-title">Conversão por safra — leads de cada semana que compraram</h3>
+                <p class="chart-help">Compradores que chegaram em cada semana e quantos compraram em até 14 e 30 dias do 1º contato (venda confirmada pela data informada; indicada pela IA, pela última mensagem). Compara semanas de forma justa: semana recente ainda não teve tempo e aparece como "em maturação".</p>
+                <div class="table-wrapper"><table class="leads-table data-table" id="tblSafras"></table></div>
             </div>
 
             <div class="charts-grid-2">
@@ -188,7 +201,8 @@
             <div class="results-bar">
                 <span id="oppCount">—</span>
                 <span class="results-hint">✔ registra o que aconteceu no contato (fica neste navegador). O lead volta para a fila na data combinada ou quando o cliente escrever.</span>
-                <button type="button" id="btnExportFila" class="btn-export">📥 Exportar fila</button>
+                <button type="button" id="btnAtenderFila" class="btn-export" title="Um cliente por vez, com mensagem pronta e registro em um clique">▶ Atender esta fila</button>
+                <button type="button" id="btnExportFila" class="btn-secondary">📥 Exportar fila</button>
             </div>
             <div class="table-wrapper">
                 <table class="leads-table opp-table">
@@ -220,10 +234,25 @@
                 <p class="chart-help" id="retomadasInfo">—</p>
                 <div class="table-wrapper"><table class="leads-table data-table" id="tblRetomadas"></table></div>
             </div>
+
+            <div class="chart-card full-width">
+                <h3 class="chart-title">Templates de retomada — qual texto traz mais resposta</h3>
+                <p class="chart-help">Mensagens automáticas enviadas depois de 20 h ou mais sem resposta do cliente, agrupadas pelo texto ({nome} e {moto} trocam de cliente para cliente). "Responderam" = o cliente escreveu antes da retomada seguinte. Base toda: esta tabela não segue os filtros do topo.</p>
+                <div class="table-wrapper"><table class="leads-table data-table" id="tblTemplates"></table></div>
+            </div>
         </section>
 
         <!-- TAB: ATENDIMENTO -->
         <section class="tab-content" id="content-sellers">
+            <div class="chart-card full-width">
+                <div class="card-head">
+                    <h3 class="chart-title" id="metasTitulo">Metas do mês</h3>
+                    <div class="card-tools" id="metasAcoes"></div>
+                </div>
+                <p class="chart-help" id="metasInfo">—</p>
+                <div class="table-wrapper"><table class="leads-table data-table" id="tblMetas"></table></div>
+            </div>
+
             <div class="chart-card full-width">
                 <h3 class="chart-title">Placar do time</h3>
                 <p class="chart-help">Clique no nome para ver os atendimentos do vendedor. Passe o mouse nos títulos das colunas para ver como cada número é calculado.</p>
@@ -523,6 +552,31 @@
     <footer class="footer">
         <p>MR Motos Goiânia — <span id="footerFonte">—</span> • Processado em <span id="footerDate">—</span></p>
     </footer>
+
+    <!-- MODO ATENDIMENTO: um cliente por vez, em coluna estreita (cabe ao lado do ChatGuru) -->
+    <div class="atender" id="atender" hidden role="dialog" aria-modal="true" aria-labelledby="atNome">
+        <div class="atender-painel">
+            <div class="atender-topo">
+                <button type="button" class="btn-secondary" id="atAnterior" title="Anterior (K ou ←)">‹</button>
+                <span class="atender-posicao" id="atPosicao"></span>
+                <button type="button" class="btn-secondary" id="atProximo" title="Próximo (J ou →)">›</button>
+                <span class="atender-titulo">Modo atendimento</span>
+                <button type="button" class="modal-close" id="atFechar" title="Sair (Esc)">&times;</button>
+            </div>
+            <div class="atender-corpo" id="atCorpo"></div>
+        </div>
+    </div>
+
+    <!-- BUSCA (Ctrl+K ou /) -->
+    <div class="busca-overlay" id="busca" hidden>
+        <div class="busca-caixa" role="dialog" aria-modal="true" aria-label="Buscar cliente">
+            <input type="search" id="buscaInput" placeholder="Nome, telefone ou moto…" autocomplete="off" aria-controls="buscaResultados">
+            <ul class="busca-resultados" id="buscaResultados" role="listbox"></ul>
+            <p class="busca-dica">↑ ↓ escolhe • Enter abre a ficha • Esc fecha</p>
+        </div>
+    </div>
+
+    <div class="aviso-flutuante" id="aviso" role="status" aria-live="polite" hidden></div>
 
     <!-- REGISTRAR RETOMADA (abre por cima da fila ou da ficha) -->
     <div class="modal-overlay modal-top" id="retomadaModal" style="display: none;">

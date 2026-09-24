@@ -28,6 +28,8 @@ API usada pelo painel (POST só com Content-Type: application/json):
                             (desfazer apaga o último registro de QUEM PEDIU, nunca o de outra pessoa)
     GET  /api/vendas      → {chat_id: {"status": "confirmada"|"negada", "moto", "valor", "data", "vendedor", "obs", "por", "em"}}
     POST /api/vendas      ← {"id", "status": "confirmada"|"negada"|null, "moto", "valor", "data", "vendedor", "obs"}
+    GET  /api/metas       → {"AAAA-MM": {"loja": 20, "vendedores": {"nome": 8}}}
+    POST /api/metas       ← {"mes": "AAAA-MM", "loja": 20|null, "vendedores": {"nome": 8}}  (só login sem vendedor ligado)
 
 Toda mudança em retomadas e vendas também vai para dados/registros_log.jsonl (quem, quando, antes e
 depois): o arquivo só cresce, serve de auditoria e para desfazer um engano à mão.
@@ -61,6 +63,8 @@ RETOMADOS_PATH = os.path.join(BASE, "dados", "retomados.json")     # formato ant
 RETOMADAS_PATH = os.path.join(BASE, "dados", "retomadas.json")     # histórico de retomadas com resultado
 VENDAS_PATH = os.path.join(BASE, "dados", "vendas.json")           # vendas confirmadas / negadas pelo time
 REGISTROS_LOG_PATH = os.path.join(BASE, "dados", "registros_log.jsonl")   # auditoria: toda mudança, sem apagar nada
+METAS_PATH = os.path.join(BASE, "dados", "metas.json")             # metas de vendas do mês (loja e vendedor)
+RE_MES = re.compile(r"^\d{4}-\d{2}$")
 LOG_MAX_BYTES = 5_000_000
 
 RESULTADOS = {"tentativa", "respondeu", "retorno", "proposta", "visita", "perdido", "comprou"}
@@ -276,7 +280,7 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' 
        "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; "
        "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 # Consultas que cada aba aberta faz a cada minuto: com resposta normal, não vão para o log
-CONSULTAS_ROTINA = ("/api/status", "/api/retomadas", "/api/vendas", "/api/eu")
+CONSULTAS_ROTINA = ("/api/status", "/api/retomadas", "/api/vendas", "/api/eu", "/api/metas")
 
 
 class PainelHandler(http.server.SimpleHTTPRequestHandler):
@@ -361,6 +365,9 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         if self.path == "/api/vendas":
             with _lock:
                 return self._json(200, carregar(VENDAS_PATH, {}))
+        if self.path == "/api/metas":
+            with _lock:
+                return self._json(200, carregar(METAS_PATH, {}))
         if self.path == "/api/status":
             # ultima_execucao: etapas e avisos da última rodada (também quando o atualizar.py foi rodado à mão)
             return self._json(200, dict(vigiar.ler_status(), ultima_execucao=vigiar.ler_json(vigiar.ETAPAS_PATH)))
@@ -391,7 +398,7 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
     def do_POST(self):
         if not self._checar_acesso():
             return
-        if self.path not in ("/api/retomadas", "/api/vendas"):
+        if self.path not in ("/api/retomadas", "/api/vendas", "/api/metas"):
             return self.send_error(404)
         # Formulário de outro site não consegue mandar JSON sem pré-verificação do navegador (proteção CSRF)
         if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
@@ -406,6 +413,8 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             req = json.loads(self.rfile.read(tamanho) or b"{}")
         except ValueError:
             req = None
+        if isinstance(req, dict) and self.path == "/api/metas":
+            return self._post_metas(req)
         if not isinstance(req, dict) or not RE_ID.match(str(req.get("id", ""))):
             return self._json(400, {"erro": "requisição inválida"})
         chat_id = str(req["id"])
@@ -449,6 +458,24 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
                 dados.pop(chat_id, None)
             salvar(RETOMADAS_PATH, dados)
         self._json(200, {"ok": True, "registros": lista})
+
+    def _post_metas(self, req):
+        # Meta é decisão de gestão: login ligado a um vendedor só vê
+        if usuarios_atuais().get(self.usuario, {}).get("vendedor"):
+            return self._json(403, {"erro": "só o gerente (login sem vendedor ligado) define metas"})
+        mes, loja, vendedores = str(req.get("mes", "")), req.get("loja"), req.get("vendedores") or {}
+        inteiro = lambda v, maximo: v is None or (isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= maximo)
+        if (not RE_MES.match(mes) or not inteiro(loja, 100_000) or not isinstance(vendedores, dict) or len(vendedores) > 50
+                or not all(isinstance(k, str) and 0 < len(k) <= 80 and inteiro(v, 10_000) for k, v in vendedores.items())):
+            return self._json(400, {"erro": "metas inválidas"})
+        meta = {"loja": loja, "vendedores": {k: v for k, v in vendedores.items() if v is not None},
+                "por": self.usuario, "em": datetime.now().strftime("%Y-%m-%dT%H:%M")}
+        with _lock:
+            dados = carregar(METAS_PATH, {})
+            auditar("metas", mes, self.usuario, dados.get(mes), meta)
+            dados[mes] = meta
+            salvar(METAS_PATH, dados)
+        self._json(200, {"ok": True, "metas": dados})
 
     def _post_venda(self, chat_id, req, agora):
         status = req.get("status")

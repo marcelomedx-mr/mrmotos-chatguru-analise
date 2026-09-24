@@ -23,13 +23,14 @@ def servidor(projeto, tmp_path, monkeypatch):
     dados.mkdir()
     for nome, arq in (("USUARIOS_PATH", "painel_usuarios.json"), ("RETOMADAS_PATH", "retomadas.json"),
                       ("RETOMADOS_PATH", "retomados.json"), ("VENDAS_PATH", "vendas.json"),
-                      ("REGISTROS_LOG_PATH", "registros_log.jsonl")):
+                      ("REGISTROS_LOG_PATH", "registros_log.jsonl"), ("METAS_PATH", "metas.json")):
         monkeypatch.setattr(srv_mod, nome, str(dados / arq))
     monkeypatch.setattr(srv_mod, "ITERACOES", 1000)   # teste rápido; a senha real usa 200 mil
     usuarios = {}
     for nome in ("ana", "beto"):
         salt = "00" * 16
         usuarios[nome] = {"salt": salt, "hash": srv_mod.hash_senha("senha-segura-123", salt)}
+    usuarios["beto"]["vendedor"] = "Beto Vendedor"   # login ligado a vendedor: não define metas
     (dados / "painel_usuarios.json").write_text(json.dumps(usuarios), encoding="utf-8")
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), srv_mod.PainelHandler)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -100,3 +101,16 @@ def test_retomada_com_data_invalida_e_recusada(servidor):
     _, porta, _ = servidor
     assert pedir(porta, "POST", "/api/retomadas", "ana", {"id": "c1", "resultado": "retorno", "proximo_em": "amanhã"})[0] == 400
     assert pedir(porta, "POST", "/api/retomadas", "ana", {"id": "../x", "resultado": "tentativa"})[0] == 400
+
+
+def test_metas_so_o_gerente_define(servidor):
+    _, porta, dados = servidor
+    metas = {"mes": "2026-09", "loja": 20, "vendedores": {"Bruna Costa": 8}}
+    assert pedir(porta, "POST", "/api/metas", "beto", metas)[0] == 403
+    status, _, r = pedir(porta, "POST", "/api/metas", "ana", metas)
+    assert status == 200 and r["metas"]["2026-09"]["loja"] == 20
+    assert pedir(porta, "GET", "/api/metas", "beto")[2]["2026-09"]["vendedores"] == {"Bruna Costa": 8}
+    assert pedir(porta, "POST", "/api/metas", "ana", {"mes": "setembro", "loja": 20})[0] == 400
+    assert pedir(porta, "POST", "/api/metas", "ana", {"mes": "2026-09", "loja": -1})[0] == 400
+    log = [json.loads(l) for l in (dados / "registros_log.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert log[-1]["tipo"] == "metas" and log[-1]["por"] == "ana"

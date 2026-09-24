@@ -116,3 +116,32 @@ def test_painel_gerado_com_base_sintetica(base_pronta):
 def test_rodada_limpa_nao_deixa_nada_em_raw(base_pronta):
     assert glob.glob(os.path.join(base_pronta, "raw", "*.csv")) == []
     assert glob.glob(os.path.join(base_pronta, "csv_processados", "*.csv"))
+
+
+def test_ranking_de_templates_junta_o_mesmo_texto(projeto):
+    analise = carregar(os.path.join(projeto, "scripts", "03_analisar_conversas.py"), "analise_tpl")
+    retomadas = [
+        ("Oi Ana! Ainda tem interesse na MT-07? Faço 36x de 1.290", True, "Ana Souza", "MT-07"),
+        ("Oi Bruno! Ainda tem interesse na CB 500F? Faço 36x de 980", False, "Bruno Lima", "CB 500F"),
+        ("Oi Carla! Ainda tem interesse na Tiger 900? Faço 36x de 2.100", True, "Carla Dias", "Tiger 900"),
+        ("Bom dia, ainda procurando moto?", False, "Diego", None),
+    ]
+    r = analise.ranking_templates(retomadas, minimo=2)
+    assert r == [{"texto": "Oi {nome}! Ainda tem interesse na {moto}? Faço #x de #", "enviados": 3, "respondidos": 2}]
+
+
+def test_origem_pelo_texto_do_link(projeto):
+    analise = carregar(os.path.join(projeto, "scripts", "03_analisar_conversas.py"), "analise_origem")
+    conv = lambda t: {"mensagens": [{"is_lead": True, "texto": t}], "tags": {}, "chat_name": "x", "texto_lead": t.lower(), "texto_completo": t.lower()}
+    assert analise.classify_channel(conv("Olá! Vim pelo Instagram, a MT-07 ainda está aí?")) == "Instagram"
+    assert analise.classify_channel(conv("Oi, vi a moto no site [site]")) == "Site/Landing Page"
+    assert analise.classify_channel(conv("Olá [google] quero saber da XRE")) == "Google"
+    assert analise.classify_channel(conv("Boa tarde, tem CB 500?")) == "Origem não identificada"
+
+
+def test_templates_chegam_ao_painel(base_pronta):
+    texto = open(os.path.join(base_pronta, "dashboard", "data.js"), encoding="utf-8").read()
+    dados = json.loads(texto[texto.index("{"):texto.rstrip().rstrip(";").rindex("}") + 1])
+    tpl = dados["templates_retomada"]
+    assert tpl and "{nome}" in tpl[0]["texto"] and tpl[0]["enviados"] >= 3
+    assert "_retomadas" not in dados["conversas"][0]
