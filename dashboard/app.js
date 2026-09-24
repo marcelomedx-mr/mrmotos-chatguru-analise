@@ -2968,6 +2968,22 @@ function renderEstoqueFicha(c) {
 let mensagensPromise = null;
 let modalLeadId = null;
 
+// Mensagens de uma conversa. Com o servidor, pede só a conversa aberta (no celular faz diferença);
+// abrindo o arquivo direto, carrega o mensagens.js inteiro uma vez
+const conversasCache = {};
+async function mensagensDe(id) {
+    if (modoServidor && !window.MENSAGENS) {
+        if (!conversasCache[id]) {
+            const r = await fetch('/api/conversa/' + encodeURIComponent(id));
+            if (!r.ok) throw new Error('conversa indisponível');
+            conversasCache[id] = (await r.json()).mensagens || [];
+        }
+        return conversasCache[id];
+    }
+    await carregarMensagens();
+    return (window.MENSAGENS || {})[id] || [];
+}
+
 function carregarMensagens() {
     if (window.MENSAGENS) return Promise.resolve();
     if (!mensagensPromise) {
@@ -2987,9 +3003,8 @@ function renderConversa(c) {
     const info = document.getElementById('mConvInfo');
     box.innerHTML = '<p class="empty">Carregando conversa…</p>';
     info.textContent = '';
-    carregarMensagens().then(() => {
+    mensagensDe(c.id).then(msgs => {
         if (modalLeadId !== c.id) return;  // outra ficha foi aberta enquanto carregava
-        const msgs = (window.MENSAGENS || {})[c.id] || [];
         const audios = msgs.filter(m => m[4]).length;
         info.textContent = `${msgs.length} mensagens${audios ? ` • ${audios} áudio(s) transcrito(s)` : ''}`;
         box.innerHTML = msgs.length ? msgs.map(m => mensagemHTML(m, c)).join('') : '<p class="empty">Sem mensagens para esta conversa.</p>';
@@ -3386,9 +3401,9 @@ function renderAtender() {
             ${r ? `<p class="at-ultimo-registro">Último registro: ${esc(descricaoRetomada(r))}</p>` : ''}
         </div>
         <button type="button" class="btn-link at-pular" data-at="pular">Pular por agora → <kbd>J</kbd></button>`;
-    carregarMensagens().then(() => {
+    mensagensDe(c.id).then(todas => {
         if (atLista[atIdx] !== c.id) return;
-        const msgs = ((window.MENSAGENS || {})[c.id] || []).slice(-4);
+        const msgs = todas.slice(-4);
         document.getElementById('atUltimas').innerHTML = msgs.length
             ? `<div class="at-ultimas-titulo">Últimas mensagens</div>${msgs.map(m => mensagemHTML(m, c)).join('')}` : '';
     }).catch(() => { const el = document.getElementById('atUltimas'); if (el) el.innerHTML = ''; });

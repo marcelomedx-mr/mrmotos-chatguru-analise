@@ -1,7 +1,7 @@
 # Painel de atendimento MR Motos — como usar
 
 Análise das conversas de WhatsApp (ChatGuru) com IA: funil, motivos de perda, motos mais procuradas,
-desempenho do time e fila de follow-up.
+desempenho do time, fila de follow-up e inteligência de estoque.
 
 ## Rotina diária
 
@@ -11,7 +11,9 @@ desempenho do time e fila de follow-up.
    pela hora da mensagem (coluna G), antes de qualquer análise. Os originais ficam em `csv_processados/originais/`.
 3. **Com o `servidor.py` rodando, é só isso:** ele vigia a pasta e processa sozinho em ~20 segundos.
    Quem estiver com o painel aberto vê "✅ Dados novos — Recarregar".
-   Dica: configure o navegador para baixar direto em `raw/` (ou para perguntar onde salvar).
+   Dica: configure o navegador para baixar direto em `raw/` (ou para perguntar onde salvar). CSV que não é o
+   relatório de Mensagens (por exemplo, a fila exportada pelo próprio painel) vai para `raw/rejeitados/` com um
+   aviso no painel, sem atrapalhar as exportações certas.
 
    Sem o servidor, rode **em até 10 minutos** (os links dos áudios expiram):
 
@@ -27,6 +29,25 @@ Pode exportar períodos que se sobrepõem: o que já foi registrado é ignorado.
 Se só uma das metades chegar, a vigia espera a outra por até 3 minutos (baixando os áudios nesse meio
 tempo); depois processa sozinha e o painel avisa. Exportação antiga, com as duas juntas, também funciona.
 Se o Excel/Google Planilhas abrir e salvar o CSV, tudo bem — o script aceita `,` ou `;`.
+Só uma atualização roda por vez: se o servidor já estiver processando e alguém rodar `python atualizar.py`,
+o segundo avisa "Outra atualização já está rodando" e sai sem mexer em nada.
+
+## Modo atendimento (ao lado do ChatGuru)
+
+**▶ Atender** (no topo, ou "▶ Atender esta fila" na aba Oportunidades) abre a fila atual **um cliente por vez**, numa
+coluna que cabe ao lado do ChatGuru: situação (esperando há quanto tempo, follow-up vencido), moto, resumo da IA,
+**mensagem sugerida pronta para copiar**, o que o cliente pode pagar e as últimas mensagens.
+
+- Registre o que aconteceu com **um clique** (ou as teclas **1 a 7**). "Chamar depois" e "visita" pedem só a data
+  (amanhã, em 3 ou 7 dias, ou outra); "Comprou" abre a janela da venda. O cliente sai da lista e vem o próximo.
+- Atalhos: **J / →** próximo, **K / ←** anterior, **C** copia a mensagem, **O** abre a conversa no ChatGuru, **Esc** sai.
+- A lista segue os filtros da fila (grupo, prioridade, janela): ajuste na aba Oportunidades antes de entrar.
+- A mensagem sugerida não inventa preço nem condição. Se a moto que o cliente pediu chegou ao estoque, ela já vem
+  com a moto, o preço e o link do site. Fora da janela de 24h, mande o template e, quando o cliente responder, a mensagem.
+
+**🔍 Buscar** (ou **Ctrl+K**, ou **/**): qualquer cliente por nome, telefone ou moto, de qualquer aba; Enter abre a ficha.
+**☀️/🌙** alterna tema claro/escuro (sem escolha, segue o sistema). Em tela estreita os filtros do topo ficam recolhidos
+no botão **⚙️ Filtros**, que mostra o que está ativo.
 
 ## Rotina de follow-up (aba Oportunidades)
 
@@ -39,19 +60,23 @@ vendedor, canal e negócio continuam valendo.
 - **Janela de 24h (WhatsApp oficial):** até 24h depois da última mensagem do cliente dá para escrever livre;
   depois disso, só com **template aprovado**. A fila mostra qual é o caso de cada lead.
 - Nos dados da loja, **~65% dos clientes respondem a um template de retomada** — e 3 em cada 4 que sumiram
-  depois de receber proposta nunca foram chamados de novo.
-- **Registre cada retomada no ✔** (ou em "📝 Registrar retomada" na ficha): o que aconteceu (chamei sem resposta,
-  respondeu, proposta enviada, visita agendada, pediu para chamar depois, sem interesse, comprou) e a data do
-  próximo contato. O lead some da fila até essa data e **volta sozinho no dia combinado**, mesmo com prioridade baixa;
-  se o cliente escrever antes, volta na hora. Com o servidor, o time todo vê os registros (atualiza a cada minuto).
+  depois de receber proposta nunca foram chamados de novo. A tabela **"Templates de retomada"** (fim da aba)
+  mostra qual texto traz mais resposta.
+- **Registre cada retomada no ✔** (ou no modo atendimento, ou em "📝 Registrar retomada" na ficha): o que aconteceu e a
+  data do próximo contato. O lead some da fila até essa data e **volta sozinho no dia combinado**, mesmo com prioridade
+  baixa; se o cliente escrever antes, volta na hora. Com o servidor, o time todo vê os registros (atualiza a cada minuto).
+  "Apagar meu último registro" apaga só o seu, nunca o de outra pessoa.
+- **✉️** na linha copia a mensagem sugerida.
 - **⚠️ Envio falhou:** a última mensagem do vendedor deu erro no ChatGuru; o cliente não recebeu nada. Reenvie
   (fora da janela de 24h, só por template).
+- **🆕 Chegou a moto que procuravam:** clientes que pediram um modelo que entrou no site nos últimos 7 dias e ainda
+  não compraram. Avise enquanto a moto está disponível.
 - **"Resultado das retomadas registradas"** (fim da aba): por pessoa, quantos clientes responderam depois, quantas
   propostas/visitas e vendas confirmadas vieram em seguida. Mostra o que aconteceu depois, não prova causa.
 - Padrão da fila: prioridade alta, pendência parada há até 7 dias (cliente esperando: desde a mensagem dele;
   follow-up: desde o dia em que venceu). Para um mutirão do acumulado, use "Alta + média" e "Até 30 dias".
 
-## Vendas confirmadas
+## Vendas confirmadas e metas
 
 O número de vendas vem da IA lendo as conversas, e pode errar. Para ele ficar confiável:
 
@@ -60,24 +85,80 @@ O número de vendas vem da IA lendo as conversas, e pode errar. Para ele ficar c
 - Venda que a IA não percebeu: na ficha do cliente, **✅ Confirmar venda**. Ao registrar uma retomada como
   "Comprou com a gente", a venda é confirmada junto.
 - O cartão **Vendas** mostra quantas são confirmadas e quantas ainda são só da IA. "Não comprou" tira da conta.
+  O aviso **"Acerto da IA nas vendas"** mostra quantas das vendas indicadas pela IA o time confirmou.
+- **Conversão por safra** (Visão geral): compradores de cada semana que compraram em até 14 e 30 dias. Semanas
+  recentes aparecem "em maturação": ainda não deu tempo de fechar.
+- **Metas do mês** (aba Atendimento): meta da loja e de cada vendedor, vendas do mês e o ritmo projetado para o fim do
+  mês. Só o gerente (login **sem** vendedor ligado) define as metas.
+
+Toda mudança em venda, retomada ou meta também fica em `dados/registros_log.jsonl` (quem, quando, antes e depois).
 
 ## Estoque × leads
 
-A cada atualização o estoque de **mrmotos.com.br/produtos** é lido (nome, ano, preço, foto) e cruzado com os leads:
+A cada atualização o estoque de **mrmotos.com.br/produtos** é lido (nome, ano, preço, foto), cruzado com os leads e
+guardado num histórico (`dados/estoque_historico.json`): quando cada moto apareceu no site, os preços que teve e
+quando saiu. As idades contam a partir da primeira leitura do histórico (motos que já estavam lá aparecem com "≥").
 
-- **Aba Motos → "Estoque atual × quem procurou":** cada moto do site com quantos leads a pediram,
-  quantos **desistiram por falta dela** e quantos seguem em aberto. Clique para ver a lista.
-- **Oportunidades → Mostrar "Perderam por falta — a moto está no estoque":** quem chamar de volta.
-- **Fila e leads:** marcação "🏍️ em estoque". **Ficha:** a moto que o cliente pediu (com foto e link)
-  ou, se não houver, até 3 parecidas da mesma categoria.
-- Se o site mudar de layout ou estiver fora do ar, o painel usa o último estoque lido.
+- **Aba Motos → Radar do estoque:** motos no site e idade mediana, **paradas** (45+ dias e no máximo 1 lead no último
+  mês: reveja preço, fotos ou anúncio), com **preço reduzido**, que **chegaram** nos últimos 7 dias (e quantos clientes
+  procuravam) e que **saíram do site** nos últimos 30 dias. Cada cartão filtra a tabela.
+- **"Estoque atual × quem procurou":** cada moto com idade, redução de preço, leads dos últimos 30 dias, quantos
+  **desistiram por falta dela** e quantos seguem em aberto. Clique para ver a lista.
+- **"Procura × oferta × giro":** por categoria, marca ou faixa de preço — motos no site, paradas, quantas saíram e em
+  quanto tempo, leads e **leads por moto no site**. O sinal (🟢 comprar mais / 🔴 segurar ou rever preço) compara com a
+  média da loja; confira margem e preço de compra antes de decidir.
+- **"Saíram do site":** o que girou nos últimos 180 dias e em quanto tempo. Sair do site não prova venda, mas é o melhor
+  sinal de giro sem o sistema da loja. Uma moto só conta como saída depois de faltar em leituras de dois dias diferentes.
+- **"Captação":** motos que clientes querem vender, consignar ou dar na troca, com km e valor pedido, e quantos
+  compradores procuram o mesmo modelo. Comece pelas que têm comprador: é compra com demanda garantida.
+- **Oportunidades → "Perderam por falta — a moto está no estoque"** e **"Chegou a moto que procuravam"**: quem chamar.
+- **Fila e leads:** marcação "🏍️ em estoque". **Ficha:** a moto que o cliente pediu (com foto e link) ou, se não houver,
+  até 3 parecidas da mesma categoria (dentro do orçamento, quando o cliente disse quanto pode pagar).
+- Se o site mudar de layout, estiver fora do ar ou vier bem menos motos que na leitura anterior, o painel usa o
+  último estoque lido e avisa.
+
+## O que a IA lê em cada conversa
+
+Etapa do funil, motivo da perda, moto de interesse, forma de pagamento, notas do atendimento, prioridade e próximo passo.
+Na versão atual (v3) também:
+
+- **o que o cliente pode pagar** (orçamento, entrada, parcela máxima, ano mínimo) e **a moto dele** (vender, consignar ou
+  troca: modelo, ano, km, valor pedido, valor oferecido pela loja);
+- **roteiro do atendimento** — se o vendedor se apresentou, descobriu o pagamento, mostrou a moto, ofereceu simulação ou
+  alternativa, convidou para visita, pediu o fechamento e fez follow-up (aba Atendimento, por vendedor);
+- **objeção principal** do cliente, a resposta do vendedor e se o cliente seguiu depois — a aba Atendimento junta as
+  respostas da própria loja que funcionaram, por objeção (material de treino);
+- **financeira** citada na análise de crédito (aba Funil: aprovação por banco);
+- o **trecho da conversa** que sustenta o diagnóstico e a **mensagem de retomada** pronta.
+
+Ao passar da v2 para a v3 a base toda é reclassificada **uma vez**, em lote (estimativa: ~US$ 8 para ~3.400
+conversas). O lote vai para a fila do Google e **não trava as atualizações**: o painel segue com a classificação
+anterior e cada atualização confere se o lote terminou (normalmente minutos a poucas horas; o painel mostra
+"IA: parte das conversas fica para a próxima rodada" enquanto isso). As telas que dependem dos campos novos vão
+se completando conforme o lote volta. Para esperar e baixar na hora: `python scripts/02_classificar_ia.py --retomar`.
+
+## Origem dos leads (links de WhatsApp por canal)
+
+Mais da metade dos leads chega sem pista de origem. Use um link diferente em cada canal, com texto pré-preenchido —
+a primeira mensagem do cliente diz de onde ele veio e o painel reconhece sozinho:
+
+| Canal | Link (troque pelo número da loja) |
+|---|---|
+| Instagram (bio, stories) | `https://wa.me/5562XXXXXXXXX?text=Olá!%20Vim%20pelo%20Instagram` |
+| Site | `https://wa.me/5562XXXXXXXXX?text=Olá!%20Vi%20a%20moto%20no%20site` |
+| Google (anúncio, perfil) | `https://wa.me/5562XXXXXXXXX?text=Olá!%20Vi%20no%20Google` |
+| OLX | `https://wa.me/5562XXXXXXXXX?text=Olá!%20Vi%20a%20moto%20na%20OLX` |
+| YouTube / TikTok | `...?text=Olá!%20Vi%20no%20YouTube` / `...?text=Olá!%20Vi%20no%20TikTok` |
+
+Também valem códigos curtos no fim do texto (`[ig]`, `[site]`, `[google]`, `[olx]`, `[fb]`, `[yt]`, `[tiktok]`, `[ind]`).
+As frases reconhecidas ficam em `scripts/03_analisar_conversas.py` (`ORIGENS_TEXTO`).
 
 ## Backup
 
 Semanal e automático pelo `atualizar.py`, criptografado (7-Zip, AES-256, nomes de arquivo inclusos), em
 `E:\Backups MR Motos ChatGuru` (disco "MED - Backup"); guarda os 8 mais recentes.
-Entram: exportações, classificações e transcrições (pagas), áudios (irrecuperáveis), retomadas e vendas
-registradas pelo time, logins e estoque.
+Entram: exportações, classificações e transcrições (pagas), áudios (irrecuperáveis), retomadas, vendas e metas
+registradas pelo time com a auditoria, logins, estoque e o histórico do estoque.
 
 **Uma vez**, defina a senha (e guarde num cofre de senhas — sem ela o backup não abre):
 
@@ -92,7 +173,7 @@ setx MRMOTOS_BACKUP_SENHA "uma-senha-forte"
 ## Acesso remoto (time)
 
 ```
-python servidor.py --criar-usuario nome                  # gerente: vê o time todo (pede a senha)
+python servidor.py --criar-usuario nome                  # gerente: vê o time todo e define metas (pede a senha)
 python servidor.py --criar-usuario aliny --vendedor aliny  # vendedor: o painel abre na fila dele
 python servidor.py --vincular nome aliny                 # liga um login que já existe ('-' desliga)
 python servidor.py --listar-usuarios
@@ -100,7 +181,8 @@ python iniciar_com_windows.py                            # uma vez: o servidor s
 ```
 
 **Servidor iniciando com o Windows:** `python iniciar_com_windows.py` cria a tarefa "MR Motos - Painel",
-que roda o servidor sem janela sempre que você entra no Windows; a saída fica em `dados/servidor.log`.
+que roda o servidor sem janela sempre que você entra no Windows; a saída fica em `dados/servidor.log`
+(trocado por `servidor.log.1` a cada 5 MB).
 `--status` mostra se está rodando, `--parar` para agora, `--remover` desfaz. Com a tarefa ativa, não abra
 `python servidor.py` num terminal ao mesmo tempo (os dois disputariam a porta 8080). O computador precisa
 estar ligado, com a sua conta aberta e sem suspender.
@@ -111,7 +193,7 @@ continua livre para ver o time todo.
 
 - Na loja: `http://192.168.1.4:8080` · Pelo Tailscale: `http://marcelomed:8080`
 - HTTPS pelo Tailscale (recomendado): `tailscale serve --bg 8080` → `https://marcelomed.taild2c510.ts.net`
-- Pelo servidor, retomadas e vendas confirmadas são compartilhadas e registram quem fez.
+- Pelo servidor, retomadas, vendas e metas são compartilhadas e registram quem fez; a ficha carrega só a conversa aberta.
 - Criar, trocar a senha ou remover usuário (`--remover-usuario nome`) vale na hora, sem reiniciar o servidor.
 - 10 senhas erradas em 10 minutos bloqueiam só o aparelho que errou (também pelo Tailscale), não o time todo.
 - **Nunca** abra a porta no roteador nem crie link público: o painel tem dados pessoais de clientes.
@@ -120,11 +202,12 @@ continua livre para ver o time todo.
 
 | Pasta | O que tem |
 |---|---|
-| `raw/` | Caixa de entrada: exportações novas do ChatGuru |
+| `raw/` | Caixa de entrada: exportações novas do ChatGuru (`rejeitados/`: CSVs que não eram o relatório de Mensagens) |
 | `csv_processados/` | Histórico de todas as exportações já incorporadas (`originais/`: as metades enviadas/recebidas antes de juntar) |
-| `dados/` | Conversas processadas, classificações da IA, áudios e transcrições. **Dados pessoais — não compartilhar** |
-| `dashboard/` | O painel (`index.html`). `data.js` e `mensagens.js` são gerados pelo `atualizar.py` |
+| `dados/` | Conversas processadas, classificações da IA, áudios, transcrições, estoque e registros do time. **Dados pessoais — não compartilhar** |
+| `dashboard/` | O painel (`index.html`). `data.js` e `mensagens.js` são gerados pelo `atualizar.py`; `vendor/` tem o Chart.js |
 | `scripts/` | `00a_juntar_exportacoes` → `00_audios` → `00b_estoque` → `01_preprocessar` → `02_classificar_ia` → `03_analisar_conversas` |
+| `tests/` | Testes automáticos com uma base inventada (nenhum dado real) |
 | (raiz) | `atualizar.py` (roda tudo), `servidor.py` (painel remoto + vigia), `iniciar_com_windows.py`, `vigiar.py` (vigia sem servidor), `backup.py` |
 
 ## Configurações
@@ -135,14 +218,19 @@ continua livre para ver o time todo.
 | Modelo e nível de raciocínio da IA | `scripts/02_classificar_ia.py` (`MODELO_PADRAO`, `NIVEL_RACIOCINIO`) |
 | Instruções da IA (categorias, motivos, prioridade) | `scripts/02_classificar_ia.py` (`SYSTEM_PROMPT`). Ao mudar, suba `VERSAO_PROMPT` para reclassificar tudo |
 | Horário comercial | `scripts/01_preprocessar.py` (`HORARIO_COMERCIAL`) **e** `dashboard/app.js` (`HORARIO_COMERCIAL`) |
+| Moto parada / chegada recente | `dashboard/app.js` (`DIAS_PARADA` = 45, `DIAS_CHEGOU` = 7) |
+| Frases de origem dos links | `scripts/03_analisar_conversas.py` (`ORIGENS_TEXTO`) |
 | Link das conversas no ChatGuru | `dashboard/app.js` (`CHATGURU_URL_TEMPLATE_PADRAO`) |
 
 ## Custos (Gemini 3.8 Flash, preços até 31/12/2026)
 
-- Classificação: ~US$ 0,0015 por conversa (≈ US$ 5 para 3.400 conversas em lote; atualizações diárias custam centavos).
+- Classificação (v3): ~US$ 0,0025 por conversa, estimativa (≈ US$ 8 para 3.400 conversas em lote; atualizações diárias
+  custam centavos). A v2 custava ~US$ 0,0015: o prompt e a resposta da v3 são maiores — confira o consumo real no
+  resumo de tokens que o script imprime.
   Até 500 conversas novas vão em chamadas diretas paralelas (poucos minutos); acima disso, em lote (metade do preço,
-  mas a fila do Google pode levar horas).
+  mas a fila do Google pode levar horas — sem travar o painel).
 - Transcrição: ~US$ 0,0008 por áudio de 30 s.
+- Teste com poucas conversas antes de uma mudança grande: `python scripts/02_classificar_ia.py --amostra 20`.
 
 ## Problemas comuns
 
@@ -150,11 +238,27 @@ continua livre para ver o time todo.
 |---|---|
 | "Os links já expiraram" | Exporte de novo e salve em `raw/` logo em seguida (com o servidor rodando, o resto é automático) |
 | "⚠️ A atualização automática falhou" no painel | Veja o fim de `dados/atualizacao.log`; corrija o CSV (ou apague-o de `raw/`) |
+| "… movido para raw/rejeitados/" | O arquivo não era o relatório de **Mensagens** do ChatGuru (ou estava vazio). Nada a fazer se foi engano |
 | "Última atualização com avisos" no painel | O painel foi gerado, mas uma etapa falhou (IA, áudios, estoque ou backup); o aviso diz qual. Detalhes em `dados/atualizacao_etapas.json` |
+| "IA: parte das conversas fica para a próxima rodada" | Normal durante uma reclassificação em lote ou após uma falha pontual: a próxima atualização completa |
+| "Outra atualização já está rodando" | O servidor (ou outro terminal) está processando. Espere terminar; a vigia tenta de novo sozinha |
 | "Não foi possível salvar" ao registrar retomada ou venda | O servidor caiu ou a conexão falhou; nada foi gravado. Tente de novo |
 | "Defina a senha do backup" | Rode uma vez `setx MRMOTOS_BACKUP_SENHA "..."` |
 | "Destino indisponível" no backup | O disco E: não está conectado; o backup roda na próxima atualização |
 | "Cota de lote cheia (429)" | Normal na conta nova; o script envia o restante na próxima rodada. Rode `atualizar.py` de novo depois |
 | "faltam as colunas …" | O CSV não é o relatório de **Mensagens** do ChatGuru, ou os cabeçalhos foram editados |
 | Atualização interrompida (servidor fechado no meio, Ctrl+C) | Nada a fazer: quando o servidor volta, a vigia conclui a rodada sozinha com o histórico |
-| Classificação em lote interrompida | `python scripts/02_classificar_ia.py --retomar` baixa o lote que ficou em andamento |
+| Classificação em lote interrompida | `python scripts/02_classificar_ia.py --retomar` espera o lote em andamento e baixa o resultado |
+
+## Para quem mexe no código
+
+Os testes usam uma base inventada (`tests/sintetico.py`), sem dados reais e sem chamar o Gemini:
+
+```
+pip install -r requirements.txt pytest
+python -m pytest tests                      # pipeline, IA simulada, servidor, estoque
+python tests/sintetico.py C:\temp\base --servir   # painel com a base inventada em http://localhost:8799
+```
+
+O teste do painel no navegador (`tests/painel_smoke.js`) precisa de `npm install playwright` e
+`npx playwright install chromium`; sem eles, é pulado. O GitHub roda tudo a cada push (`.github/workflows/testes.yml`).

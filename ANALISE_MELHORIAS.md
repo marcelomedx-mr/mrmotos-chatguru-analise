@@ -20,6 +20,33 @@ Os riscos que sobraram são de outro tipo:
 - **Falhas silenciosas ou que travam a vigia.**
 - **Métricas ainda abertas** da análise anterior.
 
+## Situação depois da implementação (24/09/2026, à tarde)
+
+A maior parte deste documento já foi implementada no branch `claude/lucid-davinci-e3f4dn`, com testes automáticos
+(39 testes com uma base inventada + o painel aberto no Chromium, rodando no GitHub a cada push).
+
+| Item | Situação |
+|---|---|
+| 2.1 a 2.8 — XSS, Chart.js local, CSV errado, trava entre atualizações, estoque, desfazer, data do filtro, `--amostra` | **Corrigidos** |
+| 3 — erro 400, lote sem travar a vigia, log do servidor, transcrição com falha | **Corrigidos** |
+| 3 — backup também fora do PC e teste de restauração periódico | Aberto |
+| 4.1 e 4.2 — cabeçalhos de segurança (CSP, X-Frame-Options, CORP) e CSV sem fórmula | **Feitos** |
+| 4.3 a 4.6 — login com "sair", restringir o que cada vendedor vê, prazo de retenção, mascarar nome/e-mail para o Gemini | Abertos (dependem de decisão da loja) |
+| 5.1 — acerto da IA pelas vendas conferidas | **Feito** (aviso na Visão geral) |
+| 5.3 — conversão por safra (14 e 30 dias) | **Feito** |
+| 5.5 — restrições da oferta e origem real | **Feitos**: critérios de compra pela IA v3; origem pelo texto pré-preenchido do link de WhatsApp |
+| 5.2, 5.4, 5.7 e funil por acontecimentos — prioridade que envelhece, dono do lead, "hoje" único | Abertos |
+| 5.6 — API do ChatGuru | Aberto (a documentação da API não pôde ser consultada deste ambiente) |
+| 6 — testes e CI | **Feitos** |
+| 6 — duplicações, código sem uso, consolidar o histórico de CSVs | Abertos |
+| 6 — conversa carregada sob demanda pelo servidor | **Feito** (`/api/conversa/<id>`) |
+
+Além disso, entraram: histórico e inteligência de estoque (idade, redução de preço, motos paradas, saídas, giro por
+categoria/marca/faixa de preço, chegadas × quem procurava), captação (motos oferecidas × compradores), IA v3
+(critérios de compra, moto do cliente, roteiro do atendimento, objeções com as respostas que funcionaram,
+financeira, evidência e mensagem de retomada), modo atendimento em coluna estreita, busca global, tema claro,
+metas do mês e ranking dos templates de retomada. Detalhes de uso no `COMO_USAR.md`.
+
 ## 1. O que a análise anterior pediu e onde está
 
 | # | Recomendação de 23/09 | Situação |

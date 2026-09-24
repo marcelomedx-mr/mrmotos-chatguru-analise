@@ -29,6 +29,7 @@ API usada pelo painel (POST só com Content-Type: application/json):
     GET  /api/vendas      → {chat_id: {"status": "confirmada"|"negada", "moto", "valor", "data", "vendedor", "obs", "por", "em"}}
     POST /api/vendas      ← {"id", "status": "confirmada"|"negada"|null, "moto", "valor", "data", "vendedor", "obs"}
     GET  /api/metas       → {"AAAA-MM": {"loja": 20, "vendedores": {"nome": 8}}}
+    GET  /api/conversa/ID → {"mensagens": [...]} só a conversa pedida (a ficha não baixa o mensagens.js inteiro)
     POST /api/metas       ← {"mes": "AAAA-MM", "loja": 20|null, "vendedores": {"nome": 8}}  (só login sem vendedor ligado)
 
 Toda mudança em retomadas e vendas também vai para dados/registros_log.jsonl (quem, quando, antes e
@@ -242,6 +243,25 @@ def texto(valor, limite):
     return ("" if valor is None else str(valor)).strip()[:limite]
 
 
+_cache_mensagens = {"mtime": None, "dados": {}}
+
+
+def conversa(chat_id):
+    """Mensagens de uma conversa, lidas do dashboard/mensagens.js (relido quando o atualizar.py troca o arquivo)."""
+    caminho = os.path.join(DASHBOARD_DIR, "mensagens.js")
+    try:
+        mtime = os.path.getmtime(caminho)
+    except OSError:
+        return []
+    with _lock:
+        if _cache_mensagens["mtime"] != mtime:
+            with open(caminho, "r", encoding="utf-8") as f:
+                texto = f.read()
+            inicio = texto.index("{", texto.index("window.MENSAGENS"))
+            _cache_mensagens.update(mtime=mtime, dados=json.loads(texto[inicio:texto.rstrip().rstrip(";").rindex("}") + 1]))
+        return _cache_mensagens["dados"].get(chat_id, [])
+
+
 _cache_gzip = {}   # caminho → (mtime, bytes comprimidos); o atualizar.py troca o arquivo e o mtime muda
 
 
@@ -368,6 +388,11 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         if self.path == "/api/metas":
             with _lock:
                 return self._json(200, carregar(METAS_PATH, {}))
+        if self.path.startswith("/api/conversa/"):
+            chat_id = self.path[len("/api/conversa/"):]
+            if not RE_ID.match(chat_id):
+                return self._json(400, {"erro": "conversa inválida"})
+            return self._json(200, {"mensagens": conversa(chat_id)})
         if self.path == "/api/status":
             # ultima_execucao: etapas e avisos da última rodada (também quando o atualizar.py foi rodado à mão)
             return self._json(200, dict(vigiar.ler_status(), ultima_execucao=vigiar.ler_json(vigiar.ETAPAS_PATH)))

@@ -114,3 +114,16 @@ def test_metas_so_o_gerente_define(servidor):
     assert pedir(porta, "POST", "/api/metas", "ana", {"mes": "2026-09", "loja": -1})[0] == 400
     log = [json.loads(l) for l in (dados / "registros_log.jsonl").read_text(encoding="utf-8").splitlines()]
     assert log[-1]["tipo"] == "metas" and log[-1]["por"] == "ana"
+
+
+def test_conversa_sob_demanda(servidor, tmp_path, monkeypatch):
+    srv_mod, porta, _ = servidor
+    painel = tmp_path / "painel"
+    painel.mkdir()
+    (painel / "mensagens.js").write_text('// gerado\nwindow.MENSAGENS = {"abc123":[["22/09/26 10:00","","","oi",0,0]]};\n', encoding="utf-8")
+    monkeypatch.setattr(srv_mod, "DASHBOARD_DIR", str(painel))
+    status, _, r = pedir(porta, "GET", "/api/conversa/abc123", "ana")
+    assert status == 200 and r["mensagens"][0][3] == "oi"
+    assert pedir(porta, "GET", "/api/conversa/naoexiste", "ana")[2] == {"mensagens": []}
+    assert pedir(porta, "GET", "/api/conversa/..%2Fdados", "ana")[0] == 400
+    assert pedir(porta, "GET", "/api/conversa/abc123")[0] == 401   # sem login, nada
