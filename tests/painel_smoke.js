@@ -1,0 +1,94 @@
+// tests/painel_smoke.js — abre o painel de uma base sintética no Chromium e procura problemas.
+//
+//   python tests/sintetico.py /tmp/base
+//   node tests/painel_smoke.js /tmp/base [pasta_dos_prints]
+//
+// Sobe o servidor.py da base (sem senha, só local), passa por todas as abas, abre fichas e a fila,
+// e falha se aparecer erro de JavaScript ou se algum nome malicioso da base executar código.
+// Requer o pacote "playwright" (npm i -g playwright) e o Chromium dele.
+
+const { spawn } = require('child_process');
+const path = require('path');
+const fs = require('fs');
+
+function carregarPlaywright() {
+    for (const p of ['playwright', '/opt/node22/lib/node_modules/playwright']) {
+        try { return require(p); } catch (e) { /* tenta o próximo */ }
+    }
+    throw new Error('Pacote playwright não encontrado (npm i -g playwright)');
+}
+
+async function esperarPorta(url, tentativas = 50) {
+    for (let i = 0; i < tentativas; i++) {
+        try { const r = await fetch(url); if (r.ok) return; } catch (e) { /* ainda subindo */ }
+        await new Promise(r => setTimeout(r, 200));
+    }
+    throw new Error('servidor não respondeu em ' + url);
+}
+
+(async () => {
+    const base = path.resolve(process.argv[2] || '.');
+    const prints = process.argv[3] ? path.resolve(process.argv[3]) : null;
+    if (prints) fs.mkdirSync(prints, { recursive: true });
+    const porta = 8700 + Math.floor(Math.random() * 90);
+    const srv = spawn(process.env.PYTHON || 'python3', [path.join(base, 'servidor.py'), '--so-local', '--sem-senha', '--sem-vigia', '--porta', String(porta)],
+        { cwd: base, stdio: 'ignore' });
+    const url = `http://127.0.0.1:${porta}/`;
+    const problemas = [];
+    const { chromium } = carregarPlaywright();
+    const exe = fs.existsSync('/opt/pw-browsers/chromium/chrome') ? '/opt/pw-browsers/chromium/chrome' : undefined;
+    let browser;
+    try {
+        await esperarPorta(url);
+        browser = await chromium.launch(exe ? { executablePath: exe } : {});
+        for (const [nome, viewport] of [['largo', { width: 1440, height: 900 }], ['lateral', { width: 480, height: 900 }], ['celular', { width: 390, height: 844 }]]) {
+            const page = await browser.newPage({ viewport });
+            page.on('pageerror', e => problemas.push(`[${nome}] erro de JS: ${e.message}`));
+            page.on('console', m => { if (m.type() === 'error') problemas.push(`[${nome}] console: ${m.text()}`); });
+            // Sem internet no teste: fontes vazias e, para comparar com versões antigas do painel que
+            // buscavam o Chart.js no CDN, o arquivo local
+            await page.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
+            await page.route(/cdn\.jsdelivr\.net\/npm\/chart\.js/, r => r.fulfill({ status: 200, contentType: 'text/javascript',
+                body: fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'vendor', 'chart.umd.min.js')) }));
+            await page.goto(url, { waitUntil: 'load' });
+            await page.waitForTimeout(600);
+            const abas = await page.$$eval('.nav-tab', els => els.map(e => e.dataset.tab));
+            for (const aba of abas) {
+                await page.click(`.nav-tab[data-tab="${aba}"]`);
+                await page.waitForTimeout(350);
+                if (prints) await page.screenshot({ path: path.join(prints, `${nome}-${aba}.png`), fullPage: nome === 'largo' });
+            }
+            // Fila: passa o mouse em tudo (dispara onmouseover injetado, se houver)
+            await page.click('.nav-tab[data-tab="opportunities"]');
+            await page.selectOption('#oppPrioridade', 'alta,media,baixa').catch(() => {});
+            await page.selectOption('#oppJanela', '').catch(() => {});
+            await page.waitForTimeout(300);
+            for (const el of (await page.$$('#oppBody button, #oppBody td')).slice(0, 80)) await el.hover().catch(() => {});
+            // Ficha de um lead com nome malicioso e de um lead comum
+            await page.click('.nav-tab[data-tab="leads"]');
+            await page.fill('#filterSearch', 'onmouseover');
+            await page.waitForTimeout(400);
+            const linha = await page.$('#leadsTableBody tr');
+            if (linha) {
+                await linha.hover();
+                await linha.click();
+                await page.waitForTimeout(500);
+                if (prints) await page.screenshot({ path: path.join(prints, `${nome}-ficha.png`) });
+                await page.keyboard.press('Escape');
+            }
+            const pwned = await page.evaluate(() => window.__pwned);
+            if (pwned) problemas.push(`[${nome}] código injetado pelo nome do cliente executou (__pwned=${pwned})`);
+            await page.close();
+        }
+    } catch (e) {
+        problemas.push('falha no teste: ' + e.message);
+    } finally {
+        if (browser) await browser.close();
+        srv.kill();
+    }
+    if (problemas.length) {
+        console.error([...new Set(problemas)].join('\n'));
+        process.exit(1);
+    }
+    console.log('Painel ok: sem erros de JS e sem código injetado' + (prints ? ` (prints em ${prints})` : ''));
+})();

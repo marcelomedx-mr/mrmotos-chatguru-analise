@@ -26,3 +26,8 @@ scratch/
 
 # Configuração local do Claude Code (a launch.json do preview é versionada)
 .claude/settings.local.json
+
+# Dependências dos testes (npm install playwright)
+node_modules/
+package-lock.json
+.pytest_cache/

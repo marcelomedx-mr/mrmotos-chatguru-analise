@@ -1,0 +1,102 @@
+# -*- coding: utf-8 -*-
+"""Servidor do painel: login, cabeçalhos de segurança, retomadas (desfazer só o próprio) e auditoria."""
+
+import base64
+import http.client
+import http.server
+import json
+import os
+import sys
+import threading
+
+import pytest
+
+from conftest import carregar
+
+
+@pytest.fixture
+def servidor(projeto, tmp_path, monkeypatch):
+    sys.path.insert(0, projeto)   # servidor.py importa vigiar.py do mesmo diretório
+    srv_mod = carregar(os.path.join(projeto, "servidor.py"), "servidor_teste")
+    sys.path.remove(projeto)
+    dados = tmp_path / "dados"
+    dados.mkdir()
+    for nome, arq in (("USUARIOS_PATH", "painel_usuarios.json"), ("RETOMADAS_PATH", "retomadas.json"),
+                      ("RETOMADOS_PATH", "retomados.json"), ("VENDAS_PATH", "vendas.json"),
+                      ("REGISTROS_LOG_PATH", "registros_log.jsonl")):
+        monkeypatch.setattr(srv_mod, nome, str(dados / arq))
+    monkeypatch.setattr(srv_mod, "ITERACOES", 1000)   # teste rápido; a senha real usa 200 mil
+    usuarios = {}
+    for nome in ("ana", "beto"):
+        salt = "00" * 16
+        usuarios[nome] = {"salt": salt, "hash": srv_mod.hash_senha("senha-segura-123", salt)}
+    (dados / "painel_usuarios.json").write_text(json.dumps(usuarios), encoding="utf-8")
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), srv_mod.PainelHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield srv_mod, srv.server_address[1], dados
+    srv.shutdown()
+
+
+def pedir(porta, metodo, caminho, usuario=None, corpo=None, tipo="application/json"):
+    con = http.client.HTTPConnection("127.0.0.1", porta, timeout=10)
+    cab = {}
+    if usuario:
+        cab["Authorization"] = "Basic " + base64.b64encode(f"{usuario}:senha-segura-123".encode()).decode()
+    if corpo is not None:
+        cab["Content-Type"] = tipo
+        corpo = json.dumps(corpo).encode()
+    con.request(metodo, caminho, body=corpo, headers=cab)
+    r = con.getresponse()
+    dados = r.read()
+    return r.status, dict(r.getheaders()), (json.loads(dados) if dados and r.getheader("Content-Type", "").startswith("application/json") else dados)
+
+
+def test_sem_senha_nao_entra(servidor):
+    _, porta, _ = servidor
+    assert pedir(porta, "GET", "/api/eu")[0] == 401
+
+
+def test_cabecalhos_de_seguranca(servidor):
+    _, porta, _ = servidor
+    status, cab, _ = pedir(porta, "GET", "/api/eu", "ana")
+    assert status == 200
+    assert "script-src 'self'" in cab["Content-Security-Policy"]
+    assert "frame-ancestors 'none'" in cab["Content-Security-Policy"]
+    assert cab["X-Frame-Options"] == "DENY"
+    assert cab["Cross-Origin-Resource-Policy"] == "same-origin"
+    assert cab["Cache-Control"] == "no-store"
+
+
+def test_post_so_com_json(servidor):
+    _, porta, _ = servidor
+    status, _, _ = pedir(porta, "POST", "/api/retomadas", "ana", {"id": "abc", "resultado": "tentativa"}, tipo="text/plain")
+    assert status == 415
+
+
+def test_desfazer_apaga_so_o_registro_de_quem_pediu(servidor):
+    _, porta, dados = servidor
+    assert pedir(porta, "POST", "/api/retomadas", "ana", {"id": "c1", "resultado": "tentativa"})[0] == 200
+    assert pedir(porta, "POST", "/api/retomadas", "beto", {"id": "c1", "resultado": "respondeu"})[0] == 200
+    status, _, r = pedir(porta, "POST", "/api/retomadas", "ana", {"id": "c1", "desfazer": True})
+    assert status == 200
+    assert [x["por"] for x in r["registros"]] == ["beto"]
+    # Ana não tem mais registro nesse cliente: não pode apagar o do Beto
+    assert pedir(porta, "POST", "/api/retomadas", "ana", {"id": "c1", "desfazer": True})[0] == 409
+    log = [json.loads(l) for l in (dados / "registros_log.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [l["tipo"] for l in log] == ["retomada", "retomada", "retomada_apagada"]
+
+
+def test_venda_registra_antes_e_depois(servidor):
+    _, porta, dados = servidor
+    venda = {"id": "c9", "status": "confirmada", "moto": "MT-07 2022", "valor": 45900, "data": "2026-09-20", "vendedor": "Bruna"}
+    assert pedir(porta, "POST", "/api/vendas", "ana", venda)[0] == 200
+    assert pedir(porta, "POST", "/api/vendas", "beto", {"id": "c9", "status": "negada"})[0] == 200
+    log = [json.loads(l) for l in (dados / "registros_log.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert log[1]["antes"]["status"] == "confirmada" and log[1]["depois"]["status"] == "negada"
+    assert log[1]["por"] == "beto"
+
+
+def test_retomada_com_data_invalida_e_recusada(servidor):
+    _, porta, _ = servidor
+    assert pedir(porta, "POST", "/api/retomadas", "ana", {"id": "c1", "resultado": "retorno", "proximo_em": "amanhã"})[0] == 400
+    assert pedir(porta, "POST", "/api/retomadas", "ana", {"id": "../x", "resultado": "tentativa"})[0] == 400

@@ -1,0 +1,319 @@
+# -*- coding: utf-8 -*-
+"""
+tests/sintetico.py — base inventada para testar o pipeline e ver o painel sem os dados reais.
+
+Nada aqui é real: nomes, telefones, conversas e motos são gerados por sorteio (com semente fixa,
+então a base é sempre a mesma). O formato imita a exportação do ChatGuru: um arquivo com as
+mensagens ENVIADAS (vendedores) e outro com as RECEBIDAS (clientes).
+
+    python tests/sintetico.py PASTA          # copia o código para PASTA, gera a base e roda o pipeline
+    python tests/sintetico.py PASTA --servir # ... e sobe o painel em http://localhost:8799 (sem senha)
+
+A classificação da IA é simulada (regras do 03 + sorteio), sem chamar o Gemini.
+"""
+
+import csv
+import hashlib
+import importlib.util
+import json
+import os
+import random
+import shutil
+import subprocess
+import sys
+from datetime import datetime, timedelta
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+REF = datetime(2026, 9, 22, 17, 22)   # última mensagem da base
+COLUNAS = ['Autor', 'Chat', 'Nº do Chat', 'Chat_ID', 'Tipo', 'Status', 'Criado em', 'Enviado em', 'Texto', 'Link']
+
+VENDEDORES = ['Bruna Costa - Consultora de Vendas MR Motos', 'Rafael Dias - Consultor de Vendas', 'Caio Mendes Vendedor']
+NOMES = ['Ana', 'Bruno', 'Carla', 'Diego', 'Elaine', 'Felipe', 'Gabriela', 'Hugo', 'Isabela', 'João', 'Karina', 'Lucas',
+         'Marina', 'Nelson', 'Otávio', 'Patrícia', 'Renato', 'Sabrina', 'Tiago', 'Vanessa', 'Wagner', 'Yuri']
+SOBRENOMES = ['Silva', 'Souza', 'Oliveira', 'Pereira', 'Almeida', 'Ribeiro', 'Carvalho', 'Gomes', 'Martins', 'Rocha']
+DDDS = ['62', '62', '62', '64', '61', '11', '34', '65']
+
+# (marca, modelo como o cliente escreve, ano, preço de referência)
+MOTOS = [
+    ('Yamaha', 'MT-07', 2022, 46900), ('Yamaha', 'MT-03', 2023, 29900), ('Yamaha', 'Fazer 250', 2021, 19900),
+    ('Yamaha', 'NMAX 160', 2023, 17900), ('Honda', 'CB 500F', 2021, 33900), ('Honda', 'XRE 300', 2022, 25900),
+    ('Honda', 'CB 650R', 2022, 52900), ('Kawasaki', 'Ninja 400', 2021, 31900), ('Kawasaki', 'Z900', 2020, 49900),
+    ('Triumph', 'Tiger 900', 2022, 69900), ('BMW', 'R 1250 GS', 2021, 99900), ('BMW', 'G 310 GS', 2022, 29900),
+    ('Suzuki', 'V-Strom 650', 2020, 44900), ('Harley-Davidson', 'Iron 883', 2019, 54900),
+]
+# Motos no site (algumas procuradas não estão: geram perdas "sem estoque")
+ESTOQUE = [
+    ('YAMAHA', 'Yamaha', 'MT-07 ABS', 2021, 2022, 47900), ('YAMAHA', 'Yamaha', 'MT-03 ABS', 2022, 2023, 30900),
+    ('HONDA', 'Honda', 'CB 500F', 2020, 2021, 34500), ('HONDA', 'Honda', 'XRE 300 Rally', 2022, 2022, 26900),
+    ('KAWASAKI', 'Kawasaki', 'Ninja 400 ABS', 2021, 2021, 32900), ('TRIUMPH', 'Triumph', 'Tiger 900 GT', 2021, 2022, 71900),
+    ('BMW', 'BMW', 'G 310 GS', 2022, 2022, 30500), ('HONDA', 'Honda', 'PCX 160', 2023, 2023, 18900),
+    ('YAMAHA', 'Yamaha', 'Fazer 250', 2020, 2021, 18500), ('SUZUKI', 'Suzuki', 'V-Strom 650 XT', 2019, 2020, 43900),
+]
+
+# Nomes com aspas e tags: o painel precisa mostrar como texto, nunca executar
+NOMES_MALICIOSOS = ['Joao" onmouseover="window.__pwned=1" x="', "Maria' onfocus='window.__pwned=2' autofocus x='",
+                    '<img src=x onerror="window.__pwned=3">']
+
+
+def _dt(d):
+    return d.strftime('%d-%m-%Y %H:%M:%S')
+
+
+def _hex(rng, n=24):
+    return ''.join(rng.choice('0123456789abcdef') for _ in range(n))
+
+
+def _link_audio(rng, quando):
+    # assinatura vencida: o 00_audios pula sem tentar baixar (teste não usa a rede)
+    return (f"https://chatguru-media.s3.amazonaws.com/audios/{_hex(rng, 32)}.ogg"
+            f"?X-Amz-Date={quando:%Y%m%dT%H%M%S}Z&X-Amz-Expires=600&X-Amz-Signature={_hex(rng, 16)}")
+
+
+class Conversa:
+    def __init__(self, rng, i):
+        self.rng = rng
+        self.id = _hex(rng)
+        self.telefone = '55' + rng.choice(DDDS) + '9' + ''.join(rng.choice('0123456789') for _ in range(8))
+        self.nome = f"{rng.choice(NOMES)} {rng.choice(SOBRENOMES)}"
+        self.vendedor = rng.choice(VENDEDORES)
+        self.msgs = []
+        self.t = REF - timedelta(days=rng.uniform(0, 75))
+        self.t = self.t.replace(hour=rng.choice([8, 9, 10, 11, 14, 15, 16, 17, 19, 20, 21, 22]), minute=rng.randint(0, 59), second=rng.randint(0, 59))
+        self.tags = ''
+
+    def avanca(self, minutos):
+        self.t += timedelta(minutes=minutos)
+        return self
+
+    def lead(self, texto, tipo='chat', link=''):
+        self.msgs.append({'Autor': 'N/D', 'Tipo': tipo, 'Status': 'Recebida', 'Criado em': _dt(self.t),
+                          'Enviado em': _dt(self.t), 'Texto': texto, 'Link': link})
+        return self
+
+    def vend(self, texto, tipo='chat', status='Enviada', autor=None, link=''):
+        autor = autor or self.vendedor
+        prefixo = f"*{autor.split(' - ')[0]}:*\n" if tipo == 'chat' else ''
+        self.msgs.append({'Autor': autor, 'Tipo': tipo, 'Status': status, 'Criado em': _dt(self.t),
+                          'Enviado em': _dt(self.t) if status != 'Erro' else '', 'Texto': prefixo + texto if texto else texto, 'Link': link})
+        return self
+
+    def linhas(self):
+        chat = self.nome + (f" - {self.tags}" if self.tags else '')
+        # Conversa que passaria da data de referência é empurrada para trás inteira (a base termina em REF)
+        ultimo = max(datetime.strptime(m['Criado em'], '%d-%m-%Y %H:%M:%S') for m in self.msgs)
+        recuo = max(timedelta(0), ultimo - REF + timedelta(minutes=self.rng.randint(1, 600)) if ultimo > REF else timedelta(0))
+
+        def mover(v):
+            return _dt(datetime.strptime(v, '%d-%m-%Y %H:%M:%S') - recuo) if v else v
+        return [{**m, 'Criado em': mover(m['Criado em']), 'Enviado em': mover(m['Enviado em']),
+                 'Chat': chat, 'Nº do Chat': self.telefone, 'Chat_ID': self.id} for m in self.msgs]
+
+
+def gerar_conversas(n=160, seed=7):
+    """Conversas com os casos que o painel precisa tratar: espera, follow-up, erro de envio, venda,
+    cliente querendo vender, troca, áudio, retomada com e sem resposta, nome com aspas."""
+    rng = random.Random(seed)
+    convs = []
+    for i in range(n):
+        c = Conversa(rng, i)
+        marca, modelo, ano, preco = rng.choice(MOTOS)
+        cenario = rng.choices(
+            ['sem_resposta', 'sondagem', 'proposta', 'negociacao', 'venda', 'quer_vender', 'troca', 'aguardando', 'erro_envio'],
+            weights=[8, 14, 22, 12, 7, 6, 8, 16, 4])[0]
+        abertura = rng.choice([
+            f"Olá MR Motos, estou interessado no modelo: {marca} {modelo} {ano}",
+            f"Boa tarde, a {modelo} {ano} ainda está disponível?",
+            f"Vi no Instagram a {modelo}, qual o valor?",
+            f"Oi, vocês tem {modelo}?",
+        ])
+        if cenario == 'quer_vender':
+            abertura = f"Quero vender minha {modelo} {ano - 2} com {rng.randint(8, 40)} mil km, vocês compram?"
+            c.tags = f"QUER VENDER {modelo}"
+        elif cenario == 'troca':
+            c.tags = f"TROCA - {modelo}"
+        elif rng.random() < 0.4:
+            c.tags = f"QUER {modelo} {ano}/{ano}"
+        c.lead(abertura)
+        if rng.random() < 0.15:
+            c.avanca(1).lead('', tipo='audio', link=_link_audio(rng, c.t))
+        if cenario == 'sem_resposta':
+            c.avanca(1).vend('Olá! Recebemos sua mensagem. Em breve um consultor vai te atender.', tipo='template')
+            convs.append(c)
+            continue
+        c.avanca(rng.choice([2, 4, 9, 25, 70, 240, 900])).vend(f"Olá {c.nome.split()[0]}, tudo bem? Sou da MR Motos. Qual seria a forma de pagamento?")
+        c.avanca(rng.randint(3, 120)).lead(rng.choice(['Financiamento', 'À vista no pix', 'Tenho uma moto pra dar na troca e o resto financiado']))
+        if cenario == 'sondagem':
+            convs.append(c)
+            continue
+        if cenario == 'erro_envio':
+            c.avanca(30).lead('Consegue me mandar as fotos?')
+            c.avanca(90).vend('Segue as fotos', status='Erro')
+            convs.append(c)
+            continue
+        c.avanca(rng.randint(5, 180)).vend('', tipo='image', link=f"https://chatguru-media.s3.amazonaws.com/img/{_hex(rng, 20)}.jpg")
+        c.avanca(1).vend(f"Ela fica R$ {preco:,.0f}".replace(',', '.') + f" à vista ou entrada de R$ 10.000 + 36x de R$ {preco // 40:,}".replace(',', '.'))
+        if cenario == 'troca':
+            c.avanca(40).lead(f"Tenho uma Fazer 250 2019 para dar na troca, quanto vocês pagam nela?")
+            c.avanca(60).vend('Consigo avaliar em R$ 12.000 na troca.')
+            c.avanca(200).lead('Achei baixo, esperava 15 mil')
+        if cenario in ('negociacao', 'venda'):
+            c.avanca(rng.randint(30, 600)).lead(f"Consegue fazer {preco // 1000 - 2} mil?")
+            c.avanca(rng.randint(10, 120)).vend(f"O melhor que consigo é R$ {preco - 1000:,.0f}".replace(',', '.'))
+        if cenario == 'venda':
+            c.avanca(rng.randint(60, 1440)).lead('Fechado, vou fazer o pix do sinal')
+            c.avanca(20).vend('Negócio fechado! Pix recebido, pode retirar amanhã.')
+            c.tags = f"COMPROU {modelo}"
+            convs.append(c)
+            continue
+        if cenario == 'aguardando':
+            c.avanca(rng.randint(30, 300)).lead(rng.choice(['E a documentação, está ok?', 'Vocês entregam em Uberlândia?', 'Aceita cartão?']))
+            convs.append(c)
+            continue
+        # Vendedor falou por último; às vezes vem uma retomada por template dias depois
+        if rng.random() < 0.5:
+            c.avanca(rng.randint(26, 96) * 60).vend(f"Oi {c.nome.split()[0]}! Ainda tem interesse na {modelo}? Posso te ajudar com a simulação.", tipo='template')
+            if rng.random() < 0.6:
+                c.avanca(rng.randint(10, 600)).lead('Tenho sim, me manda a simulação')
+                c.avanca(rng.randint(5, 60)).vend('Claro! Me passa seu CPF 123.456.789-09 e data de nascimento 01/02/1990 para simular')
+        convs.append(c)
+
+    # Casos fixos para os testes de interface
+    for i, nome in enumerate(NOMES_MALICIOSOS):
+        c = Conversa(rng, 1000 + i)
+        c.nome = nome
+        c.t = REF - timedelta(days=1, hours=i)
+        c.lead(f'Quero a MT-07 "zero bala" <b>hoje</b>')
+        c.avanca(5).vend('Temos sim, R$ 47.900.')
+        c.avanca(30).lead('Faz 45 "mil"?')
+        convs.append(c)
+    return convs
+
+
+def gravar_exportacao(convs, raw_dir, hora=None):
+    """As duas metades da exportação, como o ChatGuru gera."""
+    os.makedirs(raw_dir, exist_ok=True)
+    hora = hora or REF + timedelta(minutes=5)
+    linhas = [l for c in convs for l in c.linhas()]
+    enviadas = [l for l in linhas if l['Autor'] != 'N/D']
+    recebidas = [l for l in linhas if l['Autor'] == 'N/D']
+    caminhos = []
+    for nome, grupo, seg in (('enviadas', enviadas, 0), ('recebidas', recebidas, 3)):
+        h = hora + timedelta(seconds=seg)
+        caminho = os.path.join(raw_dir, f"ChatGuru_messages_{nome}_{h:%Y-%m-%dT%Hh%Mm%Ss}.csv")
+        with open(caminho, 'w', encoding='utf-8', newline='') as f:
+            w = csv.DictWriter(f, fieldnames=COLUNAS)
+            w.writeheader()
+            w.writerows(grupo)
+        caminhos.append(caminho)
+    return caminhos
+
+
+def gravar_estoque(caminho, dias_atras=0):
+    itens = []
+    for sigla, marca, modelo, fab, mod, preco in ESTOQUE:
+        slug = f"{marca}-{modelo}-{fab}-{mod}".lower().replace(' ', '-')
+        itens.append({"nome": f"{sigla} {modelo} {fab}/{mod}", "marca": marca, "ano_fabricacao": fab, "ano_modelo": mod,
+                      "preco": float(preco), "preco_texto": f"R$ {preco:,.2f}".replace(',', 'X').replace('.', ',').replace('X', '.'),
+                      "url": f"https://mrmotos.com.br/produtos/{slug}/", "imagem": None})
+    os.makedirs(os.path.dirname(caminho), exist_ok=True)
+    with open(caminho, 'w', encoding='utf-8') as f:
+        json.dump({"lido_em": (REF - timedelta(days=dias_atras)).strftime('%Y-%m-%dT%H:%M'), "fonte": "sintético",
+                   "paginas": 1, "itens": itens}, f, ensure_ascii=False, indent=1)
+
+
+def _modulo(base, nome_arquivo):
+    spec = importlib.util.spec_from_file_location(nome_arquivo.replace('.py', ''), os.path.join(base, 'scripts', nome_arquivo))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def gerar_ia_simulada(base, seed=11):
+    """dados/classificacao_ia.json com a mesma forma da resposta do Gemini, a partir das regras do 03."""
+    rng = random.Random(seed)
+    regras = _modulo(base, '03_analisar_conversas.py')
+    with open(os.path.join(base, 'dados', 'conversas_processadas.json'), encoding='utf-8') as f:
+        conversas = json.load(f)['conversas']
+    saida = {}
+    for conv in conversas:
+        funil = regras.classify_funnel_stage(conv)
+        gargalo = regras.classify_bottleneck(conv, funil)['codigo']
+        interesse = regras.extract_main_interest(conv)
+        nome_chat = conv['chat_name'].upper()
+        tipo = ('venda_para_loja' if 'VENDER' in nome_chat else 'troca' if 'TROCA' in nome_chat else 'compra')
+        ultimo = conv['metricas'].get('ultimo_autor')
+        if funil == 'fechamento':
+            prio = 'nenhuma'
+        elif ultimo == 'lead' and funil not in ('sem_atendimento', 'primeiro_contato'):
+            prio = 'alta'
+        elif funil in ('proposta', 'negociacao', 'simulacao'):
+            prio = rng.choice(['alta', 'media', 'media'])
+        else:
+            prio = rng.choice(['media', 'baixa', 'baixa'])
+        respondeu = conv['metricas'].get('tempo_primeira_resposta_min') is not None
+        nota = (lambda: rng.randint(4, 9)) if respondeu else (lambda: 0)
+        classificacao = {
+            'tipo_negocio': tipo, 'estagio_funil': funil, 'gargalo': gargalo,
+            'gargalo_descricao': regras.GARGALO_DESCRICOES.get(gargalo, gargalo),
+            'interesse': {'marca': interesse.get('marca'), 'modelo': interesse.get('modelo'), 'ano': interesse.get('ano'),
+                          'categoria': interesse.get('categoria') or 'Não identificada'},
+            'forma_pagamento': rng.choice(['Financiamento', 'À vista', 'Financiamento + Troca', 'Não identificada']),
+            'financiamento_status': rng.choice(['nao_solicitado', 'em_analise', 'aprovado', 'reprovado']),
+            'urgencia': rng.choice(['Alta', 'Média', 'Baixa']), 'sentimento': rng.choice(['Positivo', 'Neutro', 'Negativo']),
+            'cidade_lead': None, 'cordialidade': nota(), 'proatividade': nota(), 'clareza': nota(),
+            'comentario_atendimento': 'Respondeu com preço e condições, mas não fez follow-up.' if respondeu else 'Sem atendimento humano.',
+            'prioridade_retomada': prio,
+            'resumo': f"Cliente quer {interesse.get('modelo') or 'uma moto'}; conversa parou em {funil}.",
+            'proximo_passo': 'Nenhuma ação' if prio == 'nenhuma' else 'Enviar simulação atualizada e convidar para test ride',
+        }
+        saida[conv['chat_id']] = {'hash': hashlib.sha256(conv['chat_id'].encode()).hexdigest()[:16], 'modelo': 'simulado',
+                                  'classificado_em': REF.strftime('%Y-%m-%dT%H:%M'), 'tokens': {}, 'classificacao': classificacao}
+    with open(os.path.join(base, 'dados', 'classificacao_ia.json'), 'w', encoding='utf-8') as f:
+        json.dump(saida, f, ensure_ascii=False, indent=1)
+    return saida
+
+
+def copiar_projeto(destino):
+    """Cópia do código (sem dados) para rodar o pipeline sem tocar na pasta do projeto."""
+    ignorar = shutil.ignore_patterns('__pycache__', 'data.js', 'mensagens.js', '*.tmp')
+    os.makedirs(destino, exist_ok=True)
+    for item in ('scripts', 'dashboard'):
+        shutil.copytree(os.path.join(RAIZ, item), os.path.join(destino, item), ignore=ignorar, dirs_exist_ok=True)
+    for arq in os.listdir(RAIZ):
+        if arq.endswith('.py'):
+            shutil.copy2(os.path.join(RAIZ, arq), destino)
+    return destino
+
+
+def rodar(base, script, *args):
+    env = dict(os.environ, PYTHONIOENCODING='utf-8')
+    env.pop('MRMOTOS_ARQUIVOS_RAW', None)
+    return subprocess.run([sys.executable, os.path.join(base, 'scripts', script), *args], cwd=os.path.join(base, 'scripts'),
+                          env=env, capture_output=True, text=True, encoding='utf-8', errors='replace')
+
+
+def montar_base(destino, n=160, com_ia=True):
+    """Pipeline completo sobre a base inventada: juntar → pré-processar → IA simulada → painel."""
+    copiar_projeto(destino)
+    gravar_exportacao(gerar_conversas(n), os.path.join(destino, 'raw'))
+    gravar_estoque(os.path.join(destino, 'dados', 'estoque.json'))
+    for script in ('00a_juntar_exportacoes.py', '01_preprocessar.py'):
+        r = rodar(destino, script)
+        if r.returncode != 0:
+            raise RuntimeError(f"{script} falhou:\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}")
+    if com_ia:
+        gerar_ia_simulada(destino)
+    r = rodar(destino, '03_analisar_conversas.py')
+    if r.returncode != 0:
+        raise RuntimeError(f"03 falhou:\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}")
+    return destino
+
+
+if __name__ == '__main__':
+    if len(sys.argv) < 2:
+        sys.exit(__doc__)
+    pasta = os.path.abspath(sys.argv[1])
+    montar_base(pasta)
+    print(f"Base sintética pronta em {pasta}")
+    if '--servir' in sys.argv:
+        subprocess.run([sys.executable, os.path.join(pasta, 'servidor.py'), '--so-local', '--sem-senha', '--sem-vigia', '--porta', '8799'])
