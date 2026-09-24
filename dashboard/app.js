@@ -139,6 +139,18 @@ const MOTIVOS_SILENCIO = new Set(['SEM_RESPOSTA_LEAD', 'VEND_NAO_SEGUIU', 'SEM_R
 
 const DIAS_SEMANA = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
 
+// Classificação v3 da IA (conversas ainda em v2 não têm estes campos: tudo abaixo trata a falta)
+const OBJECAO_LABELS = {
+    PRECO: 'Preço', ENTRADA: 'Entrada', PARCELA: 'Parcela', CREDITO: 'Crédito', TROCA: 'Avaliação da troca',
+    FRETE: 'Frete / distância', CONFIANCA: 'Confiança / procedência', PRAZO_DECISAO: 'Vai pensar / consultar alguém', OUTRA: 'Outra',
+};
+const ROTEIRO = [
+    ['se_apresentou', 'Se apresentou'], ['qualificou_pagamento', 'Descobriu o pagamento'], ['apresentou_a_moto', 'Mostrou a moto'],
+    ['ofereceu_simulacao', 'Ofereceu simulação'], ['ofereceu_alternativa', 'Ofereceu alternativa'], ['convidou_visita', 'Convidou p/ visita'],
+    ['pediu_fechamento', 'Pediu o fechamento'], ['fez_follow_up', 'Fez follow-up'],
+];
+const NEGOCIO_CURTO = { venda_para_loja: 'Vender', consignacao: 'Consignar', troca: 'Troca', compra: 'Comprar', outro: 'Outro' };
+
 
 // ═══════════════════════════════════════════════
 // PREPARO DOS DADOS
@@ -278,11 +290,49 @@ const querChegou = c => !c._fechado && !c._venda && c.tipo_negocio !== 'venda_pa
     && c.gargalo_cod !== 'COMPROU_OUTRO_LUGAR' && c.gargalo_cod !== 'SEM_INTERESSE'
     && c._diasParado != null && c._diasParado <= 120 && c._estoque.some(chegouAgora);
 
+function primeiroNome(c) {
+    return (c.nome || '').trim().split(/\s+/)[0] || '';
+}
+
+// Mensagem para copiar e colar no ChatGuru: a que a IA escreveu para a conversa; se a moto que o cliente
+// pediu chegou (ou voltou) ao estoque, junta a moto, o preço e o link do site
+function mensagemSugerida(c) {
+    const it = c._estoque.find(chegouAgora) || (perdeuPorFaltaTemAgora(c) ? c._estoque[0] : null);
+    if (it) {
+        const verbo = chegouAgora(it) ? 'Chegou' : 'Temos';
+        const linha = `${it.nome}${it.preco_texto ? ' por ' + it.preco_texto : ''}: ${it.url}`;
+        const nome = primeiroNome(c);
+        return c.mensagem ? `${c.mensagem}\n\n${verbo} a ${linha}`
+            : `Oi${nome ? ' ' + nome : ''}! ${verbo} a ${linha}. Quer que eu te mande fotos e uma simulação?`;
+    }
+    return c.mensagem || '';
+}
+
+const reais = v => v == null ? '—' : 'R$ ' + fmt(Math.round(v));
+
+// Ficha: o que a IA v3 extraiu da conversa (o que o cliente pode pagar, a moto dele, objeção, financeira)
+function detalhesV3(c) {
+    const itens = [];
+    const cr = c.criterios || {};
+    const pagar = [cr.orcamento_max && `até ${reais(cr.orcamento_max)}`, cr.entrada && `entrada ${reais(cr.entrada)}`,
+        cr.parcela_max && `parcela até ${reais(cr.parcela_max)}`, cr.ano_minimo && `ano ${cr.ano_minimo} ou mais novo`].filter(Boolean);
+    if (pagar.length) itens.push(['Pode pagar', pagar.join(' • ')]);
+    const m = c.moto_cliente;
+    if (m) itens.push([c.tipo_negocio === 'troca' ? 'Moto na troca' : 'Moto do cliente', [[m.marca, m.modelo, m.ano].filter(Boolean).join(' '),
+        m.km && `${fmt(m.km)} km`, m.valor_pedido && `pede ${reais(m.valor_pedido)}`, m.valor_oferecido_loja && `loja ofereceu ${reais(m.valor_oferecido_loja)}`]
+        .filter(Boolean).join(' • ')]);
+    if (c.objecao) itens.push(['Objeção', `${OBJECAO_LABELS[c.objecao] || c.objecao} — ${c.objecao_ok ? 'contornada ✅' : 'não contornada'}`
+        + (c.resposta_objecao ? ` • resposta: “${c.resposta_objecao}”` : '')]);
+    if (c.financeira) itens.push(['Financeira', c.financeira]);
+    return itens.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
+}
+
 // Sem a moto pedida no estoque: até 3 da mesma categoria, preferindo a mesma marca e ano próximo do desejado
 function alternativasEstoque(c) {
     if (c._estoque.length || !c.categoria || c.categoria === 'Não identificada') return [];
     const ano = parseInt(String(c.ano).match(/(19|20)\d{2}/)?.[0]) || null;
-    return ESTOQUE.filter(it => it._categoria === c.categoria)
+    const orc = c.criterios && c.criterios.orcamento_max;   // o que o cliente disse que pode pagar (IA v3)
+    return ESTOQUE.filter(it => it._categoria === c.categoria && !(orc && it.preco && it.preco > orc * 1.1))
         .map(it => ({ it, custo: (it.marca && c.marca && it.marca.toUpperCase() === c.marca.toUpperCase() ? 0 : 5) + (ano && it.ano_modelo ? Math.abs(it.ano_modelo - ano) : 3) }))
         .sort((a, b) => a.custo - b.custo).slice(0, 3).map(x => x.it);
 }
@@ -1642,6 +1692,7 @@ function renderOpportunities(R) {
             <td class="cell-actions">
                 <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir conversa no ChatGuru">💬</a>
                 <a class="btn-icon btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener" title="Abrir no WhatsApp">📱</a>
+                ${mensagemSugerida(c) ? `<button type="button" class="btn-icon" data-action="msg" data-id="${esc(c.id)}" title="${esc('Copiar mensagem sugerida:\n' + mensagemSugerida(c))}">✉️</button>` : ''}
                 <button type="button" class="btn-view-lead" data-ficha="${esc(c.id)}">Ficha</button>
             </td>
         </tr>`;
@@ -1766,6 +1817,8 @@ function renderSellers(R) {
     });
 
     renderPraticas(R, vendedores);
+    renderRoteiro(R, vendedores);
+    renderObjecoes(R);
 
     mkChart('chartT1RBuckets', {
         type: 'bar',
@@ -1823,6 +1876,82 @@ function renderSellers(R) {
         </button>`).join('') : '<p class="empty">Nenhum ponto de atenção no filtro atual.</p>';
 }
 
+
+// Percentual com o tamanho da amostra: "72% (18)" — evita tirar conclusão de 3 conversas
+function pctComN(v, n) {
+    return v == null ? '—' : `${pctN(v)} <small class="amostra">(${fmt(n)})</small>`;
+}
+
+// O que o vendedor fez em cada conversa, segundo a IA (v3). Só conta onde o item se aplica
+function renderRoteiro(R, vendedores) {
+    const com = R.filter(c => c.roteiro);
+    const stats = rows => {
+        const out = { n: rows.length };
+        ROTEIRO.forEach(([k]) => {
+            const aplica = rows.filter(c => c.roteiro[k] != null);
+            out[k] = aplica.length ? aplica.filter(c => c.roteiro[k] === 1).length / aplica.length : null;
+            out[k + '_n'] = aplica.length;
+        });
+        return out;
+    };
+    const time = stats(com.filter(c => c.vendedor_principal !== 'Sem vendedor'));
+    const linhas = vendedores.map(v => ({ vendedor: v, ...stats(com.filter(c => c.vendedor_principal === v)) })).filter(l => l.n);
+    document.getElementById('roteiroInfo').textContent = com.length
+        ? `A IA confere em cada conversa se o vendedor fez cada passo (só conta onde ele se aplica; entre parênteses, em quantas conversas). ${fmt(com.length)} de ${fmt(R.length)} conversas do filtro já têm essa análise. Verde/vermelho: bem acima/abaixo do time. Clique no vendedor para ver as conversas.`
+        : 'Aparece quando a IA reclassificar as conversas com a versão nova (v3).';
+    renderDataTable('tblRoteiro', [
+        { key: 'vendedor', label: 'Vendedor', fmt: shortName },
+        { key: 'n', label: 'Conversas', num: true, fmt: fmt },
+        ...ROTEIRO.map(([k, label]) => ({
+            key: k, label, num: true, html: r => pctComN(r[k], r[k + '_n']),
+            good: v => v != null && time[k] != null && v >= time[k] * 1.15, bad: v => v != null && time[k] != null && v <= time[k] * 0.85,
+        })),
+    ], linhas, {
+        sort: 'n',
+        onRow: r => drillTo(`conversas de ${shortName(r.vendedor)} com roteiro avaliado`, c => c.vendedor_principal === r.vendedor && !!c.roteiro),
+        footer: com.length ? { vendedor: 'Time', ...time } : null,
+    });
+}
+
+// Objeções mais comuns, quanto a loja contorna e as respostas dos vendedores que fizeram o cliente seguir
+function renderObjecoes(R) {
+    const com = R.filter(c => c.objecao);
+    const grupos = contar(com, c => c.objecao);
+    const sel = document.getElementById('objecaoSel');
+    const atual = sel.value;
+    sel.innerHTML = grupos.map(([k, n]) => `<option value="${esc(k)}">${esc(OBJECAO_LABELS[k] || k)} (${n})</option>`).join('');
+    if (grupos.some(([k]) => k === atual)) sel.value = atual;
+    const linhas = grupos.map(([k, n]) => {
+        const rows = com.filter(c => c.objecao === k);
+        const ok = rows.filter(c => c.objecao_ok).length;
+        const porVend = contar(rows, c => c.vendedor_principal).filter(([v, q]) => q >= 3 && v !== 'Sem vendedor')
+            .map(([v, q]) => [v, rows.filter(c => c.vendedor_principal === v && c.objecao_ok).length / q, q]).sort((a, b) => b[1] - a[1]);
+        return { k, objecao: OBJECAO_LABELS[k] || k, vezes: n, ok, taxa: ok / n,
+                 melhor: porVend.length ? `${shortName(porVend[0][0])} — ${pctN(porVend[0][1])} de ${porVend[0][2]}` : '—' };
+    });
+    document.getElementById('objecoesInfo').textContent = com.length
+        ? '"Contornada" = depois da resposta do vendedor, o cliente seguiu (pediu proposta, simulação, visita, fez contraproposta ou fechou). Abaixo, respostas reais da loja para a objeção escolhida, primeiro as que funcionaram: material de treino.'
+        : 'Aparece quando a IA reclassificar as conversas com a versão nova (v3).';
+    renderDataTable('tblObjecoes', [
+        { key: 'objecao', label: 'Objeção do cliente' },
+        { key: 'vezes', label: 'Conversas', num: true, fmt: fmt },
+        { key: 'taxa', label: 'Contornadas', num: true, html: r => pctComN(r.taxa, r.vezes) },
+        { key: 'melhor', label: 'Quem mais contorna (3+ conversas)' },
+    ], linhas, { sort: 'vezes', onRow: r => { sel.value = r.k; renderRespostas(com); } });
+    renderRespostas(com);
+}
+
+function renderRespostas(com) {
+    const k = document.getElementById('objecaoSel').value;
+    const exemplos = com.filter(c => c.objecao === k && c.resposta_objecao)
+        .sort((a, b) => (b.objecao_ok - a.objecao_ok) || (STAGE_IDX[b.funil] - STAGE_IDX[a.funil])).slice(0, 8);
+    document.getElementById('respostasLista').innerHTML = exemplos.map(c => `
+        <button type="button" class="resposta-item ${c.objecao_ok ? 'ok' : ''}" data-ficha="${esc(c.id)}">
+            <span class="resposta-texto">“${esc(c.resposta_objecao)}”</span>
+            <span class="resposta-meta">${esc(shortName(c.vendedor_principal))} • ${esc(c.nome)} • chegou a ${esc(FUNNEL_LABELS[c.funil] || c.funil)}
+                • ${c.objecao_ok ? '✅ cliente seguiu' : '✗ cliente parou'}</span>
+        </button>`).join('');
+}
 
 // Hábitos que andam junto com as conversas que avançam (medido nos dados da loja).
 // É correlação: clientes mais engajados também recebem mais mídia; mas a diferença é grande e consistente.
@@ -1912,6 +2041,7 @@ function initProductsControls() {
     document.getElementById('modelMin').addEventListener('change', () => renderModelTable(baseRows()));
     document.getElementById('estoqueFiltro').addEventListener('change', () => renderEstoque(baseRows()));
     document.getElementById('giroPor').addEventListener('change', () => renderGiro(baseRows()));
+    document.getElementById('objecaoSel').addEventListener('change', () => renderRespostas(baseRows().filter(c => c.objecao)));
 }
 
 function renderEstoque(R) {
@@ -2022,6 +2152,46 @@ function renderSaidas(R) {
     });
 }
 
+// A moto que o cliente oferece (vender, consignar ou dar na troca). Sem a IA v3, quem quer vender/consignar
+// usa o próprio "interesse" (é a moto dele); troca sem v3 não diz qual é a moto dele
+function motoOferecida(c) {
+    if (c.moto_cliente && c.moto_cliente.modelo) return c.moto_cliente;
+    if ((c.tipo_negocio === 'venda_para_loja' || c.tipo_negocio === 'consignacao') && c.modelo && c.modelo !== 'N/I') {
+        return { marca: c.marca !== 'N/I' ? c.marca : null, modelo: c.modelo, ano: c.ano !== 'N/I' ? c.ano : null };
+    }
+    return null;
+}
+
+// Captação: quem quer vender/consignar/dar na troca × quem procura o mesmo modelo (compra guiada pela demanda)
+function renderCaptacao() {
+    const compradores = D.conversas.filter(c => c._mk && !c._fechado && !c._venda && c.tipo_negocio !== 'venda_para_loja'
+        && c.tipo_negocio !== 'consignacao' && c._diasParado != null && c._diasParado <= 90);
+    const procuraDe = k => !k ? 0 : compradores.filter(c => c._mk === k
+        || (k.length >= 4 && c._mk.length >= 4 && (c._mk.includes(k) || k.includes(c._mk)))).length;
+    const linhas = filaRows().filter(c => !c._fechado && c._diasParado != null && c._diasParado <= 180 && motoOferecida(c)).map(c => {
+        const m = motoOferecida(c);
+        return {
+            c, cliente: c.nome, moto: [m.marca, m.modelo, m.ano].filter(Boolean).join(' '), km: m.km ?? null,
+            pede: m.valor_pedido ?? null, negocio: NEGOCIO_CURTO[c.tipo_negocio] || '—', procura: procuraDe(modeloKey(m.modelo)),
+            dias: c._diasParado, vendedor: c.vendedor_principal,
+        };
+    });
+    const comProcura = linhas.filter(l => l.procura > 0).length;
+    document.getElementById('captacaoInfo').textContent = linhas.length
+        ? `${fmt(linhas.length)} moto(s) oferecidas por clientes com conversa nos últimos 180 dias; ${fmt(comProcura)} têm comprador procurando o mesmo modelo (conversas dos últimos 90 dias). Comece por elas: é compra com demanda garantida. Km e valor pedido vêm da análise da IA nova. Clique para abrir a ficha.`
+        : 'Nenhum cliente ofereceu moto (vender, consignar ou troca) nos últimos 180 dias.';
+    renderDataTable('tblCaptacao', [
+        { key: 'cliente', label: 'Cliente' },
+        { key: 'moto', label: 'Moto oferecida' },
+        { key: 'negocio', label: 'Quer' },
+        { key: 'km', label: 'Km', num: true, fmt: v => v == null ? '—' : fmt(v) },
+        { key: 'pede', label: 'Pede', num: true, fmt: reais },
+        { key: 'procura', label: 'Compradores procurando', num: true, fmt: fmt, good: v => v > 0, title: 'Leads comprando o mesmo modelo, sem compra, com conversa nos últimos 90 dias' },
+        { key: 'dias', label: 'Última conversa', num: true, fmt: v => v == null ? '—' : v <= 0 ? 'hoje' : `há ${v} dia(s)` },
+        { key: 'vendedor', label: 'Vendedor', fmt: shortName },
+    ], linhas, { sort: 'procura', onRow: l => openLeadModal(l.c.id) });
+}
+
 const FAIXAS_PRECO = [[0, 20000, 'até R$ 20 mil'], [20000, 35000, 'R$ 20–35 mil'], [35000, 50000, 'R$ 35–50 mil'],
     [50000, 80000, 'R$ 50–80 mil'], [80000, Infinity, 'acima de R$ 80 mil']];
 const faixaPreco = p => p == null ? 'sem preço' : FAIXAS_PRECO.find(([a, b]) => p >= a && p < b)[2];
@@ -2082,6 +2252,7 @@ function renderGiro(R) {
 
 function renderProducts(R) {
     renderEstoque(R);
+    renderCaptacao();
     const modelos = agruparModelos(R).sort((a, b) => b.leads - a.leads);
     const top = modelos.slice(0, 15);
 
@@ -2256,6 +2427,7 @@ function renderBottlenecks(R) {
     });
 
     renderMotivoVendedor(R, motivos.map(([k]) => k));
+    renderFinanceiras(R);
 
     const fin = R.filter(c => c.fin_tentou);
     const finGrupos = [
@@ -2281,6 +2453,30 @@ function renderBottlenecks(R) {
             ...onChartClick(i => drillTo(`pagamento: ${pag[i][0]}`, c => c.forma_pagto === pag[i][0])),
         },
     });
+}
+
+// Aprovação por banco/financeira citado na conversa (IA v3)
+function renderFinanceiras(R) {
+    const chave = n => n.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\b(banco|financeira|financiamento)\b/g, '').trim();
+    const nomes = {};
+    R.filter(c => c.financeira).forEach(c => { const k = chave(c.financeira); (nomes[k] = nomes[k] || {})[c.financeira] = (nomes[k][c.financeira] || 0) + 1; });
+    const linhas = Object.entries(nomes).map(([k, variantes]) => {
+        const rows = R.filter(c => c.financeira && chave(c.financeira) === k);
+        const aprov = rows.filter(c => c.fin_aprovado === true).length, repr = rows.filter(c => c.fin_aprovado === false).length;
+        return { k, nome: Object.entries(variantes).sort((a, b) => b[1] - a[1])[0][0], n: rows.length, aprov, repr,
+                 analise: rows.length - aprov - repr, taxa: aprov + repr ? aprov / (aprov + repr) : null, decididos: aprov + repr };
+    });
+    document.getElementById('financeirasInfo').textContent = linhas.length
+        ? 'Banco ou financeira citado na análise de crédito (a IA lê da conversa). Aprovação = aprovados ÷ (aprovados + reprovados); entre parênteses, quantos já tiveram resposta.'
+        : 'Aparece quando a IA reclassificar as conversas com a versão nova (v3) e houver financeira citada.';
+    renderDataTable('tblFinanceiras', [
+        { key: 'nome', label: 'Financeira' },
+        { key: 'n', label: 'Conversas', num: true, fmt: fmt },
+        { key: 'aprov', label: 'Aprovados', num: true, fmt: fmt },
+        { key: 'repr', label: 'Reprovados', num: true, fmt: fmt },
+        { key: 'analise', label: 'Sem resposta', num: true, fmt: fmt },
+        { key: 'taxa', label: 'Aprovação', num: true, html: r => pctComN(r.taxa, r.decididos) },
+    ], linhas, { sort: 'n', onRow: r => drillTo(`financeira ${r.nome}`, c => c.financeira && chave(c.financeira) === r.k) });
 }
 
 function renderMotivoVendedor(R, motivos) {
@@ -2320,9 +2516,9 @@ function renderDataTable(id, cols, rows, opts = {}) {
         return st.dir === 'asc' ? r : -r;
     });
     const cell = (col, r) => {
-        if (col.html) return `<td class="${col.num ? 'num' : ''}">${col.html(r)}</td>`;  // col.html escapa por conta própria
         const v = r[col.key];
         const cls = [col.num ? 'num' : '', col.bad && col.bad(v) ? 'cell-bad' : '', col.good && col.good(v) ? 'cell-good' : ''].filter(Boolean).join(' ');
+        if (col.html) return `<td class="${cls}">${col.html(r)}</td>`;  // col.html escapa por conta própria
         return `<td class="${cls}">${esc(col.fmt ? col.fmt(v, r) : (v ?? '—'))}</td>`;
     };
     let html = '<thead><tr>' + cols.map(c => `<th class="sortable ${c.num ? 'num' : ''} ${st.sort === c.key ? 'sort-' + st.dir : ''}"
@@ -2388,6 +2584,7 @@ function initModal() {
     });
     document.getElementById('mLinkChatguru').addEventListener('click', onLeadActionClick);
     document.getElementById('mCopyPhone').addEventListener('click', onLeadActionClick);
+    document.getElementById('mCopiarMsg').addEventListener('click', e => copyText(document.getElementById('mMensagem').textContent, e.currentTarget));
     // Um só ouvinte para tudo que abre ficha (data-ficha) — sem onclick no HTML, o servidor pode
     // proibir script embutido na página (Content-Security-Policy)
     document.addEventListener('click', e => {
@@ -2554,6 +2751,14 @@ function openLeadModal(leadId) {
     document.getElementById('mIaExtra').style.display = c.fonte === 'ia' ? '' : 'none';
     set('mProximoPasso', c.proximo_passo || '—');
     set('mComentario', c.comentario_atendimento || '—');
+    const msg = mensagemSugerida(c);
+    document.getElementById('mMensagemBox').hidden = !msg;
+    set('mMensagem', msg);
+    set('mMensagemNota', c.ult_msg_cliente_iso ? janela24h(c) + (janela24h(c).startsWith('📨') ? ' — mande o template e, quando o cliente responder, esta mensagem.' : '') : '');
+    document.getElementById('mIaV3').innerHTML = detalhesV3(c);
+    const ev = document.getElementById('mEvidencia');
+    ev.hidden = !c.evidencia;
+    ev.textContent = c.evidencia ? `Base na conversa: “${c.evidencia}”` : '';
     set('mFonte', c.fonte === 'ia'
         ? `Classificado por IA • prioridade de retomada: ${PRIORITY_LABELS[c.prioridade] || '—'}`
         : 'Classificado por regras de palavras-chave (sem análise de IA)');
@@ -2754,6 +2959,8 @@ function onLeadActionClick(e) {
         }
     } else if (el.dataset.action === 'copy') {
         copyText(c.telefone, el);
+    } else if (el.dataset.action === 'msg') {
+        copyText(mensagemSugerida(c), el);
     }
 }
 

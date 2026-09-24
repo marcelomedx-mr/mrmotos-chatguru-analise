@@ -872,6 +872,47 @@ GARGALO_DESCRICOES = {
 
 FIN_APROVADO = {'aprovado': True, 'reprovado': False}
 
+_ia_mod = None
+
+
+def modulo_ia():
+    """02_classificar_ia.py como módulo (transcrições, mascaramento de dados pessoais)."""
+    global _ia_mod
+    if _ia_mod is None:
+        spec = importlib.util.spec_from_file_location("ia", os.path.join(os.path.dirname(os.path.abspath(__file__)), "02_classificar_ia.py"))
+        _ia_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_ia_mod)
+    return _ia_mod
+
+
+def campos_v3(ia):
+    """Campos da classificação v3 para o painel (classificações v2 não têm: o painel trata a falta).
+    Só entra o que tem valor, e textos livres passam de novo pelo mascaramento de dados pessoais."""
+    if not ia:
+        return {}
+    mascarar = modulo_ia().mascarar_dados_pessoais
+    out = {}
+    criterios = {k: v for k, v in (ia.get('criterios') or {}).items() if v not in (None, 0)}
+    if criterios:
+        out['criterios'] = criterios
+    moto = {k: v for k, v in (ia.get('moto_do_cliente') or {}).items() if v not in (None, '', 0)}
+    if moto.get('modelo'):
+        out['moto_cliente'] = moto
+    if isinstance(ia.get('roteiro'), dict):
+        # 1 = fez, 0 = não fez, null = não se aplica
+        out['roteiro'] = {k: {'sim': 1, 'nao': 0}.get(v) for k, v in ia['roteiro'].items()}
+    if ia.get('financeira'):
+        out['financeira'] = ia['financeira'].strip()[:40]
+    if ia.get('objecao') and ia['objecao'] != 'NENHUMA':
+        out['objecao'] = ia['objecao']
+        out['objecao_ok'] = bool(ia.get('objecao_contornada'))
+        if (ia.get('resposta_objecao') or '').strip():
+            out['resposta_objecao'] = mascarar(ia['resposta_objecao'].strip())[:300]
+    for campo, destino, limite in (('evidencia', 'evidencia', 220), ('mensagem_retomada', 'mensagem', 500)):
+        if (ia.get(campo) or '').strip():
+            out[destino] = mascarar(ia[campo].strip())[:limite]
+    return out
+
 
 def carregar_classificacao_ia():
     if not os.path.exists(IA_PATH):
@@ -1025,9 +1066,7 @@ def carregar_estoque():
 def gerar_mensagens_js(conversas):
     """dashboard/mensagens.js: a conversa de cada lead para a ficha, carregado só quando uma ficha é aberta.
     Mesmo mascaramento das instruções da IA (CPF, datas completas, telefones); áudios com transcrição."""
-    spec = importlib.util.spec_from_file_location("ia", os.path.join(os.path.dirname(os.path.abspath(__file__)), "02_classificar_ia.py"))
-    ia = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(ia)
+    ia = modulo_ia()
 
     saida = {}
     for conv in conversas:
@@ -1182,6 +1221,7 @@ def main():
                 'prioridade_retomada': ia['prioridade_retomada'],
                 'proximo_passo': ia['proximo_passo'],
                 'comentario_atendimento': ia['comentario_atendimento'],
+                **campos_v3(ia),
             } if ia else None,
         }
         
@@ -1307,6 +1347,9 @@ def main():
             'prioridade': (r['ia'] or {}).get('prioridade_retomada'),
             'proximo_passo': (r['ia'] or {}).get('proximo_passo'),
             'comentario_atendimento': (r['ia'] or {}).get('comentario_atendimento'),
+            # v3: só presentes quando a IA já reclassificou a conversa
+            **{k: v for k, v in (r['ia'] or {}).items() if k in ('criterios', 'moto_cliente', 'roteiro', 'financeira', 'objecao',
+                                                                'objecao_ok', 'resposta_objecao', 'evidencia', 'mensagem')},
         })
     
     dashboard_data = {

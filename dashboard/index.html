@@ -236,6 +236,24 @@
                 <div class="table-wrapper"><table class="leads-table data-table" id="tblPraticas"></table></div>
             </div>
 
+            <div class="chart-card full-width">
+                <h3 class="chart-title">Roteiro do atendimento</h3>
+                <p class="chart-help" id="roteiroInfo">—</p>
+                <div class="table-wrapper"><table class="leads-table data-table" id="tblRoteiro"></table></div>
+            </div>
+
+            <div class="chart-card full-width">
+                <div class="card-head">
+                    <h3 class="chart-title">Objeções — o que funciona na loja</h3>
+                    <div class="card-tools">
+                        <select id="objecaoSel" aria-label="Objeção"></select>
+                    </div>
+                </div>
+                <p class="chart-help" id="objecoesInfo">—</p>
+                <div class="table-wrapper"><table class="leads-table data-table" id="tblObjecoes"></table></div>
+                <div class="respostas-lista" id="respostasLista"></div>
+            </div>
+
             <div class="charts-grid-2">
                 <div class="chart-card">
                     <h3 class="chart-title">Velocidade da 1ª resposta</h3>
@@ -297,6 +315,12 @@
                 <h3 class="chart-title">Saíram do site — o que girou</h3>
                 <p class="chart-help" id="saidasInfo">—</p>
                 <div class="table-wrapper table-scroll"><table class="leads-table data-table" id="tblSaidas"></table></div>
+            </div>
+
+            <div class="chart-card full-width">
+                <h3 class="chart-title">Captação — motos oferecidas pelos clientes × quem procura</h3>
+                <p class="chart-help" id="captacaoInfo">—</p>
+                <div class="table-wrapper table-scroll"><table class="leads-table data-table" id="tblCaptacao"></table></div>
             </div>
 
             <div class="chart-card full-width">
@@ -382,6 +406,12 @@
                     <h3 class="chart-title">Forma de pagamento pretendida</h3>
                     <div class="chart-container"><canvas id="chartPagamento"></canvas></div>
                 </div>
+            </div>
+
+            <div class="chart-card full-width">
+                <h3 class="chart-title">Financeiras — aprovação por banco</h3>
+                <p class="chart-help" id="financeirasInfo">—</p>
+                <div class="table-wrapper"><table class="leads-table data-table" id="tblFinanceiras"></table></div>
             </div>
         </section>
 
@@ -560,7 +590,15 @@
                     <p class="summary-text" id="mResumo">—</p>
                     <div class="summary-extra" id="mIaExtra">
                         <p><strong>Próximo passo:</strong> <span id="mProximoPasso">—</span></p>
+                        <div class="mensagem-box" id="mMensagemBox" hidden>
+                            <div class="mensagem-head"><strong>💬 Mensagem sugerida</strong>
+                                <button type="button" class="btn-action" id="mCopiarMsg">📋 Copiar</button></div>
+                            <p class="mensagem-texto" id="mMensagem"></p>
+                            <p class="mensagem-nota" id="mMensagemNota"></p>
+                        </div>
                         <p><strong>Atendimento:</strong> <span id="mComentario">—</span></p>
+                        <dl class="ia-detalhes" id="mIaV3"></dl>
+                        <p class="evidencia" id="mEvidencia" hidden></p>
                     </div>
                     <p class="summary-source" id="mFonte">—</p>
                 </div>

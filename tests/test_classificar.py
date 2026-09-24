@@ -31,6 +31,13 @@ def resposta_valida(**mudar):
         "forma_pagamento": "Financiamento", "financiamento_status": "em_analise", "urgencia": "Média", "sentimento": "Neutro",
         "cidade_lead": None, "cordialidade": 8, "proatividade": 6, "clareza": 7, "comentario_atendimento": "ok",
         "prioridade_retomada": "alta", "resumo": "Quer MT-07.", "proximo_passo": "Mandar simulação",
+        "evidencia": "LEAD: consegue 45 mil?", "financeira": "Santander", "objecao": "PRECO",
+        "criterios": {"orcamento_max": 45000, "entrada": 10000.5, "parcela_max": None, "ano_minimo": 2020},
+        "moto_do_cliente": {"marca": None, "modelo": None, "ano": None, "km": None, "valor_pedido": None, "valor_oferecido_loja": None},
+        "roteiro": {k: "sim" for k in ("se_apresentou", "qualificou_pagamento", "apresentou_a_moto", "ofereceu_simulacao",
+                                       "ofereceu_alternativa", "convidou_visita", "pediu_fechamento", "fez_follow_up")},
+        "resposta_objecao": "Faço 46 com a documentação inclusa.", "objecao_contornada": True,
+        "mensagem_retomada": "Oi Ana! Consigo 46 mil com a documentação inclusa. Fechamos?",
     }
     dados.update(mudar)
     return dados
@@ -47,6 +54,38 @@ def test_validar_aceita_resposta_completa_e_recusa_fora_do_formato(ia):
     ruim = resposta_valida()
     del ruim["resumo"]
     assert any("resumo" in p for p in ia.validar(ruim))
+
+
+def test_validar_tipos_da_v3(ia):
+    assert ia.validar(resposta_valida(objecao_contornada="sim")), "texto no lugar de verdadeiro/falso"
+    ruim = resposta_valida()
+    ruim["criterios"] = dict(ruim["criterios"], orcamento_max="45 mil")
+    assert any("orcamento_max" in p for p in ia.validar(ruim))
+    ruim = resposta_valida()
+    ruim["roteiro"] = dict(ruim["roteiro"], se_apresentou="talvez")
+    assert any("se_apresentou" in p for p in ia.validar(ruim))
+    ruim = resposta_valida()
+    ruim["criterios"] = dict(ruim["criterios"], ano_minimo=True)
+    assert any("ano_minimo" in p for p in ia.validar(ruim)), "booleano não vale como inteiro"
+
+
+def test_schema_aceito_pelo_sdk(ia):
+    cfg = ia.config_requisicao()
+    assert set(cfg["response_schema"].required) == set(ia.OUTPUT_SCHEMA["required"])
+
+
+def test_painel_recebe_so_campos_com_valor(projeto):
+    analise = carregar(os.path.join(projeto, "scripts", "03_analisar_conversas.py"), "analise_v3")
+    out = analise.campos_v3(resposta_valida(resposta_objecao="Me passa o CPF 123.456.789-09 que eu simulo"))
+    assert out["criterios"] == {"orcamento_max": 45000, "entrada": 10000.5, "ano_minimo": 2020}
+    assert "moto_cliente" not in out                    # cliente não ofereceu moto
+    assert out["roteiro"]["se_apresentou"] == 1 and out["objecao"] == "PRECO" and out["objecao_ok"] is True
+    assert "123.456" not in out["resposta_objecao"]     # texto da IA passa pelo mascaramento de novo
+    assert analise.campos_v3(None) == {}
+    v2 = resposta_valida()
+    for k in ("criterios", "roteiro", "objecao", "mensagem_retomada", "evidencia", "financeira"):
+        v2.pop(k)
+    assert analise.campos_v3(v2) == {}                  # classificação antiga: nada de v3, sem erro
 
 
 def test_mascara_cpf_telefone_e_data(ia):

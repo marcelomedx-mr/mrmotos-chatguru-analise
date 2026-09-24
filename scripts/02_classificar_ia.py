@@ -46,14 +46,18 @@ MODELO_PADRAO = "gemini-3.8-flash"
 NIVEL_RACIOCINIO = "low"        # low | medium | high — classificação rende bem em low
 MAX_BYTES_POR_LOTE = 15_000_000  # lote inline aceita até 20 MB; margem de segurança
 # Tier 1 do Gemini: 3M tokens enfileirados somando os lotes ativos (22/09/2026).
-# Medido: ~1.820 tokens de entrada por conversa (prompt + schema ≈ 1.400 + conversa).
+# Medido na v2: ~1.820 tokens de entrada por conversa (prompt + schema ≈ 1.400 + conversa). A v3 tem
+# prompt + schema 1,77× maior (≈ 2.500): estimativa até medir de novo com resumo_tokens().
 MAX_TOKENS_POR_LOTE = 2_500_000
-TOKENS_FIXOS_POR_REQUISICAO = 1_400
+TOKENS_FIXOS_POR_REQUISICAO = 2_500
 # Até isso, chamadas diretas em paralelo (minutos); o Batch API custa metade, mas a fila pode levar
 # horas: fica para reclassificações grandes (ex.: nova versão do prompt)
 LIMITE_CHAMADA_DIRETA = 500
 CHAMADAS_PARALELAS = 8
-VERSAO_PROMPT = "v2"  # mude ao alterar o prompt/schema para reclassificar tudo
+VERSAO_PROMPT = "v3"  # mude ao alterar o prompt/schema para reclassificar tudo
+# v3 (09/2026): critérios de compra, moto do cliente, roteiro do atendimento, financeira, objeção +
+# resposta do vendedor, evidência e mensagem de retomada. O painel aceita classificações v2 enquanto
+# a reclassificação (em lote, ~US$ 5–8 para a base toda) não termina.
 
 # ──────────────────────────────────────────────
 # PROMPT E SCHEMA
@@ -109,9 +113,37 @@ prioridade_retomada — vale a pena o vendedor voltar a chamar esse cliente hoje
 resumo: 1 a 3 frases objetivas sobre o que aconteceu (o que o cliente queria, o que a loja ofereceu, como terminou).
 proximo_passo: uma ação concreta para o vendedor (ex.: "Enviar opções de MT-07 2021-2023 até R$ 45 mil com simulação em 48x"). Se nada a fazer, escreva "Nenhuma ação".
 comentario_atendimento: uma frase apontando o principal acerto ou falha do vendedor.
-cidade_lead: cidade/UF que o CLIENTE disse morar ou de onde fala, ou null. Ignore menções da própria loja a Goiânia."""
+cidade_lead: cidade/UF que o CLIENTE disse morar ou de onde fala, ou null. Ignore menções da própria loja a Goiânia.
+
+evidencia: trecho curto e LITERAL da conversa (até 200 caracteres, pode juntar duas falas com " / ") que sustenta o estagio_funil e o gargalo escolhidos. Nunca invente.
+
+criterios — o que o CLIENTE disse sobre o que pode pagar (valores em reais, números sem símbolo; null quando não disse; nunca chute):
+- orcamento_max: valor total máximo da moto. entrada: quanto tem de entrada (sem contar moto na troca). parcela_max: parcela mensal máxima. ano_minimo: ano mais antigo que aceita.
+
+moto_do_cliente — a moto que o CLIENTE oferece para a loja (quer vender, consignar ou dar na troca); todos null se não ofereceu nenhuma. km em número inteiro. valor_pedido: quanto o cliente quer por ela. valor_oferecido_loja: quanto a loja ofereceu/avaliou.
+
+roteiro — o que o VENDEDOR fez, cada item "sim", "nao" ou "nao_se_aplica" (use nao_se_aplica quando não houve atendimento humano ou a situação não pediu):
+- se_apresentou: disse o nome e que é da MR Motos.
+- qualificou_pagamento: descobriu como o cliente quer pagar (financiamento, à vista, troca, entrada).
+- apresentou_a_moto: mandou fotos, vídeo, km, estado ou detalhes da moto pedida.
+- ofereceu_simulacao: ofereceu ou fez simulação de financiamento (nao_se_aplica se o cliente vai pagar à vista).
+- ofereceu_alternativa: sugeriu outra moto quando a pedida não servia ou não havia (nao_se_aplica se a pedida servia).
+- convidou_visita: convidou para ver a moto, test ride ou vídeo-chamada.
+- pediu_fechamento: propôs sinal, reserva ou fechamento.
+- fez_follow_up: voltou a chamar quando o cliente parou de responder (nao_se_aplica se o cliente não sumiu).
+
+financeira: banco ou financeira citado na análise de crédito (ex.: "Santander", "BV", "Omni", "Itaú"), ou null.
+
+objecao — a principal objeção que o CLIENTE levantou: PRECO (achou caro), ENTRADA (falta entrada), PARCELA (parcela alta), CREDITO (medo/negativa de crédito), TROCA (avaliação da moto dele), FRETE (distância/entrega), CONFIANCA (medo de golpe, procedência, documentação), PRAZO_DECISAO (vai pensar, falar com alguém), OUTRA, NENHUMA.
+resposta_objecao: trecho LITERAL da resposta do vendedor a essa objeção (até 300 caracteres), ou "" se não respondeu ou não houve objeção.
+objecao_contornada: true se, depois da resposta do vendedor, o cliente seguiu na negociação (pediu proposta, simulação, visita, fez contraproposta ou fechou); false caso contrário.
+
+mensagem_retomada: a mensagem de WhatsApp que o vendedor deve mandar AGORA para retomar ou avançar esta conversa, escrita como ele escreveria (tom cordial e direto, até 3 frases, pode usar o primeiro nome do cliente). Se a última mensagem é do cliente, responda a ela. Não invente preço, condição, estoque, prazo ou dado que não esteja na conversa; não use colchetes nem campos para preencher. Se não há o que fazer (venda fechada, sem interesse, comprou em outro lugar), deixe vazio."""
 
 CATEGORIAS = ["Naked", "Esportiva", "Trail/Adventure", "Custom/Cruiser", "Scooter", "Street/Urbana", "Não identificada"]
+OBJECOES = ["PRECO", "ENTRADA", "PARCELA", "CREDITO", "TROCA", "FRETE", "CONFIANCA", "PRAZO_DECISAO", "OUTRA", "NENHUMA"]
+ITENS_ROTEIRO = ["se_apresentou", "qualificou_pagamento", "apresentou_a_moto", "ofereceu_simulacao",
+                 "ofereceu_alternativa", "convidou_visita", "pediu_fechamento", "fez_follow_up"]
 GARGALOS = [
     "VENDA_FECHADA", "SEM_RESPOSTA_VEND", "VEND_NAO_SEGUIU", "SEM_RESPOSTA_LEAD", "SEM_ESTOQUE",
     "PRECO_ALTO", "SEM_ENTRADA", "FIN_REPROVADO", "COND_PAGTO", "AVALIACAO_TROCA", "FRETE_DISTANCIA",
@@ -125,6 +157,10 @@ FORMAS_PAGTO = [
 
 def _nullable(tipo):
     return {"type": [tipo, "null"]}
+
+
+def _objeto(campos):
+    return {"type": "object", "properties": campos, "required": list(campos), "additionalProperties": False}
 
 
 OUTPUT_SCHEMA = {
@@ -158,11 +194,25 @@ OUTPUT_SCHEMA = {
         "prioridade_retomada": {"type": "string", "enum": ["alta", "media", "baixa", "nenhuma"]},
         "resumo": {"type": "string"},
         "proximo_passo": {"type": "string"},
+        "evidencia": {"type": "string"},
+        "criterios": _objeto({"orcamento_max": _nullable("number"), "entrada": _nullable("number"),
+                              "parcela_max": _nullable("number"), "ano_minimo": _nullable("integer")}),
+        "moto_do_cliente": _objeto({"marca": _nullable("string"), "modelo": _nullable("string"), "ano": _nullable("string"),
+                                    "km": _nullable("integer"), "valor_pedido": _nullable("number"),
+                                    "valor_oferecido_loja": _nullable("number")}),
+        "roteiro": _objeto({k: {"type": "string", "enum": ["sim", "nao", "nao_se_aplica"]} for k in ITENS_ROTEIRO}),
+        "financeira": _nullable("string"),
+        "objecao": {"type": "string", "enum": OBJECOES},
+        "resposta_objecao": {"type": "string"},
+        "objecao_contornada": {"type": "boolean"},
+        "mensagem_retomada": {"type": "string"},
     },
     "required": [
         "tipo_negocio", "estagio_funil", "gargalo", "gargalo_descricao", "interesse", "forma_pagamento",
         "financiamento_status", "urgencia", "sentimento", "cidade_lead", "cordialidade", "proatividade",
         "clareza", "comentario_atendimento", "prioridade_retomada", "resumo", "proximo_passo",
+        "evidencia", "criterios", "moto_do_cliente", "roteiro", "financeira", "objecao", "resposta_objecao",
+        "objecao_contornada", "mensagem_retomada",
     ],
     "additionalProperties": False,
 }
@@ -284,8 +334,12 @@ def validar(dados, schema=OUTPUT_SCHEMA, caminho=""):
             problemas += validar(valor, regra, f"{caminho}{campo}.")
         elif "enum" in regra and valor not in regra["enum"]:
             problemas.append(f"{caminho}{campo}={valor!r}")
-        elif "integer" in tipos and not isinstance(valor, int):
+        elif "integer" in tipos and (not isinstance(valor, int) or isinstance(valor, bool)):
             problemas.append(f"{caminho}{campo} não é inteiro")
+        elif "number" in tipos and (not isinstance(valor, (int, float)) or isinstance(valor, bool)):
+            problemas.append(f"{caminho}{campo} não é número")
+        elif "boolean" in tipos and not isinstance(valor, bool):
+            problemas.append(f"{caminho}{campo} não é verdadeiro/falso")
         elif "string" in tipos and not isinstance(valor, str):
             problemas.append(f"{caminho}{campo} não é texto")
     return problemas

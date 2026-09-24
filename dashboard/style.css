@@ -1940,3 +1940,25 @@ button.funnel-stage:hover { background: var(--bg-card-hover); }
 .tag-mini { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 0.65rem; font-weight: 600; white-space: nowrap; }
 .tag-novo { background: rgba(16, 185, 129, 0.15); color: var(--accent-success-light); }
 .tag-parada { background: rgba(6, 182, 212, 0.15); color: #67e8f9; }
+
+/* ── Classificação v3 da IA: mensagem sugerida, detalhes, objeções ── */
+.mensagem-box { margin: 0.35rem 0; padding: 0.75rem 0.9rem; background: var(--bg-input); border: 1px solid var(--border-color);
+    border-left: 3px solid var(--accent-success); border-radius: var(--radius-md); }
+.mensagem-head { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.4rem; }
+.mensagem-texto { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-primary); line-height: 1.5; }
+.mensagem-nota { margin-top: 0.4rem; font-size: 0.75rem; color: var(--text-muted); }
+.ia-detalhes { display: grid; grid-template-columns: max-content 1fr; gap: 0.3rem 0.75rem; margin: 0.2rem 0 0; }
+.ia-detalhes:empty { display: none; }
+.ia-detalhes dt { color: var(--accent-primary-light); font-weight: 600; }
+.ia-detalhes dd { margin: 0; color: var(--text-primary); overflow-wrap: anywhere; }
+.evidencia { font-size: 0.78rem; font-style: italic; color: var(--text-muted); overflow-wrap: anywhere; }
+small.amostra { color: var(--text-muted); font-size: 0.72em; font-weight: 400; }
+.respostas-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 0.75rem; margin-top: 1rem; }
+.resposta-item { display: flex; flex-direction: column; gap: 0.4rem; padding: 0.9rem 1rem; background: var(--bg-input);
+    border: 1px solid var(--border-subtle); border-left: 3px solid var(--text-muted); border-radius: var(--radius-md);
+    font-family: var(--font); text-align: left; color: var(--text-secondary); cursor: pointer; }
+.resposta-item.ok { border-left-color: var(--accent-success); }
+.resposta-item:hover, .resposta-item:focus-visible { border-color: var(--border-color); background: var(--bg-card-hover); }
+.resposta-texto { color: var(--text-primary); font-size: 0.88rem; line-height: 1.45; overflow-wrap: anywhere; }
+.resposta-meta { font-size: 0.72rem; color: var(--text-muted); }
+@media (max-width: 600px) { .ia-detalhes { grid-template-columns: 1fr; } .respostas-lista { grid-template-columns: 1fr; } }

@@ -297,6 +297,30 @@ def gerar_ia_simulada(base, seed=11):
             'resumo': f"Cliente quer {interesse.get('modelo') or 'uma moto'}; conversa parou em {funil}.",
             'proximo_passo': 'Nenhuma ação' if prio == 'nenhuma' else 'Enviar simulação atualizada e convidar para test ride',
         }
+        # Campos v3 em ~80% (o resto simula classificações v2 que ainda não foram refeitas)
+        if rng.random() < 0.8:
+            sn = lambda p=0.6: 'nao_se_aplica' if not respondeu else ('sim' if rng.random() < p else 'nao')
+            objecao = rng.choice(['PRECO', 'ENTRADA', 'TROCA', 'PRAZO_DECISAO', 'NENHUMA', 'NENHUMA'])
+            primeiro = conv['chat_name'].split()[0] if conv['chat_name'] else 'cliente'
+            quer_vender = tipo in ('venda_para_loja', 'troca')
+            classificacao.update({
+                'evidencia': (conv['texto_lead'] or '')[:120] or 'sem mensagem do cliente',
+                'criterios': {'orcamento_max': rng.choice([None, None, 30000, 45000, 60000]), 'entrada': rng.choice([None, 5000, 10000]),
+                              'parcela_max': rng.choice([None, 900, 1300]), 'ano_minimo': rng.choice([None, 2019, 2021])},
+                'moto_do_cliente': {'marca': 'Yamaha' if quer_vender else None, 'modelo': rng.choice(['Fazer 250', 'MT-03', 'CB 500F']) if quer_vender else None,
+                                    'ano': '2019' if quer_vender else None, 'km': rng.choice([12000, 25000]) if quer_vender else None,
+                                    'valor_pedido': rng.choice([15000, 22000, 30000]) if quer_vender else None, 'valor_oferecido_loja': None},
+                'roteiro': {k: sn() for k in ('se_apresentou', 'qualificou_pagamento', 'apresentou_a_moto', 'ofereceu_simulacao',
+                                              'ofereceu_alternativa', 'convidou_visita', 'pediu_fechamento', 'fez_follow_up')},
+                'financeira': rng.choice([None, None, 'Santander', 'BV', 'Omni']),
+                'objecao': objecao,
+                'resposta_objecao': '' if objecao == 'NENHUMA' else rng.choice([
+                    'Consigo fazer 36x com entrada menor, te mando a simulação agora.',
+                    'Essa está revisada e com garantia de 3 meses, por isso o valor. Quer ver um vídeo dela?',
+                    'Avalio sua moto na troca pela tabela e cubro a diferença no financiamento.']),
+                'objecao_contornada': rng.random() < 0.5,
+                'mensagem_retomada': '' if prio == 'nenhuma' else f"Oi {primeiro}! Conseguiu pensar na {interesse.get('modelo') or 'moto'}? Posso te mandar uma simulação atualizada hoje.",
+            })
         saida[conv['chat_id']] = {'hash': hashlib.sha256(conv['chat_id'].encode()).hexdigest()[:16], 'modelo': 'simulado',
                                   'classificado_em': REF.strftime('%Y-%m-%dT%H:%M'), 'tokens': {}, 'classificacao': classificacao}
     with open(os.path.join(base, 'dados', 'classificacao_ia.json'), 'w', encoding='utf-8') as f:
