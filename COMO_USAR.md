@@ -99,6 +99,11 @@ A cada atualização o estoque de **mrmotos.com.br/produtos** é lido (nome, ano
 guardado num histórico (`dados/estoque_historico.json`): quando cada moto apareceu no site, os preços que teve e
 quando saiu. As idades contam a partir da primeira leitura do histórico (motos que já estavam lá aparecem com "≥").
 
+**Checagem diária, mesmo sem exportação do ChatGuru:** o histórico perde precisão se passar um dia sem olhar o
+site (uma moto só conta como "saiu" depois de faltar em duas leituras de dias diferentes). Por isso, com o
+`servidor.py` rodando, a vigia confere o site sozinha uma vez por dia a partir das 7h, independente de ter
+chegado exportação nova. Para conferir na mão: `python atualizar.py --so-estoque` (não mexe nas conversas).
+
 - **Aba Motos → Radar do estoque:** motos no site e idade mediana, **paradas** (45+ dias e no máximo 1 lead no último
   mês: reveja preço, fotos ou anúncio), com **preço reduzido**, que **chegaram** nos últimos 7 dias (e quantos clientes
   procuravam) e que **saíram do site** nos últimos 30 dias. Cada cartão filtra a tabela.

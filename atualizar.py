@@ -15,6 +15,9 @@ O resultado de cada etapa fica em dados/atualizacao_etapas.json (o painel mostra
 
 Só uma atualização roda por vez, mesmo em processos diferentes (servidor + terminal): a segunda
 avisa e sai com o código OCUPADO, sem mexer em nada.
+
+    python atualizar.py --so-estoque   # só confere o site e regenera o painel (a vigia chama sozinha,
+                                        # 1x por dia a partir das 7h, mesmo sem exportação nova)
 """
 
 import glob
@@ -92,6 +95,36 @@ def gravar_etapas(etapas, avisos):
         json.dump({"concluido_em": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), "etapas": etapas, "avisos": avisos},
                   f, ensure_ascii=False, indent=1)
     os.replace(tmp, ETAPAS_PATH)
+
+
+def so_estoque():
+    """Confere o site e atualiza o painel sem mexer nas conversas. Usada pela vigia uma vez por dia,
+    mesmo sem exportação nova do ChatGuru: o histórico de estoque (dias parado, saiu do site) perde
+    precisão se passar um dia sem checagem."""
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    except AttributeError:
+        pass
+    trava = travar()
+    if trava is None:
+        print("⏳ Outra atualização já está rodando. Tento de novo depois.")
+        sys.exit(OCUPADO)
+    etapas, avisos = {}, []
+    if rodar(os.path.join(SCRIPTS, "00b_estoque.py")) == 0:
+        etapas["estoque"] = "ok"
+    else:
+        etapas["estoque"] = "falhou"
+        avisos.append("estoque do site não foi lido (usando o último)")
+        print("\n⚠️  Leitura do estoque falhou; seguindo com o último estoque salvo.")
+
+    if rodar(os.path.join(SCRIPTS, "03_analisar_conversas.py")) != 0:
+        etapas["painel"] = "falhou"
+        gravar_etapas(etapas, avisos + ["geração do painel falhou"])
+        sys.exit("\n❌ Geração do painel falhou.")
+    etapas["painel"] = "ok"
+
+    gravar_etapas(etapas, avisos)
+    print(f"\n✅ Estoque conferido e painel atualizado." + (f"\n   Avisos: {'; '.join(avisos)}" if avisos else ""))
 
 
 def main():
@@ -192,4 +225,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    so_estoque() if "--so-estoque" in sys.argv else main()

@@ -6,7 +6,9 @@ Os links de áudio da exportação do ChatGuru expiram 10 minutos depois de gera
 vigiada, basta salvar o CSV em raw/ (dá para configurar o navegador para baixar direto nela)
 e o processamento começa em ~20 segundos. O ChatGuru exporta as mensagens enviadas e as recebidas em
 dois arquivos: a vigia junta os dois num só (scripts/00a_juntar_exportacoes.py) e, se chegar só uma
-metade, espera a outra por até 3 minutos, baixando os áudios dela nesse meio tempo.
+metade, espera a outra por até 3 minutos, baixando os áudios dela nesse meio tempo. Também confere o
+estoque do site uma vez por dia (a partir das 7h) mesmo sem exportação nova, para o histórico de
+estoque não ter buracos.
 
     python vigiar.py            # vigia até Ctrl+C
     (o servidor.py já vigia a pasta sozinho; use este só se não estiver usando o servidor)
@@ -36,6 +38,8 @@ ESTAVEL_POR = 5         # arquivo precisa ficar do mesmo tamanho por esse tempo 
 ESPERA_PAR = 180        # metade da exportação (só enviadas ou só recebidas) espera a outra por até 3 min
 LOG_MAX_BYTES = 5_000_000   # atualizacao.log passa para .1 ao chegar nisso
 TRAVA_VIGIA = os.path.join(BASE, "dados", ".vigia.lock")
+HORA_ESTOQUE_DIARIO = 7   # confere o site 1x por dia a partir desse horário, mesmo sem exportação nova
+HISTORICO_ESTOQUE_PATH = os.path.join(BASE, "dados", "estoque_historico.json")
 
 _spec = importlib.util.spec_from_file_location("juntar", os.path.join(BASE, "scripts", "00a_juntar_exportacoes.py"))
 _juntar = importlib.util.module_from_spec(_spec)
@@ -144,6 +148,28 @@ def rodar_atualizacao(arquivos, avisar=print, avisos_entrada=None):
         _rodando.release()
 
 
+def estoque_conferido_hoje():
+    return ler_json(HISTORICO_ESTOQUE_PATH).get("atualizado_em") == datetime.now().strftime("%Y-%m-%d")
+
+
+def checar_estoque_diario(avisar=print):
+    """A partir de HORA_ESTOQUE_DIARIO, confere o site uma vez por dia mesmo sem exportação nova do
+    ChatGuru: o histórico de estoque (dias parado, saiu do site) depende de checagem regular, e nem
+    todo dia tem exportação. Usa a mesma trava do atualizar.py; se uma atualização normal estiver
+    rodando, não insiste — tenta de novo sozinha no próximo laço, sem contar como falha."""
+    if datetime.now().hour < HORA_ESTOQUE_DIARIO or estoque_conferido_hoje():
+        return
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    proc = subprocess.run([sys.executable, os.path.join(BASE, "atualizar.py"), "--so-estoque"], cwd=BASE, env=env,
+                          capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if proc.returncode == _atualizar.OCUPADO:
+        return   # uma atualização normal está rodando; tenta de novo no próximo laço
+    registrar_log("estoque (checagem diária, sem exportação nova)", proc)
+    ok = proc.returncode == 0
+    avisar(f"[vigia] {datetime.now():%H:%M:%S} checagem diária do estoque {'concluída' if ok else 'FALHOU'}"
+           + ("" if ok else f" — veja {LOG_PATH}"))
+
+
 def capturar_audios(arquivos, avisar=print, motivo="atualização em andamento"):
     """Exportação que ainda não pode ser processada (atualização em andamento, ou esperando a outra
     metade): os links de áudio vencem em 10 min, então os áudios são baixados já."""
@@ -221,6 +247,8 @@ def vigiar(parar=None, avisar=print):
                 atual["arquivos"] = prontos
                 atual["thread"] = threading.Thread(target=trabalho, daemon=True)
                 atual["thread"].start()
+            elif not em_curso:
+                checar_estoque_diario(avisar)
         except Exception as e:   # a vigia não pode morrer por um erro pontual
             avisar(f"[vigia] erro: {e}")
         (parar.wait(INTERVALO) if parar else time.sleep(INTERVALO))
