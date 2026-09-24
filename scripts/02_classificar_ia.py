@@ -14,7 +14,13 @@ Uso:
     python 02_classificar_ia.py --amostra 20         # piloto: 20 conversas em chamadas diretas
     python 02_classificar_ia.py                      # pendentes: até 500 em chamadas diretas paralelas (minutos);
                                                      # acima disso, Batch API (metade do preço, mas pode levar horas)
-    python 02_classificar_ia.py --retomar            # volta a acompanhar lotes já enviados
+    python 02_classificar_ia.py --retomar            # espera os lotes já enviados terminarem e baixa o resultado
+
+O lote não trava a atualização: o script envia e sai; cada rodada seguinte confere uma vez se ele
+terminou (e classifica em chamadas diretas as conversas novas que não estão nele).
+
+Código de saída (o atualizar.py mostra no painel): 0 = tudo classificado; 2 = parte ficou para a
+próxima rodada (lote na fila do Google ou falhas pontuais); 1 = falhou tudo (chave, modelo, conexão).
     python 02_classificar_ia.py --modelo gemini-3.8-flash
 
 Requer: pip install google-genai   e   GEMINI_API_KEY no ambiente.
@@ -22,7 +28,6 @@ Requer: pip install google-genai   e   GEMINI_API_KEY no ambiente.
 
 import argparse
 import hashlib
-import io
 import json
 import os
 import random
@@ -370,8 +375,12 @@ def chamar_uma(client, modelo, config, chat_id, texto):
         try:
             return client.models.generate_content(model=modelo, contents=texto, config=config)
         except errors.APIError as e:
-            if e.code in (400, 401, 403, 404):
-                raise
+            if e.code in (401, 403, 404):
+                raise   # chave ou modelo: vale para todas, não adianta seguir
+            if e.code == 400:
+                # Problema desta conversa (ex.: conteúdo recusado): ela fica pendente e as outras seguem
+                print(f"   {chat_id}: requisição recusada (400) — {str(e.message)[:160]}")
+                return None
             if tentativa == TENTATIVAS:
                 print(f"   {chat_id}: erro da API {e.code} — {str(e.message)[:160]}")
                 return None
@@ -397,21 +406,28 @@ def rodar_direto(client, pendentes, modelo, cache):
     with ThreadPoolExecutor(CHAMADAS_PARALELAS) as ex:
         futuros = {ex.submit(chamar_uma, client, modelo, config, chat_id, texto): (chat_id, h)
                    for chat_id, h, texto in pendentes}
-        for i, fut in enumerate(as_completed(futuros), 1):
-            chat_id, h = futuros[fut]
-            resp = fut.result()   # erro de configuração sobe daqui e para tudo
-            if resp is None:
-                falhas += 1
-                continue
-            dados, erro = ler_resposta(resp)
-            if erro:
-                print(f"   [{i}/{len(pendentes)}] {chat_id}: {erro}")
-                falhas += 1
-                continue
-            registrar(cache, chat_id, h, modelo, dados, tokens_de(resp))   # só esta thread mexe no cache
-            print(f"   [{i}/{len(pendentes)}] {chat_id}: {dados['estagio_funil']} / {dados['gargalo']}")
-            if i % 25 == 0:
-                salvar_json(OUTPUT_PATH, cache)
+        try:
+            for i, fut in enumerate(as_completed(futuros), 1):
+                chat_id, h = futuros[fut]
+                resp = fut.result()   # erro de configuração sobe daqui e para tudo
+                if resp is None:
+                    falhas += 1
+                    continue
+                dados, erro = ler_resposta(resp)
+                if erro:
+                    print(f"   [{i}/{len(pendentes)}] {chat_id}: {erro}")
+                    falhas += 1
+                    continue
+                registrar(cache, chat_id, h, modelo, dados, tokens_de(resp))   # só esta thread mexe no cache
+                print(f"   [{i}/{len(pendentes)}] {chat_id}: {dados['estagio_funil']} / {dados['gargalo']}")
+                if i % 25 == 0:
+                    salvar_json(OUTPUT_PATH, cache)
+        except BaseException:
+            # Chave/modelo errado ou Ctrl+C: não começa as chamadas que faltam (cada uma é cobrada)
+            # e guarda as respostas que já chegaram
+            ex.shutdown(wait=False, cancel_futures=True)
+            salvar_json(OUTPUT_PATH, cache)
+            raise
     salvar_json(OUTPUT_PATH, cache)
     return falhas
 
@@ -494,14 +510,22 @@ def enviar_lotes(client, pendentes, modelo):
 ESTADOS_FINAIS = {"JOB_STATE_SUCCEEDED", "JOB_STATE_FAILED", "JOB_STATE_CANCELLED", "JOB_STATE_EXPIRED"}
 
 
-def acompanhar_lotes(client, cache):
+def chat_ids_em_lote():
+    estado = carregar_json(BATCH_STATE_PATH, None) or {}
+    return {c for j in estado.get("jobs", []) for c in j["chat_ids"]}
+
+
+def acompanhar_lotes(client, cache, esperar=False):
+    """Confere os lotes enviados. Sem esperar (o normal nas atualizações), olha uma vez e devolve
+    (False, 0) se algum ainda está na fila do Google. Quando todos terminaram, grava as classificações
+    e devolve (True, falhas)."""
     estado = carregar_json(BATCH_STATE_PATH, None)
     if not estado:
         print("   Nenhum lote pendente.")
-        return 0
+        return True, 0
     jobs = {j["nome"]: j for j in estado["jobs"]}
     finalizados = {}
-    while len(finalizados) < len(jobs):
+    while True:
         for nome in jobs:
             if nome in finalizados:
                 continue
@@ -511,8 +535,11 @@ def acompanhar_lotes(client, cache):
         pend = len(jobs) - len(finalizados)
         print(f"   {datetime.now():%H:%M} {len(finalizados)}/{len(jobs)} lotes concluídos"
               + (f", aguardando {pend}..." if pend else ""))
-        if pend:
-            time.sleep(60)
+        if not pend:
+            break
+        if not esperar:
+            return False, 0
+        time.sleep(60)
 
     falhas = 0
     motivos = Counter()
@@ -537,7 +564,7 @@ def acompanhar_lotes(client, cache):
     os.remove(BATCH_STATE_PATH)
     if motivos:
         print(f"   Respostas descartadas (ficam pendentes): {dict(motivos)}")
-    return falhas
+    return True, falhas
 
 
 def resumo_tokens(cache, chat_ids):
@@ -550,14 +577,21 @@ def resumo_tokens(cache, chat_ids):
           f"{sai:,} saída incl. raciocínio ({sai / len(feitos):,.0f}/conversa)")
 
 
+def codigo_saida(falhas, total, em_lote=False):
+    """0 = tudo classificado; 2 = parte ficou para depois; 1 = nada deu certo (provável chave/modelo/conexão)."""
+    if total and falhas >= total:
+        return 1
+    return 2 if (falhas or em_lote) else 0
+
+
 def main():
-    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')   # console/arquivo do Windows em cp1252
     ap = argparse.ArgumentParser(description="Classifica as conversas do ChatGuru com Gemini")
     ap.add_argument("--modelo", default=MODELO_PADRAO)
     ap.add_argument("--amostra", type=int, help="classifica N conversas pendentes (sorteadas) em chamadas diretas")
     ap.add_argument("--estimar", action="store_true", help="só conta o que está pendente")
-    ap.add_argument("--retomar", action="store_true", help="acompanha/baixa lotes já enviados")
-    ap.add_argument("--limite", type=int, help="envia no máximo N conversas pendentes (lote de teste)")
+    ap.add_argument("--retomar", action="store_true", help="espera os lotes já enviados terminarem e baixa o resultado")
+    ap.add_argument("--limite", type=int, help="envia no máximo N conversas pendentes em lote (teste do Batch API)")
     args = ap.parse_args()
 
     print("=" * 60)
@@ -575,14 +609,21 @@ def main():
             sys.exit("Defina a variável GEMINI_API_KEY (chave em https://aistudio.google.com/apikey).")
         client = genai.Client()
 
+    em_lote = set()
     if args.retomar or os.path.exists(BATCH_STATE_PATH):
         if args.estimar:
             print("   Existem lotes em andamento; rode com --retomar para baixá-los.")
-            return
-        print("\n[>] Retomando lotes em andamento...")
-        falhas = acompanhar_lotes(client, cache)
-        print(f"   [OK] Classificações salvas em {OUTPUT_PATH} ({falhas} falhas)")
-        return
+            return 0
+        print("\n[>] Conferindo lotes enviados antes...")
+        concluido, falhas = acompanhar_lotes(client, cache, esperar=args.retomar)
+        if args.retomar:
+            print(f"   [OK] Classificações salvas em {OUTPUT_PATH} ({falhas} falhas)")
+            return 0 if not falhas else 2
+        if concluido:
+            print(f"   [OK] Lote concluído: classificações salvas ({falhas} falhas; elas voltam a ficar pendentes)")
+        else:
+            em_lote = chat_ids_em_lote()
+            print(f"   Lote ainda na fila do Google ({len(em_lote):,} conversas): elas seguem com a classificação anterior.")
 
     with open(INPUT_PATH, "r", encoding="utf-8") as f:
         data = json.load(f)
@@ -592,6 +633,8 @@ def main():
 
     pendentes = []
     for conv in conversas:
+        if conv['chat_id'] in em_lote:
+            continue   # já está no lote em andamento
         texto = formatar_conversa(conv, data_ref)
         h = hash_conversa(texto, args.modelo)
         atual = cache.get(conv['chat_id'])
@@ -600,12 +643,23 @@ def main():
         pendentes.append((conv['chat_id'], h, texto))
 
     total_chars = sum(len(t) for _, _, t in pendentes)
-    print(f"\n   {len(conversas):,} conversas | {len(conversas) - len(pendentes):,} já classificadas | "
-          f"{len(pendentes):,} pendentes (~{total_chars / 3.5 / 1e6:.2f}M tokens de conversa)")
+    print(f"\n   {len(conversas):,} conversas | {len(conversas) - len(pendentes) - len(em_lote):,} já classificadas | "
+          f"{len(pendentes):,} pendentes (~{total_chars / 3.5 / 1e6:.2f}M tokens de conversa)"
+          + (f" | {len(em_lote):,} no lote em andamento" if em_lote else ""))
     print(f"   Modelo: {args.modelo} (raciocínio: {NIVEL_RACIOCINIO})")
 
     if args.estimar or not pendentes:
-        return
+        return 2 if em_lote else 0
+
+    # Piloto: sempre em chamadas diretas e só com N conversas, qualquer que seja o total pendente
+    if args.amostra:
+        random.seed(42)
+        amostra = random.sample(pendentes, min(args.amostra, len(pendentes)))
+        print(f"\n[>] Piloto com {len(amostra)} conversas (chamadas diretas)...")
+        falhas = rodar_direto(client, amostra, args.modelo, cache)
+        resumo_tokens(cache, [c for c, _, _ in amostra])
+        print(f"   [OK] {len(amostra) - falhas} classificadas, {falhas} falhas → {OUTPUT_PATH}")
+        return codigo_saida(falhas, len(amostra))
 
     if args.limite:
         pendentes = pendentes[:args.limite]
@@ -616,24 +670,20 @@ def main():
         falhas = rodar_direto(client, pendentes, args.modelo, cache)
         resumo_tokens(cache, [c for c, _, _ in pendentes])
         print(f"   [OK] {len(pendentes) - falhas} classificadas, {falhas} falhas → {OUTPUT_PATH}")
-        return
+        if falhas:
+            print("   As que falharam continuam pendentes: a próxima atualização tenta de novo.")
+        return codigo_saida(falhas, len(pendentes), bool(em_lote))
 
-    if args.amostra:
-        random.seed(42)
-        amostra = random.sample(pendentes, min(args.amostra, len(pendentes)))
-        print(f"\n[>] Piloto com {len(amostra)} conversas (chamadas diretas)...")
-        falhas = rodar_direto(client, amostra, args.modelo, cache)
-        resumo_tokens(cache, [c for c, _, _ in amostra])
-        print(f"   [OK] {len(amostra) - falhas} classificadas, {falhas} falhas → {OUTPUT_PATH}")
-        return
+    if em_lote:
+        print(f"\n   {len(pendentes):,} pendentes, mas um lote ainda está na fila: o próximo sai quando ele terminar.")
+        return 2
 
     print(f"\n[>] Enviando {len(pendentes):,} conversas (Batch API)...")
     enviar_lotes(client, pendentes, args.modelo)
-    print("   Aguardando processamento (normalmente minutos a poucas horas; limite 48h).")
-    print("   Pode fechar e rodar depois com --retomar.")
-    falhas = acompanhar_lotes(client, cache)
-    print(f"   [OK] Classificações salvas em {OUTPUT_PATH} ({falhas} falhas)")
+    print("   Lote enviado. O painel segue com as classificações anteriores; cada atualização confere se ele")
+    print("   terminou (normalmente minutos a poucas horas; limite 48h). Para esperar agora: --retomar")
+    return 2
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

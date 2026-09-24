@@ -6,13 +6,13 @@ Grava dados/estoque.json com nome, marca, ano, preço, link e foto de cada moto.
 O painel cruza esse estoque com os leads: quem procurou a moto (inclusive quem perdeu
 por falta dela) e alternativas parecidas para cada cliente.
 
-Se o site não responder, o último estoque lido é mantido (com a data de quando foi lido).
+Se o site não responder (ou vier bem menos motos que na leitura anterior, sinal de leitura parcial),
+o último estoque lido é mantido e o script sai com código 1: o painel mostra o aviso.
 
 Uso:  python 00b_estoque.py
 """
 
 import html
-import io
 import json
 import os
 import re
@@ -27,6 +27,7 @@ URL_LISTA = "https://mrmotos.com.br/produtos/"
 URL_PAGINA = "https://mrmotos.com.br/produtos/page/{n}/"
 MAX_PAGINAS = 30          # trava de segurança caso a paginação mude
 PAUSA_ENTRE_PAGINAS = 1   # segundos: leitura educada do próprio site
+MINIMO_DO_ANTERIOR = 0.5  # leitura com menos da metade das motos da anterior é tratada como falha
 
 RE_CARD = re.compile(r'<div class="col-12 col-sm-12 col-md-12 col-lg-6 col-xl-4">(.*?)(?=<div class="col-12 col-sm-12 col-md-12 col-lg-6 col-xl-4">|</main>|$)', re.S)
 RE_LINK = re.compile(r'href="(https://mrmotos\.com\.br/produtos/[^"/]+/)"')
@@ -36,6 +37,22 @@ RE_NOME = re.compile(r'<h3 class="heading-size-xs[^"]*">\s*(.*?)\s*</h3>', re.S)
 RE_PRECO = re.compile(r'blocopreco.*?<h3>\s*(.*?)\s*</h3>', re.S)
 RE_ANOS = re.compile(r'\b((?:19|20)\d{2})\s*/\s*((?:19|20)\d{2})\b')
 RE_PAGINAS = re.compile(r'/produtos/page/(\d+)/')
+
+
+def ler_estoque_anterior():
+    try:
+        with open(ESTOQUE_PATH, "r", encoding="utf-8") as f:
+            return json.load(f).get("itens", [])
+    except (OSError, ValueError):
+        return []
+
+
+def gravar_json(caminho, dados):
+    """Grava ao lado e troca de uma vez: o 03 nunca lê um arquivo pela metade."""
+    os.makedirs(os.path.dirname(caminho), exist_ok=True)
+    with open(caminho + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(dados, f, ensure_ascii=False, indent=1)
+    os.replace(caminho + ".tmp", caminho)
 
 
 def baixar(url):
@@ -74,10 +91,11 @@ def ler_cards(pagina_html):
 
 
 def main():
-    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')   # console/arquivo do Windows em cp1252
     print("=" * 60)
     print("ESTOQUE DO SITE (mrmotos.com.br/produtos)")
     print("=" * 60)
+    # Código de saída 1 em qualquer falha: o atualizar.py mostra o aviso no painel e segue com o último estoque
     try:
         primeira = baixar(URL_LISTA)
         total_paginas = min(MAX_PAGINAS, max([1] + [int(n) for n in RE_PAGINAS.findall(primeira)]))
@@ -86,17 +104,17 @@ def main():
             time.sleep(PAUSA_ENTRE_PAGINAS)
             itens += ler_cards(baixar(URL_PAGINA.format(n=n)))
     except Exception as e:
-        print(f"   ⚠️  Não foi possível ler o site ({e}). Mantendo o estoque anterior.")
-        return
+        sys.exit(f"   ⚠️  Não foi possível ler o site ({e}). Mantendo o estoque anterior.")
 
     unicos = list({i["url"]: i for i in itens}.values())
     if not unicos:
-        print("   ⚠️  Nenhuma moto encontrada — o layout do site pode ter mudado. Mantendo o estoque anterior.")
-        return
-    os.makedirs(os.path.dirname(ESTOQUE_PATH), exist_ok=True)
-    with open(ESTOQUE_PATH, "w", encoding="utf-8") as f:
-        json.dump({"lido_em": datetime.now().strftime("%Y-%m-%dT%H:%M"), "fonte": URL_LISTA,
-                   "paginas": total_paginas, "itens": unicos}, f, ensure_ascii=False, indent=1)
+        sys.exit("   ⚠️  Nenhuma moto encontrada — o layout do site pode ter mudado. Mantendo o estoque anterior.")
+    anterior = ler_estoque_anterior()
+    if len(anterior) >= 10 and len(unicos) < len(anterior) * MINIMO_DO_ANTERIOR:
+        sys.exit(f"   ⚠️  Só {len(unicos)} motos lidas, contra {len(anterior)} na leitura anterior: parece leitura parcial "
+                 "(página fora do ar ou layout novo). Mantendo o estoque anterior.")
+    gravar_json(ESTOQUE_PATH, {"lido_em": datetime.now().strftime("%Y-%m-%dT%H:%M"), "fonte": URL_LISTA,
+                               "paginas": total_paginas, "itens": unicos})
     sem_preco = sum(1 for i in unicos if i["preco"] is None)
     print(f"   [OK] {len(unicos)} motos em {total_paginas} página(s)"
           + (f" ({sem_preco} sem preço)" if sem_preco else "") + f" → {ESTOQUE_PATH}")

@@ -43,24 +43,28 @@ let usuarioAtual = '';
 let vendedorAtual = '';   // login ligado a um vendedor (servidor.py --vincular): o painel abre na fila dele
 
 // ── CHART DEFAULTS ───────────────────────────────
-Chart.defaults.color = '#94a3b8';
-Chart.defaults.font.family = "'Inter', sans-serif";
-Chart.defaults.font.size = 12;
-Chart.defaults.plugins.legend.labels.padding = 16;
-Chart.defaults.plugins.legend.labels.usePointStyle = true;
-Chart.defaults.plugins.legend.labels.pointStyleWidth = 12;
-Chart.defaults.plugins.tooltip.backgroundColor = '#1e293b';
-Chart.defaults.plugins.tooltip.borderColor = '#334155';
-Chart.defaults.plugins.tooltip.borderWidth = 1;
-Chart.defaults.plugins.tooltip.cornerRadius = 8;
-Chart.defaults.plugins.tooltip.padding = 10;
-Chart.defaults.plugins.tooltip.titleFont = { weight: 'bold' };
-Chart.defaults.elements.arc.borderWidth = 2;
-Chart.defaults.elements.arc.borderColor = '#0a0e17';
-// Só a cor: substituir o objeto grid apaga lineWidth, e o Chart.js usa a espessura da grade
-// para posicionar a base das barras (sem ela a base vira NaN e as barras não aparecem)
-Chart.defaults.scale.grid.color = 'rgba(148,163,184,0.08)';
-Chart.defaults.maintainAspectRatio = false;
+// Sem o Chart.js (arquivo ausente), o painel segue funcionando: só os gráficos ficam em branco
+const TEM_GRAFICOS = typeof Chart !== 'undefined';
+if (TEM_GRAFICOS) {
+    Chart.defaults.color = '#94a3b8';
+    Chart.defaults.font.family = "'Inter', sans-serif";
+    Chart.defaults.font.size = 12;
+    Chart.defaults.plugins.legend.labels.padding = 16;
+    Chart.defaults.plugins.legend.labels.usePointStyle = true;
+    Chart.defaults.plugins.legend.labels.pointStyleWidth = 12;
+    Chart.defaults.plugins.tooltip.backgroundColor = '#1e293b';
+    Chart.defaults.plugins.tooltip.borderColor = '#334155';
+    Chart.defaults.plugins.tooltip.borderWidth = 1;
+    Chart.defaults.plugins.tooltip.cornerRadius = 8;
+    Chart.defaults.plugins.tooltip.padding = 10;
+    Chart.defaults.plugins.tooltip.titleFont = { weight: 'bold' };
+    Chart.defaults.elements.arc.borderWidth = 2;
+    Chart.defaults.elements.arc.borderColor = '#0a0e17';
+    // Só a cor: substituir o objeto grid apaga lineWidth, e o Chart.js usa a espessura da grade
+    // para posicionar a base das barras (sem ela a base vira NaN e as barras não aparecem)
+    Chart.defaults.scale.grid.color = 'rgba(148,163,184,0.08)';
+    Chart.defaults.maintainAspectRatio = false;
+}
 
 const PALETTE = [
     '#6366f1', '#10b981', '#f59e0b', '#ef4444', '#06b6d4',
@@ -272,7 +276,7 @@ function inicioSemana(dia) {
     const d = new Date(dia + 'T12:00:00');
     const dow = (d.getDay() + 6) % 7;  // 0 = segunda
     d.setDate(d.getDate() - dow);
-    return d.toISOString().slice(0, 10);
+    return isoLocal(d);
 }
 
 // Clientes "quentes": prioridade alta esperando resposta há até 30 dias, fora os já retomados.
@@ -347,7 +351,7 @@ function aplicarPreset(dias, disparar) {
     if (dias) {
         const de = new Date(REF);
         de.setDate(de.getDate() - Number(dias) + 1);
-        G.de = de.toISOString().slice(0, 10);
+        G.de = isoLocal(de);   // data local: toISOString (UTC) pulava um dia com a última mensagem após as 21h
     } else {
         G.de = '';
     }
@@ -460,7 +464,7 @@ function renderHeader() {
 function mkChart(id, config) {
     if (charts[id]) charts[id].destroy();
     const el = document.getElementById(id);
-    if (!el) return null;
+    if (!el || !TEM_GRAFICOS) return null;
     charts[id] = new Chart(el, config);
     return charts[id];
 }
@@ -549,7 +553,7 @@ function renderOverview(R) {
 function periodoAnterior() {
     if (!G.de) return null;
     const dia = d => new Date(d + 'T12:00:00');
-    const iso = d => d.toISOString().slice(0, 10);
+    const iso = isoLocal;
     const fim = G.ate || D.conversas.reduce((m, c) => (c._dia > m ? c._dia : m), '');
     const dias = Math.round((dia(fim) - dia(G.de)) / 86400000) + 1;
     const antFim = dia(G.de); antFim.setDate(antFim.getDate() - 1);
@@ -727,8 +731,8 @@ function renderWeekly(R) {
     if (inicio) {
         const d = new Date(inicio + 'T12:00:00');
         const ultima = todas[todas.length - 1];
-        while (d.toISOString().slice(0, 10) <= ultima) {
-            semanas.push(d.toISOString().slice(0, 10));
+        while (isoLocal(d) <= ultima) {
+            semanas.push(isoLocal(d));
             d.setDate(d.getDate() + 7);
         }
     }
@@ -883,10 +887,15 @@ function hojeISO() {
     return agoraLocal().slice(0, 10);
 }
 
+// AAAA-MM-DD no fuso de quem usa o painel (toISOString converte para UTC e muda o dia à noite)
+function isoLocal(d) {
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 function somarDias(dia, n) {
     const d = new Date(dia + 'T12:00:00');
     d.setDate(d.getDate() + n);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    return isoLocal(d);
 }
 
 function diasEntre(de, ate) {
@@ -896,6 +905,15 @@ function diasEntre(de, ate) {
 function ultimaRetomada(c) {
     const l = retomadas[c.id];
     return l && l.length ? l[l.length - 1] : null;
+}
+
+// O que "Apagar meu último registro" apaga: com o servidor, só o do próprio login (o servidor confere);
+// sem ele, o navegador é de uma pessoa só
+function meuUltimoRegistro(c) {
+    if (!modoServidor) return ultimaRetomada(c);
+    const l = retomadas[c.id] || [];
+    for (let i = l.length - 1; i >= 0; i--) if (l[i].por === usuarioAtual) return l[i];
+    return null;
 }
 
 // O registro vale até o cliente escrever de novo depois dele
@@ -992,7 +1010,10 @@ function acompanharAtualizacao() {
         let st;
         try { const r = await fetch('/api/status'); if (!r.ok) return; st = await r.json(); } catch (e) { return; }
         const concluido = st.concluido_em ? new Date(st.concluido_em) : null;
-        const avisos = (st.avisos || []).length ? ` ⚠️ ${st.avisos.join('; ')}.` : '';
+        // Arquivo que caiu em raw/ e não é a exportação de Mensagens (a vigia tirou do caminho): aviso por 24 h
+        const vigia = st.aviso_vigia && (Date.now() - new Date(st.aviso_vigia.em)) < 86400000 ? st.aviso_vigia.texto : '';
+        const listaAvisos = [...(st.avisos || []), ...(vigia ? [vigia] : [])];
+        const avisos = listaAvisos.length ? ` ⚠️ ${listaAvisos.join('; ')}.` : '';
         const ultima = st.ultima_execucao || {};
         if (st.em_andamento) {
             el.hidden = false; el.className = 'header-update';
@@ -1000,11 +1021,15 @@ function acompanharAtualizacao() {
         } else if (concluido && concluido > CARREGADO_EM) {
             el.hidden = false; el.className = 'header-update ' + (st.ok ? (avisos ? 'aviso' : 'ok') : 'erro');
             el.innerHTML = st.ok
-                ? `✅ Dados novos às ${esc(formatDate(st.concluido_em.slice(0, 16)))}.${esc(avisos)} <button type="button" class="btn-link" onclick="location.reload()">Recarregar</button>`
+                ? `✅ Dados novos às ${esc(formatDate(st.concluido_em.slice(0, 16)))}.${esc(avisos)} <button type="button" class="btn-link" data-recarregar>Recarregar</button>`
                 : `⚠️ A atualização automática falhou (${esc(formatDate(st.concluido_em.slice(0, 16)))}). ${esc(st.resumo || '')} Veja dados/atualizacao.log no computador do servidor.`;
         } else if ((ultima.avisos || []).length) {
             el.hidden = false; el.className = 'header-update aviso';
-            el.textContent = `⚠️ Última atualização (${formatDate((ultima.concluido_em || '').slice(0, 16))}) com avisos: ${ultima.avisos.join('; ')}.`;
+            el.textContent = `⚠️ Última atualização (${formatDate((ultima.concluido_em || '').slice(0, 16))}) com avisos: ${ultima.avisos.join('; ')}.`
+                + (vigia ? ` ⚠️ ${vigia}.` : '');
+        } else if (vigia) {
+            el.hidden = false; el.className = 'header-update aviso';
+            el.textContent = `⚠️ ${vigia}.`;
         } else {
             el.hidden = true;
         }
@@ -1034,7 +1059,7 @@ async function gravarRetomada(c, dados) {
         return;
     }
     const lista = [...(retomadas[c.id] || [])];
-    if (dados.desfazer) lista.pop();
+    if (dados.desfazer) lista.pop();   // sem servidor o navegador é de uma pessoa só: o último é dela
     else lista.push({ em: agoraLocal(), por: usuarioAtual || 'este navegador', resultado: dados.resultado,
         proximo_em: dados.proximo_em || null, obs: dados.obs || '', ultima_msg_iso: c.ultima_msg_iso });
     if (lista.length) retomadas[c.id] = lista; else delete retomadas[c.id];
@@ -1129,7 +1154,7 @@ function abrirRetomada(id) {
     venda.hidden = true;
     venda.querySelectorAll('input, select').forEach(i => { i.disabled = true; });
     document.getElementById('rErro').hidden = true;
-    document.getElementById('rDesfazer').hidden = !ultimaRetomada(c);
+    document.getElementById('rDesfazer').hidden = !meuUltimoRegistro(c);
     document.getElementById('rHistorico').innerHTML = historicoHTML(c, 3);
     document.getElementById('retomadaModal').style.display = 'flex';
     document.querySelector('#rOpcoes input').focus();
@@ -1203,8 +1228,8 @@ async function salvarRetomada(e) {
 
 async function desfazerRetomada() {
     const c = D.conversas.find(x => x.id === retomadaLeadId);
-    const ult = c && ultimaRetomada(c);
-    if (!ult || !confirm(`Apagar o último registro?\n\n${descricaoRetomada(ult)}`)) return;
+    const ult = c && meuUltimoRegistro(c);
+    if (!ult || !confirm(`Apagar o seu último registro deste cliente?\n\n${descricaoRetomada(ult)}`)) return;
     try {
         await gravarRetomada(c, { desfazer: true });
         fecharRetomada();
@@ -1527,15 +1552,15 @@ function renderOpportunities(R) {
         const est = f.grupo === 'confirmar' ? { estado: 'confirmar', texto: '🤔 A IA indica que comprou: confirme na ficha' } : cadencia(c);
         const veiculo = [c.marca !== 'N/I' ? c.marca : '', c.modelo !== 'N/I' ? c.modelo : '', c.ano !== 'N/I' ? c.ano : ''].filter(Boolean).join(' ') || 'Moto não identificada';
         const botao = r
-            ? `<button type="button" class="opp-reg feito" data-reg="${c.id}" title="${esc(descricaoRetomada(r) + ' — clique para registrar de novo')}" aria-label="Registrar nova retomada de ${esc(c.nome)}">${RESULTADOS[r.resultado]?.icone || '✔'}</button>`
-            : `<button type="button" class="opp-reg" data-reg="${c.id}" title="Registrar retomada" aria-label="Registrar retomada de ${esc(c.nome)}">✔</button>`;
+            ? `<button type="button" class="opp-reg feito" data-reg="${esc(c.id)}" title="${esc(descricaoRetomada(r) + ' — clique para registrar de novo')}" aria-label="Registrar nova retomada de ${esc(c.nome)}">${RESULTADOS[r.resultado]?.icone || '✔'}</button>`
+            : `<button type="button" class="opp-reg" data-reg="${esc(c.id)}" title="Registrar retomada" aria-label="Registrar retomada de ${esc(c.nome)}">✔</button>`;
         return `<tr class="${isRetomado(c) ? 'row-done' : ''}">
             <td>${botao}</td>
             <td><span class="badge badge-prio-${c.prioridade}">${PRIORITY_LABELS[c.prioridade]}</span></td>
             <td data-label="Cliente">
                 <div><strong>${esc(c.nome)}</strong></div>
                 <div class="cell-phone"><span>${esc(c.telefone)}</span>
-                    <button class="btn-icon" data-action="copy" data-id="${c.id}" title="Copiar telefone">📋</button></div>
+                    <button class="btn-icon" data-action="copy" data-id="${esc(c.id)}" title="Copiar telefone">📋</button></div>
             </td>
             <td data-label="Moto / etapa"><div><strong>${esc(veiculo)}</strong></div>
                 <span class="badge badge-funnel-${c.funil}">${FUNNEL_LABELS[c.funil]}</span>${tagEstoque(c)}</td>
@@ -1547,9 +1572,9 @@ function renderOpportunities(R) {
             <td data-label="Vendedor">${esc(shortName(c.vendedor_principal))}</td>
             <td class="cell-next" data-label="Próximo passo">${esc(c.proximo_passo || '—')}</td>
             <td class="cell-actions">
-                <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${c.id}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir conversa no ChatGuru">💬</a>
-                <a class="btn-icon btn-whatsapp" href="${whatsappUrl(c)}" target="_blank" rel="noopener" title="Abrir no WhatsApp">📱</a>
-                <button class="btn-view-lead" onclick="openLeadModal('${c.id}')">Ficha</button>
+                <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir conversa no ChatGuru">💬</a>
+                <a class="btn-icon btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener" title="Abrir no WhatsApp">📱</a>
+                <button type="button" class="btn-view-lead" data-ficha="${esc(c.id)}">Ficha</button>
             </td>
         </tr>`;
     }).join('') : '<tr><td colspan="8" class="empty">Nenhuma oportunidade com esses critérios. 🎉</td></tr>';
@@ -1719,7 +1744,7 @@ function renderSellers(R) {
         .slice(0, 24);
     const box = document.getElementById('attentionList');
     box.innerHTML = atencao.length ? atencao.map(c => `
-        <button type="button" class="attention-item" onclick="openLeadModal('${c.id}')">
+        <button type="button" class="attention-item" data-ficha="${esc(c.id)}">
             <div class="attention-head">
                 <strong>${esc(shortName(c.vendedor_principal))}</strong>
                 <span class="badge badge-prio-${c.prioridade}">${PRIORITY_LABELS[c.prioridade]}</span>
@@ -1842,7 +1867,7 @@ function renderEstoque(R) {
         + `${fmt(perdidosTotal)} leads que desistiram por falta da moto podem ser chamados agora: ela está no estoque. `
         + 'Clique numa moto para ver quem procurou.';
     renderDataTable('tblEstoque', [
-        { key: 'nome', label: 'Moto', html: l => `<a href="${esc(l.it.url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">${esc(l.nome)} ↗</a>` },
+        { key: 'nome', label: 'Moto', html: l => `<a href="${esc(l.it.url)}" target="_blank" rel="noopener">${esc(l.nome)} ↗</a>` },
         { key: 'preco', label: 'Preço', num: true, fmt: v => v == null ? '—' : 'R$ ' + fmt(Math.round(v)) },
         { key: 'perdidos', label: 'Perderam por falta dela', num: true, fmt: fmt, good: v => v > 0, title: 'Leads cujo motivo de perda foi "sem estoque" para este modelo: agora dá para chamar de volta' },
         { key: 'abertos', label: 'Interessados em aberto', num: true, fmt: fmt, title: 'Prioridade alta/média, não fechados, com mensagem nos últimos 60 dias' },
@@ -2112,7 +2137,7 @@ function renderDataTable(id, cols, rows, opts = {}) {
         renderDataTable(id, cols, rows, opts);
     }));
     if (opts.onRow) tbl.querySelectorAll('tbody tr.clickable').forEach(tr =>
-        tr.addEventListener('click', () => opts.onRow(sorted[tr.dataset.i])));
+        tr.addEventListener('click', e => { if (!e.target.closest('a')) opts.onRow(sorted[tr.dataset.i]); }));
 }
 
 
@@ -2161,6 +2186,16 @@ function initModal() {
     });
     document.getElementById('mLinkChatguru').addEventListener('click', onLeadActionClick);
     document.getElementById('mCopyPhone').addEventListener('click', onLeadActionClick);
+    // Um só ouvinte para tudo que abre ficha (data-ficha) — sem onclick no HTML, o servidor pode
+    // proibir script embutido na página (Content-Security-Policy)
+    document.addEventListener('click', e => {
+        if (e.target.closest('[data-recarregar]')) return location.reload();
+        const alvo = e.target.closest('[data-ficha]');
+        if (!alvo) return;
+        const acao = e.target.closest('a, button, input, select, label, [data-action]');
+        if (acao && acao !== alvo && alvo.contains(acao)) return;   // links e botões da linha fazem a própria ação
+        openLeadModal(alvo.dataset.ficha);
+    });
 }
 
 function resetLeadFilters() {
@@ -2226,7 +2261,7 @@ function renderTable() {
             ? `<span class="waiting-tag" title="Última mensagem foi do cliente">⏳ aguardando vendedor</span>` : '';
         const anoStr = c.ano && c.ano !== 'N/I' ? ` <span class="cell-sub">(${esc(c.ano)})</span>` : '';
 
-        return `<tr onclick="openLeadModal('${c.id}')" title="Clique para ver a Ficha Completa do Lead">
+        return `<tr data-ficha="${esc(c.id)}" title="Clique para ver a Ficha Completa do Lead">
             <td class="cell-date">
                 <div>${esc(formatDate(c.primeira_msg_iso))}</div>
                 <div class="cell-sub" title="Última mensagem: ${esc(c.ultima_msg || '—')}">últ. ${esc(timeAgo(c.ultima_msg_iso))}</div>
@@ -2235,7 +2270,7 @@ function renderTable() {
                 <div><strong>${esc(c.nome)}</strong></div>
                 <div class="cell-phone">
                     <span>${esc(c.telefone)}</span>
-                    <button class="btn-icon" data-action="copy" data-id="${c.id}" title="Copiar telefone">📋</button>
+                    <button class="btn-icon" data-action="copy" data-id="${esc(c.id)}" title="Copiar telefone">📋</button>
                 </div>
                 ${retomar}${aguardando}${tagEstoque(c)}
             </td>
@@ -2248,9 +2283,9 @@ function renderTable() {
             <td>${esc(shortName(c.vendedor_principal))}</td>
             <td>${esc(c.canal)}</td>
             <td class="cell-actions">
-                <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${c.id}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir conversa no ChatGuru">💬</a>
-                <a class="btn-icon btn-whatsapp" href="${whatsappUrl(c)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Abrir no WhatsApp">📱</a>
-                <button class="btn-view-lead" onclick="event.stopPropagation(); openLeadModal('${c.id}')">Ficha</button>
+                <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir conversa no ChatGuru">💬</a>
+                <a class="btn-icon btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener" title="Abrir no WhatsApp">📱</a>
+                <button type="button" class="btn-view-lead" data-ficha="${esc(c.id)}">Ficha</button>
             </td>
         </tr>`;
     }).join('') : '<tr><td colspan="11" class="empty">Nenhum lead com esses filtros.</td></tr>';
@@ -2596,7 +2631,9 @@ function urgencyClass(u) {
 
 function csvCell(v) {
     if (v == null) return '';
-    const s = String(v);
+    let s = String(v);
+    // Texto que começa com = + - @ vira fórmula no Excel: o apóstrofo faz ele ficar como texto
+    if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
     return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
@@ -2636,11 +2673,12 @@ function shortName(name) {
         .trim();
 }
 
+// Texto seguro para HTML, inclusive dentro de atributos (title="…", value="…"): aspas também são
+// trocadas. Nome do cliente vem do perfil do WhatsApp e observações são digitadas pelo time.
+const ESC_MAP = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 function esc(str) {
     if (str == null || str === '') return '';
-    const div = document.createElement('div');
-    div.textContent = String(str);
-    return div.innerHTML;
+    return String(str).replace(/[&<>"']/g, ch => ESC_MAP[ch]);
 }
 
 function getUnique(arr, field) {

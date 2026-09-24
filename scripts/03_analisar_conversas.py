@@ -10,7 +10,6 @@ import json
 import re
 import os
 import sys
-import io
 from datetime import datetime
 from collections import defaultdict, Counter
 
@@ -1031,7 +1030,7 @@ def gerar_mensagens_js(conversas):
 # ──────────────────────────────────────────────
 
 def main():
-    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')   # console/arquivo do Windows em cp1252
     
     print("=" * 60)
     print("FASE 2: ANALISE INTELIGENTE DAS CONVERSAS")

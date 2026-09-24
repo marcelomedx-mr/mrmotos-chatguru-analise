@@ -12,6 +12,9 @@ Se a IA falhar, o painel é gerado mesmo assim com as classificações que já e
 Cada rodada trabalha só com os CSVs que estavam em raw/ quando ela começou (ou os que a vigia
 passar em MRMOTOS_ARQUIVOS_RAW): o que chegar no meio fica para a rodada seguinte.
 O resultado de cada etapa fica em dados/atualizacao_etapas.json (o painel mostra os avisos).
+
+Só uma atualização roda por vez, mesmo em processos diferentes (servidor + terminal): a segunda
+avisa e sai com o código OCUPADO, sem mexer em nada.
 """
 
 import glob
@@ -25,6 +28,27 @@ from datetime import datetime
 BASE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.join(BASE, "scripts")
 ETAPAS_PATH = os.path.join(BASE, "dados", "atualizacao_etapas.json")
+TRAVA_PATH = os.path.join(BASE, "dados", ".atualizando.lock")
+OCUPADO = 75   # outra atualização em andamento (a vigia tenta de novo depois, sem marcar falha)
+
+
+def travar(caminho=TRAVA_PATH):
+    """Trava do sistema operacional num arquivo: some sozinha se o processo cair (sem trava órfã).
+    Devolve o arquivo aberto (manter até o fim) ou None se outro processo já tem a trava."""
+    os.makedirs(os.path.dirname(caminho), exist_ok=True)
+    f = open(caminho, "a+")
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return None
+    return f
 
 
 def chave_gemini():
@@ -52,6 +76,15 @@ def rodar(caminho, *args):
                           stdout=sys.stdout, stderr=sys.stderr).returncode
 
 
+def modulo(nome_arquivo):
+    """Carrega um script de scripts/ como módulo (os nomes começam com número)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(nome_arquivo[:-3], os.path.join(SCRIPTS, nome_arquivo))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
 def gravar_etapas(etapas, avisos):
     os.makedirs(os.path.dirname(ETAPAS_PATH), exist_ok=True)
     tmp = ETAPAS_PATH + ".tmp"
@@ -66,6 +99,10 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except AttributeError:
         pass
+    trava = travar()
+    if trava is None:
+        print("⏳ Outra atualização já está rodando (a vigia do servidor ou outro terminal). Espere ela terminar.")
+        sys.exit(OCUPADO)
     etapas, avisos = {}, []
     # Lista fixa da rodada. A vigia passa a sua (já com enviadas + recebidas juntadas e os avisos dela);
     # rodando à mão, junta os pares agora e usa o que está em raw/ depois disso
@@ -73,14 +110,15 @@ def main():
         etapas["juntar"] = "pela vigia"
         avisos += json.loads(os.environ.get("MRMOTOS_AVISOS_ENTRADA") or "[]")
     else:
-        r = rodar(os.path.join(SCRIPTS, "00a_juntar_exportacoes.py"))
-        if r == 0:
-            etapas["juntar"] = "ok"
-        elif r == 2:
-            etapas["juntar"] = "aviso"
-            avisos.append("exportação sem o arquivo par (enviadas/recebidas): processada sozinha")
-        else:
+        print(f"\n{'─' * 60}\n▶ 00a_juntar_exportacoes (enviadas + recebidas)\n{'─' * 60}", flush=True)
+        try:
+            juntar = modulo("00a_juntar_exportacoes.py")
+            _, _, avisos_juntar = juntar.juntar(juntar._pre.arquivos_raw())
+            etapas["juntar"] = "aviso" if avisos_juntar else "ok"
+            avisos += avisos_juntar   # metade sem par, CSV que não é da exportação etc.
+        except Exception as e:
             # Os dois arquivos seguem separados: o 01_preprocessar ordena cada conversa pela hora mesmo assim
+            print(f"⚠️  Não foi possível juntar enviadas + recebidas: {e}")
             etapas["juntar"] = "falhou"
             avisos.append("não foi possível juntar enviadas + recebidas (arquivos processados separados)")
         os.environ["MRMOTOS_ARQUIVOS_RAW"] = json.dumps([os.path.basename(p) for p in glob.glob(os.path.join(BASE, "raw", "*.csv"))])
@@ -96,6 +134,9 @@ def main():
     elif r == 2:
         etapas["audios"] = "aviso"
         avisos.append("parte dos áudios não foi baixada (links vencidos)")
+    elif r == 3:
+        etapas["audios"] = "aviso"
+        avisos.append("parte dos áudios não foi transcrita (tenta de novo na próxima rodada)")
     else:
         etapas["audios"] = "falhou"
         avisos.append("etapa de áudios falhou")
@@ -115,11 +156,12 @@ def main():
         sys.exit("\n❌ Pré-processamento falhou; nada foi alterado no painel.")
     etapas["preprocessar"] = "ok"
 
-    ia_ok = False
     if tem_chave:
-        ia_ok = rodar(os.path.join(SCRIPTS, "02_classificar_ia.py")) == 0
-        etapas["ia"] = "ok" if ia_ok else "falhou"
-        if not ia_ok:
+        r = rodar(os.path.join(SCRIPTS, "02_classificar_ia.py"))
+        etapas["ia"] = {0: "ok", 2: "parcial"}.get(r, "falhou")
+        if r == 2:
+            avisos.append("IA: parte das conversas fica para a próxima rodada (lote na fila do Google ou falhas pontuais)")
+        elif r != 0:
             avisos.append("classificação por IA falhou (conversas novas sem IA)")
             print("\n⚠️  Classificação por IA falhou. O painel será gerado com as classificações anteriores;"
                   "\n   rode 'python scripts/02_classificar_ia.py' (ou --retomar) depois para completar.")

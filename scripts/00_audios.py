@@ -26,7 +26,6 @@ import argparse
 import csv
 import glob
 import importlib.util
-import io
 import json
 import os
 import re
@@ -196,7 +195,7 @@ def transcrever(estimar=False):
     print(f"\n[>] Áudios baixados: {len(arquivos):,} | transcritos: {len(arquivos) - len(pendentes):,} | pendentes: {len(pendentes):,}"
           f" (~{segundos / 60:.0f} min de áudio, ~{segundos * 32 / 1e6:.2f}M tokens)")
     if estimar or not pendentes:
-        return
+        return 0
 
     if not (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")):
         sys.exit("Defina a variável GEMINI_API_KEY para transcrever.")
@@ -222,10 +221,13 @@ def transcrever(estimar=False):
                 print(f"   ... {i:,}/{len(pendentes):,}")
     salvar_json(TRANSCRICOES_PATH, cache)
     print(f"   [OK] {ok:,} transcritos, {falhas:,} falhas | tokens: {tok_in:,} entrada, {tok_out:,} saída → {TRANSCRICOES_PATH}")
+    if falhas:
+        print("   ⚠️  Os áudios que falharam continuam pendentes: a próxima atualização tenta de novo.")
+    return falhas
 
 
 def main():
-    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding="utf-8", errors="replace")
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')   # console/arquivo do Windows em cp1252
     ap = argparse.ArgumentParser(description="Baixa e transcreve os áudios das conversas")
     ap.add_argument("--so-baixar", action="store_true")
     ap.add_argument("--so-transcrever", action="store_true")
@@ -235,13 +237,17 @@ def main():
     print("=" * 60)
     print("FASE 0: ÁUDIOS (download + transcrição)")
     print("=" * 60)
-    expirados = 0
+    expirados = falhas = 0
     if not args.so_transcrever and not args.estimar:
         expirados = baixar() or 0
     if not args.so_baixar:
-        transcrever(estimar=args.estimar)
+        falhas = transcrever(estimar=args.estimar) or 0
+    # Avisos que o atualizar.py mostra no painel: 2 = parte dos links venceu antes do download,
+    # 3 = parte das transcrições falhou (fica para a próxima rodada)
     if expirados:
-        sys.exit(2)   # o atualizar.py mostra como aviso: parte dos áudios não pôde ser baixada
+        sys.exit(2)
+    if falhas:
+        sys.exit(3)
 
 
 if __name__ == "__main__":

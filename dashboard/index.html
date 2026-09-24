@@ -8,7 +8,8 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+    <!-- Chart.js 4.4.4 (MIT) servido junto com o painel: funciona sem internet e sem script de terceiros -->
+    <script src="vendor/chart.umd.min.js"></script>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -487,7 +488,7 @@
                 <div class="form-acoes">
                     <button type="submit" class="btn-export" id="rSalvar">Salvar</button>
                     <button type="button" class="btn-secondary" id="rCancelar">Cancelar</button>
-                    <button type="button" class="btn-link" id="rDesfazer" hidden>Apagar o último registro</button>
+                    <button type="button" class="btn-link" id="rDesfazer" hidden>Apagar meu último registro</button>
                 </div>
                 <div class="retomada-historico">
                     <div class="hist-titulo">Registros anteriores</div>
