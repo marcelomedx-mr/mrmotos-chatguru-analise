@@ -75,3 +75,33 @@ def test_trava_impede_duas_atualizacoes(projeto, tmp_path):
     assert atualizar.travar(caminho) is None      # outra atualização (outro processo ou terminal)
     primeira.close()                               # processo terminou: a trava some sozinha
     assert atualizar.travar(caminho) is not None
+
+
+def test_historico_idade_precos_e_saida(estoque):
+    it = lambda url, preco: {"url": url, "nome": url.upper(), "marca": "Yamaha", "ano_modelo": 2022, "preco": preco}
+    h = estoque.atualizar_historico({}, [it("a", 40000), it("b", 30000)], "2026-09-01")
+    assert h["inicio"] == "2026-09-01"
+    h = estoque.atualizar_historico(h, [it("a", 38500), it("b", 30000), it("c", 20000)], "2026-09-05")
+    assert h["motos"]["a"]["precos"] == [["2026-09-01", 40000], ["2026-09-05", 38500]]
+    assert h["motos"]["c"]["primeira_vez"] == "2026-09-05"
+    # "b" some num dia: ainda não conta como saída (pode ter sido uma página que falhou)
+    h = estoque.atualizar_historico(h, [it("a", 38500), it("c", 20000)], "2026-09-06")
+    b = h["motos"]["b"]
+    assert b["ausente_desde"] == "2026-09-06" and not b["ausente_ate"] > b["ausente_desde"]
+    # volta no dia seguinte: a ausência é esquecida
+    h = estoque.atualizar_historico(h, [it("a", 38500), it("b", 30000), it("c", 20000)], "2026-09-07")
+    assert h["motos"]["b"]["ausente_desde"] is None
+    # some em dois dias diferentes: agora saiu (desde o 1º dia sem ela)
+    h = estoque.atualizar_historico(h, [it("a", 38500), it("c", 20000)], "2026-09-08")
+    h = estoque.atualizar_historico(h, [it("a", 38500), it("c", 20000)], "2026-09-09")
+    b = h["motos"]["b"]
+    assert b["ausente_desde"] == "2026-09-08" and b["ausente_ate"] == "2026-09-09"
+
+
+def test_painel_recebe_idade_e_saidas(base_pronta):
+    texto = open(os.path.join(base_pronta, "dashboard", "data.js"), encoding="utf-8").read()
+    dados = json.loads(texto[texto.index("{"):texto.rstrip().rstrip(";").rindex("}") + 1])
+    est = dados["estoque"]
+    assert est["inicio_historico"]
+    assert all("desde" in it for it in est["itens"])
+    assert len(est["saidas"]) == 6 and all(s["saiu_em"] for s in est["saidas"])

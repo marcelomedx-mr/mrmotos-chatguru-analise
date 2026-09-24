@@ -1934,3 +1934,9 @@ button.funnel-stage:hover { background: var(--bg-card-hover); }
 /* 6 cartões: 3 + 3 em telas médias e uma linha só nas largas (em vez de 5 + 1) */
 @media (min-width: 900px) { .kpi-grid:has(> :nth-child(6):last-child) { grid-template-columns: repeat(3, 1fr); } }
 @media (min-width: 1500px) { .kpi-grid:has(> :nth-child(6):last-child) { grid-template-columns: repeat(6, 1fr); } }
+
+/* ── Radar do estoque (aba Motos) ── */
+@media (min-width: 1200px) { .kpi-grid-5 { grid-template-columns: repeat(5, 1fr); } }
+.tag-mini { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; font-size: 0.65rem; font-weight: 600; white-space: nowrap; }
+.tag-novo { background: rgba(16, 185, 129, 0.15); color: var(--accent-success-light); }
+.tag-parada { background: rgba(6, 182, 212, 0.15); color: #67e8f9; }

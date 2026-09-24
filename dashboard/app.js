@@ -201,7 +201,13 @@ function aplicarVendas() {
 // (ex.: lead "MT-07" × estoque "YAMAHA MT-07 ABS 2023/2023"), ou o contrário para nomes curtos
 // do site (estoque "CB600F" × lead "CB 600F Hornet"). Marca precisa bater quando conhecida.
 const ESTOQUE = (D.estoque && D.estoque.itens) || [];
+// Motos que saíram do site (histórico do 00b_estoque.py): base do giro e do "o que vende rápido"
+const SAIDAS = (D.estoque && D.estoque.saidas) || [];
 const MARCAS_SITE = ['HARLEYDAVIDSON', 'ROYALENFIELD', 'HONDA', 'YAMAHA', 'BMW', 'TRIUMPH', 'KAWASAKI', 'SUZUKI', 'DUCATI', 'KTM', 'SHINERAY', 'ZONTES', 'BAJAJ', 'CFMOTO', 'DAFRA', 'HAOJUE'];
+// Dia da leitura do estoque: referência para "há quantos dias está no site"
+const DIA_ESTOQUE = ((D.estoque && D.estoque.lido_em) || D.meta.data_referencia_iso || '').slice(0, 10) || isoLocal(new Date());
+const DIAS_PARADA = 45;   // no site há 45+ dias e no máximo 1 lead nos últimos 30: moto parada
+const DIAS_CHEGOU = 7;    // chegou ao site nos últimos 7 dias: avisar quem procurava
 
 (function cruzarEstoque() {
     const norm = t => (t || '').toUpperCase().normalize('NFD').replace(/[^A-Z0-9]/g, '');
@@ -212,8 +218,7 @@ const MARCAS_SITE = ['HARLEYDAVIDSON', 'ROYALENFIELD', 'HONDA', 'YAMAHA', 'BMW',
     });
     // chaves com letra e 3+ caracteres: "125" ou "160" sozinhos casariam com qualquer moto
     const chaves = Object.keys(MODELOS).filter(k => k.length >= 3 && /[A-Z]/.test(k));
-    const porChave = {};
-    ESTOQUE.forEach(it => {
+    const ligar = it => {
         let mod = norm(it.nome.replace(/\b(19|20)\d{2}\s*\/\s*(19|20)\d{2}\b/g, ''));
         const marca = MARCAS_SITE.find(m => mod.startsWith(m));
         if (marca) mod = mod.slice(marca.length);
@@ -223,13 +228,55 @@ const MARCAS_SITE = ['HARLEYDAVIDSON', 'ROYALENFIELD', 'HONDA', 'YAMAHA', 'BMW',
             const mk = MODELOS[k].marca;
             return casa && (!mk || norm(mk) === marcaIt);
         });
-        it._chaves.forEach(k => (porChave[k] = porChave[k] || []).push(it));
         const cats = {};
         it._chaves.forEach(k => Object.entries(catPorChave[k] || {}).forEach(([cat, n]) => { cats[cat] = (cats[cat] || 0) + n; }));
         it._categoria = Object.entries(cats).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+    };
+    const porChave = {};
+    ESTOQUE.forEach(it => {
+        ligar(it);
+        it._chaves.forEach(k => (porChave[k] = porChave[k] || []).push(it));
     });
+    SAIDAS.forEach(ligar);
     D.conversas.forEach(c => { c._estoque = (c._mk && porChave[c._mk]) || []; });
+    // Procura recente de cada moto: leads com mensagem nos últimos 30 dias (mede se ela está parada)
+    D.conversas.forEach(c => {
+        if (c._diasParado != null && c._diasParado <= 30) c._estoque.forEach(it => { it._procura30 = (it._procura30 || 0) + 1; });
+    });
 })();
+
+// Dias no site: da 1ª leitura em que apareceu até hoje (ou até sair). desde_inicio = já estava quando o
+// histórico começou, então a idade real é maior ("≥")
+function diasNoSite(it) {
+    return it.desde ? diasEntre(it.desde, it.saiu_em || DIA_ESTOQUE) : null;
+}
+
+function idadeTexto(it) {
+    const d = diasNoSite(it);
+    return d == null ? '—' : `${it.desde_inicio ? '≥ ' : ''}${d} ${d === 1 ? 'dia' : 'dias'}`;
+}
+
+function precoInicial(it) {
+    return it.precos && it.precos.length ? it.precos[0][1] : it.preco;
+}
+
+function precoFinal(it) {
+    return it.precos && it.precos.length ? it.precos[it.precos.length - 1][1] : it.preco;
+}
+
+function reducaoPreco(it) {
+    const p0 = precoInicial(it), p = precoFinal(it);
+    return p0 && p && p < p0 ? p0 - p : 0;
+}
+
+const chegouAgora = it => !!it.desde && !it.desde_inicio && diasNoSite(it) <= DIAS_CHEGOU;
+const motoParada = it => (diasNoSite(it) ?? 0) >= DIAS_PARADA && (it._procura30 || 0) <= 1;
+
+// Cliente que pediu uma moto que acabou de chegar: ainda sem compra, sem desistência declarada e com
+// conversa nos últimos 120 dias (quem quer vender a moto dele para a loja não entra)
+const querChegou = c => !c._fechado && !c._venda && c.tipo_negocio !== 'venda_para_loja' && c.tipo_negocio !== 'consignacao'
+    && c.gargalo_cod !== 'COMPROU_OUTRO_LUGAR' && c.gargalo_cod !== 'SEM_INTERESSE'
+    && c._diasParado != null && c._diasParado <= 120 && c._estoque.some(chegouAgora);
 
 // Sem a moto pedida no estoque: até 3 da mesma categoria, preferindo a mesma marca e ano próximo do desejado
 function alternativasEstoque(c) {
@@ -659,6 +706,23 @@ function renderInsights(R) {
         type: 'warning', title: '🌙 Leads fora do horário comercial', metric: pct(fora.length, comHora.length),
         body: `chegam fora de seg–sex 8h–18h / sáb 8h–12h. A mediana da 1ª resposta é ${formatMinutes(median(tFora))} para eles, contra ${formatMinutes(median(tDentro))} no horário. Uma mensagem automática melhor ou um plantão pode segurar esses leads.`,
         action: ['Ver leads fora do horário', () => drillTo('leads que chegaram fora do horário comercial', c => c._fora === true)],
+    });
+
+    const chegouQuem = filaRows().filter(querChegou);   // como a fila: vale o que está pendente hoje
+    if (chegouQuem.length) {
+        const top = contar(chegouQuem, c => c._estoque.find(chegouAgora).nome).slice(0, 3);
+        out.push({
+            type: 'success', title: '🆕 Chegou moto que clientes procuravam', metric: fmt(chegouQuem.length),
+            body: `cliente(s) pediram modelos que entraram no site nos últimos ${DIAS_CHEGOU} dias e ainda não compraram: ${top.map(([n, q]) => `${n} (${q})`).join(', ')}. Avise enquanto a moto está disponível.`,
+            action: ['Ver quem avisar', () => { showTab('opportunities'); aplicarFiltroFila('chegou'); }],
+        });
+    }
+
+    const paradas = ESTOQUE.filter(motoParada);
+    if (paradas.length) out.push({
+        type: 'warning', title: `🧊 Motos paradas há ${DIAS_PARADA}+ dias`, metric: fmt(paradas.length),
+        body: `motos no site há mais de ${DIAS_PARADA} dias com no máximo 1 lead no último mês. Capital parado: reveja preço, fotos e anúncio, ou impulsione.`,
+        action: ['Ver na aba Motos', () => { showTab('products'); aplicarFiltroEstoque('paradas'); }],
     });
 
     const voltouEstoque = R.filter(perdeuPorFaltaTemAgora);
@@ -1498,6 +1562,7 @@ function filtrarOportunidades(R, f = lerFiltrosFila()) {
     if (grupo === 'confirmar') return R.filter(c => c._vendaStatus === 'sugerida' && casaBusca(c));
     // Quem desistiu por falta da moto costuma ter prioridade baixa na IA ("nada a oferecer")
     if (grupo === 'estoque') return R.filter(c => perdeuPorFaltaTemAgora(c) && !(ocultar && isRetomado(c)) && casaBusca(c));
+    if (grupo === 'chegou') return R.filter(c => querChegou(c) && !(ocultar && isRetomado(c)) && casaBusca(c));
     return R.filter(c => {
         if (c._fechado || (ocultar && isRetomado(c))) return false;
         const est = cadencia(c);
@@ -1549,7 +1614,10 @@ function renderOpportunities(R) {
 
     document.getElementById('oppBody').innerHTML = slice.length ? slice.map(c => {
         const r = retomadaAtiva(c);
-        const est = f.grupo === 'confirmar' ? { estado: 'confirmar', texto: '🤔 A IA indica que comprou: confirme na ficha' } : cadencia(c);
+        const novo = f.grupo === 'chegou' && c._estoque.find(chegouAgora);
+        const est = f.grupo === 'confirmar' ? { estado: 'confirmar', texto: '🤔 A IA indica que comprou: confirme na ficha' }
+            : novo ? { estado: 'hoje', texto: `🆕 Chegou ${novo.nome}${novo.preco_texto ? ' — ' + novo.preco_texto : ''} (há ${diasNoSite(novo)} dia(s))` }
+            : cadencia(c);
         const veiculo = [c.marca !== 'N/I' ? c.marca : '', c.modelo !== 'N/I' ? c.modelo : '', c.ano !== 'N/I' ? c.ano : ''].filter(Boolean).join(' ') || 'Moto não identificada';
         const botao = r
             ? `<button type="button" class="opp-reg feito" data-reg="${esc(c.id)}" title="${esc(descricaoRetomada(r) + ' — clique para registrar de novo')}" aria-label="Registrar nova retomada de ${esc(c.nome)}">${RESULTADOS[r.resultado]?.icone || '✔'}</button>`
@@ -1843,32 +1911,48 @@ function initProductsControls() {
     document.getElementById('modelBusca').addEventListener('input', debounce(() => renderModelTable(baseRows()), 200));
     document.getElementById('modelMin').addEventListener('change', () => renderModelTable(baseRows()));
     document.getElementById('estoqueFiltro').addEventListener('change', () => renderEstoque(baseRows()));
+    document.getElementById('giroPor').addEventListener('change', () => renderGiro(baseRows()));
 }
 
 function renderEstoque(R) {
     const info = document.getElementById('estoqueInfo');
     if (!ESTOQUE.length) {
         info.textContent = 'Estoque ainda não lido. Rode o atualizar.py (ele lê mrmotos.com.br/produtos).';
-        document.getElementById('tblEstoque').innerHTML = '';
+        ['tblEstoque', 'tblSaidas', 'tblGiro', 'estoqueKpis'].forEach(id => { document.getElementById(id).innerHTML = ''; });
         return;
     }
+    renderRadarEstoque();
     const aberto = c => !c._fechado && (c.prioridade === 'alta' || c.prioridade === 'media') && c._diasParado != null && c._diasParado <= 60;
+    const filtro = document.getElementById('estoqueFiltro').value;
+    const passa = {
+        demanda: l => l.total > 0, todas: () => true, paradas: l => motoParada(l.it),
+        reduzidas: l => l.reducao > 0, chegaram: l => chegouAgora(l.it),
+    }[filtro] || (() => true);
     const linhas = ESTOQUE.map(it => {
         const leads = R.filter(c => c._estoque.includes(it));
         return {
-            it, nome: it.nome, preco: it.preco, ano: it.ano_modelo,
+            it, nome: it.nome, preco: it.preco, ano: it.ano_modelo, dias: diasNoSite(it), reducao: reducaoPreco(it),
+            procura30: it._procura30 || 0,
             perdidos: leads.filter(c => c.gargalo_cod === 'SEM_ESTOQUE' && !c._venda).length,
             abertos: leads.filter(aberto).length,
             total: leads.length,
         };
-    }).filter(l => document.getElementById('estoqueFiltro').value === 'todas' || l.total > 0);
+    }).filter(passa);
     const perdidosTotal = R.filter(perdeuPorFaltaTemAgora).length;
+    const inicio = D.estoque.inicio_historico;
     info.textContent = `${ESTOQUE.length} motos no site (lido em ${formatDate(D.estoque.lido_em)}). `
         + `${fmt(perdidosTotal)} leads que desistiram por falta da moto podem ser chamados agora: ela está no estoque. `
+        + (inicio ? `Idade contada desde ${formatDia(inicio)}, quando o painel começou a guardar o histórico ("≥" = já estava lá). ` : '')
         + 'Clique numa moto para ver quem procurou.';
     renderDataTable('tblEstoque', [
-        { key: 'nome', label: 'Moto', html: l => `<a href="${esc(l.it.url)}" target="_blank" rel="noopener">${esc(l.nome)} ↗</a>` },
-        { key: 'preco', label: 'Preço', num: true, fmt: v => v == null ? '—' : 'R$ ' + fmt(Math.round(v)) },
+        { key: 'nome', label: 'Moto', html: l => `<a href="${esc(l.it.url)}" target="_blank" rel="noopener">${esc(l.nome)} ↗</a>`
+            + (chegouAgora(l.it) ? ' <span class="tag-mini tag-novo">🆕 chegou</span>' : '')
+            + (motoParada(l.it) ? ' <span class="tag-mini tag-parada">🧊 parada</span>' : '') },
+        { key: 'preco', label: 'Preço', num: true, html: l => `<div>${l.preco == null ? '—' : 'R$ ' + fmt(Math.round(l.preco))}</div>`
+            + (l.reducao ? `<div class="cell-sub" title="${esc(historicoPrecos(l.it))}">▼ R$ ${fmt(Math.round(l.reducao))} desde que entrou</div>` : '') },
+        { key: 'dias', label: 'No site há', num: true, fmt: (v, l) => l ? idadeTexto(l.it) : v, bad: v => v != null && v >= DIAS_PARADA,
+          title: 'Dias desde que a moto apareceu no site (≥: já estava quando o histórico começou)' },
+        { key: 'procura30', label: 'Leads (30 dias)', num: true, fmt: fmt, title: 'Leads que pediram este modelo e conversaram nos últimos 30 dias (qualquer período do filtro)' },
         { key: 'perdidos', label: 'Perderam por falta dela', num: true, fmt: fmt, good: v => v > 0, title: 'Leads cujo motivo de perda foi "sem estoque" para este modelo: agora dá para chamar de volta' },
         { key: 'abertos', label: 'Interessados em aberto', num: true, fmt: fmt, title: 'Prioridade alta/média, não fechados, com mensagem nos últimos 60 dias' },
         { key: 'total', label: 'Procura total', num: true, fmt: fmt, title: 'Todos os leads que pediram este modelo no período do filtro' },
@@ -1876,6 +1960,124 @@ function renderEstoque(R) {
         sort: 'perdidos',
         onRow: l => drillTo(`quem procurou ${l.nome}`, c => c._estoque.includes(l.it)),
     });
+    renderSaidas(R);
+    renderGiro(R);
+}
+
+function historicoPrecos(it) {
+    return (it.precos || []).map(([dia, p]) => `${formatDia(dia)}: R$ ${fmt(Math.round(p))}`).join('\n');
+}
+
+function aplicarFiltroEstoque(valor) {
+    document.getElementById('estoqueFiltro').value = valor;
+    renderEstoque(baseRows());
+    document.getElementById('tblEstoque').scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+// Cartões do alto da aba Motos: o estoque como gestão (idade, preço, chegadas, saídas)
+function renderRadarEstoque() {
+    const idades = ESTOQUE.map(diasNoSite).filter(x => x != null);
+    const paradas = ESTOQUE.filter(motoParada);
+    const reduzidas = ESTOQUE.filter(it => reducaoPreco(it) > 0);
+    const chegaram = ESTOQUE.filter(chegouAgora);
+    const interessados = filaRows().filter(querChegou);
+    const saidas30 = SAIDAS.filter(it => diasEntre(it.saiu_em, DIA_ESTOQUE) <= 30);
+    const tempoSaida = SAIDAS.map(diasNoSite).filter(x => x != null);
+    const filtro = document.getElementById('estoqueFiltro').value;
+    const semHistorico = !D.estoque.inicio_historico;
+    document.getElementById('estoqueKpis').innerHTML = [
+        kpi('🏍️', fmt(ESTOQUE.length), 'Motos no site', idades.length ? `idade mediana ${Math.round(median(idades))} dias` : 'idade: histórico começa na próxima leitura',
+            'kpi-primary', null, () => aplicarFiltroEstoque('todas'), filtro === 'todas'),
+        kpi('🧊', fmt(paradas.length), `Paradas há ${DIAS_PARADA}+ dias`, 'no máximo 1 lead nos últimos 30 dias: rever preço, fotos ou anúncio',
+            'kpi-danger', null, () => aplicarFiltroEstoque('paradas'), filtro === 'paradas'),
+        kpi('🏷️', fmt(reduzidas.length), 'Com preço reduzido', reduzidas.length ? `redução média R$ ${fmt(Math.round(reduzidas.reduce((s, it) => s + reducaoPreco(it), 0) / reduzidas.length))}` : 'desde a entrada no site',
+            'kpi-warning', null, () => aplicarFiltroEstoque('reduzidas'), filtro === 'reduzidas'),
+        kpi('🆕', fmt(chegaram.length), `Chegaram (${DIAS_CHEGOU} dias)`, `${fmt(interessados.length)} cliente(s) procuravam — abrir na fila`,
+            'kpi-success', null, () => { showTab('opportunities'); aplicarFiltroFila('chegou'); }),
+        kpi('💨', fmt(saidas30.length), 'Saíram do site (30 dias)', tempoSaida.length ? `ficaram ${Math.round(median(tempoSaida))} dias no site (mediana, ${SAIDAS.length} saídas)` : (semHistorico ? 'aparece com o histórico' : 'nenhuma saída ainda'),
+            'kpi-cyan', null, () => document.getElementById('tblSaidas').scrollIntoView({ behavior: 'smooth', block: 'center' })),
+    ].join('');
+    bindKpiActions('estoqueKpis');
+}
+
+// Motos que saíram do site (≈ vendidas): quanto tempo ficaram, se o preço caiu e quanta procura tinham
+function renderSaidas(R) {
+    const linhas = SAIDAS.map(it => ({
+        it, nome: it.nome, saiu: it.saiu_em, dias: diasNoSite(it), inicial: precoInicial(it), final: precoFinal(it),
+        procura: R.filter(c => c._mk && it._chaves.includes(c._mk)).length,
+    }));
+    document.getElementById('saidasInfo').textContent = SAIDAS.length
+        ? `${SAIDAS.length} moto(s) saíram do site nos últimos 180 dias. Sair do site não prova venda (pode ter sido retirada do anúncio), mas é o melhor sinal de giro que existe sem o sistema da loja.`
+        : 'Nenhuma saída registrada ainda: o histórico começa a contar a partir das próximas leituras do site.';
+    renderDataTable('tblSaidas', [
+        { key: 'nome', label: 'Moto' },
+        { key: 'saiu', label: 'Saiu em', fmt: formatDia },
+        { key: 'dias', label: 'Ficou no site', num: true, fmt: (v, l) => l ? idadeTexto(l.it) : v, good: v => v != null && v <= 30 },
+        { key: 'inicial', label: 'Preço ao entrar', num: true, fmt: v => v == null ? '—' : 'R$ ' + fmt(Math.round(v)) },
+        { key: 'final', label: 'Último preço', num: true, fmt: v => v == null ? '—' : 'R$ ' + fmt(Math.round(v)) },
+        { key: 'procura', label: 'Leads do modelo', num: true, fmt: fmt, title: 'Leads do período que pediram este modelo' },
+    ], linhas, {
+        sort: 'saiu',
+        onRow: l => drillTo(`quem procurou ${l.nome}`, c => c._mk && l.it._chaves.includes(c._mk)),
+    });
+}
+
+const FAIXAS_PRECO = [[0, 20000, 'até R$ 20 mil'], [20000, 35000, 'R$ 20–35 mil'], [35000, 50000, 'R$ 35–50 mil'],
+    [50000, 80000, 'R$ 50–80 mil'], [80000, Infinity, 'acima de R$ 80 mil']];
+const faixaPreco = p => p == null ? 'sem preço' : FAIXAS_PRECO.find(([a, b]) => p >= a && p < b)[2];
+
+// Procura × oferta × giro por categoria, marca ou faixa de preço: onde comprar mais e onde segurar
+function renderGiro(R) {
+    const por = document.getElementById('giroPor').value;
+    const grupoDe = {
+        categoria: it => it._categoria || 'Não identificada',
+        marca: it => it.marca || '—',
+        preco: it => faixaPreco(precoFinal(it)),
+    }[por];
+    const leadsDo = {
+        categoria: (g, c) => (c.categoria || 'Não identificada') === g,
+        marca: (g, c) => (c.marca || '').toUpperCase() === g.toUpperCase(),
+        preco: (g, c) => c._estoque.some(it => faixaPreco(precoFinal(it)) === g),
+    }[por];
+    const grupos = {};
+    const novo = g => grupos[g] = grupos[g] || { grupo: g, noSite: [], saidas: [] };
+    ESTOQUE.forEach(it => novo(grupoDe(it)).noSite.push(it));
+    SAIDAS.forEach(it => novo(grupoDe(it)).saidas.push(it));
+    const linhas = Object.values(grupos).map(g => {
+        const idades = g.noSite.map(diasNoSite).filter(x => x != null);
+        const giro = g.saidas.map(diasNoSite).filter(x => x != null);
+        const leads = R.filter(c => leadsDo(g.grupo, c)).length;
+        return {
+            grupo: g.grupo, noSite: g.noSite.length, idade: idades.length ? median(idades) : null,
+            paradas: g.noSite.filter(motoParada).length, saidas: g.saidas.length, giro: giro.length ? median(giro) : null,
+            leads, porMoto: g.noSite.length ? leads / g.noSite.length : null,
+        };
+    });
+    // Sinal relativo à média da loja: muita procura por moto e giro rápido → comprar mais;
+    // pouca procura por moto ou metade parada → segurar compra / rever preço
+    const comMoto = linhas.filter(l => l.porMoto != null);
+    const mediaPorMoto = comMoto.length ? comMoto.reduce((s, l) => s + l.leads, 0) / Math.max(1, comMoto.reduce((s, l) => s + l.noSite, 0)) : null;
+    const giros = linhas.map(l => l.giro).filter(x => x != null);
+    const giroMedio = giros.length ? median(giros) : null;
+    linhas.forEach(l => {
+        l.sinal = '';
+        // Grupo desconhecido é falha de identificação (modelo do site sem lead parecido), não sinal de compra
+        if (mediaPorMoto == null || ['Não identificada', 'sem preço', '—'].includes(l.grupo)) return;
+        const procuraAlta = l.porMoto != null ? l.porMoto >= mediaPorMoto * 1.5 : l.leads >= 5;
+        if (procuraAlta && (l.giro == null || giroMedio == null || l.giro <= giroMedio)) l.sinal = '🟢 comprar mais';
+        else if ((l.porMoto != null && l.porMoto <= mediaPorMoto * 0.6) || (l.noSite >= 2 && l.paradas / l.noSite >= 0.5)) l.sinal = '🔴 segurar / rever preço';
+    });
+    renderDataTable('tblGiro', [
+        { key: 'grupo', label: { categoria: 'Categoria', marca: 'Marca', preco: 'Faixa de preço' }[por] },
+        { key: 'noSite', label: 'No site', num: true, fmt: fmt },
+        { key: 'idade', label: 'Idade mediana', num: true, fmt: v => v == null ? '—' : Math.round(v) + ' dias' },
+        { key: 'paradas', label: 'Paradas', num: true, fmt: fmt, bad: v => v > 0 },
+        { key: 'saidas', label: 'Saíram (180 dias)', num: true, fmt: fmt },
+        { key: 'giro', label: 'Dias até sair (mediana)', num: true, fmt: v => v == null ? '—' : Math.round(v) + ' dias', title: 'Quanto tempo as motos que saíram ficaram no site' },
+        { key: 'leads', label: 'Leads no período', num: true, fmt: fmt },
+        { key: 'porMoto', label: 'Leads por moto no site', num: true, fmt: v => v == null ? '—' : v.toFixed(1).replace('.', ','), title: 'Procura ÷ oferta: alto = demanda maior que o estoque' },
+        { key: 'sinal', label: 'Sinal', title: 'Comparado com a média da loja. É um ponto de partida: confira margem e preço de compra antes de decidir.' },
+    ], linhas, { sort: 'leads' });
 }
 
 function renderProducts(R) {
@@ -2121,7 +2323,7 @@ function renderDataTable(id, cols, rows, opts = {}) {
         if (col.html) return `<td class="${col.num ? 'num' : ''}">${col.html(r)}</td>`;  // col.html escapa por conta própria
         const v = r[col.key];
         const cls = [col.num ? 'num' : '', col.bad && col.bad(v) ? 'cell-bad' : '', col.good && col.good(v) ? 'cell-good' : ''].filter(Boolean).join(' ');
-        return `<td class="${cls}">${esc(col.fmt ? col.fmt(v) : (v ?? '—'))}</td>`;
+        return `<td class="${cls}">${esc(col.fmt ? col.fmt(v, r) : (v ?? '—'))}</td>`;
     };
     let html = '<thead><tr>' + cols.map(c => `<th class="sortable ${c.num ? 'num' : ''} ${st.sort === c.key ? 'sort-' + st.dir : ''}"
         data-key="${c.key}" ${c.title ? `title="${esc(c.title)}"` : ''}>${esc(c.label)}</th>`).join('') + '</tr></thead><tbody>';

@@ -151,6 +151,7 @@
                         <option value="esfriando">Esfriando (vendedor falou por último)</option>
                         <option value="followups">Só follow-ups (vencidos e de hoje)</option>
                         <option value="todas">Todas as abertas</option>
+                        <option value="chegou">🆕 Chegou a moto que procuravam (últimos 7 dias)</option>
                         <option value="estoque">🏍️ Perderam por falta — a moto está no estoque</option>
                         <option value="retomados">📝 Retomadas registradas</option>
                         <option value="confirmar">✅ Vendas a confirmar (a IA indica venda)</option>
@@ -257,6 +258,9 @@
 
         <!-- TAB: MOTOS -->
         <section class="tab-content" id="content-products">
+            <h3 class="section-title">Radar do estoque</h3>
+            <div class="kpi-grid kpi-grid-5" id="estoqueKpis"></div>
+
             <div class="chart-card full-width">
                 <div class="card-head">
                     <h3 class="chart-title">Estoque atual × quem procurou</h3>
@@ -264,11 +268,35 @@
                         <select id="estoqueFiltro" aria-label="Quais motos mostrar">
                             <option value="demanda" selected>Com interessados</option>
                             <option value="todas">Todas do estoque</option>
+                            <option value="paradas">🧊 Paradas (45+ dias, pouca procura)</option>
+                            <option value="reduzidas">🏷️ Com preço reduzido</option>
+                            <option value="chegaram">🆕 Chegaram nos últimos 7 dias</option>
                         </select>
                     </div>
                 </div>
                 <p class="chart-help" id="estoqueInfo">—</p>
                 <div class="table-wrapper table-scroll"><table class="leads-table data-table" id="tblEstoque"></table></div>
+            </div>
+
+            <div class="chart-card full-width">
+                <div class="card-head">
+                    <h3 class="chart-title">Procura × oferta × giro — onde comprar mais</h3>
+                    <div class="card-tools">
+                        <select id="giroPor" aria-label="Agrupar por">
+                            <option value="categoria" selected>Por categoria</option>
+                            <option value="preco">Por faixa de preço</option>
+                            <option value="marca">Por marca</option>
+                        </select>
+                    </div>
+                </div>
+                <p class="chart-help">Quantas motos há no site, há quanto tempo, quantas saíram e em quanto tempo, e quantos leads procuram cada grupo. "Leads por moto" alto com giro rápido indica demanda maior que o estoque. O sinal é comparado com a média da loja; confira margem e preço de compra antes de decidir.</p>
+                <div class="table-wrapper"><table class="leads-table data-table" id="tblGiro"></table></div>
+            </div>
+
+            <div class="chart-card full-width">
+                <h3 class="chart-title">Saíram do site — o que girou</h3>
+                <p class="chart-help" id="saidasInfo">—</p>
+                <div class="table-wrapper table-scroll"><table class="leads-table data-table" id="tblSaidas"></table></div>
             </div>
 
             <div class="chart-card full-width">

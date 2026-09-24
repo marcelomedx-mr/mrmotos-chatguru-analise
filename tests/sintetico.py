@@ -208,17 +208,48 @@ def gravar_exportacao(convs, raw_dir, hora=None):
     return caminhos
 
 
+# Histórico do estoque: (dias no site, reduções de preço em R$) de cada moto atual, na ordem de ESTOQUE.
+# None = já estava na 1ª leitura do histórico (idade real desconhecida)
+IDADES = [(None, []), (70, []), (50, [1500]), (3, []), (60, [1000, 900]), (5, []), (80, []), (15, []), (40, []), (90, [2000])]
+# Motos que saíram do site: (nome, marca, ano, preço final, dias no site, saiu há N dias)
+SAIDAS = [("YAMAHA MT-07 ABS 2020/2021", "Yamaha", 2021, 44900, 25, 10), ("HONDA XRE 300 2021/2021", "Honda", 2021, 23900, 12, 20),
+          ("KAWASAKI Z900 2020/2020", "Kawasaki", 2020, 48900, 40, 30), ("BMW R 1250 GS 2021/2021", "BMW", 2021, 98900, 60, 45),
+          ("HONDA CB 650R 2022/2022", "Honda", 2022, 51900, 18, 5), ("YAMAHA FAZER 250 2019/2020", "Yamaha", 2020, 16900, 8, 60)]
+
+
+def _brl(v):
+    return f"R$ {v:,.2f}".replace(',', 'X').replace('.', ',').replace('X', '.')
+
+
 def gravar_estoque(caminho, dias_atras=0):
-    itens = []
-    for sigla, marca, modelo, fab, mod, preco in ESTOQUE:
+    """dados/estoque.json (leitura do site) e dados/estoque_historico.json (idades, preços, saídas)."""
+    dia = lambda n: (REF - timedelta(days=n)).strftime('%Y-%m-%d')
+    inicio = dia(100)
+    itens, motos = [], {}
+    for (sigla, marca, modelo, fab, mod, preco), (idade, reducoes) in zip(ESTOQUE, IDADES):
         slug = f"{marca}-{modelo}-{fab}-{mod}".lower().replace(' ', '-')
+        url = f"https://mrmotos.com.br/produtos/{slug}/"
         itens.append({"nome": f"{sigla} {modelo} {fab}/{mod}", "marca": marca, "ano_fabricacao": fab, "ano_modelo": mod,
-                      "preco": float(preco), "preco_texto": f"R$ {preco:,.2f}".replace(',', 'X').replace('.', ',').replace('X', '.'),
-                      "url": f"https://mrmotos.com.br/produtos/{slug}/", "imagem": None})
+                      "preco": float(preco), "preco_texto": _brl(preco), "url": url, "imagem": None})
+        idade_real = idade or 100
+        precos, valor = [], preco + sum(reducoes)
+        precos.append([dia(idade_real), float(valor)])
+        for i, r in enumerate(reducoes):
+            valor -= r
+            precos.append([dia(max(1, idade_real - 10 * (i + 1))), float(valor)])
+        motos[url] = {"nome": itens[-1]["nome"], "marca": marca, "ano_modelo": mod, "primeira_vez": dia(idade_real),
+                      "ultima_vez": dia(0), "precos": precos, "ausente_desde": None, "ausente_ate": None}
+    for nome, marca, ano, preco, ficou, saiu_ha in SAIDAS:
+        url = "https://mrmotos.com.br/produtos/" + nome.lower().replace(' ', '-').replace('/', '-') + "/"
+        motos[url] = {"nome": nome, "marca": marca, "ano_modelo": ano, "primeira_vez": dia(saiu_ha + ficou),
+                      "ultima_vez": dia(saiu_ha + 1), "precos": [[dia(saiu_ha + ficou), float(preco)]],
+                      "ausente_desde": dia(saiu_ha), "ausente_ate": dia(max(0, saiu_ha - 2))}
     os.makedirs(os.path.dirname(caminho), exist_ok=True)
     with open(caminho, 'w', encoding='utf-8') as f:
         json.dump({"lido_em": (REF - timedelta(days=dias_atras)).strftime('%Y-%m-%dT%H:%M'), "fonte": "sintético",
                    "paginas": 1, "itens": itens}, f, ensure_ascii=False, indent=1)
+    with open(os.path.join(os.path.dirname(caminho), 'estoque_historico.json'), 'w', encoding='utf-8') as f:
+        json.dump({"inicio": inicio, "atualizado_em": dia(0), "motos": motos}, f, ensure_ascii=False, indent=1)
 
 
 def _modulo(base, nome_arquivo):

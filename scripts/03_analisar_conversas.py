@@ -10,7 +10,7 @@ import json
 import re
 import os
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from collections import defaultdict, Counter
 
 # ──────────────────────────────────────────────
@@ -985,13 +985,41 @@ TIPOS_MSG = {'chat': '', 'image': 'imagem', 'audio': 'áudio', 'video': 'vídeo'
              'sticker': 'figurinha', 'location': 'localização', 'vcard': 'contato', 'template': 'mensagem automática'}
 
 
+SAIDAS_DIAS = 180   # motos que saíram do site nesse período entram no painel (giro, o que vendeu rápido)
+
+
 def carregar_estoque():
+    """Estoque atual do site + histórico (00b_estoque.py): desde quando cada moto está no site, os preços
+    que ela já teve e as motos que saíram (faltaram em leituras de dois dias diferentes)."""
     caminho = os.path.join(BASE_DIR, "dados", "estoque.json")
     if not os.path.exists(caminho):
         return None
     with open(caminho, "r", encoding="utf-8") as f:
         dados = json.load(f)
-    return {"lido_em": dados.get("lido_em"), "fonte": dados.get("fonte"), "itens": dados.get("itens", [])}
+    itens = dados.get("itens", [])
+    historico = {}
+    caminho_hist = os.path.join(BASE_DIR, "dados", "estoque_historico.json")
+    if os.path.exists(caminho_hist):
+        with open(caminho_hist, "r", encoding="utf-8") as f:
+            historico = json.load(f)
+    inicio, motos = historico.get("inicio"), historico.get("motos", {})
+    for it in itens:
+        h = motos.get(it["url"])
+        if h:
+            it["desde"] = h["primeira_vez"]
+            it["desde_inicio"] = h["primeira_vez"] == inicio   # já estava na 1ª leitura: idade real é maior
+            it["precos"] = h.get("precos", [])
+    lido = (dados.get("lido_em") or datetime.now().strftime("%Y-%m-%d"))[:10]
+    limite = (datetime.strptime(lido, "%Y-%m-%d") - timedelta(days=SAIDAS_DIAS)).strftime("%Y-%m-%d")
+    saidas = []
+    for url, h in motos.items():
+        saiu = h.get("ausente_desde") and h.get("ausente_ate") and h["ausente_ate"] > h["ausente_desde"]
+        if saiu and h["ausente_desde"] >= limite:
+            saidas.append({"url": url, "nome": h["nome"], "marca": h.get("marca"), "ano_modelo": h.get("ano_modelo"),
+                           "desde": h["primeira_vez"], "desde_inicio": h["primeira_vez"] == inicio,
+                           "saiu_em": h["ausente_desde"], "precos": h.get("precos", [])})
+    return {"lido_em": dados.get("lido_em"), "fonte": dados.get("fonte"), "itens": itens,
+            "inicio_historico": inicio, "saidas": saidas}
 
 
 def gerar_mensagens_js(conversas):

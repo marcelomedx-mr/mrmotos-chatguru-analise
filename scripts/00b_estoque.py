@@ -9,6 +9,12 @@ por falta dela) e alternativas parecidas para cada cliente.
 Se o site não responder (ou vier bem menos motos que na leitura anterior, sinal de leitura parcial),
 o último estoque lido é mantido e o script sai com código 1: o painel mostra o aviso.
 
+Histórico (dados/estoque_historico.json): a cada leitura, cada moto (pelo link) guarda quando
+apareceu no site, os preços ao longo do tempo e quando saiu. É o que dá ao painel dias em estoque,
+reduções de preço, motos paradas e giro. Uma moto só conta como "saiu" depois de faltar em
+leituras de dois dias diferentes (uma página que falhou num dia não vira venda). Não dá para
+recriar este arquivo: ele entra no backup.
+
 Uso:  python 00b_estoque.py
 """
 
@@ -23,6 +29,7 @@ from datetime import datetime
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ESTOQUE_PATH = os.path.join(BASE_DIR, "dados", "estoque.json")
+HISTORICO_PATH = os.path.join(BASE_DIR, "dados", "estoque_historico.json")
 URL_LISTA = "https://mrmotos.com.br/produtos/"
 URL_PAGINA = "https://mrmotos.com.br/produtos/page/{n}/"
 MAX_PAGINAS = 30          # trava de segurança caso a paginação mude
@@ -39,12 +46,16 @@ RE_ANOS = re.compile(r'\b((?:19|20)\d{2})\s*/\s*((?:19|20)\d{2})\b')
 RE_PAGINAS = re.compile(r'/produtos/page/(\d+)/')
 
 
-def ler_estoque_anterior():
+def ler_json(caminho):
     try:
-        with open(ESTOQUE_PATH, "r", encoding="utf-8") as f:
-            return json.load(f).get("itens", [])
+        with open(caminho, "r", encoding="utf-8") as f:
+            return json.load(f)
     except (OSError, ValueError):
-        return []
+        return {}
+
+
+def ler_estoque_anterior():
+    return ler_json(ESTOQUE_PATH).get("itens", [])
 
 
 def gravar_json(caminho, dados):
@@ -53,6 +64,37 @@ def gravar_json(caminho, dados):
     with open(caminho + ".tmp", "w", encoding="utf-8") as f:
         json.dump(dados, f, ensure_ascii=False, indent=1)
     os.replace(caminho + ".tmp", caminho)
+
+
+def atualizar_historico(historico, itens, hoje):
+    """Junta a leitura de hoje (AAAA-MM-DD) ao histórico e devolve o histórico atualizado.
+
+    motos[url] = {nome, marca, ano_modelo, primeira_vez, ultima_vez, precos: [[dia, preço], ...],
+                  ausente_desde, ausente_ate}
+    Uma moto some do site: ausente_desde = 1º dia sem ela; ausente_ate = último dia de leitura sem ela.
+    Quando ausente_ate > ausente_desde (faltou em dois dias), o painel considera que saiu. Se voltar,
+    os dois campos são limpos (foi só uma página que não carregou, ou a moto voltou ao anúncio).
+    """
+    historico = dict(historico or {})
+    historico.setdefault("inicio", hoje)   # motos da 1ª leitura: idade desconhecida ("há pelo menos N dias")
+    motos = historico.setdefault("motos", {})
+    presentes = set()
+    for it in itens:
+        url = it["url"]
+        presentes.add(url)
+        h = motos.get(url)
+        if h is None:
+            h = motos[url] = {"primeira_vez": hoje, "precos": []}
+        h.update(nome=it["nome"], marca=it.get("marca"), ano_modelo=it.get("ano_modelo"), ultima_vez=hoje,
+                 ausente_desde=None, ausente_ate=None)
+        if it.get("preco") is not None and (not h["precos"] or h["precos"][-1][1] != it["preco"]):
+            h["precos"].append([hoje, it["preco"]])
+    for url, h in motos.items():
+        if url not in presentes:
+            h["ausente_desde"] = h.get("ausente_desde") or hoje
+            h["ausente_ate"] = hoje
+    historico["atualizado_em"] = hoje
+    return historico
 
 
 def baixar(url):
@@ -115,6 +157,8 @@ def main():
                  "(página fora do ar ou layout novo). Mantendo o estoque anterior.")
     gravar_json(ESTOQUE_PATH, {"lido_em": datetime.now().strftime("%Y-%m-%dT%H:%M"), "fonte": URL_LISTA,
                                "paginas": total_paginas, "itens": unicos})
+    historico = atualizar_historico(ler_json(HISTORICO_PATH), unicos, datetime.now().strftime("%Y-%m-%d"))
+    gravar_json(HISTORICO_PATH, historico)
     sem_preco = sum(1 for i in unicos if i["preco"] is None)
     print(f"   [OK] {len(unicos)} motos em {total_paginas} página(s)"
           + (f" ({sem_preco} sem preço)" if sem_preco else "") + f" → {ESTOQUE_PATH}")
