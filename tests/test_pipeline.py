@@ -1,0 +1,147 @@
+# -*- coding: utf-8 -*-
+"""Juntar enviadas + recebidas, pré-processar e gerar o painel com a base sintética."""
+
+import csv
+import glob
+import json
+import os
+import shutil
+from datetime import datetime, timedelta
+
+from conftest import carregar
+import sintetico
+
+
+def ler_json(caminho):
+    with open(caminho, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def conversas(base):
+    return {c["chat_id"]: c for c in ler_json(os.path.join(base, "dados", "conversas_processadas.json"))["conversas"]}
+
+
+def test_juntar_ordena_por_contato_e_hora(projeto):
+    convs = sintetico.gerar_conversas(40)
+    sintetico.gravar_exportacao(convs, os.path.join(projeto, "raw"))
+    r = sintetico.rodar(projeto, "00a_juntar_exportacoes.py")
+    assert r.returncode == 0, r.stdout + r.stderr
+    raw = glob.glob(os.path.join(projeto, "raw", "*.csv"))
+    assert len(raw) == 1 and "juntado" in raw[0]
+    assert len(glob.glob(os.path.join(projeto, "csv_processados", "originais", "*.csv"))) == 2
+    with open(raw[0], encoding="utf-8-sig") as f:
+        linhas = list(csv.DictReader(f))
+    assert len(linhas) == sum(len(c.msgs) for c in convs)
+    pre = carregar(os.path.join(projeto, "scripts", "00a_juntar_exportacoes.py"))
+    assert [pre.ordem(l) for l in linhas] == sorted(pre.ordem(l) for l in linhas)
+
+
+def test_csv_que_nao_e_da_exportacao_vai_para_rejeitados(projeto):
+    raw = os.path.join(projeto, "raw")
+    sintetico.gravar_exportacao(sintetico.gerar_conversas(10), raw)
+    # A fila exportada pelo próprio painel, baixada direto em raw/
+    with open(os.path.join(raw, "fila_follow_up_2026-09-22.csv"), "w", encoding="utf-8-sig") as f:
+        f.write("Prioridade;Cliente;Telefone\nAlta;Fulano;5562999990000\n")
+    juntar = carregar(os.path.join(projeto, "scripts", "00a_juntar_exportacoes.py"))
+    prontos, aguardando, avisos = juntar.juntar(juntar._pre.arquivos_raw(), avisar=lambda m: None)
+    assert len(prontos) == 1 and "juntado" in prontos[0]
+    assert os.path.exists(os.path.join(raw, "rejeitados", "fila_follow_up_2026-09-22.csv"))
+    assert any("rejeitados" in a for a in avisos)
+    # e o pré-processamento segue com os válidos
+    r = sintetico.rodar(projeto, "01_preprocessar.py")
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
+def test_preprocessar_descarta_repetidas_e_atualiza_nome(projeto):
+    convs = sintetico.gerar_conversas(30)
+    raw = os.path.join(projeto, "raw")
+    sintetico.gravar_exportacao(convs, raw)
+    for s in ("00a_juntar_exportacoes.py", "01_preprocessar.py"):
+        assert sintetico.rodar(projeto, s).returncode == 0
+    antes = conversas(projeto)
+    # Nova exportação sobreposta: mesmas mensagens, um chat renomeado com COMPROU e nada mais
+    alvo = convs[0]
+    alvo.tags = "COMPROU MT-07"
+    sintetico.gravar_exportacao(convs, raw, hora=sintetico.REF + timedelta(hours=2))
+    for s in ("00a_juntar_exportacoes.py", "01_preprocessar.py"):
+        assert sintetico.rodar(projeto, s).returncode == 0
+    depois = conversas(projeto)
+    assert len(depois) == len(antes)
+    for cid, c in depois.items():
+        assert c["metricas"]["total_mensagens"] == antes[cid]["metricas"]["total_mensagens"]
+    assert depois[alvo.id]["tags"]["status_tag"] == "COMPROU"
+
+
+def test_envio_com_erro_nao_conta_como_resposta(projeto):
+    c = sintetico.Conversa(__import__("random").Random(1), 0)
+    c.t = sintetico.REF - timedelta(days=1)
+    c.lead("Tem a MT-07?")
+    c.avanca(5).vend("Tem sim")
+    c.avanca(10).lead("Manda fotos?")
+    c.avanca(30).vend("Segue", status="Erro")
+    sintetico.gravar_exportacao([c], os.path.join(projeto, "raw"))
+    for s in ("00a_juntar_exportacoes.py", "01_preprocessar.py"):
+        assert sintetico.rodar(projeto, s).returncode == 0
+    conv = conversas(projeto)[c.id]
+    assert conv["metricas"]["ultimo_autor"] == "lead"
+    analise = carregar(os.path.join(projeto, "scripts", "03_analisar_conversas.py"))
+    sinais = analise.sinais_de_follow_up(conv["mensagens"])
+    assert sinais["envio_falhou_iso"] is not None
+    assert sinais["toques_apos_cliente"] == 0
+
+
+def test_reativacao_conta_resposta_so_uma_vez(projeto):
+    analise = carregar(os.path.join(projeto, "scripts", "03_analisar_conversas.py"))
+    t0 = datetime(2026, 9, 1, 10, 0)
+
+    def m(horas, lead, tipo="chat"):
+        return {"criado_em": (t0 + timedelta(hours=horas)).strftime("%d-%m-%Y %H:%M:%S"), "is_lead": lead,
+                "tipo": tipo, "status": "Recebida" if lead else "Enviada"}
+    msgs = [m(0, True), m(1, False), m(30, False, "template"), m(60, False, "template"), m(61, True)]
+    s = analise.sinais_de_follow_up(msgs)
+    assert s["reativacoes"] == 2
+    assert s["reativacoes_respondidas"] == 1   # a resposta vale para a última retomada antes dela
+
+
+def test_painel_gerado_com_base_sintetica(base_pronta):
+    texto = open(os.path.join(base_pronta, "dashboard", "data.js"), encoding="utf-8").read()
+    dados = json.loads(texto[texto.index("{"):texto.rstrip().rstrip(";").rindex("}") + 1])
+    assert dados["meta"]["classificadas_por_ia"] == len(dados["conversas"]) > 100
+    assert dados["estoque"]["itens"]
+    nomes = {c["nome"] for c in dados["conversas"]}
+    assert any('onmouseover' in n for n in nomes)   # o nome chega como texto; quem escapa é o painel
+    assert os.path.getsize(os.path.join(base_pronta, "dashboard", "mensagens.js")) > 1000
+
+
+def test_rodada_limpa_nao_deixa_nada_em_raw(base_pronta):
+    assert glob.glob(os.path.join(base_pronta, "raw", "*.csv")) == []
+    assert glob.glob(os.path.join(base_pronta, "csv_processados", "*.csv"))
+
+
+def test_ranking_de_templates_junta_o_mesmo_texto(projeto):
+    analise = carregar(os.path.join(projeto, "scripts", "03_analisar_conversas.py"), "analise_tpl")
+    retomadas = [
+        ("Oi Ana! Ainda tem interesse na MT-07? Faço 36x de 1.290", True, "Ana Souza", "MT-07"),
+        ("Oi Bruno! Ainda tem interesse na CB 500F? Faço 36x de 980", False, "Bruno Lima", "CB 500F"),
+        ("Oi Carla! Ainda tem interesse na Tiger 900? Faço 36x de 2.100", True, "Carla Dias", "Tiger 900"),
+        ("Bom dia, ainda procurando moto?", False, "Diego", None),
+    ]
+    r = analise.ranking_templates(retomadas, minimo=2)
+    assert r == [{"texto": "Oi {nome}! Ainda tem interesse na {moto}? Faço #x de #", "enviados": 3, "respondidos": 2}]
+
+
+def test_origem_pelo_texto_do_link(projeto):
+    analise = carregar(os.path.join(projeto, "scripts", "03_analisar_conversas.py"), "analise_origem")
+    conv = lambda t: {"mensagens": [{"is_lead": True, "texto": t}], "tags": {}, "chat_name": "x", "texto_lead": t.lower(), "texto_completo": t.lower()}
+    assert analise.classify_channel(conv("Olá! Vim pelo Instagram, a MT-07 ainda está aí?")) == "Instagram"
+    assert analise.classify_channel(conv("Oi, vi a moto no site [site]")) == "Site/Landing Page"
+    assert analise.classify_channel(conv("Olá [google] quero saber da XRE")) == "Google"
+    assert analise.classify_channel(conv("Boa tarde, tem CB 500?")) == "Origem não identificada"
+
+
+def test_templates_chegam_ao_painel(base_pronta):
+    texto = open(os.path.join(base_pronta, "dashboard", "data.js"), encoding="utf-8").read()
+    dados = json.loads(texto[texto.index("{"):texto.rstrip().rstrip(";").rindex("}") + 1])
+    tpl = dados["templates_retomada"]
+    assert tpl and "{nome}" in tpl[0]["texto"] and tpl[0]["enviados"] >= 3
+    assert "_retomadas" not in dados["conversas"][0]

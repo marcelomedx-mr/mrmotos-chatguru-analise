@@ -19,6 +19,8 @@ conversas pela metade: quem falou por último, tempo de resposta e a classifica�
 
 Arquivo completo passa sem mudança. Metade sem par: a vigia espera alguns minutos pela outra
 (baixando já os áudios, que vencem em 10 min); rodando à mão, segue sozinha com um aviso.
+CSV que não é o relatório de Mensagens (ex.: a fila exportada pelo próprio painel, se o navegador
+baixa direto em raw/) vai para raw/rejeitados/ com um aviso, em vez de derrubar a rodada.
 """
 
 import csv
@@ -33,6 +35,7 @@ from datetime import datetime
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW_DIR = os.path.join(BASE_DIR, "raw")
 ORIGINAIS_DIR = os.path.join(BASE_DIR, "csv_processados", "originais")
+REJEITADOS_DIR = os.path.join(RAW_DIR, "rejeitados")
 JANELA_PAR_S = 30 * 60   # enviadas e recebidas da mesma exportação saem com segundos de diferença
 
 # Reaproveita a leitura tolerante de CSV e as regras do pré-processamento
@@ -56,10 +59,13 @@ def tipo_exportacao(caminho):
     st = os.stat(caminho)
     chave = (caminho, st.st_size, st.st_mtime)
     if chave not in _tipos:
-        cabecalho, linhas = ler(caminho)
+        try:
+            cabecalho, linhas = ler(caminho)
+        except (UnicodeDecodeError, csv.Error, IndexError):
+            cabecalho, linhas = [], []   # nem é um CSV legível
         validas = [l for l in linhas if (l.get("Chat_ID") or "").strip()]
         if any(c not in cabecalho for c in _pre.COLUNAS_OBRIGATORIAS) or not validas:
-            tipo = "outro"   # o 01_preprocessar explica o problema se for um CSV errado
+            tipo = "outro"
         else:
             clientes = sum(_pre.is_lead_message(l) for l in validas)
             tipo = "recebidas" if clientes == len(validas) else "enviadas" if clientes == 0 else "completa"
@@ -133,19 +139,34 @@ def gravar_juntado(enviadas, recebidas):
     return destino, len(linhas_e), len(linhas_r)
 
 
+def rejeitar(caminho):
+    """Tira de raw/ um CSV que não é o relatório de Mensagens: sem isso, ele faria o pré-processamento
+    abortar e levaria junto as exportações válidas da mesma rodada."""
+    os.makedirs(REJEITADOS_DIR, exist_ok=True)
+    destino = livre(os.path.join(REJEITADOS_DIR, os.path.basename(caminho)))
+    shutil.move(caminho, destino)
+    return destino
+
+
 def juntar(arquivos, espera_par_s=0, avisar=print):
     """Junta os pares e diz o que já pode ser processado.
 
     Retorna (prontos, aguardando, avisos):
       prontos    arquivos para o pipeline (juntados, completos e metades sem par já liberadas)
       aguardando metades sem par há menos de espera_par_s segundos (a vigia espera a outra)
-      avisos     metades liberadas sozinhas
+      avisos     metades liberadas sozinhas e arquivos rejeitados
     """
     por_tipo = {"enviadas": [], "recebidas": [], "completa": [], "outro": []}
     for a in arquivos:
         por_tipo[tipo_exportacao(a)].append(a)
 
-    prontos, aguardando, avisos = por_tipo["completa"] + por_tipo["outro"], [], []
+    prontos, aguardando, avisos = list(por_tipo["completa"]), [], []
+    for a in por_tipo["outro"]:
+        rejeitar(a)
+        aviso = (f"{os.path.basename(a)} não é o relatório de Mensagens do ChatGuru (ou está vazio): "
+                 "movido para raw/rejeitados/")
+        avisar(f"   ⚠️  {aviso}")
+        avisos.append(aviso)
     usados = set()
     for e, r in formar_pares(por_tipo["enviadas"], por_tipo["recebidas"]):
         destino, n_e, n_r = gravar_juntado(e, r)
@@ -182,12 +203,12 @@ def main():
         return
     for a in arquivos:
         print(f"   {os.path.basename(a)}: {tipo_exportacao(a)}")
-    prontos, _, avisos = juntar(arquivos)
+    prontos, _, avisos = juntar(arquivos, avisar=lambda m: None)
     for aviso in avisos:
         print(f"   ⚠️  {aviso}")
     print(f"   [OK] {len(prontos)} arquivo(s) para processar")
     if avisos:
-        sys.exit(2)   # o atualizar.py mostra como aviso
+        sys.exit(2)   # avisos acima (o atualizar.py chama juntar() direto e mostra cada um no painel)
 
 
 if __name__ == "__main__":

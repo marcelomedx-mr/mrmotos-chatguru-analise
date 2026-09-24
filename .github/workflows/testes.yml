@@ -1,0 +1,27 @@
+# Roda a suíte a cada push: pipeline com a base sintética (sem dados reais, sem chamar o Gemini)
+# e o painel aberto no Chromium procurando erros de JavaScript e código injetado.
+name: Testes
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  testes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Dependências
+        run: |
+          pip install -r requirements.txt pytest
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Testes
+        run: python -m pytest -q tests

@@ -8,7 +8,8 @@ backup.py — cópia criptografada (7-Zip, AES-256) do que não dá para recriar
 
 O que entra: exportações do ChatGuru (csv_processados/), classificações da IA e transcrições
 (foram pagas), áudios (os links expiram: não dá para baixar de novo), retomados do time,
-logins do painel, estoque, retomadas registradas e vendas confirmadas. O que o pipeline recria sozinho (conversas_processadas.json,
+logins do painel, estoque e seu histórico, retomadas registradas, vendas confirmadas e a auditoria
+das mudanças. O que o pipeline recria sozinho (conversas_processadas.json,
 analise_completa.json, dashboard/data.js) fica de fora.
 
 Configuração (variáveis de ambiente do usuário, via setx):
@@ -44,6 +45,9 @@ INCLUIR = [
     os.path.join("dados", "vendas.json"),
     os.path.join("dados", "painel_usuarios.json"),
     os.path.join("dados", "estoque.json"),
+    os.path.join("dados", "estoque_historico.json"),   # dias em estoque e preços: não dá para reconstruir
+    os.path.join("dados", "registros_log.jsonl"),       # auditoria de vendas, retomadas e metas
+    os.path.join("dados", "metas.json"),
 ]
 
 

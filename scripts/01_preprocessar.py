@@ -141,7 +141,8 @@ def extract_chat_tags(chat_name):
             clean = re.sub(r'\s*-\s*\d{4}/\d{4}.*$', '', clean).strip()
             clean = re.sub(r'\s*\d{4}/\d{4}.*$', '', clean).strip()
             
-            if clean and clean.upper() not in ('OLX', 'CONSIGNAÇÃO', 'CONSIGNACAO', 'REPASSE', 'VENDER', 'COMPRAR', 'QUER'):
+            if clean and clean.upper() not in ('OLX', 'CONSIGNAÇÃO', 'CONSIGNACAO', 'REPASSE', 'VENDER', 'COMPRAR', 'QUER',
+                                               'TROCA', 'TROCAR', 'COMPROU'):
                 if not tags['interesse_tag']:
                     tags['interesse_tag'] = clean
                     
@@ -539,8 +540,7 @@ def is_lead_message(row):
 # ──────────────────────────────────────────────
 
 def main():
-    import io
-    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')   # console/arquivo do Windows em cp1252
     
     print("=" * 60)
     print("FASE 1: PRE-PROCESSAMENTO DO CSV CHATGURU")
@@ -829,8 +829,11 @@ def main():
     }
     
     print(f"\n💾 Salvando em: {OUTPUT_PATH}")
-    with open(OUTPUT_PATH, 'w', encoding='utf-8') as f:
+    # Grava ao lado e troca de uma vez: a IA e o painel nunca leem o arquivo pela metade
+    os.makedirs(os.path.dirname(OUTPUT_PATH), exist_ok=True)
+    with open(OUTPUT_PATH + '.tmp', 'w', encoding='utf-8') as f:
         json.dump(output, f, ensure_ascii=False, indent=2)
+    os.replace(OUTPUT_PATH + '.tmp', OUTPUT_PATH)
     
     file_size_mb = os.path.getsize(OUTPUT_PATH) / (1024 * 1024)
     print(f"   ✅ Arquivo salvo ({file_size_mb:.1f} MB)")

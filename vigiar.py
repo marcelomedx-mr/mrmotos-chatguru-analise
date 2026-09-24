@@ -34,10 +34,15 @@ ETAPAS_PATH = os.path.join(BASE, "dados", "atualizacao_etapas.json")   # gravado
 INTERVALO = 10          # segundos entre verificações da pasta
 ESTAVEL_POR = 5         # arquivo precisa ficar do mesmo tamanho por esse tempo (download terminou)
 ESPERA_PAR = 180        # metade da exportação (só enviadas ou só recebidas) espera a outra por até 3 min
+LOG_MAX_BYTES = 5_000_000   # atualizacao.log passa para .1 ao chegar nisso
+TRAVA_VIGIA = os.path.join(BASE, "dados", ".vigia.lock")
 
 _spec = importlib.util.spec_from_file_location("juntar", os.path.join(BASE, "scripts", "00a_juntar_exportacoes.py"))
 _juntar = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_juntar)
+_spec_at = importlib.util.spec_from_file_location("atualizar", os.path.join(BASE, "atualizar.py"))
+_atualizar = importlib.util.module_from_spec(_spec_at)
+_spec_at.loader.exec_module(_atualizar)   # travar() e o código OCUPADO
 
 _rodando = threading.Lock()
 
@@ -95,13 +100,18 @@ def csvs_prontos():
 
 
 def registrar_log(titulo, proc):
+    os.makedirs(os.path.dirname(LOG_PATH), exist_ok=True)
+    if os.path.exists(LOG_PATH) and os.path.getsize(LOG_PATH) > LOG_MAX_BYTES:
+        os.replace(LOG_PATH, LOG_PATH + ".1")
     with open(LOG_PATH, "a", encoding="utf-8") as log:
         log.write(f"\n{'=' * 70}\n{datetime.now():%d/%m/%Y %H:%M:%S} — {titulo} (código {proc.returncode})\n{'=' * 70}\n")
         log.write(proc.stdout + proc.stderr)
 
 
 def rodar_atualizacao(arquivos, avisar=print, avisos_entrada=None):
-    """Roda o atualizar.py uma vez (nunca duas ao mesmo tempo), só com esses arquivos. Retorna True se deu certo.
+    """Roda o atualizar.py uma vez (nunca duas ao mesmo tempo), só com esses arquivos.
+    Retorna True se deu certo, False se falhou e None se outra atualização (fora da vigia, ex.: um
+    terminal) estava rodando: aí nada foi feito e a vigia tenta de novo na próxima volta.
     avisos_entrada: avisos da vigia (ex.: metade da exportação sem par) que o atualizar.py repassa ao painel."""
     if not _rodando.acquire(blocking=False):
         return False
@@ -115,13 +125,17 @@ def rodar_atualizacao(arquivos, avisar=print, avisos_entrada=None):
                    MRMOTOS_AVISOS_ENTRADA=json.dumps(avisos_entrada or []))
         proc = subprocess.run([sys.executable, os.path.join(BASE, "atualizar.py"), "--sem-abrir"], cwd=BASE, env=env,
                               capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if proc.returncode == _atualizar.OCUPADO:
+            gravar_status(em_andamento=False, aguardando_outra=True)
+            avisar(f"[vigia] {datetime.now():%H:%M:%S} outra atualização está rodando (terminal?); tento de novo em seguida")
+            return None
         registrar_log(", ".join(nomes) or "só o histórico (concluindo a rodada anterior)", proc)
         ok = proc.returncode == 0 and not any(os.path.exists(a) for a in arquivos)
         # Última linha útil: da saída normal (avisos de bibliotecas vão para a de erros); se não houver, da de erros
         ultima_linha = next((l for texto in (proc.stdout, proc.stderr) for l in reversed(texto.strip().splitlines()) if l.strip()), "")
         etapas = ler_json(ETAPAS_PATH)
         avisos = etapas.get("avisos", []) if etapas.get("concluido_em", "") >= iniciado_em else []
-        gravar_status(em_andamento=False, concluido_em=datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), ok=ok,
+        gravar_status(em_andamento=False, aguardando_outra=False, concluido_em=datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), ok=ok,
                       duracao_s=round(time.time() - inicio), resumo=ultima_linha[:300], avisos=avisos)
         avisar(f"[vigia] {datetime.now():%H:%M:%S} {'concluído' if ok else 'FALHOU'} em {time.time() - inicio:.0f} s"
                + ("" if ok else f" — veja {LOG_PATH}") + (f" — avisos: {'; '.join(avisos)}" if avisos else ""))
@@ -149,11 +163,18 @@ def vigiar(parar=None, avisar=print):
     exportação chegar no meio (a IA em lote pode demorar), baixa os áudios dela antes de vencerem.
     """
     os.makedirs(RAW_DIR, exist_ok=True)
+    trava = _atualizar.travar(TRAVA_VIGIA)
+    if trava is None:
+        # Duas vigias juntariam e moveriam os mesmos arquivos ao mesmo tempo
+        avisar("[vigia] outra vigia já está rodando (servidor.py ou vigiar.py aberto em outra janela); esta fica desligada")
+        return
     anterior = ler_status()
     if anterior.get("em_andamento"):   # servidor foi fechado no meio de uma atualização
         gravar_status(em_andamento=False, concluido_em=datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), ok=False,
                       resumo="Atualização interrompida (servidor fechado no meio).", avisos=[])
-    falhas = set()       # não insiste num arquivo que já falhou até ele mudar (ex.: CSV de outro relatório)
+    # Não insiste numa rodada que falhou: assinatura do arquivo → nomes da rodada. Se a rodada muda
+    # (alguém apagou ou trocou um dos arquivos, como o COMO_USAR orienta), os outros voltam a ser tentados
+    falhas = {}
     capturados = set()   # arquivos cujos áudios já foram baixados durante outra atualização
     atual = {"thread": None, "arquivos": []}
     avisar(f"[vigia] observando {RAW_DIR} (a cada {INTERVALO} s)")
@@ -167,11 +188,19 @@ def vigiar(parar=None, avisar=print):
     while not (parar and parar.is_set()):
         try:
             em_curso = atual["thread"] is not None and atual["thread"].is_alive()
+            presentes = {os.path.basename(c) for c in glob.glob(os.path.join(RAW_DIR, "*.csv"))}
+            for sig in [s for s, rodada in falhas.items() if not rodada <= presentes]:
+                del falhas[sig]
             # Os arquivos da rodada em curso ficam de fora: o pipeline está lendo e movendo eles
             prontos = [c for c in csvs_prontos() if assinatura(c) and assinatura(c) not in falhas
                        and not (em_curso and c in atual["arquivos"])]
-            # Enviadas + recebidas viram um arquivo só; metade sem par espera a outra
+            # Enviadas + recebidas viram um arquivo só; metade sem par espera a outra; CSV que não é
+            # da exportação vai para raw/rejeitados/
             prontos, aguardando, avisos_par = _juntar.juntar(prontos, espera_par_s=ESPERA_PAR, avisar=avisar)
+            rejeitados = [a for a in avisos_par if "raw/rejeitados" in a]
+            if rejeitados:
+                gravar_status(aviso_vigia={"texto": "; ".join(rejeitados), "em": datetime.now().strftime("%Y-%m-%dT%H:%M:%S")})
+                avisos_par = [a for a in avisos_par if a not in rejeitados]
             esperando = [c for c in aguardando if assinatura(c) not in capturados]
             if esperando:
                 capturados.update(assinatura(c) for c in esperando)
@@ -185,8 +214,9 @@ def vigiar(parar=None, avisar=print):
                 sigs = {c: assinatura(c) for c in prontos}
 
                 def trabalho(arquivos=prontos, sigs=sigs, avisos=avisos_par):
-                    if not rodar_atualizacao(arquivos, avisar, avisos):
-                        falhas.update(s for c, s in sigs.items() if os.path.exists(c))
+                    if rodar_atualizacao(arquivos, avisar, avisos) is False:
+                        rodada = frozenset(os.path.basename(c) for c in arquivos)
+                        falhas.update({s: rodada for c, s in sigs.items() if os.path.exists(c)})
 
                 atual["arquivos"] = prontos
                 atual["thread"] = threading.Thread(target=trabalho, daemon=True)

@@ -8,7 +8,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+    <script src="tema.js"></script>
+    <!-- Chart.js 4.4.4 (MIT) servido junto com o painel: funciona sem internet e sem script de terceiros -->
+    <script src="vendor/chart.umd.min.js"></script>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -23,6 +25,11 @@
                     <p class="header-freshness" id="headerFreshness"></p>
                     <p class="header-update" id="headerUpdate" hidden></p>
                 </div>
+            </div>
+            <div class="header-tools">
+                <button type="button" class="btn-tool" id="btnBusca" title="Buscar cliente (Ctrl+K ou /)">🔍 <span>Buscar</span></button>
+                <button type="button" class="btn-tool btn-tool-destaque" id="btnAtender" title="Atender a fila, um cliente por vez">▶ <span>Atender</span></button>
+                <button type="button" class="btn-tool" id="btnTema" title="Alternar tema claro/escuro">🌓</button>
             </div>
             <div class="header-right">
                 <div class="header-stat">
@@ -65,7 +72,8 @@
         </button>
     </nav>
 
-    <!-- GLOBAL FILTERS -->
+    <!-- GLOBAL FILTERS (em tela estreita ficam recolhidos atrás do botão) -->
+    <button type="button" class="gf-toggle" id="gfToggle" aria-expanded="false" aria-controls="globalFilters">⚙️ Filtros <span id="gfResumo"></span></button>
     <div class="global-filters" id="globalFilters">
         <div class="gf-presets" role="group" aria-label="Período">
             <button type="button" class="gf-preset" data-dias="7">7 dias</button>
@@ -118,6 +126,12 @@
                 <div class="chart-container"><canvas id="chartWeekly"></canvas></div>
             </div>
 
+            <div class="chart-card full-width">
+                <h3 class="chart-title">Conversão por safra — leads de cada semana que compraram</h3>
+                <p class="chart-help">Compradores que chegaram em cada semana e quantos compraram em até 14 e 30 dias do 1º contato (venda confirmada pela data informada; indicada pela IA, pela última mensagem). Compara semanas de forma justa: semana recente ainda não teve tempo e aparece como "em maturação".</p>
+                <div class="table-wrapper"><table class="leads-table data-table" id="tblSafras"></table></div>
+            </div>
+
             <div class="charts-grid-2">
                 <div class="chart-card">
                     <h3 class="chart-title">Quando os leads chegam</h3>
@@ -150,6 +164,7 @@
                         <option value="esfriando">Esfriando (vendedor falou por último)</option>
                         <option value="followups">Só follow-ups (vencidos e de hoje)</option>
                         <option value="todas">Todas as abertas</option>
+                        <option value="chegou">🆕 Chegou a moto que procuravam (últimos 7 dias)</option>
                         <option value="estoque">🏍️ Perderam por falta — a moto está no estoque</option>
                         <option value="retomados">📝 Retomadas registradas</option>
                         <option value="confirmar">✅ Vendas a confirmar (a IA indica venda)</option>
@@ -186,7 +201,8 @@
             <div class="results-bar">
                 <span id="oppCount">—</span>
                 <span class="results-hint">✔ registra o que aconteceu no contato (fica neste navegador). O lead volta para a fila na data combinada ou quando o cliente escrever.</span>
-                <button type="button" id="btnExportFila" class="btn-export">📥 Exportar fila</button>
+                <button type="button" id="btnAtenderFila" class="btn-export" title="Um cliente por vez, com mensagem pronta e registro em um clique">▶ Atender esta fila</button>
+                <button type="button" id="btnExportFila" class="btn-secondary">📥 Exportar fila</button>
             </div>
             <div class="table-wrapper">
                 <table class="leads-table opp-table">
@@ -218,10 +234,25 @@
                 <p class="chart-help" id="retomadasInfo">—</p>
                 <div class="table-wrapper"><table class="leads-table data-table" id="tblRetomadas"></table></div>
             </div>
+
+            <div class="chart-card full-width">
+                <h3 class="chart-title">Templates de retomada — qual texto traz mais resposta</h3>
+                <p class="chart-help">Mensagens automáticas enviadas depois de 20 h ou mais sem resposta do cliente, agrupadas pelo texto ({nome} e {moto} trocam de cliente para cliente). "Responderam" = o cliente escreveu antes da retomada seguinte. Base toda: esta tabela não segue os filtros do topo.</p>
+                <div class="table-wrapper"><table class="leads-table data-table" id="tblTemplates"></table></div>
+            </div>
         </section>
 
         <!-- TAB: ATENDIMENTO -->
         <section class="tab-content" id="content-sellers">
+            <div class="chart-card full-width">
+                <div class="card-head">
+                    <h3 class="chart-title" id="metasTitulo">Metas do mês</h3>
+                    <div class="card-tools" id="metasAcoes"></div>
+                </div>
+                <p class="chart-help" id="metasInfo">—</p>
+                <div class="table-wrapper"><table class="leads-table data-table" id="tblMetas"></table></div>
+            </div>
+
             <div class="chart-card full-width">
                 <h3 class="chart-title">Placar do time</h3>
                 <p class="chart-help">Clique no nome para ver os atendimentos do vendedor. Passe o mouse nos títulos das colunas para ver como cada número é calculado.</p>
@@ -232,6 +263,24 @@
                 <h3 class="chart-title">Boas práticas que mais convertem</h3>
                 <p class="chart-help" id="praticasEvidencia">—</p>
                 <div class="table-wrapper"><table class="leads-table data-table" id="tblPraticas"></table></div>
+            </div>
+
+            <div class="chart-card full-width">
+                <h3 class="chart-title">Roteiro do atendimento</h3>
+                <p class="chart-help" id="roteiroInfo">—</p>
+                <div class="table-wrapper"><table class="leads-table data-table" id="tblRoteiro"></table></div>
+            </div>
+
+            <div class="chart-card full-width">
+                <div class="card-head">
+                    <h3 class="chart-title">Objeções — o que funciona na loja</h3>
+                    <div class="card-tools">
+                        <select id="objecaoSel" aria-label="Objeção"></select>
+                    </div>
+                </div>
+                <p class="chart-help" id="objecoesInfo">—</p>
+                <div class="table-wrapper"><table class="leads-table data-table" id="tblObjecoes"></table></div>
+                <div class="respostas-lista" id="respostasLista"></div>
             </div>
 
             <div class="charts-grid-2">
@@ -256,6 +305,9 @@
 
         <!-- TAB: MOTOS -->
         <section class="tab-content" id="content-products">
+            <h3 class="section-title">Radar do estoque</h3>
+            <div class="kpi-grid kpi-grid-5" id="estoqueKpis"></div>
+
             <div class="chart-card full-width">
                 <div class="card-head">
                     <h3 class="chart-title">Estoque atual × quem procurou</h3>
@@ -263,11 +315,41 @@
                         <select id="estoqueFiltro" aria-label="Quais motos mostrar">
                             <option value="demanda" selected>Com interessados</option>
                             <option value="todas">Todas do estoque</option>
+                            <option value="paradas">🧊 Paradas (45+ dias, pouca procura)</option>
+                            <option value="reduzidas">🏷️ Com preço reduzido</option>
+                            <option value="chegaram">🆕 Chegaram nos últimos 7 dias</option>
                         </select>
                     </div>
                 </div>
                 <p class="chart-help" id="estoqueInfo">—</p>
                 <div class="table-wrapper table-scroll"><table class="leads-table data-table" id="tblEstoque"></table></div>
+            </div>
+
+            <div class="chart-card full-width">
+                <div class="card-head">
+                    <h3 class="chart-title">Procura × oferta × giro — onde comprar mais</h3>
+                    <div class="card-tools">
+                        <select id="giroPor" aria-label="Agrupar por">
+                            <option value="categoria" selected>Por categoria</option>
+                            <option value="preco">Por faixa de preço</option>
+                            <option value="marca">Por marca</option>
+                        </select>
+                    </div>
+                </div>
+                <p class="chart-help">Quantas motos há no site, há quanto tempo, quantas saíram e em quanto tempo, e quantos leads procuram cada grupo. "Leads por moto" alto com giro rápido indica demanda maior que o estoque. O sinal é comparado com a média da loja; confira margem e preço de compra antes de decidir.</p>
+                <div class="table-wrapper"><table class="leads-table data-table" id="tblGiro"></table></div>
+            </div>
+
+            <div class="chart-card full-width">
+                <h3 class="chart-title">Saíram do site — o que girou</h3>
+                <p class="chart-help" id="saidasInfo">—</p>
+                <div class="table-wrapper table-scroll"><table class="leads-table data-table" id="tblSaidas"></table></div>
+            </div>
+
+            <div class="chart-card full-width">
+                <h3 class="chart-title">Captação — motos oferecidas pelos clientes × quem procura</h3>
+                <p class="chart-help" id="captacaoInfo">—</p>
+                <div class="table-wrapper table-scroll"><table class="leads-table data-table" id="tblCaptacao"></table></div>
             </div>
 
             <div class="chart-card full-width">
@@ -353,6 +435,12 @@
                     <h3 class="chart-title">Forma de pagamento pretendida</h3>
                     <div class="chart-container"><canvas id="chartPagamento"></canvas></div>
                 </div>
+            </div>
+
+            <div class="chart-card full-width">
+                <h3 class="chart-title">Financeiras — aprovação por banco</h3>
+                <p class="chart-help" id="financeirasInfo">—</p>
+                <div class="table-wrapper"><table class="leads-table data-table" id="tblFinanceiras"></table></div>
             </div>
         </section>
 
@@ -465,6 +553,31 @@
         <p>MR Motos Goiânia — <span id="footerFonte">—</span> • Processado em <span id="footerDate">—</span></p>
     </footer>
 
+    <!-- MODO ATENDIMENTO: um cliente por vez, em coluna estreita (cabe ao lado do ChatGuru) -->
+    <div class="atender" id="atender" hidden role="dialog" aria-modal="true" aria-labelledby="atNome">
+        <div class="atender-painel">
+            <div class="atender-topo">
+                <button type="button" class="btn-secondary" id="atAnterior" title="Anterior (K ou ←)">‹</button>
+                <span class="atender-posicao" id="atPosicao"></span>
+                <button type="button" class="btn-secondary" id="atProximo" title="Próximo (J ou →)">›</button>
+                <span class="atender-titulo">Modo atendimento</span>
+                <button type="button" class="modal-close" id="atFechar" title="Sair (Esc)">&times;</button>
+            </div>
+            <div class="atender-corpo" id="atCorpo"></div>
+        </div>
+    </div>
+
+    <!-- BUSCA (Ctrl+K ou /) -->
+    <div class="busca-overlay" id="busca" hidden>
+        <div class="busca-caixa" role="dialog" aria-modal="true" aria-label="Buscar cliente">
+            <input type="search" id="buscaInput" placeholder="Nome, telefone ou moto…" autocomplete="off" aria-controls="buscaResultados">
+            <ul class="busca-resultados" id="buscaResultados" role="listbox"></ul>
+            <p class="busca-dica">↑ ↓ escolhe • Enter abre a ficha • Esc fecha</p>
+        </div>
+    </div>
+
+    <div class="aviso-flutuante" id="aviso" role="status" aria-live="polite" hidden></div>
+
     <!-- REGISTRAR RETOMADA (abre por cima da fila ou da ficha) -->
     <div class="modal-overlay modal-top" id="retomadaModal" style="display: none;">
         <div class="modal-container modal-small" role="dialog" aria-modal="true" aria-labelledby="rTitulo">
@@ -487,7 +600,7 @@
                 <div class="form-acoes">
                     <button type="submit" class="btn-export" id="rSalvar">Salvar</button>
                     <button type="button" class="btn-secondary" id="rCancelar">Cancelar</button>
-                    <button type="button" class="btn-link" id="rDesfazer" hidden>Apagar o último registro</button>
+                    <button type="button" class="btn-link" id="rDesfazer" hidden>Apagar meu último registro</button>
                 </div>
                 <div class="retomada-historico">
                     <div class="hist-titulo">Registros anteriores</div>
@@ -531,7 +644,15 @@
                     <p class="summary-text" id="mResumo">—</p>
                     <div class="summary-extra" id="mIaExtra">
                         <p><strong>Próximo passo:</strong> <span id="mProximoPasso">—</span></p>
+                        <div class="mensagem-box" id="mMensagemBox" hidden>
+                            <div class="mensagem-head"><strong>💬 Mensagem sugerida</strong>
+                                <button type="button" class="btn-action" id="mCopiarMsg">📋 Copiar</button></div>
+                            <p class="mensagem-texto" id="mMensagem"></p>
+                            <p class="mensagem-nota" id="mMensagemNota"></p>
+                        </div>
                         <p><strong>Atendimento:</strong> <span id="mComentario">—</span></p>
+                        <dl class="ia-detalhes" id="mIaV3"></dl>
+                        <p class="evidencia" id="mEvidencia" hidden></p>
                     </div>
                     <p class="summary-source" id="mFonte">—</p>
                 </div>

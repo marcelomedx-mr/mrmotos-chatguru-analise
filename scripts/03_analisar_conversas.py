@@ -10,8 +10,7 @@ import json
 import re
 import os
 import sys
-import io
-from datetime import datetime
+from datetime import datetime, timedelta
 from collections import defaultdict, Counter
 
 # ──────────────────────────────────────────────
@@ -451,6 +450,29 @@ def evaluate_quality(conv):
 # CLASSIFICAÇÃO DE CANAL
 # ──────────────────────────────────────────────
 
+# Texto pré-preenchido dos links de WhatsApp de cada canal (wa.me/55...?text=...): a 1ª mensagem do cliente
+# diz de onde ele veio. Frases naturais ("Vim pelo Instagram") ou códigos curtos ([ig]). Ver COMO_USAR.md.
+ORIGENS_TEXTO = [
+    (r'\[ig\]|vim pelo insta|vi (a moto |o an[uú]ncio )?no insta', 'Instagram'),
+    (r'\[site\]|vi (a moto |o an[uú]ncio )?no site|vim pelo site', 'Site/Landing Page'),
+    (r'\[olx\]|vi (a moto |o an[uú]ncio )?na olx|vim pela olx', 'OLX'),
+    (r'\[fb\]|vim pelo face|vi (a moto |o an[uú]ncio )?no face', 'Facebook'),
+    (r'\[google\]|vi (a moto |o an[uú]ncio )?no google|vim pelo google', 'Google'),
+    (r'\[yt\]|vi (a moto |o v[ií]deo )?no youtube|vim pelo youtube', 'YouTube'),
+    (r'\[tiktok\]|vi (a moto |o v[ií]deo )?no tiktok|vim pelo tiktok', 'TikTok'),
+    (r'\[ind\]|me indicaram|fui indicad|indica[çc][ãa]o d', 'Indicação'),
+]
+
+
+def origem_pelo_texto(conv):
+    """Canal pelo texto pré-preenchido: só as 2 primeiras mensagens do cliente (é onde o link escreve)."""
+    primeiras = ' '.join(m.get('texto', '') for m in conv.get('mensagens', []) if m.get('is_lead'))[:400].lower()
+    for padrao, canal in ORIGENS_TEXTO:
+        if re.search(padrao, primeiras):
+            return canal
+    return None
+
+
 def classify_channel(conv):
     """Identifica o canal de origem do lead"""
     texto = conv.get('texto_completo', '').lower()
@@ -461,6 +483,10 @@ def classify_channel(conv):
     # Tag OLX no nome
     if tags.get('canal_tag') == 'OLX' or 'olx' in chat_name:
         return 'OLX'
+
+    origem = origem_pelo_texto(conv)
+    if origem:
+        return origem
     
     # Mensagem automática de site/landing page
     if 'olá mr motos, estou interessado no modelo' in texto_lead:
@@ -873,6 +899,47 @@ GARGALO_DESCRICOES = {
 
 FIN_APROVADO = {'aprovado': True, 'reprovado': False}
 
+_ia_mod = None
+
+
+def modulo_ia():
+    """02_classificar_ia.py como módulo (transcrições, mascaramento de dados pessoais)."""
+    global _ia_mod
+    if _ia_mod is None:
+        spec = importlib.util.spec_from_file_location("ia", os.path.join(os.path.dirname(os.path.abspath(__file__)), "02_classificar_ia.py"))
+        _ia_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_ia_mod)
+    return _ia_mod
+
+
+def campos_v3(ia):
+    """Campos da classificação v3 para o painel (classificações v2 não têm: o painel trata a falta).
+    Só entra o que tem valor, e textos livres passam de novo pelo mascaramento de dados pessoais."""
+    if not ia:
+        return {}
+    mascarar = modulo_ia().mascarar_dados_pessoais
+    out = {}
+    criterios = {k: v for k, v in (ia.get('criterios') or {}).items() if v not in (None, 0)}
+    if criterios:
+        out['criterios'] = criterios
+    moto = {k: v for k, v in (ia.get('moto_do_cliente') or {}).items() if v not in (None, '', 0)}
+    if moto.get('modelo'):
+        out['moto_cliente'] = moto
+    if isinstance(ia.get('roteiro'), dict):
+        # 1 = fez, 0 = não fez, null = não se aplica
+        out['roteiro'] = {k: {'sim': 1, 'nao': 0}.get(v) for k, v in ia['roteiro'].items()}
+    if ia.get('financeira'):
+        out['financeira'] = ia['financeira'].strip()[:40]
+    if ia.get('objecao') and ia['objecao'] != 'NENHUMA':
+        out['objecao'] = ia['objecao']
+        out['objecao_ok'] = bool(ia.get('objecao_contornada'))
+        if (ia.get('resposta_objecao') or '').strip():
+            out['resposta_objecao'] = mascarar(ia['resposta_objecao'].strip())[:300]
+    for campo, destino, limite in (('evidencia', 'evidencia', 220), ('mensagem_retomada', 'mensagem', 500)):
+        if (ia.get(campo) or '').strip():
+            out[destino] = mascarar(ia[campo].strip())[:limite]
+    return out
+
 
 def carregar_classificacao_ia():
     if not os.path.exists(IA_PATH):
@@ -955,17 +1022,20 @@ def sinais_de_follow_up(mensagens):
     ult_valida = max((t for t, m in validas), default=None)
     falhou = max((t for t, m in ms if not m['is_lead'] and m.get('status') == 'Erro'
                   and (ult_valida is None or t > ult_valida)), default=None)
-    reativacoes = []
+    reativacoes, textos = [], []
     ultimo_do_cliente = None
     for t, m in validas:
         if m['is_lead']:
             ultimo_do_cliente = t
         elif m['tipo'] == 'template' and ultimo_do_cliente and (t - ultimo_do_cliente).total_seconds() >= 20 * 3600:
             reativacoes.append(t)
+            textos.append(m.get('texto') or '')
     do_cliente = [t for t, m in ms if m['is_lead']]
     limites = reativacoes[1:] + [datetime.max]
-    respondidas = sum(any(r < t2 < fim for t2 in do_cliente) for r, fim in zip(reativacoes, limites))
+    resposta = [any(r < t2 < fim for t2 in do_cliente) for r, fim in zip(reativacoes, limites)]
+    respondidas = sum(resposta)
     return {
+        '_retomadas': list(zip(textos, resposta)),   # para o ranking de templates (sai antes do data.js)
         'ult_msg_cliente_iso': ult_cliente.strftime("%Y-%m-%dT%H:%M") if ult_cliente else None,
         'ult_msg_vendedor_iso': ult_vendedor.strftime("%Y-%m-%dT%H:%M") if ult_vendedor else None,
         'envio_falhou_iso': falhou.strftime("%Y-%m-%dT%H:%M") if falhou else None,
@@ -977,6 +1047,34 @@ def sinais_de_follow_up(mensagens):
     }
 
 
+def normalizar_template(texto, nome=None, modelo=None):
+    """O mesmo template enviado para clientes diferentes vira um texto só: nome e moto do cliente viram
+    {nome} e {moto}; números (valores, datas) viram #."""
+    t = texto or ''
+    primeiro = (nome or '').split()[0] if (nome or '').split() else ''
+    if len(primeiro) >= 3:
+        t = re.sub(r'\b' + re.escape(primeiro) + r'\b', '{nome}', t, flags=re.IGNORECASE)
+    if modelo and len(modelo) >= 2:
+        t = re.sub(re.escape(modelo), '{moto}', t, flags=re.IGNORECASE)
+    t = re.sub(r'\d+([.,]\d+)*', '#', t)
+    return re.sub(r'\s+', ' ', t).strip()
+
+
+def ranking_templates(retomadas, minimo=3, limite=15):
+    """Templates de retomada (enviados após 20h+ de silêncio do cliente): quantos saíram e quantos tiveram
+    resposta antes da retomada seguinte. Base toda: o painel não filtra este ranking."""
+    contagem = defaultdict(lambda: [0, 0])
+    for texto, respondeu, nome, modelo in retomadas:
+        chave = normalizar_template(texto, nome, modelo)
+        if not chave:
+            continue
+        contagem[chave][0] += 1
+        contagem[chave][1] += int(bool(respondeu))
+    mascarar = modulo_ia().mascarar_dados_pessoais
+    linhas = [{'texto': mascarar(k)[:400], 'enviados': e, 'respondidos': r} for k, (e, r) in contagem.items() if e >= minimo]
+    return sorted(linhas, key=lambda l: -l['enviados'])[:limite]
+
+
 # ──────────────────────────────────────────────
 # CONVERSAS PARA A FICHA DO LEAD
 # ──────────────────────────────────────────────
@@ -986,21 +1084,47 @@ TIPOS_MSG = {'chat': '', 'image': 'imagem', 'audio': 'áudio', 'video': 'vídeo'
              'sticker': 'figurinha', 'location': 'localização', 'vcard': 'contato', 'template': 'mensagem automática'}
 
 
+SAIDAS_DIAS = 180   # motos que saíram do site nesse período entram no painel (giro, o que vendeu rápido)
+
+
 def carregar_estoque():
+    """Estoque atual do site + histórico (00b_estoque.py): desde quando cada moto está no site, os preços
+    que ela já teve e as motos que saíram (faltaram em leituras de dois dias diferentes)."""
     caminho = os.path.join(BASE_DIR, "dados", "estoque.json")
     if not os.path.exists(caminho):
         return None
     with open(caminho, "r", encoding="utf-8") as f:
         dados = json.load(f)
-    return {"lido_em": dados.get("lido_em"), "fonte": dados.get("fonte"), "itens": dados.get("itens", [])}
+    itens = dados.get("itens", [])
+    historico = {}
+    caminho_hist = os.path.join(BASE_DIR, "dados", "estoque_historico.json")
+    if os.path.exists(caminho_hist):
+        with open(caminho_hist, "r", encoding="utf-8") as f:
+            historico = json.load(f)
+    inicio, motos = historico.get("inicio"), historico.get("motos", {})
+    for it in itens:
+        h = motos.get(it["url"])
+        if h:
+            it["desde"] = h["primeira_vez"]
+            it["desde_inicio"] = h["primeira_vez"] == inicio   # já estava na 1ª leitura: idade real é maior
+            it["precos"] = h.get("precos", [])
+    lido = (dados.get("lido_em") or datetime.now().strftime("%Y-%m-%d"))[:10]
+    limite = (datetime.strptime(lido, "%Y-%m-%d") - timedelta(days=SAIDAS_DIAS)).strftime("%Y-%m-%d")
+    saidas = []
+    for url, h in motos.items():
+        saiu = h.get("ausente_desde") and h.get("ausente_ate") and h["ausente_ate"] > h["ausente_desde"]
+        if saiu and h["ausente_desde"] >= limite:
+            saidas.append({"url": url, "nome": h["nome"], "marca": h.get("marca"), "ano_modelo": h.get("ano_modelo"),
+                           "desde": h["primeira_vez"], "desde_inicio": h["primeira_vez"] == inicio,
+                           "saiu_em": h["ausente_desde"], "precos": h.get("precos", [])})
+    return {"lido_em": dados.get("lido_em"), "fonte": dados.get("fonte"), "itens": itens,
+            "inicio_historico": inicio, "saidas": saidas}
 
 
 def gerar_mensagens_js(conversas):
     """dashboard/mensagens.js: a conversa de cada lead para a ficha, carregado só quando uma ficha é aberta.
     Mesmo mascaramento das instruções da IA (CPF, datas completas, telefones); áudios com transcrição."""
-    spec = importlib.util.spec_from_file_location("ia", os.path.join(os.path.dirname(os.path.abspath(__file__)), "02_classificar_ia.py"))
-    ia = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(ia)
+    ia = modulo_ia()
 
     saida = {}
     for conv in conversas:
@@ -1031,7 +1155,7 @@ def gerar_mensagens_js(conversas):
 # ──────────────────────────────────────────────
 
 def main():
-    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')   # console/arquivo do Windows em cp1252
     
     print("=" * 60)
     print("FASE 2: ANALISE INTELIGENTE DAS CONVERSAS")
@@ -1155,6 +1279,7 @@ def main():
                 'prioridade_retomada': ia['prioridade_retomada'],
                 'proximo_passo': ia['proximo_passo'],
                 'comentario_atendimento': ia['comentario_atendimento'],
+                **campos_v3(ia),
             } if ia else None,
         }
         
@@ -1229,6 +1354,10 @@ def main():
     print(f"\n[>] Gerando dados para dashboard: {DASHBOARD_DATA_PATH}")
     
     sinais = {c['chat_id']: sinais_de_follow_up(c['mensagens']) for c in conversas}
+    modelo_de = {r['chat_id']: r['interesse'].get('modelo') for r in resultados}
+    nome_de = {r['chat_id']: r['perfil_lead']['nome'] for r in resultados}
+    templates_retomada = ranking_templates(
+        (texto, resp, nome_de.get(cid), modelo_de.get(cid)) for cid, sin in sinais.items() for texto, resp in sin.pop('_retomadas'))
 
     dashboard_conversas = []
     for r in resultados:
@@ -1280,11 +1409,16 @@ def main():
             'prioridade': (r['ia'] or {}).get('prioridade_retomada'),
             'proximo_passo': (r['ia'] or {}).get('proximo_passo'),
             'comentario_atendimento': (r['ia'] or {}).get('comentario_atendimento'),
+            # v3: só presentes quando a IA já reclassificou a conversa
+            **{k: v for k, v in (r['ia'] or {}).items() if k in ('criterios', 'moto_cliente', 'roteiro', 'financeira', 'objecao',
+                                                                'objecao_ok', 'resposta_objecao', 'evidencia', 'mensagem')},
         })
     
     dashboard_data = {
         'meta': output['meta'],
         # estatísticas agregadas ficam só em analise_completa.json: o painel recalcula tudo com os filtros
+        # (exceção: o ranking de templates de retomada, calculado sobre a base toda)
+        'templates_retomada': templates_retomada,
         # estoque do site (00b_estoque.py): o painel cruza com os leads
         'estoque': carregar_estoque(),
         'conversas': dashboard_conversas,

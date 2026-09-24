@@ -25,8 +25,15 @@ API usada pelo painel (POST só com Content-Type: application/json):
     GET  /api/status      → estado da última atualização automática (vigiar.py)
     GET  /api/retomadas   → {chat_id: [{"em", "por", "resultado", "proximo_em", "obs", "ultima_msg_iso"}, ...]}
     POST /api/retomadas   ← {"id", "resultado", "proximo_em", "obs", "ultima_msg_iso"} ou {"id", "desfazer": true}
+                            (desfazer apaga o último registro de QUEM PEDIU, nunca o de outra pessoa)
     GET  /api/vendas      → {chat_id: {"status": "confirmada"|"negada", "moto", "valor", "data", "vendedor", "obs", "por", "em"}}
     POST /api/vendas      ← {"id", "status": "confirmada"|"negada"|null, "moto", "valor", "data", "vendedor", "obs"}
+    GET  /api/metas       → {"AAAA-MM": {"loja": 20, "vendedores": {"nome": 8}}}
+    GET  /api/conversa/ID → {"mensagens": [...]} só a conversa pedida (a ficha não baixa o mensagens.js inteiro)
+    POST /api/metas       ← {"mes": "AAAA-MM", "loja": 20|null, "vendedores": {"nome": 8}}  (só login sem vendedor ligado)
+
+Toda mudança em retomadas e vendas também vai para dados/registros_log.jsonl (quem, quando, antes e
+depois): o arquivo só cresce, serve de auditoria e para desfazer um engano à mão.
 """
 
 import argparse
@@ -56,6 +63,10 @@ USUARIOS_PATH = os.path.join(BASE, "dados", "painel_usuarios.json")
 RETOMADOS_PATH = os.path.join(BASE, "dados", "retomados.json")     # formato antigo (só "retomado sim/não")
 RETOMADAS_PATH = os.path.join(BASE, "dados", "retomadas.json")     # histórico de retomadas com resultado
 VENDAS_PATH = os.path.join(BASE, "dados", "vendas.json")           # vendas confirmadas / negadas pelo time
+REGISTROS_LOG_PATH = os.path.join(BASE, "dados", "registros_log.jsonl")   # auditoria: toda mudança, sem apagar nada
+METAS_PATH = os.path.join(BASE, "dados", "metas.json")             # metas de vendas do mês (loja e vendedor)
+RE_MES = re.compile(r"^\d{4}-\d{2}$")
+LOG_MAX_BYTES = 5_000_000
 
 RESULTADOS = {"tentativa", "respondeu", "retorno", "proposta", "visita", "perdido", "comprou"}
 MAX_REGISTROS_POR_LEAD = 100
@@ -219,8 +230,36 @@ def migrar_retomados():
     })
 
 
+def auditar(tipo, chat_id, usuario, antes, depois):
+    """Uma linha por mudança (chamar com _lock seguro): o que estava e o que ficou."""
+    linha = {"em": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), "tipo": tipo, "id": chat_id, "por": usuario,
+             "antes": antes, "depois": depois}
+    os.makedirs(os.path.dirname(REGISTROS_LOG_PATH), exist_ok=True)
+    with open(REGISTROS_LOG_PATH, "a", encoding="utf-8") as f:
+        f.write(json.dumps(linha, ensure_ascii=False) + "\n")
+
+
 def texto(valor, limite):
     return ("" if valor is None else str(valor)).strip()[:limite]
+
+
+_cache_mensagens = {"mtime": None, "dados": {}}
+
+
+def conversa(chat_id):
+    """Mensagens de uma conversa, lidas do dashboard/mensagens.js (relido quando o atualizar.py troca o arquivo)."""
+    caminho = os.path.join(DASHBOARD_DIR, "mensagens.js")
+    try:
+        mtime = os.path.getmtime(caminho)
+    except OSError:
+        return []
+    with _lock:
+        if _cache_mensagens["mtime"] != mtime:
+            with open(caminho, "r", encoding="utf-8") as f:
+                texto = f.read()
+            inicio = texto.index("{", texto.index("window.MENSAGENS"))
+            _cache_mensagens.update(mtime=mtime, dados=json.loads(texto[inicio:texto.rstrip().rstrip(";").rindex("}") + 1]))
+        return _cache_mensagens["dados"].get(chat_id, [])
 
 
 _cache_gzip = {}   # caminho → (mtime, bytes comprimidos); o atualizar.py troca o arquivo e o mtime muda
@@ -255,11 +294,25 @@ def registrar_falha(ip):
 # HTTP
 # ──────────────────────────────────────────────
 
+# Content-Security-Policy: só scripts do próprio painel (nada embutido no HTML, nada de terceiros);
+# estilos e fontes do Google Fonts; fotos do estoque vêm do site da loja (https)
+CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+       "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; "
+       "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+# Consultas que cada aba aberta faz a cada minuto: com resposta normal, não vão para o log
+CONSULTAS_ROTINA = ("/api/status", "/api/retomadas", "/api/vendas", "/api/eu", "/api/metas")
+
+
 class PainelHandler(http.server.SimpleHTTPRequestHandler):
     sem_senha = False
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=DASHBOARD_DIR, **kwargs)
+
+    def log_request(self, code="-", size="-"):
+        if self.command == "GET" and self.path.split("?")[0] in CONSULTAS_ROTINA and str(code).startswith(("2", "3")):
+            return
+        super().log_request(code, size)
 
     def log_message(self, fmt, *args):
         sys.stderr.write(f"[{datetime.now():%d/%m %H:%M:%S}] {self.origem()} {getattr(self, 'usuario', '-')} {fmt % args}\n")
@@ -282,6 +335,10 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         self.send_header("X-Robots-Tag", "noindex, nofollow")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
+        # Outro site não consegue embutir o painel (clique enganado) nem carregar data.js como script
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Content-Security-Policy", CSP)
         super().end_headers()
 
     def _checar_acesso(self):
@@ -328,6 +385,14 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         if self.path == "/api/vendas":
             with _lock:
                 return self._json(200, carregar(VENDAS_PATH, {}))
+        if self.path == "/api/metas":
+            with _lock:
+                return self._json(200, carregar(METAS_PATH, {}))
+        if self.path.startswith("/api/conversa/"):
+            chat_id = self.path[len("/api/conversa/"):]
+            if not RE_ID.match(chat_id):
+                return self._json(400, {"erro": "conversa inválida"})
+            return self._json(200, {"mensagens": conversa(chat_id)})
         if self.path == "/api/status":
             # ultima_execucao: etapas e avisos da última rodada (também quando o atualizar.py foi rodado à mão)
             return self._json(200, dict(vigiar.ler_status(), ultima_execucao=vigiar.ler_json(vigiar.ETAPAS_PATH)))
@@ -358,7 +423,7 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
     def do_POST(self):
         if not self._checar_acesso():
             return
-        if self.path not in ("/api/retomadas", "/api/vendas"):
+        if self.path not in ("/api/retomadas", "/api/vendas", "/api/metas"):
             return self.send_error(404)
         # Formulário de outro site não consegue mandar JSON sem pré-verificação do navegador (proteção CSRF)
         if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
@@ -373,6 +438,8 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             req = json.loads(self.rfile.read(tamanho) or b"{}")
         except ValueError:
             req = None
+        if isinstance(req, dict) and self.path == "/api/metas":
+            return self._post_metas(req)
         if not isinstance(req, dict) or not RE_ID.match(str(req.get("id", ""))):
             return self._json(400, {"erro": "requisição inválida"})
         chat_id = str(req["id"])
@@ -400,15 +467,40 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             dados = carregar(RETOMADAS_PATH, {})
             lista = dados.get(chat_id, [])
             if req.get("desfazer"):
-                lista = lista[:-1]
+                # Só o último registro de quem pediu: com duas pessoas no mesmo lead, uma não apaga a outra
+                meus = [i for i, r in enumerate(lista) if r.get("por") == self.usuario]
+                if not meus:
+                    return self._json(409, {"erro": "não há registro seu neste cliente para apagar"})
+                removido = lista[meus[-1]]
+                lista = lista[:meus[-1]] + lista[meus[-1] + 1:]
+                auditar("retomada_apagada", chat_id, self.usuario, removido, None)
             else:
                 lista = (lista + [registro])[-MAX_REGISTROS_POR_LEAD:]
+                auditar("retomada", chat_id, self.usuario, None, registro)
             if lista:
                 dados[chat_id] = lista
             else:
                 dados.pop(chat_id, None)
             salvar(RETOMADAS_PATH, dados)
         self._json(200, {"ok": True, "registros": lista})
+
+    def _post_metas(self, req):
+        # Meta é decisão de gestão: login ligado a um vendedor só vê
+        if usuarios_atuais().get(self.usuario, {}).get("vendedor"):
+            return self._json(403, {"erro": "só o gerente (login sem vendedor ligado) define metas"})
+        mes, loja, vendedores = str(req.get("mes", "")), req.get("loja"), req.get("vendedores") or {}
+        inteiro = lambda v, maximo: v is None or (isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= maximo)
+        if (not RE_MES.match(mes) or not inteiro(loja, 100_000) or not isinstance(vendedores, dict) or len(vendedores) > 50
+                or not all(isinstance(k, str) and 0 < len(k) <= 80 and inteiro(v, 10_000) for k, v in vendedores.items())):
+            return self._json(400, {"erro": "metas inválidas"})
+        meta = {"loja": loja, "vendedores": {k: v for k, v in vendedores.items() if v is not None},
+                "por": self.usuario, "em": datetime.now().strftime("%Y-%m-%dT%H:%M")}
+        with _lock:
+            dados = carregar(METAS_PATH, {})
+            auditar("metas", mes, self.usuario, dados.get(mes), meta)
+            dados[mes] = meta
+            salvar(METAS_PATH, dados)
+        self._json(200, {"ok": True, "metas": dados})
 
     def _post_venda(self, chat_id, req, agora):
         status = req.get("status")
@@ -428,12 +520,36 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             return self._json(400, {"erro": "status inválido"})
         with _lock:
             dados = carregar(VENDAS_PATH, {})
+            auditar("venda", chat_id, self.usuario, dados.get(chat_id), venda)
             if venda:
                 dados[chat_id] = venda
             else:
                 dados.pop(chat_id, None)
             salvar(VENDAS_PATH, dados)
         self._json(200, {"ok": True, "venda": venda})
+
+
+class LogRotativo:
+    """Arquivo de log que passa para .1 ao chegar em LOG_MAX_BYTES, também com o servidor rodando
+    há semanas (antes só trocava ao iniciar)."""
+
+    def __init__(self, caminho):
+        self.caminho = caminho
+        self.trava = threading.Lock()
+        os.makedirs(os.path.dirname(caminho), exist_ok=True)
+        self.f = open(caminho, "a", encoding="utf-8", buffering=1)
+
+    def write(self, texto):
+        with self.trava:
+            if self.f.tell() > LOG_MAX_BYTES:
+                self.f.close()
+                os.replace(self.caminho, self.caminho + ".1")
+                self.f = open(self.caminho, "a", encoding="utf-8", buffering=1)
+            return self.f.write(texto)
+
+    def flush(self):
+        with self.trava:
+            self.f.flush()
 
 
 def enderecos_locais():
@@ -479,12 +595,8 @@ def main():
         return remover_usuario(args.remover_usuario)
 
     if args.log:
-        # Rodando sem janela (tarefa do Windows): saída num arquivo, que é trocado ao passar de 5 MB
-        caminho = os.path.join(BASE, "dados", "servidor.log")
-        os.makedirs(os.path.dirname(caminho), exist_ok=True)
-        if os.path.exists(caminho) and os.path.getsize(caminho) > 5_000_000:
-            os.replace(caminho, caminho + ".1")
-        sys.stdout = sys.stderr = open(caminho, "a", encoding="utf-8", buffering=1)
+        # Rodando sem janela (tarefa do Windows): saída num arquivo, trocado por .1 a cada 5 MB
+        sys.stdout = sys.stderr = LogRotativo(os.path.join(BASE, "dados", "servidor.log"))
         print(f"\n=== {datetime.now():%d/%m/%Y %H:%M:%S} servidor iniciado ===")
 
     if args.sem_senha and not args.so_local:
