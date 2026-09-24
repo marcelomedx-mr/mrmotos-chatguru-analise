@@ -155,6 +155,7 @@ continua livre para ver o time todo.
 | "Defina a senha do backup" | Rode uma vez `setx MRMOTOS_BACKUP_SENHA "..."` |
 | "Destino indisponível" no backup | O disco E: não está conectado; o backup roda na próxima atualização |
 | "Cota de lote cheia (429)" | Normal na conta nova; o script envia o restante na próxima rodada. Rode `atualizar.py` de novo depois |
+| "❌ Sem créditos na conta do Gemini" (402) | Acabou o saldo pré-pago. Recarregue em [ai.studio/projects](https://ai.studio/projects) → Billing. Até lá, áudios novos não são transcritos e conversas novas usam as regras de palavras-chave em vez da IA; nada se perde, é só classificado de novo assim que houver crédito |
 | "faltam as colunas …" | O CSV não é o relatório de **Mensagens** do ChatGuru, ou os cabeçalhos foram editados |
 | Atualização interrompida (servidor fechado no meio, Ctrl+C) | Nada a fazer: quando o servidor volta, a vigia conclui a rodada sozinha com o histórico |
 | Classificação em lote interrompida | `python scripts/02_classificar_ia.py --retomar` baixa o lote que ficou em andamento |

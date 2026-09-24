@@ -180,7 +180,9 @@ def transcrever_um(client, chave):
             u = resp.usage_metadata
             return texto, (u.prompt_token_count or 0) if u else 0, ((u.candidates_token_count or 0) + (u.thoughts_token_count or 0)) if u else 0
         except errors.APIError as e:
-            if e.code in (400, 401, 403, 404) or tentativa == TENTATIVAS:
+            # 400/401/403/404 são erro de configuração; 402 é falta de crédito na conta (Google AI Studio →
+            # Billing). Nenhum dos dois se resolve tentando de novo — repetir só perde 10 a 120s por vez, à toa.
+            if e.code in (400, 401, 402, 403, 404) or tentativa == TENTATIVAS:
                 raise
             m = re.search(r"retry in ([\d.]+)s", str(e))
             time.sleep(float(m.group(1)) + 1 if m else min(60, 5 * 2 ** (tentativa - 1)))

@@ -370,7 +370,9 @@ def chamar_uma(client, modelo, config, chat_id, texto):
         try:
             return client.models.generate_content(model=modelo, contents=texto, config=config)
         except errors.APIError as e:
-            if e.code in (400, 401, 403, 404):
+            # 400/401/403/404 são erro de configuração; 402 é falta de crédito na conta (Google AI Studio →
+            # Billing). Nenhum dos dois se resolve tentando de novo — repetir só perde minutos à toa.
+            if e.code in (400, 401, 402, 403, 404):
                 raise
             if tentativa == TENTATIVAS:
                 print(f"   {chat_id}: erro da API {e.code} — {str(e.message)[:160]}")
@@ -636,4 +638,12 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as e:
+        # 402 = créditos da conta esgotados (não é erro de código); o resto do pipeline continua
+        # com a classificação já em cache, e o painel usa regras de palavras-chave para o que falta
+        if getattr(e, "code", None) == 402:
+            sys.exit(f"\n❌ Sem créditos na conta do Gemini: {str(getattr(e, 'message', e))[:200]}\n"
+                     "   Recarregue em https://ai.studio/projects (Billing) e rode de novo.")
+        raise
