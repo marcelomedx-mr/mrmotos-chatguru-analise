@@ -186,7 +186,10 @@ const MODELOS = {};  // chave → { nome, marca } mais frequentes
         c._mk = modeloKey(c.modelo);
         c._dia = (c.primeira_msg_iso || '').slice(0, 10);
         c._semana = inicioSemana(c._dia);
-        c._diasParado = c.ultima_msg_iso ? Math.floor((REF - new Date(c.ultima_msg_iso)) / 86400000) : null;
+        // Por dia do calendário, não por 24h corridas (mesmo motivo do timeAgo): sem isso, uma mensagem
+        // de ontem à noite conta como "0 dias parado" até completar 24h, e alguns filtros ("parada há
+        // até N dias") e badges mostram o número errado
+        c._diasParado = c.ultima_msg_iso ? diasEntre(c.ultima_msg_iso.slice(0, 10), isoLocal(REF)) : null;
         c._proposta = STAGE_IDX[c.funil] >= STAGE_IDX.proposta;
         c._fora = foraDoHorario(c);
         // Só conversas com resposta humana: mensagem automática sai com o nome do vendedor e a IA dá nota 0
@@ -3513,7 +3516,9 @@ function formatDate(iso) {
 // Tempo relativo à data da exportação (não ao "hoje" de quem abre o painel)
 function timeAgo(iso) {
     if (!iso) return '—';
-    const days = Math.floor((REF - new Date(iso)) / 86400000);
+    // Por dia do calendário (como diasEntre), não por 24h corridas: uma mensagem de ontem às 23h
+    // não pode aparecer como "hoje" só porque ainda não completou 24h.
+    const days = diasEntre(iso.slice(0, 10), isoLocal(REF));
     if (days <= 0) return 'hoje';
     if (days === 1) return 'há 1 dia';
     return `há ${days} dias`;
