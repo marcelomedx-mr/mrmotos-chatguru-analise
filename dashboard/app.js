@@ -1740,7 +1740,7 @@ function renderOpportunities(R) {
         const botao = r
             ? `<button type="button" class="opp-reg feito" data-reg="${esc(c.id)}" title="${esc(descricaoRetomada(r) + ' — clique para registrar de novo')}" aria-label="Registrar nova retomada de ${esc(c.nome)}">${RESULTADOS[r.resultado]?.icone || '✔'}</button>`
             : `<button type="button" class="opp-reg" data-reg="${esc(c.id)}" title="Registrar retomada" aria-label="Registrar retomada de ${esc(c.nome)}">✔</button>`;
-        return `<tr class="${isRetomado(c) ? 'row-done' : ''}">
+        return `<tr class="${isRetomado(c) ? 'row-done' : ''}" data-ficha="${esc(c.id)}" title="Clique para ver a Ficha Completa do Lead">
             <td>${botao}</td>
             <td><span class="badge badge-prio-${c.prioridade}">${PRIORITY_LABELS[c.prioridade]}</span></td>
             <td data-label="Cliente">
