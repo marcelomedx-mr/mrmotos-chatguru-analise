@@ -2867,8 +2867,8 @@ function renderTable() {
 
         return `<tr data-ficha="${esc(c.id)}" title="Clique para ver a Ficha Completa do Lead">
             <td class="cell-date">
-                <div>${esc(formatDate(c.primeira_msg_iso))}</div>
-                <div class="cell-sub" title="Última mensagem: ${esc(c.ultima_msg || '—')}">últ. ${esc(timeAgo(c.ultima_msg_iso))}</div>
+                <div title="Data e hora do primeiro contato do cliente">${esc(formatDate(c.primeira_msg_iso))}</div>
+                <div class="cell-sub" title="Última mensagem da conversa (do cliente ou da loja); o contador conta dessa data até hoje">últ. ${esc(formatDate(c.ultima_msg_iso))} · ${esc(timeAgo(c.ultima_msg_iso))}</div>
             </td>
             <td>
                 <div><strong>${esc(c.nome)}</strong></div>
