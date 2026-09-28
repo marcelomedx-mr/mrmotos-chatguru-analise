@@ -543,6 +543,59 @@ function onGlobalChange() {
 }
 
 
+// ── Painéis recolhíveis: menos rolagem quando não se quer ver tudo ──
+// Vale para as abas Atendimento e Motos; o estado fica neste navegador. Para estender a outra aba, inclua o id aqui.
+const ABAS_RECOLHIVEIS = ['content-sellers', 'content-products'];
+const PAINEIS_STORAGE_KEY = 'mrmotos.paineisRecolhidos';
+let paineisRecolhidos = lerLocal(PAINEIS_STORAGE_KEY);   // "aba:título" → true
+
+function recolherPainel(card, recolher, salvar = true) {
+    card.classList.toggle('recolhido', recolher);
+    card.querySelector('.card-toggle').setAttribute('aria-expanded', String(!recolher));
+    if (recolher) paineisRecolhidos[card.dataset.painel] = true; else delete paineisRecolhidos[card.dataset.painel];
+    if (salvar) salvarLocal(PAINEIS_STORAGE_KEY, paineisRecolhidos);
+    // Gráfico criado com o painel fechado ficou com tamanho 0: para a animação inicial e mede de novo ao abrir
+    if (!recolher) card.querySelectorAll('canvas').forEach(cv => { const g = Chart.getChart(cv); if (g) { g.stop(); g.resize(); } });
+}
+
+// Quem precisa mostrar um elemento (rolar até ele) abre o painel dele antes
+function abrirPainelDe(id) {
+    const card = document.getElementById(id)?.closest('.chart-card.recolhido');
+    if (card) recolherPainel(card, false);
+}
+
+function initPaineisRecolhiveis() {
+    ABAS_RECOLHIVEIS.forEach(idAba => {
+        const aba = document.getElementById(idAba);
+        // Título com id é preenchido pelo código (ex.: Metas do mês) e não entra
+        const cards = [...aba.querySelectorAll('.chart-card')].filter(c => { const t = c.querySelector('.chart-title'); return t && !t.id; });
+        cards.forEach(card => {
+            const titulo = card.querySelector('.chart-title');
+            card.dataset.painel = `${idAba}:${titulo.textContent.trim()}`;
+            const botao = document.createElement('button');
+            botao.type = 'button';
+            botao.className = 'card-toggle';
+            botao.title = 'Recolher ou expandir este painel';
+            botao.append(...titulo.childNodes);
+            titulo.append(botao);
+            botao.addEventListener('click', () => recolherPainel(card, !card.classList.contains('recolhido')));
+            recolherPainel(card, !!paineisRecolhidos[card.dataset.painel], false);
+        });
+        const barra = document.createElement('div');
+        barra.className = 'paineis-acoes';
+        barra.innerHTML = '<button type="button" class="btn-link" data-paineis="recolher">Recolher todos</button> · '
+            + '<button type="button" class="btn-link" data-paineis="expandir">Expandir todos</button>';
+        barra.addEventListener('click', e => {
+            const b = e.target.closest('[data-paineis]');
+            if (!b) return;
+            cards.forEach(c => recolherPainel(c, b.dataset.paineis === 'recolher', false));
+            salvarLocal(PAINEIS_STORAGE_KEY, paineisRecolhidos);
+        });
+        aba.insertBefore(barra, aba.querySelector('.chart-card, .charts-grid-2'));
+    });
+}
+
+
 // ═══════════════════════════════════════════════
 // INICIALIZAÇÃO E ABAS
 // ═══════════════════════════════════════════════
@@ -553,6 +606,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initOpportunities();
     initRegistros();
     initProductsControls();
+    initPaineisRecolhiveis();
     initLeads();
     initModal();
     initFerramentas();
@@ -2468,6 +2522,7 @@ function historicoPrecos(it) {
 function aplicarFiltroEstoque(valor) {
     document.getElementById('estoqueFiltro').value = valor;
     renderEstoque(baseRows());
+    abrirPainelDe('tblEstoque');
     document.getElementById('tblEstoque').scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
@@ -2492,7 +2547,7 @@ function renderRadarEstoque() {
         kpi('🆕', fmt(chegaram.length), `Chegaram (${DIAS_CHEGOU} dias)`, `${fmt(interessados.length)} cliente(s) procuravam — abrir na fila`,
             'kpi-success', null, () => { showTab('opportunities'); aplicarFiltroFila('chegou'); }),
         kpi('💨', fmt(saidas30.length), 'Saíram do site (30 dias)', tempoSaida.length ? `ficaram ${Math.round(median(tempoSaida))} dias no site (mediana, ${SAIDAS.length} saídas)` : (semHistorico ? 'aparece com o histórico' : 'nenhuma saída ainda'),
-            'kpi-cyan', null, () => document.getElementById('tblSaidas').scrollIntoView({ behavior: 'smooth', block: 'center' })),
+            'kpi-cyan', null, () => { abrirPainelDe('tblSaidas'); document.getElementById('tblSaidas').scrollIntoView({ behavior: 'smooth', block: 'center' }); }),
     ].join('');
     bindKpiActions('estoqueKpis');
 }

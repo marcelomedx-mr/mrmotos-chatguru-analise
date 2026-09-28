@@ -268,36 +268,6 @@
                 <div class="table-wrapper"><table class="leads-table data-table" id="tblMetas"></table></div>
             </div>
 
-            <div class="chart-card full-width">
-                <h3 class="chart-title">Placar do time</h3>
-                <p class="chart-help">Clique no nome para ver os atendimentos do vendedor. Passe o mouse nos títulos das colunas para ver como cada número é calculado.</p>
-                <div class="table-wrapper"><table class="leads-table data-table" id="tblVendedores"></table></div>
-            </div>
-
-            <div class="chart-card full-width">
-                <h3 class="chart-title">Boas práticas que mais convertem</h3>
-                <p class="chart-help" id="praticasEvidencia">—</p>
-                <div class="table-wrapper"><table class="leads-table data-table" id="tblPraticas"></table></div>
-            </div>
-
-            <div class="chart-card full-width">
-                <h3 class="chart-title">Roteiro do atendimento</h3>
-                <p class="chart-help" id="roteiroInfo">—</p>
-                <div class="table-wrapper"><table class="leads-table data-table" id="tblRoteiro"></table></div>
-            </div>
-
-            <div class="chart-card full-width">
-                <div class="card-head">
-                    <h3 class="chart-title">Objeções — o que funciona na loja</h3>
-                    <div class="card-tools">
-                        <select id="objecaoSel" aria-label="Objeção"></select>
-                    </div>
-                </div>
-                <p class="chart-help" id="objecoesInfo">—</p>
-                <div class="table-wrapper"><table class="leads-table data-table" id="tblObjecoes"></table></div>
-                <div class="respostas-lista" id="respostasLista"></div>
-            </div>
-
             <div class="charts-grid-2">
                 <div class="chart-card">
                     <h3 class="chart-title">Velocidade da 1ª resposta</h3>
@@ -312,9 +282,39 @@
             </div>
 
             <div class="chart-card full-width">
+                <div class="card-head">
+                    <h3 class="chart-title">Objeções — o que funciona na loja</h3>
+                    <div class="card-tools">
+                        <select id="objecaoSel" aria-label="Objeção"></select>
+                    </div>
+                </div>
+                <p class="chart-help" id="objecoesInfo">—</p>
+                <div class="table-wrapper"><table class="leads-table data-table" id="tblObjecoes"></table></div>
+                <div class="respostas-lista" id="respostasLista"></div>
+            </div>
+
+            <div class="chart-card full-width">
                 <h3 class="chart-title">Pontos de atenção nos atendimentos</h3>
                 <p class="chart-help">Conversas em que a IA apontou falha do vendedor (menor nota de proatividade) ou em que o vendedor não deu seguimento. Clique para abrir a ficha.</p>
                 <div class="attention-list" id="attentionList"></div>
+            </div>
+
+            <div class="chart-card full-width">
+                <h3 class="chart-title">Roteiro do atendimento</h3>
+                <p class="chart-help" id="roteiroInfo">—</p>
+                <div class="table-wrapper"><table class="leads-table data-table" id="tblRoteiro"></table></div>
+            </div>
+
+            <div class="chart-card full-width">
+                <h3 class="chart-title">Boas práticas que mais convertem</h3>
+                <p class="chart-help" id="praticasEvidencia">—</p>
+                <div class="table-wrapper"><table class="leads-table data-table" id="tblPraticas"></table></div>
+            </div>
+
+            <div class="chart-card full-width">
+                <h3 class="chart-title">Placar do time</h3>
+                <p class="chart-help">Clique no nome para ver os atendimentos do vendedor. Passe o mouse nos títulos das colunas para ver como cada número é calculado.</p>
+                <div class="table-wrapper"><table class="leads-table data-table" id="tblVendedores"></table></div>
             </div>
         </section>
 
@@ -322,50 +322,6 @@
         <section class="tab-content" id="content-products">
             <h3 class="section-title">Radar do estoque</h3>
             <div class="kpi-grid kpi-grid-5" id="estoqueKpis"></div>
-
-            <div class="chart-card full-width">
-                <div class="card-head">
-                    <h3 class="chart-title">Estoque atual × quem procurou</h3>
-                    <div class="card-tools">
-                        <select id="estoqueFiltro" aria-label="Quais motos mostrar">
-                            <option value="demanda" selected>Com interessados</option>
-                            <option value="todas">Todas do estoque</option>
-                            <option value="paradas">🧊 Paradas (45+ dias, pouca procura)</option>
-                            <option value="reduzidas">🏷️ Com preço reduzido</option>
-                            <option value="chegaram">🆕 Chegaram nos últimos 7 dias</option>
-                        </select>
-                    </div>
-                </div>
-                <p class="chart-help" id="estoqueInfo">—</p>
-                <div class="table-wrapper table-scroll"><table class="leads-table data-table" id="tblEstoque"></table></div>
-            </div>
-
-            <div class="chart-card full-width">
-                <div class="card-head">
-                    <h3 class="chart-title">Procura × oferta × giro — onde comprar mais</h3>
-                    <div class="card-tools">
-                        <select id="giroPor" aria-label="Agrupar por">
-                            <option value="categoria" selected>Por categoria</option>
-                            <option value="preco">Por faixa de preço</option>
-                            <option value="marca">Por marca</option>
-                        </select>
-                    </div>
-                </div>
-                <p class="chart-help">Quantas motos há no site, há quanto tempo, quantas saíram e em quanto tempo, e quantos leads procuram cada grupo. "Leads por moto" alto com giro rápido indica demanda maior que o estoque. O sinal é comparado com a média da loja; confira margem e preço de compra antes de decidir.</p>
-                <div class="table-wrapper"><table class="leads-table data-table" id="tblGiro"></table></div>
-            </div>
-
-            <div class="chart-card full-width">
-                <h3 class="chart-title">Saíram do site — o que girou</h3>
-                <p class="chart-help" id="saidasInfo">—</p>
-                <div class="table-wrapper table-scroll"><table class="leads-table data-table" id="tblSaidas"></table></div>
-            </div>
-
-            <div class="chart-card full-width">
-                <h3 class="chart-title">Captação — motos oferecidas pelos clientes × quem procura</h3>
-                <p class="chart-help" id="captacaoInfo">—</p>
-                <div class="table-wrapper table-scroll"><table class="leads-table data-table" id="tblCaptacao"></table></div>
-            </div>
 
             <div class="chart-card full-width">
                 <h3 class="chart-title">Demanda × resultado — top 15 modelos</h3>
@@ -410,6 +366,50 @@
                     <h3 class="chart-title">Ano da moto desejada</h3>
                     <div class="chart-container chart-container-tall"><canvas id="chartAnos"></canvas></div>
                 </div>
+            </div>
+
+            <div class="chart-card full-width">
+                <div class="card-head">
+                    <h3 class="chart-title">Estoque atual × quem procurou</h3>
+                    <div class="card-tools">
+                        <select id="estoqueFiltro" aria-label="Quais motos mostrar">
+                            <option value="demanda" selected>Com interessados</option>
+                            <option value="todas">Todas do estoque</option>
+                            <option value="paradas">🧊 Paradas (45+ dias, pouca procura)</option>
+                            <option value="reduzidas">🏷️ Com preço reduzido</option>
+                            <option value="chegaram">🆕 Chegaram nos últimos 7 dias</option>
+                        </select>
+                    </div>
+                </div>
+                <p class="chart-help" id="estoqueInfo">—</p>
+                <div class="table-wrapper table-scroll"><table class="leads-table data-table" id="tblEstoque"></table></div>
+            </div>
+
+            <div class="chart-card full-width">
+                <div class="card-head">
+                    <h3 class="chart-title">Procura × oferta × giro — onde comprar mais</h3>
+                    <div class="card-tools">
+                        <select id="giroPor" aria-label="Agrupar por">
+                            <option value="categoria" selected>Por categoria</option>
+                            <option value="preco">Por faixa de preço</option>
+                            <option value="marca">Por marca</option>
+                        </select>
+                    </div>
+                </div>
+                <p class="chart-help">Quantas motos há no site, há quanto tempo, quantas saíram e em quanto tempo, e quantos leads procuram cada grupo. "Leads por moto" alto com giro rápido indica demanda maior que o estoque. O sinal é comparado com a média da loja; confira margem e preço de compra antes de decidir.</p>
+                <div class="table-wrapper"><table class="leads-table data-table" id="tblGiro"></table></div>
+            </div>
+
+            <div class="chart-card full-width">
+                <h3 class="chart-title">Saíram do site — o que girou</h3>
+                <p class="chart-help" id="saidasInfo">—</p>
+                <div class="table-wrapper table-scroll"><table class="leads-table data-table" id="tblSaidas"></table></div>
+            </div>
+
+            <div class="chart-card full-width">
+                <h3 class="chart-title">Captação — motos oferecidas pelos clientes × quem procura</h3>
+                <p class="chart-help" id="captacaoInfo">—</p>
+                <div class="table-wrapper table-scroll"><table class="leads-table data-table" id="tblCaptacao"></table></div>
             </div>
         </section>
 

@@ -2138,3 +2138,22 @@ kbd { display: inline-block; min-width: 1.3em; padding: 0 0.3em; border: 1px sol
 .gerenciar-aviso[hidden] { display: none; }
 .gerenciar input[type="checkbox"] { width: 1.1rem; height: 1.1rem; cursor: pointer; }
 .gerenciar input[type="checkbox"]:disabled { cursor: not-allowed; }
+
+/* Painéis recolhíveis (abas Atendimento e Motos): o título vira o botão; recolhido, só ele fica visível */
+.card-toggle {
+    display: flex; align-items: center; gap: 0.5rem; width: 100%; padding: 0; border: 0; background: none;
+    font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit; text-align: left; cursor: pointer;
+}
+.card-toggle::before { content: "▾"; flex: none; font-size: 0.85em; color: var(--text-muted); transition: transform 0.15s ease; }
+.card-toggle:hover, .card-toggle:hover::before { color: var(--text-primary); }
+.card-toggle:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 3px; border-radius: 4px; }
+.card-head > .chart-title { flex: 1 1 auto; }
+.chart-card.recolhido { padding-block: 1rem; }
+.chart-card.recolhido > *:not(.chart-title):not(.card-head) { display: none; }
+.chart-card.recolhido .card-tools { display: none; }
+.chart-card.recolhido .chart-title { margin-bottom: 0; }
+.chart-card.recolhido .card-toggle::before { transform: rotate(-90deg); }
+.charts-grid-2 > .chart-card.recolhido { align-self: start; }   /* o vizinho aberto não estica o fechado */
+.paineis-acoes { display: flex; justify-content: flex-end; gap: 0.25rem; margin: 0 0 0.75rem; font-size: 0.78rem; color: var(--text-muted); }
+.paineis-acoes .btn-link { margin-left: 0; color: var(--text-muted); }
+.paineis-acoes .btn-link:hover { color: var(--text-primary); }
