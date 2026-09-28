@@ -245,6 +245,21 @@
         <!-- TAB: ATENDIMENTO -->
         <section class="tab-content" id="content-sellers">
             <div class="chart-card full-width">
+                <h3 class="chart-title">Ranking dos vendedores — nota da conversa</h3>
+                <p class="chart-help" id="rankingInfo">—</p>
+                <div class="table-wrapper"><table class="leads-table data-table" id="tblRanking"></table></div>
+
+                <details class="gerenciar" id="gerenciarVendedores" hidden>
+                    <summary id="gerenciarResumo">⚙️ Vendedores na loja</summary>
+                    <p class="chart-help" id="gerenciarNota"></p>
+                    <div class="table-wrapper"><table class="leads-table data-table" id="tblGerenciar"></table></div>
+                    <label class="gerenciar-opcao"><input type="checkbox" id="mostrarInativos"> Mostrar também os desligados no placar e nos gráficos (só neste navegador)</label>
+                    <p class="chart-help gerenciar-aviso" id="vendedoresAviso" hidden role="status"></p>
+                </details>
+            </div>
+
+            <!-- Oculto por enquanto (MOSTRAR_METAS no app.js). Os dados e a API de metas continuam funcionando -->
+            <div class="chart-card full-width" id="cardMetas" hidden>
                 <div class="card-head">
                     <h3 class="chart-title" id="metasTitulo">Metas do mês</h3>
                     <div class="card-tools" id="metasAcoes"></div>

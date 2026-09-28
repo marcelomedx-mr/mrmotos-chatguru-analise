@@ -2120,3 +2120,21 @@ kbd { display: inline-block; min-width: 1.3em; padding: 0 0.3em; border: 1px sol
 .aviso-flutuante[hidden] { display: none; }
 .meta-input { width: 5.5rem; padding: 0.3rem 0.4rem; text-align: right; background: var(--bg-input); color: var(--text-primary);
     border: 1px solid var(--border-color); border-radius: var(--radius-sm); font-family: var(--font); }
+
+/* Ranking dos vendedores por nota */
+.rank-pos { font-size: 1.05rem; text-align: center; width: 3rem; white-space: nowrap; }
+.rank-nota { display: flex; align-items: center; justify-content: flex-end; gap: 0.6rem; }
+.rank-barra { display: inline-block; width: 90px; height: 6px; border-radius: 999px; background: var(--border-subtle); overflow: hidden; }
+.rank-barra i { display: block; height: 100%; background: var(--accent-primary); border-radius: 999px; }
+.rank-fora td { opacity: 0.6; }
+.rank-voce td { background: var(--accent-primary-glow); }
+
+/* Vendedores que saíram: lista recolhida sob o ranking */
+.gerenciar { margin-top: 1rem; border-top: 1px solid var(--border-color, rgba(148, 163, 184, 0.2)); padding-top: 0.75rem; }
+.gerenciar > summary { cursor: pointer; font-weight: 600; padding: 0.25rem 0; }
+.gerenciar > summary:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; border-radius: 4px; }
+.gerenciar-opcao { display: flex; align-items: center; gap: 0.5rem; margin-top: 0.75rem; font-size: 0.85rem; cursor: pointer; }
+.gerenciar-aviso { margin-top: 0.75rem; padding: 0.5rem 0.75rem; border-radius: 6px; background: rgba(245, 158, 11, 0.12); }
+.gerenciar-aviso[hidden] { display: none; }
+.gerenciar input[type="checkbox"] { width: 1.1rem; height: 1.1rem; cursor: pointer; }
+.gerenciar input[type="checkbox"]:disabled { cursor: not-allowed; }

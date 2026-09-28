@@ -48,6 +48,7 @@ INCLUIR = [
     os.path.join("dados", "estoque_historico.json"),   # dias em estoque e preços: não dá para reconstruir
     os.path.join("dados", "registros_log.jsonl"),       # auditoria de vendas, retomadas e metas
     os.path.join("dados", "metas.json"),
+    os.path.join("dados", "vendedores_inativos.json"),
 ]
 
 

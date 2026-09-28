@@ -23,7 +23,8 @@ def servidor(projeto, tmp_path, monkeypatch):
     dados.mkdir()
     for nome, arq in (("USUARIOS_PATH", "painel_usuarios.json"), ("RETOMADAS_PATH", "retomadas.json"),
                       ("RETOMADOS_PATH", "retomados.json"), ("VENDAS_PATH", "vendas.json"),
-                      ("REGISTROS_LOG_PATH", "registros_log.jsonl"), ("METAS_PATH", "metas.json")):
+                      ("REGISTROS_LOG_PATH", "registros_log.jsonl"), ("METAS_PATH", "metas.json"),
+                      ("VENDEDORES_INATIVOS_PATH", "vendedores_inativos.json")):
         monkeypatch.setattr(srv_mod, nome, str(dados / arq))
     monkeypatch.setattr(srv_mod, "ITERACOES", 1000)   # teste rápido; a senha real usa 200 mil
     usuarios = {}
@@ -114,6 +115,45 @@ def test_metas_so_o_gerente_define(servidor):
     assert pedir(porta, "POST", "/api/metas", "ana", {"mes": "2026-09", "loja": -1})[0] == 400
     log = [json.loads(l) for l in (dados / "registros_log.jsonl").read_text(encoding="utf-8").splitlines()]
     assert log[-1]["tipo"] == "metas" and log[-1]["por"] == "ana"
+
+
+def test_vendedor_desligado_so_o_gerente_muda_e_todos_veem(servidor):
+    _, porta, dados = servidor
+    assert pedir(porta, "GET", "/api/vendedores", "beto")[2] == {}
+    # login ligado a vendedor só vê
+    assert pedir(porta, "POST", "/api/vendedores", "beto", {"vendedor": "João Noel", "ativo": False})[0] == 403
+    status, _, r = pedir(porta, "POST", "/api/vendedores", "ana", {"vendedor": "João Noel", "ativo": False})
+    assert status == 200 and list(r["inativos"]) == ["João Noel"] and r["inativos"]["João Noel"]["por"] == "ana"
+    assert r["logins_ligados"] == []
+    # todos os logins enxergam a mesma lista (é o que evita cada um ter a sua)
+    assert list(pedir(porta, "GET", "/api/vendedores", "beto")[2]) == ["João Noel"]
+    # religar
+    status, _, r = pedir(porta, "POST", "/api/vendedores", "ana", {"vendedor": "João Noel", "ativo": True})
+    assert status == 200 and r["inativos"] == {}
+    log = [json.loads(l) for l in (dados / "registros_log.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [l["tipo"] for l in log] == ["vendedor_ativo", "vendedor_ativo"]
+    assert log[0]["antes"] is None and log[0]["depois"]["por"] == "ana" and log[1]["depois"] is None
+
+
+def test_desligar_avisa_do_login_que_continua_ligado_ao_vendedor(servidor):
+    """Desligar no painel não tira o acesso: quem ainda tem login precisa ser removido no servidor."""
+    _, porta, _ = servidor
+    status, _, r = pedir(porta, "POST", "/api/vendedores", "ana", {"vendedor": "Beto Vendedor", "ativo": False})
+    assert status == 200 and r["logins_ligados"] == ["beto"]
+
+
+def test_vendedor_repetido_ou_invalido(servidor):
+    _, porta, dados = servidor
+    pedir(porta, "POST", "/api/vendedores", "ana", {"vendedor": "João Noel", "ativo": False})
+    pedir(porta, "POST", "/api/vendedores", "ana", {"vendedor": "João Noel", "ativo": False})      # de novo: nada muda
+    pedir(porta, "POST", "/api/vendedores", "ana", {"vendedor": "Quem Nunca Saiu", "ativo": True})   # já está ligado
+    log = (dados / "registros_log.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(log) == 1                                   # só a mudança real entrou na auditoria
+    for corpo in ({"vendedor": "", "ativo": False}, {"vendedor": "x" * 81, "ativo": False}, {"vendedor": "A", "ativo": "sim"},
+                  {"ativo": False}, {"vendedor": 7, "ativo": False}):
+        assert pedir(porta, "POST", "/api/vendedores", "ana", corpo)[0] == 400
+    assert pedir(porta, "POST", "/api/vendedores", "ana", {"vendedor": "A", "ativo": False}, tipo="text/plain")[0] == 415
+    assert pedir(porta, "GET", "/api/vendedores")[0] == 401
 
 
 def test_conversa_sob_demanda(servidor, tmp_path, monkeypatch):

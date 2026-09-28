@@ -31,6 +31,9 @@ API usada pelo painel (POST só com Content-Type: application/json):
     GET  /api/metas       → {"AAAA-MM": {"loja": 20, "vendedores": {"nome": 8}}}
     GET  /api/conversa/ID → {"mensagens": [...]} só a conversa pedida (a ficha não baixa o mensagens.js inteiro)
     POST /api/metas       ← {"mes": "AAAA-MM", "loja": 20|null, "vendedores": {"nome": 8}}  (só login sem vendedor ligado)
+    GET  /api/vendedores  → {"nome do vendedor": {"desde": "AAAA-MM-DD", "por", "em"}}  só os desligados
+    POST /api/vendedores  ← {"vendedor": "nome", "ativo": true|false}  (só login sem vendedor ligado); a resposta
+                            traz "logins_ligados": logins de painel que ainda apontam para o vendedor desligado
 
 Toda mudança em retomadas e vendas também vai para dados/registros_log.jsonl (quem, quando, antes e
 depois): o arquivo só cresce, serve de auditoria e para desfazer um engano à mão.
@@ -65,6 +68,7 @@ RETOMADAS_PATH = os.path.join(BASE, "dados", "retomadas.json")     # histórico 
 VENDAS_PATH = os.path.join(BASE, "dados", "vendas.json")           # vendas confirmadas / negadas pelo time
 REGISTROS_LOG_PATH = os.path.join(BASE, "dados", "registros_log.jsonl")   # auditoria: toda mudança, sem apagar nada
 METAS_PATH = os.path.join(BASE, "dados", "metas.json")             # metas de vendas do mês (loja e vendedor)
+VENDEDORES_INATIVOS_PATH = os.path.join(BASE, "dados", "vendedores_inativos.json")   # quem saiu da loja: some dos rankings
 RE_MES = re.compile(r"^\d{4}-\d{2}$")
 LOG_MAX_BYTES = 5_000_000
 
@@ -300,7 +304,7 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' 
        "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; "
        "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 # Consultas que cada aba aberta faz a cada minuto: com resposta normal, não vão para o log
-CONSULTAS_ROTINA = ("/api/status", "/api/retomadas", "/api/vendas", "/api/eu", "/api/metas")
+CONSULTAS_ROTINA = ("/api/status", "/api/retomadas", "/api/vendas", "/api/eu", "/api/metas", "/api/vendedores")
 
 
 class PainelHandler(http.server.SimpleHTTPRequestHandler):
@@ -388,6 +392,9 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         if self.path == "/api/metas":
             with _lock:
                 return self._json(200, carregar(METAS_PATH, {}))
+        if self.path == "/api/vendedores":
+            with _lock:
+                return self._json(200, carregar(VENDEDORES_INATIVOS_PATH, {}))
         if self.path.startswith("/api/conversa/"):
             chat_id = self.path[len("/api/conversa/"):]
             if not RE_ID.match(chat_id):
@@ -423,7 +430,7 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
     def do_POST(self):
         if not self._checar_acesso():
             return
-        if self.path not in ("/api/retomadas", "/api/vendas", "/api/metas"):
+        if self.path not in ("/api/retomadas", "/api/vendas", "/api/metas", "/api/vendedores"):
             return self.send_error(404)
         # Formulário de outro site não consegue mandar JSON sem pré-verificação do navegador (proteção CSRF)
         if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
@@ -440,6 +447,8 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             req = None
         if isinstance(req, dict) and self.path == "/api/metas":
             return self._post_metas(req)
+        if isinstance(req, dict) and self.path == "/api/vendedores":
+            return self._post_vendedores(req)
         if not isinstance(req, dict) or not RE_ID.match(str(req.get("id", ""))):
             return self._json(400, {"erro": "requisição inválida"})
         chat_id = str(req["id"])
@@ -501,6 +510,32 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             dados[mes] = meta
             salvar(METAS_PATH, dados)
         self._json(200, {"ok": True, "metas": dados})
+
+    def _post_vendedores(self, req):
+        """Liga/desliga um vendedor (quem saiu da loja deixa de aparecer nos rankings e no placar; as
+        conversas dele continuam nos números da loja). Decisão de gestão: só o login sem vendedor ligado."""
+        if usuarios_atuais().get(self.usuario, {}).get("vendedor"):
+            return self._json(403, {"erro": "só o gerente (login sem vendedor ligado) liga e desliga vendedores"})
+        vendedor, ativo = req.get("vendedor"), req.get("ativo")
+        if not isinstance(vendedor, str) or not 0 < len(vendedor.strip()) <= 80 or not isinstance(ativo, bool):
+            return self._json(400, {"erro": "vendedor inválido"})
+        vendedor = vendedor.strip()
+        agora = datetime.now()
+        with _lock:
+            dados = carregar(VENDEDORES_INATIVOS_PATH, {})
+            antes = dados.get(vendedor)
+            if ativo:
+                dados.pop(vendedor, None)
+            elif antes is None:
+                if len(dados) >= 200:
+                    return self._json(400, {"erro": "lista de desligados cheia"})
+                dados[vendedor] = {"desde": agora.strftime("%Y-%m-%d"), "por": self.usuario, "em": agora.strftime("%Y-%m-%dT%H:%M")}
+            if dados.get(vendedor) != antes:   # ligar quem já está ligado não é mudança: sem ruído na auditoria
+                auditar("vendedor_ativo", vendedor, self.usuario, antes, dados.get(vendedor))
+                salvar(VENDEDORES_INATIVOS_PATH, dados)
+        # Desligar o vendedor não tira o acesso dele ao painel: avisa se ainda há login ligado a ele
+        logins = [] if ativo else sorted(n for n, u in usuarios_atuais().items() if u.get("vendedor") == vendedor)
+        self._json(200, {"ok": True, "inativos": dados, "logins_ligados": logins})
 
     def _post_venda(self, chat_id, req, agora):
         status = req.get("status")

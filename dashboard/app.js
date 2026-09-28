@@ -64,6 +64,15 @@ const charts = {};
 let retomadas = lerLocal(RETOMADAS_STORAGE_KEY, migrarRetomadosLocais);   // chat_id → [registros, do mais antigo ao mais novo]
 let vendas = lerLocal(VENDAS_STORAGE_KEY);                               // chat_id → venda confirmada ou negada
 let metas = lerLocal(METAS_STORAGE_KEY);                                 // "AAAA-MM" → { loja, vendedores: { nome: n } }
+// Vendedores que saíram da loja (só o gerente liga/desliga; compartilhado pelo servidor). Somem dos rankings,
+// do placar e dos gráficos por vendedor; as conversas deles continuam nos números da loja (o histórico é real)
+const INATIVOS_STORAGE_KEY = 'mrmotos.vendedoresInativos';
+const MOSTRAR_INATIVOS_STORAGE_KEY = 'mrmotos.mostrarInativos';
+let vendedoresInativos = lerLocal(INATIVOS_STORAGE_KEY);                 // nome → { desde, por, em }
+let mostrarInativos = (() => { try { return localStorage.getItem(MOSTRAR_INATIVOS_STORAGE_KEY) === '1'; } catch (e) { return false; } })();
+const desligado = v => !!vendedoresInativos[v];
+// Entra nas tabelas e gráficos por vendedor? (o desligado só aparece se a pessoa pedir para ver)
+const naEquipe = v => !!v && v !== 'Sem vendedor' && (mostrarInativos || !desligado(v));
 let modoServidor = false;
 let usuarioAtual = '';
 let vendedorAtual = '';   // login ligado a um vendedor (servidor.py --vincular): o painel abre na fila dele
@@ -438,11 +447,12 @@ function abrirQuentes() {
 
 const G = { de: '', ate: '', dias: '', vendedor: '', canal: '', negocio: '' };
 
-function baseRows(de = G.de, ate = G.ate) {
+// semVendedor: ignora o filtro de vendedor (para comparar vendedores entre si, como no ranking)
+function baseRows(de = G.de, ate = G.ate, { semVendedor = false } = {}) {
     return D.conversas.filter(c => {
         if (de && (!c._dia || c._dia < de)) return false;
         if (ate && (!c._dia || c._dia > ate)) return false;
-        if (G.vendedor && c.vendedor_principal !== G.vendedor) return false;
+        if (!semVendedor && G.vendedor && c.vendedor_principal !== G.vendedor) return false;
         if (G.canal && c.canal !== G.canal) return false;
         if (G.negocio === 'comprador' && !(c.tipo_negocio === 'compra' || c.tipo_negocio === 'troca')) return false;
         if (G.negocio === 'fornecedor' && !(c.tipo_negocio === 'venda_para_loja' || c.tipo_negocio === 'consignacao')) return false;
@@ -457,8 +467,19 @@ function filaRows() {
     return baseRows('', '');
 }
 
+// Lista do filtro de vendedor: quem está na loja primeiro; os desligados ao fim, marcados (dá para
+// escolher um deles para ver o histórico). Refeita quando o gerente liga/desliga alguém.
+function popularFiltroVendedor() {
+    const sel = document.getElementById('gfVendedor');
+    while (sel.options.length > 1) sel.remove(1);   // a 1ª opção é "Todos"
+    const todos = getUnique(D.conversas, 'vendedor_principal');
+    populateFilter('gfVendedor', [...todos.filter(v => !desligado(v)), ...todos.filter(desligado)]
+        .map(v => ({ value: v, label: shortName(v) + (desligado(v) ? ' (desligado)' : '') })));
+    sel.value = G.vendedor;
+}
+
 function initGlobalFilters() {
-    populateFilter('gfVendedor', getUnique(D.conversas, 'vendedor_principal').map(v => ({ value: v, label: shortName(v) })));
+    popularFiltroVendedor();
     populateFilter('gfCanal', getUnique(D.conversas, 'canal'));
 
     const dias = D.conversas.map(c => c._dia).filter(Boolean).sort();
@@ -1183,13 +1204,14 @@ let assinaturaRegistros = '';
 
 // Busca retomadas e vendas do servidor; só redesenha se algo mudou (por exemplo, outra pessoa registrou)
 async function buscarRegistros() {
-    const [a, b, m] = await Promise.all([fetch('/api/retomadas'), fetch('/api/vendas'), fetch('/api/metas')]);
+    const [a, b, m, iv] = await Promise.all([fetch('/api/retomadas'), fetch('/api/vendas'), fetch('/api/metas'), fetch('/api/vendedores')]);
     if (!a.ok || !b.ok) return false;
-    const novos = [await a.json(), await b.json(), m.ok ? await m.json() : metas];
+    const novos = [await a.json(), await b.json(), m.ok ? await m.json() : metas, iv.ok ? await iv.json() : vendedoresInativos];
     const assinatura = JSON.stringify(novos);
     if (assinatura !== assinaturaRegistros) {
         assinaturaRegistros = assinatura;
-        [retomadas, vendas, metas] = novos;
+        [retomadas, vendas, metas, vendedoresInativos] = novos;
+        popularFiltroVendedor();   // o filtro do topo marca quem foi desligado
         aoMudarRegistros();
     }
     return true;
@@ -1782,7 +1804,7 @@ function renderOpportunities(R) {
                 ${r ? `<div class="cell-sub cell-reg" title="${esc(descricaoRetomada(r))}">📝 ${esc(descricaoRetomada(r, true))}</div>` : ''}
                 <div class="cell-sub">${esc(janela24h(c))}</div>
             </td>
-            <td data-label="Vendedor">${esc(shortName(c.vendedor_principal))}</td>
+            <td data-label="Vendedor">${esc(shortName(c.vendedor_principal))}${desligado(c.vendedor_principal) ? ' <span class="tag-mini tag-parada" title="Vendedor desligado: lead para outro vendedor assumir">desligado</span>' : ''}</td>
             <td class="cell-next" data-label="Próximo passo">${esc(c.proximo_passo || '—')}</td>
             <td class="cell-actions">
                 <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir conversa no ChatGuru">💬</a>
@@ -1801,7 +1823,7 @@ function renderOpportunities(R) {
     mkChart('chartOppSeller', {
         type: 'bar',
         data: {
-            labels: vend.map(shortName),
+            labels: vend.map(v => shortName(v) + (desligado(v) ? ' (desligado)' : '')),
             datasets: ['alta', 'media', 'baixa'].filter(p => abertas.some(c => c.prioridade === p)).map(p => ({
                 label: 'Prioridade ' + PRIORITY_LABELS[p].toLowerCase(),
                 data: vend.map(v => abertas.filter(c => c.vendedor_principal === v && c.prioridade === p).length),
@@ -1895,7 +1917,153 @@ function statsVendedor(rows) {
     };
 }
 
+// ── Ranking dos vendedores pela nota da conversa ──
+// Só entram conversas em que houve resposta humana (mensagem automática sai com o nome do vendedor e a
+// IA dá nota 0). Quem tem poucas conversas avaliadas aparece, mas sem posição: uma conversa boa ou ruim
+// não faz ninguém o melhor ou o pior do time.
+const MIN_CONVERSAS_RANKING = 20;
+const CRITERIOS_NOTA = [['score_cordialidade', 'Cordialidade'], ['score_proatividade', 'Proatividade'], ['score_clareza', 'Clareza']];
+const MEDALHAS = ['🥇', '🥈', '🥉'];
+
+function renderRankingNotas() {
+    // Compara pessoas: ignora o filtro de vendedor (período, canal e tipo de negócio continuam valendo)
+    const R = baseRows(G.de, G.ate, { semVendedor: true }).filter(c => c._nota != null && c.vendedor_principal !== 'Sem vendedor');
+    const media = (rows, campo) => rows.reduce((s, c) => s + c[campo], 0) / rows.length;
+    const por = {};
+    R.forEach(c => (por[c.vendedor_principal] = por[c.vendedor_principal] || []).push(c));
+    const linhas = Object.entries(por).filter(([vendedor]) => naEquipe(vendedor)).map(([vendedor, rows]) => ({
+        vendedor, n: rows.length, nota: media(rows, '_nota'),
+        ...Object.fromEntries(CRITERIOS_NOTA.map(([campo]) => [campo, media(rows, campo)])),
+    }));
+    // A média do time é a de quem está na loja: quem saiu não puxa o número para cima nem para baixo
+    const atuais = R.filter(c => !desligado(c.vendedor_principal));
+    const notaTime = atuais.length ? media(atuais, '_nota') : null;
+    const ativos = linhas.filter(l => !desligado(l.vendedor));
+    const ranqueados = ativos.filter(l => l.n >= MIN_CONVERSAS_RANKING).sort((a, b) => b.nota - a.nota || b.n - a.n);
+    const fora = ativos.filter(l => l.n < MIN_CONVERSAS_RANKING).sort((a, b) => b.n - a.n);
+    const saidos = linhas.filter(l => desligado(l.vendedor)).sort((a, b) => b.n - a.n);
+
+    document.getElementById('rankingInfo').textContent = R.length
+        ? `Média das notas da IA (0–10) para cordialidade, proatividade e clareza, só nas conversas em que o vendedor respondeu. `
+          + `Entra na posição quem tem ${MIN_CONVERSAS_RANKING} ou mais conversas avaliadas no período; os demais ficam abaixo, sem posição. `
+          + 'Vale o período, o canal e o tipo de negócio escolhidos no topo (o filtro de vendedor não se aplica: aqui todos se comparam).'
+          + (saidos.length ? ' Quem saiu da loja aparece no fim, sem posição, e não entra na média do time.' : '')
+        : 'Nenhuma conversa com resposta do vendedor neste filtro.';
+
+    const cor = v => v >= 7 ? 'cell-good' : v < 5 ? 'cell-bad' : '';
+    const nota1 = v => v == null ? '—' : v.toFixed(1).replace('.', ',');
+    const diff = l => {
+        if (notaTime == null || desligado(l.vendedor)) return '—';
+        const d = l.nota - notaTime;
+        return Math.abs(d) < 0.05 ? '=' : `${d > 0 ? '▲' : '▼'} ${nota1(Math.abs(d))}`;
+    };
+    const linha = (l, pos) => `<tr class="clickable ${pos ? '' : 'rank-fora'} ${l.vendedor === vendedorAtual ? 'rank-voce' : ''}" data-vendedor="${esc(l.vendedor)}"
+            title="Ver os atendimentos de ${esc(shortName(l.vendedor))}">
+        <td class="rank-pos">${pos ? (MEDALHAS[pos - 1] || pos + 'º') : '—'}</td>
+        <td><strong>${esc(shortName(l.vendedor))}</strong>${l.vendedor === vendedorAtual ? ' <span class="tag-mini tag-novo">você</span>' : ''}${desligado(l.vendedor) ? ' <span class="tag-mini tag-parada">desligado</span>' : ''}
+            ${pos ? '' : `<div class="cell-sub">${desligado(l.vendedor) ? 'ex-vendedor, fora do ranking' : `amostra pequena: menos de ${MIN_CONVERSAS_RANKING} conversas`}</div>`}</td>
+        <td class="num ${cor(l.nota)}"><div class="rank-nota"><strong>${nota1(l.nota)}</strong>
+            <span class="rank-barra"><i style="width:${Math.max(0, Math.min(100, l.nota * 10))}%"></i></span></div></td>
+        ${CRITERIOS_NOTA.map(([campo]) => `<td class="num ${cor(l[campo])}">${nota1(l[campo])}</td>`).join('')}
+        <td class="num" title="Conversas em que o vendedor respondeu e a IA avaliou">${fmt(l.n)}</td>
+        <td class="num" title="Diferença para a média do time (${nota1(notaTime)})">${diff(l)}</td>
+    </tr>`;
+    document.getElementById('tblRanking').innerHTML = linhas.length
+        ? `<thead><tr><th>#</th><th>Vendedor</th><th class="num">Nota</th>${CRITERIOS_NOTA.map(([, nome]) => `<th class="num">${nome}</th>`).join('')}
+            <th class="num">Conversas avaliadas</th><th class="num" title="Diferença para a média do time">vs. time</th></tr></thead>
+           <tbody>${ranqueados.map((l, i) => linha(l, i + 1)).join('')}${fora.map(l => linha(l, 0)).join('')}${saidos.map(l => linha(l, 0)).join('')}</tbody>
+           <tfoot><tr><td></td><td>Média do time</td><td class="num">${nota1(notaTime)}</td>
+            ${CRITERIOS_NOTA.map(([campo]) => `<td class="num">${atuais.length ? nota1(media(atuais, campo)) : '—'}</td>`).join('')}<td class="num">${fmt(atuais.length)}</td><td></td></tr></tfoot>`
+        : '<tbody><tr><td class="empty">Sem dados no filtro atual.</td></tr></tbody>';
+    document.getElementById('tblRanking').onclick = e => {
+        const tr = e.target.closest('tr[data-vendedor]');
+        if (tr) drillTo(`atendimentos de ${shortName(tr.dataset.vendedor)}`, c => c.vendedor_principal === tr.dataset.vendedor);
+    };
+    renderGerenciarVendedores();
+}
+
+// ── Vendedores que saíram: o gerente desliga, todos os logins passam a ver a mesma lista ──
+// O histórico continua todo lá (Visão Geral, Explorar Leads); só o ranking, o placar e os gráficos
+// do time deixam de contar com quem saiu.
+function renderGerenciarVendedores() {
+    const pode = podeEditarMetas();   // mesma regra das metas: login ligado a vendedor só vê
+    const ultima = {}, total = {};
+    D.conversas.forEach(c => {
+        const v = c.vendedor_principal;
+        if (!v || v === 'Sem vendedor') return;
+        total[v] = (total[v] || 0) + 1;
+        if (c.ultima_msg_iso && c.ultima_msg_iso > (ultima[v] || '')) ultima[v] = c.ultima_msg_iso;
+    });
+    const nomes = [...new Set([...VENDEDORES, ...Object.keys(vendedoresInativos)])];
+    // Quem está na loja primeiro, do contato mais recente para o mais antigo (quem sumiu fica no fim dos ativos)
+    nomes.sort((a, b) => desligado(a) - desligado(b) || (ultima[b] || '').localeCompare(ultima[a] || '') || a.localeCompare(b));
+    const nDesligados = nomes.filter(desligado).length;
+    document.getElementById('gerenciarResumo').textContent = `⚙️ Vendedores na loja${nDesligados ? ` (${nDesligados} desligado${nDesligados > 1 ? 's' : ''})` : ''}`;
+    const quando = v => {
+        if (!ultima[v]) return '—';
+        const d = diasEntre(ultima[v].slice(0, 10), hojeISO());
+        return `${formatDia(ultima[v])} · ${d <= 0 ? 'hoje' : d === 1 ? 'há 1 dia' : `há ${d} dias`}`;
+    };
+    const etiqueta = v => {
+        const i = vendedoresInativos[v];
+        return i ? ` <span class="tag-mini tag-parada" title="${esc(`Desligado em ${formatDia(i.desde)}${i.por ? ' por ' + i.por : ''}`)}">desligado</span>` : '';
+    };
+    document.getElementById('tblGerenciar').innerHTML = `<thead><tr><th>Vendedor</th><th class="num">Conversas</th><th>Última conversa</th>
+        <th title="Desmarque quando o vendedor sair da loja">Está na loja</th></tr></thead><tbody>${nomes.map(v => `<tr class="${desligado(v) ? 'rank-fora' : ''}">
+        <td><strong>${esc(shortName(v))}</strong>${etiqueta(v)}</td>
+        <td class="num">${fmt(total[v] || 0)}</td><td>${esc(quando(v))}</td>
+        <td><input type="checkbox" data-vendedor-ativo="${esc(v)}" ${desligado(v) ? '' : 'checked'} ${pode ? '' : 'disabled'}
+            aria-label="${esc(shortName(v))} está na loja"></td></tr>`).join('')}</tbody>`;
+    document.getElementById('gerenciarNota').textContent = pode
+        ? 'Desligar tira a pessoa do ranking, do placar e dos gráficos do time. As conversas continuam nos números da loja e os leads dela seguem na fila para outro vendedor assumir. Dá para religar a qualquer momento.'
+        : 'Só o gerente (login sem vendedor ligado) liga e desliga vendedores.';
+    document.getElementById('mostrarInativos').checked = mostrarInativos;
+    document.getElementById('gerenciarVendedores').hidden = !nomes.length;
+}
+
+async function onGerenciarChange(e) {
+    const caixa = e.target.closest('[data-vendedor-ativo]');
+    if (!caixa) return;
+    const vendedor = caixa.dataset.vendedorAtivo, ativo = caixa.checked;
+    const aviso = document.getElementById('vendedoresAviso');
+    aviso.hidden = true;
+    caixa.disabled = true;
+    try {
+        if (modoServidor) {
+            const r = await postJSON('/api/vendedores', { vendedor, ativo });
+            vendedoresInativos = r.inativos;
+            assinaturaRegistros = '';   // a próxima consulta ao servidor não estranha a lista nova
+            if (r.logins_ligados.length) {
+                aviso.textContent = `${shortName(vendedor)} continua com login de acesso ao painel (${r.logins_ligados.join(', ')}). `
+                    + 'Para tirar o acesso, no computador do servidor: ' + r.logins_ligados.map(n => `python servidor.py --remover-usuario ${n}`).join('  ·  ');
+                aviso.hidden = false;
+            }
+        } else {
+            vendedoresInativos = { ...vendedoresInativos };
+            if (ativo) delete vendedoresInativos[vendedor];
+            else vendedoresInativos[vendedor] = { desde: hojeISO(), por: 'este navegador', em: agoraLocal() };
+            salvarLocal(INATIVOS_STORAGE_KEY, vendedoresInativos);
+        }
+        popularFiltroVendedor();
+        ['overview', 'opportunities', 'sellers', 'products', 'bottlenecks', 'leads'].forEach(t => dirtyTabs.add(t));
+        renderTab(currentTab);
+    } catch (err) {
+        alert(`Não foi possível ${ativo ? 'religar' : 'desligar'} ${shortName(vendedor)}: ${err.message}.`);
+        caixa.checked = !ativo;
+        caixa.disabled = false;
+    }
+}
+
+function onMostrarInativos(e) {
+    mostrarInativos = e.target.checked;
+    try { localStorage.setItem(MOSTRAR_INATIVOS_STORAGE_KEY, mostrarInativos ? '1' : '0'); } catch (err) {}
+    ['overview', 'opportunities', 'sellers', 'products', 'bottlenecks', 'leads'].forEach(t => dirtyTabs.add(t));
+    renderTab(currentTab);
+}
+
 // ── Metas do mês (vendas): valem para o mês corrente, independente do período do topo ──
+// Oculto por enquanto: troque para true para o cartão voltar (dados e API de metas seguem funcionando)
+const MOSTRAR_METAS = false;
 let editandoMetas = false;
 const podeEditarMetas = () => !modoServidor || !vendedorAtual;   // login ligado a vendedor só vê
 
@@ -1925,7 +2093,7 @@ function renderMetas() {
     const dia = +hojeISO().slice(8, 10);
     const diasMes = new Date(+mes.slice(0, 4), +mes.slice(5, 7), 0).getDate();
     const ritmo = n => Math.round(n / Math.max(1, dia) * diasMes);
-    const nomes = [...new Set([...VENDEDORES, ...Object.keys(metaV)])];
+    const nomes = [...new Set([...VENDEDORES, ...Object.keys(metaV)])].filter(naEquipe);
     const linha = (nome, meta, lista) => {
         const conf = lista.filter(x => x.confirmada).length, ia = lista.length - conf;
         return { nome, meta, conf, ia, ritmo: ritmo(conf + ia), pct: meta ? (conf + ia) / meta : null };
@@ -1982,17 +2150,20 @@ async function onMetasClick(e) {
 }
 
 function renderSellers(R) {
-    if (!editandoMetas) renderMetas();
-    const vendedores = contar(R.filter(c => c.vendedor_principal !== 'Sem vendedor'), c => c.vendedor_principal).map(([v]) => v);
+    document.getElementById('cardMetas').hidden = !MOSTRAR_METAS;
+    if (MOSTRAR_METAS && !editandoMetas) renderMetas();
+    renderRankingNotas();
+    // Quem saiu da loja fica de fora (a menos que a pessoa peça para ver): placar, boas práticas, roteiro e gráficos
+    const vendedores = contar(R.filter(c => naEquipe(c.vendedor_principal)), c => c.vendedor_principal).map(([v]) => v);
     // "Quentes esperando" é a pendência de hoje: conta como a fila, sem o período
     const quentes = quentesAguardando();
     const linhas = vendedores.map(v => ({ vendedor: v, ...statsVendedor(R.filter(c => c.vendedor_principal === v)),
         quentes: quentes.filter(c => c.vendedor_principal === v).length }));
-    const time = { ...statsVendedor(R.filter(c => c.vendedor_principal !== 'Sem vendedor')),
-        quentes: quentes.filter(c => c.vendedor_principal !== 'Sem vendedor').length };
+    const time = { ...statsVendedor(R.filter(c => naEquipe(c.vendedor_principal))),
+        quentes: quentes.filter(c => naEquipe(c.vendedor_principal)).length };
 
     renderDataTable('tblVendedores', [
-        { key: 'vendedor', label: 'Vendedor', fmt: shortName },
+        { key: 'vendedor', label: 'Vendedor', html: r => esc(shortName(r.vendedor)) + (desligado(r.vendedor) ? ' <span class="tag-mini tag-parada">desligado</span>' : '') },
         { key: 'leads', label: 'Leads', num: true, fmt: fmt, title: 'Conversas em que o vendedor mandou mais mensagens' },
         { key: 't1r', label: '1ª resposta (mediana)', num: true, fmt: v => v == null ? '—' : formatMinutes(v), bad: v => v != null && v > 60, good: v => v != null && v <= 15, title: 'Tempo corrido entre a 1ª mensagem do cliente e a 1ª resposta humana do vendedor (mensagens automáticas e com erro não contam)' },
         { key: 'rapido', label: 'Resp. ≤ 15 min', num: true, html: r => pctComN(r.rapido, r.leads), good: v => v >= 0.5, title: '% dos leads respondidos em até 15 minutos' },
@@ -2005,7 +2176,7 @@ function renderSellers(R) {
     ], linhas, {
         sort: 'leads',
         onRow: r => drillTo(`atendimentos de ${shortName(r.vendedor)}`, c => c.vendedor_principal === r.vendedor),
-        footer: { vendedor: 'Time', ...time },
+        footer: { vendedor: mostrarInativos ? 'Time (com desligados)' : 'Time', ...time },
     });
 
     renderPraticas(R, vendedores);
@@ -2050,7 +2221,7 @@ function renderSellers(R) {
     });
 
     // Pontos de atenção: onde o vendedor falhou em leads que valiam a pena
-    const atencao = R.filter(c => c.msgs_vendedor > 0 && c.comentario_atendimento
+    const atencao = R.filter(c => naEquipe(c.vendedor_principal) && c.msgs_vendedor > 0 && c.comentario_atendimento
             && (c.gargalo_cod === 'VEND_NAO_SEGUIU' || c.score_proatividade <= 3)
             && (c.prioridade === 'alta' || c.prioridade === 'media'))
         .sort((a, b) => (PRIORITY_WEIGHT[a.prioridade] - PRIORITY_WEIGHT[b.prioridade]) || (b.ultima_msg_iso || '').localeCompare(a.ultima_msg_iso || ''))
@@ -2086,7 +2257,7 @@ function renderRoteiro(R, vendedores) {
         });
         return out;
     };
-    const time = stats(com.filter(c => c.vendedor_principal !== 'Sem vendedor'));
+    const time = stats(com.filter(c => naEquipe(c.vendedor_principal)));
     const linhas = vendedores.map(v => ({ vendedor: v, ...stats(com.filter(c => c.vendedor_principal === v)) })).filter(l => l.n);
     document.getElementById('roteiroInfo').textContent = com.length
         ? `A IA confere em cada conversa se o vendedor fez cada passo (só conta onde ele se aplica; entre parênteses, em quantas conversas). ${fmt(com.length)} de ${fmt(R.length)} conversas do filtro já têm essa análise. Verde/vermelho: bem acima/abaixo do time. Clique no vendedor para ver as conversas.`
@@ -2183,7 +2354,7 @@ function renderPraticas(R, vendedores) {
         + 'É correlação, não prova de causa — mas são os hábitos das conversas que avançam.';
 
     const linhas = vendedores.map(v => ({ vendedor: v, ...statsPraticas(R.filter(c => c.vendedor_principal === v)) }));
-    const time = statsPraticas(R.filter(c => c.vendedor_principal !== 'Sem vendedor'));
+    const time = statsPraticas(R.filter(c => naEquipe(c.vendedor_principal)));
     const acima = k => v => v != null && time[k] != null && v >= time[k] * 1.15;
     const abaixo = k => v => v != null && time[k] != null && v <= time[k] * 0.85;
     renderDataTable('tblPraticas', [
@@ -2235,6 +2406,8 @@ function initProductsControls() {
     document.getElementById('giroPor').addEventListener('change', () => renderGiro(baseRows()));
     document.getElementById('objecaoSel').addEventListener('change', () => renderRespostas(baseRows().filter(c => c.objecao)));
     document.getElementById('metasAcoes').addEventListener('click', onMetasClick);
+    document.getElementById('tblGerenciar').addEventListener('change', onGerenciarChange);
+    document.getElementById('mostrarInativos').addEventListener('change', onMostrarInativos);
 }
 
 function renderEstoque(R) {
@@ -2674,7 +2847,7 @@ function renderFinanceiras(R) {
 }
 
 function renderMotivoVendedor(R, motivos) {
-    const vendedores = contar(R.filter(c => c.vendedor_principal !== 'Sem vendedor'), c => c.vendedor_principal).slice(0, 8).map(([v]) => v);
+    const vendedores = contar(R.filter(c => naEquipe(c.vendedor_principal)), c => c.vendedor_principal).slice(0, 8).map(([v]) => v);
     const tbl = document.getElementById('tblMotivoVendedor');
     const tot = Object.fromEntries(vendedores.map(v => [v, R.filter(c => c.vendedor_principal === v).length]));
     let html = '<thead><tr><th>Motivo</th>' + vendedores.map(v => `<th class="num">${esc(shortName(v))}</th>`).join('') + '</tr></thead><tbody>';
