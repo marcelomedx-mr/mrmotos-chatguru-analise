@@ -23,8 +23,32 @@ const ABA_STORAGE_KEY = 'mrmotos.abaAtual';
 // Horário comercial usado para separar "dentro" e "fora" do horário (dia_semana: 0 = segunda)
 const HORARIO_COMERCIAL = { semana: [8, 18], sabado: [8, 12] };
 
-// "Hoje" é a data da última mensagem exportada, não a data de quem abre o painel
+// Dois "hoje" diferentes, de propósito:
+//  • REF = data da última mensagem exportada. Vale para a ANÁLISE por período (7/30/90 dias, safras,
+//    comparação com o período anterior) e para o aviso de dados velhos: janelas do mesmo tamanho sobre
+//    os dados que existem. Sem isso, com a exportação atrasada, "últimos 7 dias" teria só 5 de dados.
+//  • O dia de hoje de verdade (hojeISO) vale para tudo que é prazo e recência de um cliente: "últ. há X
+//    dias", quantos dias o cliente está parado, retornos combinados. Um sábado exportado não pode
+//    continuar sendo "hoje" na segunda-feira.
 const REF = new Date(D.meta.data_referencia_iso || Date.now());
+
+// Dias que o cliente está parado, contados até o dia de hoje de verdade
+function diasParadoDe(c) {
+    return c.ultima_msg_iso ? diasEntre(c.ultima_msg_iso.slice(0, 10), hojeISO()) : null;
+}
+
+// Painel aberto de um dia para o outro (vendedor deixa a aba aberta): ao virar o dia, os "há X dias"
+// e os filtros por dias parado são recalculados sozinhos, sem precisar recarregar a página
+let DIA_DOS_CALCULOS = hojeISO();
+function virouODia() {
+    if (hojeISO() === DIA_DOS_CALCULOS) return;
+    DIA_DOS_CALCULOS = hojeISO();
+    D.conversas.forEach(c => { c._diasParado = diasParadoDe(c); });
+    aplicarVendas();   // _desfecho depende de _diasParado
+    ['overview', 'opportunities', 'sellers', 'products', 'bottlenecks', 'leads'].forEach(t => dirtyTabs.add(t));
+    renderHeader();
+    renderTab(currentTab);
+}
 
 let filteredLeads = [];
 let currentPage = 1;
@@ -186,10 +210,10 @@ const MODELOS = {};  // chave → { nome, marca } mais frequentes
         c._mk = modeloKey(c.modelo);
         c._dia = (c.primeira_msg_iso || '').slice(0, 10);
         c._semana = inicioSemana(c._dia);
-        // Por dia do calendário, não por 24h corridas (mesmo motivo do timeAgo): sem isso, uma mensagem
-        // de ontem à noite conta como "0 dias parado" até completar 24h, e alguns filtros ("parada há
-        // até N dias") e badges mostram o número errado
-        c._diasParado = c.ultima_msg_iso ? diasEntre(c.ultima_msg_iso.slice(0, 10), isoLocal(REF)) : null;
+        // Por dia do calendário (não 24h corridas) e até o dia de hoje de verdade, não até a data da
+        // última exportação: com a exportação parada no fim de semana, na segunda o cliente que
+        // escreveu no sábado está parado há 2 dias, não "0"
+        c._diasParado = diasParadoDe(c);
         c._proposta = STAGE_IDX[c.funil] >= STAGE_IDX.proposta;
         c._fora = foraDoHorario(c);
         // Só conversas com resposta humana: mensagem automática sai com o nome do vendedor e a IA dá nota 0
@@ -528,6 +552,9 @@ document.addEventListener('DOMContentLoaded', () => {
     try { aba = localStorage.getItem(ABA_STORAGE_KEY) || 'overview'; } catch (e) {}
     showTab(document.getElementById('tab-' + aba) ? aba : 'overview');
     sincronizar();
+    // Aba deixada aberta de um dia para o outro: confere a cada minuto e ao voltar para a aba
+    setInterval(virouODia, 60000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) virouODia(); });
 });
 
 // Tudo depende de exportação manual do ChatGuru: mostrar de quando são os dados evita decidir com base velha
@@ -537,7 +564,7 @@ function renderFrescor() {
     const horas = (Date.now() - REF) / 3600000;
     const quando = horas < 1 ? 'há menos de 1 h' : horas < 48 ? `há ${Math.round(horas)} h` : `há ${Math.round(horas / 24)} dias`;
     el.textContent = `Última mensagem nos dados: ${formatDate(D.meta.data_referencia_iso)} (${quando})`
-        + (horas > 24 ? ' — exporte do ChatGuru e rode o atualizar.py' : '');
+        + (horas > 24 ? ' — exporte do ChatGuru e salve os dois arquivos em raw/ (o painel se atualiza sozinho)' : '');
     el.classList.toggle('stale', horas > 24);
 }
 
@@ -2124,7 +2151,7 @@ const eComprador = c => c.tipo_negocio === 'compra' || c.tipo_negocio === 'troca
 const pagtoDefinido = c => c.forma_pagto && c.forma_pagto !== 'Não identificada';
 const sumiuAposVendedor = c => c.ultimo_autor === 'vendedor' && !c._fechado
     && (c.prioridade === 'alta' || c.prioridade === 'media') && c.ult_msg_vendedor_iso
-    && (REF - new Date(c.ult_msg_vendedor_iso)) > 2 * 86400000;
+    && (Date.now() - new Date(c.ult_msg_vendedor_iso)) > 2 * 86400000;
 
 function statsPraticas(rows) {
     const resp = rows.filter(c => c._respondeu);
@@ -3518,7 +3545,7 @@ function timeAgo(iso) {
     if (!iso) return '—';
     // Por dia do calendário (como diasEntre), não por 24h corridas: uma mensagem de ontem às 23h
     // não pode aparecer como "hoje" só porque ainda não completou 24h.
-    const days = diasEntre(iso.slice(0, 10), isoLocal(REF));
+    const days = diasEntre(iso.slice(0, 10), hojeISO());   // hoje de verdade, não a data da última exportação
     if (days <= 0) return 'hoje';
     if (days === 1) return 'há 1 dia';
     return `há ${days} dias`;
