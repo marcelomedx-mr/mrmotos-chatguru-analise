@@ -544,8 +544,9 @@ function onGlobalChange() {
 
 
 // ── Painéis recolhíveis: menos rolagem quando não se quer ver tudo ──
-// Vale para as abas Atendimento e Motos; o estado fica neste navegador. Para estender a outra aba, inclua o id aqui.
-const ABAS_RECOLHIVEIS = ['content-sellers', 'content-products'];
+// Vale para todas as abas com painéis (só o Explorar Leads, que é uma tabela única, fica de fora);
+// o estado fica neste navegador. Para tirar uma aba, remova o id daqui.
+const ABAS_RECOLHIVEIS = ['content-overview', 'content-opportunities', 'content-sellers', 'content-products', 'content-bottlenecks'];
 const PAINEIS_STORAGE_KEY = 'mrmotos.paineisRecolhidos';
 let paineisRecolhidos = lerLocal(PAINEIS_STORAGE_KEY);   // "aba:título" → true
 
