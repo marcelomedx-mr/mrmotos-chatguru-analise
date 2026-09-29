@@ -39,11 +39,11 @@ def servidor(projeto, tmp_path, monkeypatch):
     srv.shutdown()
 
 
-def pedir(porta, metodo, caminho, usuario=None, corpo=None, tipo="application/json"):
+def pedir(porta, metodo, caminho, usuario=None, corpo=None, tipo="application/json", senha="senha-segura-123"):
     con = http.client.HTTPConnection("127.0.0.1", porta, timeout=10)
     cab = {}
     if usuario:
-        cab["Authorization"] = "Basic " + base64.b64encode(f"{usuario}:senha-segura-123".encode()).decode()
+        cab["Authorization"] = "Basic " + base64.b64encode(f"{usuario}:{senha}".encode()).decode()
     if corpo is not None:
         cab["Content-Type"] = tipo
         corpo = json.dumps(corpo).encode()
@@ -154,6 +154,69 @@ def test_vendedor_repetido_ou_invalido(servidor):
         assert pedir(porta, "POST", "/api/vendedores", "ana", corpo)[0] == 400
     assert pedir(porta, "POST", "/api/vendedores", "ana", {"vendedor": "A", "ativo": False}, tipo="text/plain")[0] == 415
     assert pedir(porta, "GET", "/api/vendedores")[0] == 401
+
+
+def test_convite_deixa_a_propria_pessoa_definir_a_senha(servidor):
+    """--convidar-usuario: a senha antiga (se houver) continua valendo até o link ser usado; depois disso
+    é a senha nova, e o link não funciona de novo."""
+    srv_mod, porta, dados = servidor
+    token = srv_mod.convidar_usuario("carla", vendedor=None, dias=7, porta=porta)
+    status, _, r = pedir(porta, "GET", f"/api/primeiro-acesso?usuario=carla&token={token}")
+    assert status == 200 and r == {"usuario": "carla", "vendedor": None}
+    # ainda sem senha: login nenhum funciona
+    assert pedir(porta, "GET", "/api/eu", "carla", senha="qualquer-coisa-1234")[0] == 401
+    status, _, r = pedir(porta, "POST", "/api/primeiro-acesso", corpo={"usuario": "carla", "token": token, "senha": "senha-nova-123456"})
+    assert status == 200 and r == {"ok": True}
+    assert pedir(porta, "GET", "/api/eu", "carla", senha="senha-nova-123456")[0] == 200
+    # uso único: o mesmo link não define de novo
+    assert pedir(porta, "POST", "/api/primeiro-acesso", corpo={"usuario": "carla", "token": token, "senha": "outra-senha-99999"})[0] == 400
+    log = [json.loads(l) for l in (dados / "registros_log.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert log[-1]["tipo"] == "usuario_senha_definida" and log[-1]["por"] == "carla"
+
+
+def test_convite_redefine_senha_sem_derrubar_a_antiga_ate_o_link_ser_usado(servidor):
+    """Convidar de novo um login que já tem senha (esqueceu a senha): a antiga continua valendo até o link
+    ser usado; depois, só a nova — e o vínculo com o vendedor não se perde."""
+    srv_mod, porta, _ = servidor   # 'beto' já existe na fixture, com vendedor ligado
+    token = srv_mod.convidar_usuario("beto", dias=7, porta=porta)
+    assert pedir(porta, "GET", "/api/eu", "beto")[0] == 200   # senha antiga ainda funciona
+    status, _, r = pedir(porta, "POST", "/api/primeiro-acesso", corpo={"usuario": "beto", "token": token, "senha": "senha-nova-do-beto-1"})
+    assert status == 200 and r == {"ok": True}
+    assert pedir(porta, "GET", "/api/eu", "beto")[0] == 401   # senha antiga não vale mais
+    status, _, r = pedir(porta, "GET", "/api/eu", "beto", senha="senha-nova-do-beto-1")
+    assert status == 200 and r["vendedor"] == "Beto Vendedor"   # continua ligado ao mesmo vendedor
+
+
+def test_convite_vencido_ou_token_errado_nao_funciona(servidor):
+    srv_mod, porta, dados = servidor
+    token = srv_mod.convidar_usuario("marcia", dias=7, porta=porta)
+    assert pedir(porta, "GET", "/api/primeiro-acesso?usuario=marcia&token=token-errado")[0] == 400
+    assert pedir(porta, "POST", "/api/primeiro-acesso", corpo={"usuario": "marcia", "token": "errado", "senha": "senha-valida-12345"})[0] == 400
+    assert pedir(porta, "GET", "/api/primeiro-acesso?usuario=ninguem&token=" + token)[0] == 400
+    # convite vencido
+    usuarios = json.loads((dados / "painel_usuarios.json").read_text(encoding="utf-8"))
+    usuarios["marcia"]["convite"]["expira"] = "2000-01-01T00:00"
+    (dados / "painel_usuarios.json").write_text(json.dumps(usuarios), encoding="utf-8")
+    assert pedir(porta, "GET", f"/api/primeiro-acesso?usuario=marcia&token={token}")[0] == 400
+    assert pedir(porta, "POST", "/api/primeiro-acesso", corpo={"usuario": "marcia", "token": token, "senha": "senha-valida-12345"})[0] == 400
+
+
+def test_convite_senha_curta_e_json_obrigatorio(servidor):
+    srv_mod, porta, dados = servidor
+    token = srv_mod.convidar_usuario("paulo", dias=7, porta=porta)
+    assert pedir(porta, "POST", "/api/primeiro-acesso", corpo={"usuario": "paulo", "token": token, "senha": "123"})[0] == 400
+    assert pedir(porta, "POST", "/api/primeiro-acesso", corpo={"usuario": "paulo", "token": token, "senha": "senha-valida-12345"}, tipo="text/plain")[0] == 415
+    # não precisa de login: sem Authorization nenhuma, mesmo assim funciona
+    status, _, r = pedir(porta, "POST", "/api/primeiro-acesso", usuario=None, corpo={"usuario": "paulo", "token": token, "senha": "senha-valida-12345"})
+    assert status == 200 and r["ok"] is True
+
+
+def test_pagina_de_convite_e_publica(servidor):
+    _, porta, _ = servidor
+    status, _, corpo = pedir(porta, "GET", "/primeiro-acesso.html")
+    assert status == 200 and b"primeiro-acesso.js" in corpo
+    status, _, corpo = pedir(porta, "GET", "/primeiro-acesso.js")
+    assert status == 200 and b"api/primeiro-acesso" in corpo
 
 
 def test_conversa_sob_demanda(servidor, tmp_path, monkeypatch):

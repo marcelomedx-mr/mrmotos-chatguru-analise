@@ -184,8 +184,9 @@ setx MRMOTOS_BACKUP_SENHA "uma-senha-forte"
 ## Acesso remoto (time)
 
 ```
-python servidor.py --criar-usuario nome                  # gerente: vê o time todo e define metas (pede a senha)
+python servidor.py --criar-usuario nome                  # gerente: vê o time todo e define metas (você digita a senha)
 python servidor.py --criar-usuario aliny --vendedor aliny  # vendedor: o painel abre na fila dele
+python servidor.py --convidar-usuario aliny --vendedor aliny  # ela mesma escolhe a senha: gera um link, você manda por WhatsApp
 python servidor.py --vincular nome aliny                 # liga um login que já existe ('-' desliga)
 python servidor.py --listar-usuarios
 python iniciar_com_windows.py                            # uma vez: o servidor sobe sozinho a cada login no Windows
@@ -206,6 +207,9 @@ continua livre para ver o time todo.
 - HTTPS pelo Tailscale (recomendado): `tailscale serve --bg 8080` → `https://marcelomed.taild2c510.ts.net`
 - Pelo servidor, retomadas, vendas e metas são compartilhadas e registram quem fez; a ficha carrega só a conversa aberta.
 - Criar, trocar a senha ou remover usuário (`--remover-usuario nome`) vale na hora, sem reiniciar o servidor.
+- **Convite (`--convidar-usuario`):** o link abre pelo Tailscale sem pedir login, a pessoa escolhe a própria
+  senha e o link vale só uma vez (por padrão, 7 dias; `--dias-convite N` muda isso). Serve também para
+  redefinir a senha de quem esqueceu — a senha antiga continua valendo até o link ser usado.
 - 10 senhas erradas em 10 minutos bloqueiam só o aparelho que errou (também pelo Tailscale), não o time todo.
 - **Nunca** abra a porta no roteador nem crie link público: o painel tem dados pessoais de clientes.
 

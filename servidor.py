@@ -2,8 +2,9 @@
 """
 servidor.py — publica o painel na rede com login, e guarda as retomadas e vendas registradas pelo time.
 
-    python servidor.py --criar-usuario marcelo     # cria/troca a senha de um usuário (pede a senha)
-    python servidor.py --criar-usuario aliny --vendedor aliny   # login ligado ao vendedor: abre na fila dele
+    python servidor.py --criar-usuario marcelo     # cria/troca a senha de um usuário (você digita a senha)
+    python servidor.py --convidar-usuario aliny --vendedor aliny   # ela mesma escolhe a senha, pelo link
+    python servidor.py --convidar-usuario marcelo --dias-convite 3   # link válido por menos tempo (padrão 7 dias)
     python servidor.py --vincular aliny aliny      # liga (ou troca) o vendedor de um login que já existe
     python servidor.py --listar-usuarios
     python servidor.py --remover-usuario marcelo
@@ -34,6 +35,9 @@ API usada pelo painel (POST só com Content-Type: application/json):
     GET  /api/vendedores  → {"nome do vendedor": {"desde": "AAAA-MM-DD", "por", "em"}}  só os desligados
     POST /api/vendedores  ← {"vendedor": "nome", "ativo": true|false}  (só login sem vendedor ligado); a resposta
                             traz "logins_ligados": logins de painel que ainda apontam para o vendedor desligado
+    GET  /api/primeiro-acesso?usuario=...&token=...  → {"usuario","vendedor"} se o convite valer (sem login)
+    POST /api/primeiro-acesso ← {"usuario","token","senha"}  define a senha e consome o convite (sem login;
+                                 veja --convidar-usuario). A senha antiga (se houver) continua valendo até aqui.
 
 Toda mudança em retomadas e vendas também vai para dados/registros_log.jsonl (quem, quando, antes e
 depois): o arquivo só cresce, serve de auditoria e para desfazer um engano à mão.
@@ -56,7 +60,8 @@ import sys
 import threading
 import time
 import unicodedata
-from datetime import datetime
+from datetime import datetime, timedelta
+from urllib.parse import parse_qs, quote, urlparse
 
 import vigiar   # vigia da pasta raw/ (mesmo diretório)
 
@@ -81,6 +86,7 @@ RE_MINUTO = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$")
 ITERACOES = 200_000
 MAX_FALHAS = 10            # tentativas erradas por IP...
 JANELA_FALHAS = 10 * 60    # ...dentro de 10 minutos bloqueiam o IP pela janela
+CONVITE_DIAS_PADRAO = 7    # validade do link de "criar minha senha" (--dias-convite muda por convite)
 
 _lock = threading.Lock()
 _falhas = {}               # ip → [timestamps]
@@ -152,6 +158,48 @@ def criar_usuario(nome, vendedor=None):
     print(f"Usuário '{nome}' salvo" + (f", ligado a {vendedor}" if vendedor else "") + f". Usuários: {', '.join(usuarios)}")
 
 
+def montar_link_convite(nome, token, porta):
+    """Endereço para enviar por WhatsApp etc.: usa o IP do Tailscale se este computador tiver um
+    (funciona de fora da rede da loja); sem Tailscale, avisa para trocar à mão."""
+    tailscale = next((ip for rotulo, ip in enderecos_locais() if "Tailscale" in rotulo), None)
+    host = tailscale or "SEU-IP-OU-ENDERECO-TAILSCALE"
+    return f"http://{host}:{porta}/primeiro-acesso.html?usuario={quote(nome)}&token={token}"
+
+
+def convidar_usuario(nome, vendedor=None, dias=CONVITE_DIAS_PADRAO, porta=8080):
+    """Convite: a pessoa mesma escolhe a senha pela URL, sem o gerente saber ou digitar por ela. Também serve
+    para redefinir a senha de quem esqueceu — a senha antiga (se houver) continua valendo até o link ser usado."""
+    usuarios = carregar(USUARIOS_PATH, {})
+    vendedor = resolver_vendedor(vendedor) if vendedor else usuarios.get(nome, {}).get("vendedor")
+    token = secrets.token_urlsafe(24)
+    expira = datetime.now() + timedelta(days=dias)
+    usuarios.setdefault(nome, {})
+    usuarios[nome]["convite"] = {"hash": hashlib.sha256(token.encode("utf-8")).hexdigest(), "expira": expira.strftime("%Y-%m-%dT%H:%M")}
+    if vendedor:
+        usuarios[nome]["vendedor"] = vendedor
+    salvar(USUARIOS_PATH, usuarios)
+    link = montar_link_convite(nome, token, porta)
+    print(f"Convite criado para '{nome}'" + (f", ligado a {vendedor}" if vendedor else "") + f". Vale até {expira:%d/%m %H:%M}, uma vez só.")
+    print(f"Envie este link (por WhatsApp, por exemplo) — ela abre e escolhe a própria senha:\n  {link}")
+    if "SEU-IP" in link:
+        print("  (não achei um endereço Tailscale neste computador; troque o começo do link pelo endereço certo antes de enviar.)")
+    return token
+
+
+def convite_valido(usuarios, nome, token):
+    """Convite existe, não venceu e o token bate (comparação sem vazar tempo). usuarios: painel_usuarios.json já carregado."""
+    u = usuarios.get(nome) if isinstance(usuarios, dict) else None
+    c = u.get("convite") if isinstance(u, dict) else None
+    if not isinstance(c, dict) or not token:
+        return False
+    try:
+        if datetime.now() > datetime.strptime(c["expira"], "%Y-%m-%dT%H:%M"):
+            return False
+    except (KeyError, ValueError):
+        return False
+    return hmac.compare_digest(hashlib.sha256(token.encode("utf-8")).hexdigest(), c.get("hash", ""))
+
+
 def vincular(nome, vendedor):
     """Liga um login a um vendedor ('-' desliga): ao entrar, o painel abre na fila dele."""
     usuarios = carregar(USUARIOS_PATH, {})
@@ -170,7 +218,8 @@ def listar_usuarios():
     if not usuarios:
         print("Nenhum usuário cadastrado.")
     for nome, u in usuarios.items():
-        print(f"  {nome:<16} {u.get('vendedor') or '(time todo)'}")
+        pendente = " — convite pendente (ainda sem senha)" if not u.get("hash") else ""
+        print(f"  {nome:<16} {u.get('vendedor') or '(time todo)'}{pendente}")
 
 
 def remover_usuario(nome):
@@ -215,7 +264,7 @@ def autenticar(cabecalho, usuarios):
     except Exception:
         return None
     u = usuarios.get(nome)
-    if u and hmac.compare_digest(hash_senha(senha, u["salt"]), u["hash"]):
+    if u and u.get("hash") and hmac.compare_digest(hash_senha(senha, u["salt"]), u["hash"]):
         with _lock:
             _sessoes[chave] = (nome, time.time() + SESSAO_SEGUNDOS, u["hash"])
         return nome
@@ -378,6 +427,11 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         return None
 
     def do_GET(self):
+        caminho = self.path.split("?")[0]
+        if caminho == "/api/primeiro-acesso":
+            return self._get_primeiro_acesso()
+        if caminho in ("/primeiro-acesso.html", "/primeiro-acesso.js"):
+            return super().do_GET()   # a página de criar a própria senha é pública: quem chega aqui ainda não tem login
         if not self._checar_acesso():
             return
         if self.path == "/api/eu":
@@ -407,6 +461,18 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             return
         return super().do_GET()
 
+    def _get_primeiro_acesso(self):
+        """Confere o link antes da página mostrar o formulário (não bloqueia por IP aqui: recarregar a
+        página depois de já ter criado a senha não pode contar como tentativa errada)."""
+        if ip_bloqueado(self.origem()):
+            return self._json(429, {"erro": "Muitas tentativas. Aguarde alguns minutos."})
+        qs = parse_qs(urlparse(self.path).query)
+        nome, token = qs.get("usuario", [""])[0], qs.get("token", [""])[0]
+        usuarios = usuarios_atuais()
+        if not convite_valido(usuarios, nome, token):
+            return self._json(400, {"erro": "Link inválido ou já usado. Peça um novo convite."})
+        return self._json(200, {"usuario": nome, "vendedor": usuarios[nome].get("vendedor")})
+
     def _enviar_comprimido(self):
         """data.js e mensagens.js têm ~5 MB cada; comprimidos caem para ~1 MB (importa no celular)."""
         caminho = self.translate_path(self.path)
@@ -428,10 +494,12 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             super().do_HEAD()
 
     def do_POST(self):
-        if not self._checar_acesso():
-            return
-        if self.path not in ("/api/retomadas", "/api/vendas", "/api/metas", "/api/vendedores"):
+        if self.path not in ("/api/retomadas", "/api/vendas", "/api/metas", "/api/vendedores", "/api/primeiro-acesso"):
             return self.send_error(404)
+        # Criar a própria senha é o único POST que não exige login (a pessoa ainda não tem um)
+        publico = self.path == "/api/primeiro-acesso"
+        if not publico and not self._checar_acesso():
+            return
         # Formulário de outro site não consegue mandar JSON sem pré-verificação do navegador (proteção CSRF)
         if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
             return self._json(415, {"erro": "envie JSON"})
@@ -445,17 +513,47 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             req = json.loads(self.rfile.read(tamanho) or b"{}")
         except ValueError:
             req = None
-        if isinstance(req, dict) and self.path == "/api/metas":
+        if not isinstance(req, dict):
+            return self._json(400, {"erro": "requisição inválida"})
+        if publico:
+            return self._post_primeiro_acesso(req)
+        if self.path == "/api/metas":
             return self._post_metas(req)
-        if isinstance(req, dict) and self.path == "/api/vendedores":
+        if self.path == "/api/vendedores":
             return self._post_vendedores(req)
-        if not isinstance(req, dict) or not RE_ID.match(str(req.get("id", ""))):
+        if not RE_ID.match(str(req.get("id", ""))):
             return self._json(400, {"erro": "requisição inválida"})
         chat_id = str(req["id"])
         agora = datetime.now().strftime("%Y-%m-%dT%H:%M")
         if self.path == "/api/retomadas":
             return self._post_retomada(chat_id, req, agora)
         return self._post_venda(chat_id, req, agora)
+
+    def _post_primeiro_acesso(self, req):
+        """Consome o convite e define a senha escolhida pela própria pessoa. Uso único: o convite some do
+        registro assim que a senha é gravada."""
+        ip = self.origem()
+        if ip_bloqueado(ip):
+            return self._json(429, {"erro": "Muitas tentativas. Aguarde alguns minutos."})
+        nome, token, senha = str(req.get("usuario") or ""), str(req.get("token") or ""), req.get("senha")
+        if not isinstance(senha, str) or len(senha) < 10:
+            return self._json(400, {"erro": "A senha precisa ter pelo menos 10 caracteres."})
+        # registrar_falha também usa _lock: chamar fora do "with" (o Lock não é reentrante)
+        with _lock:
+            usuarios = carregar(USUARIOS_PATH, {})
+            valido = convite_valido(usuarios, nome, token)
+            if valido:
+                vendedor = usuarios[nome].get("vendedor")
+                salt = secrets.token_hex(16)
+                usuarios[nome] = {"salt": salt, "hash": hash_senha(senha, salt), "criado_em": datetime.now().strftime("%Y-%m-%d %H:%M")}
+                if vendedor:
+                    usuarios[nome]["vendedor"] = vendedor
+                salvar(USUARIOS_PATH, usuarios)
+                auditar("usuario_senha_definida", nome, nome, None, {"em": usuarios[nome]["criado_em"]})
+        if not valido:
+            registrar_falha(ip)
+            return self._json(400, {"erro": "Link inválido ou já usado. Peça um novo convite."})
+        self._json(200, {"ok": True})
 
     def _post_retomada(self, chat_id, req, agora):
         if not req.get("desfazer"):
@@ -614,7 +712,10 @@ def main():
     ap.add_argument("--sem-vigia", action="store_true", help="não roda o atualizar.py quando um CSV cair em raw/")
     ap.add_argument("--log", action="store_true", help="grava a saída em dados/servidor.log (para rodar sem janela)")
     ap.add_argument("--criar-usuario", metavar="NOME")
-    ap.add_argument("--vendedor", help="com --criar-usuario: liga o login a um vendedor (parte do nome basta)")
+    ap.add_argument("--convidar-usuario", metavar="NOME", help="cria um convite: ela mesma escolhe a senha pela URL "
+                     "(serve também para redefinir a senha de quem já tem login; a antiga continua valendo até o link ser usado)")
+    ap.add_argument("--dias-convite", type=int, default=CONVITE_DIAS_PADRAO, metavar="N", help=f"validade do link, em dias (padrão {CONVITE_DIAS_PADRAO})")
+    ap.add_argument("--vendedor", help="com --criar-usuario ou --convidar-usuario: liga o login a um vendedor (parte do nome basta)")
     ap.add_argument("--vincular", nargs=2, metavar=("USUARIO", "VENDEDOR"), help="liga um login existente a um vendedor ('-' desliga)")
     ap.add_argument("--listar-usuarios", action="store_true")
     ap.add_argument("--remover-usuario", metavar="NOME")
@@ -622,6 +723,8 @@ def main():
 
     if args.criar_usuario:
         return criar_usuario(args.criar_usuario, args.vendedor)
+    if args.convidar_usuario:
+        return convidar_usuario(args.convidar_usuario, args.vendedor, dias=args.dias_convite, porta=args.porta)
     if args.vincular:
         return vincular(*args.vincular)
     if args.listar_usuarios:
