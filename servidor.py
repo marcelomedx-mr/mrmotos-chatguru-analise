@@ -705,6 +705,10 @@ def enderecos_locais():
 
 
 def main():
+    try:
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")   # console do Windows às vezes não mostra ✅ → ⚠️ etc.
+    except AttributeError:
+        pass
     ap = argparse.ArgumentParser(description="Servidor do painel MR Motos")
     ap.add_argument("--porta", type=int, default=8080)
     ap.add_argument("--so-local", action="store_true", help="aceita conexões só deste computador")
