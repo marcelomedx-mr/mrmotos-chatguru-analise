@@ -21,6 +21,7 @@ Para restaurar: abra o .7z com o 7-Zip, digite a senha e extraia na pasta do pro
 
 import argparse
 import glob
+import json
 import os
 import shutil
 import subprocess
@@ -36,6 +37,9 @@ PREFIXO = "mrmotos_chatguru_"
 
 # Caminhos relativos à pasta do projeto
 INCLUIR = [
+    'scripts', 'dashboard', 'atualizar.py', 'vigiar.py', 'servidor.py', 'operacao_local.py',
+    'backup.py', 'iniciar_com_windows.py', 'COMO_USAR.md', 'requirements.txt',
+    'raw',
     "csv_processados",
     os.path.join("dados", "classificacao_ia.json"),
     os.path.join("dados", "transcricoes.json"),
@@ -49,7 +53,92 @@ INCLUIR = [
     os.path.join("dados", "registros_log.jsonl"),       # auditoria de vendas, retomadas e metas
     os.path.join("dados", "metas.json"),
     os.path.join("dados", "vendedores_inativos.json"),
+    os.path.join('dados', 'ajustes_leads.json'),
+    os.path.join('dados', 'uso_tokens.jsonl'),
+    os.path.join('dados', 'operacao_config.json'),
 ]
+
+
+def validar_restaurado(pasta):
+    """Lê os dados restaurados; não substitui nada na produção."""
+    caminho = os.path.join(pasta, 'dados', 'classificacao_ia.json')
+    with open(caminho, encoding='utf-8') as f:
+        cache = json.load(f)
+    if not isinstance(cache, dict) or any(not isinstance(v, dict) or not isinstance(v.get('classificacao'), dict) for v in cache.values()):
+        raise ValueError('Cache de IA restaurado está incompleto.')
+    for nome in ('transcricoes.json', 'painel_usuarios.json', 'retomadas.json', 'vendas.json', 'ajustes_leads.json'):
+        path = os.path.join(pasta, 'dados', nome)
+        if os.path.exists(path):
+            with open(path, encoding='utf-8') as f:
+                if not isinstance(json.load(f), dict):
+                    raise ValueError(f'{nome} restaurado é inválido.')
+    return len(cache)
+
+
+def testar_restauracao(arquivo, senha, sete_zip):
+    """Extrai em pasta isolada e reconstrói o painel com o código local, sem nenhuma API."""
+    listar_arq = subprocess.run([sete_zip, 'l', '-slt', '-ba', f'-p{senha}', arquivo],
+                               capture_output=True, text=True, encoding='utf-8', errors='replace')
+    if listar_arq.returncode:
+        raise ValueError('Não foi possível ler o backup com a senha configurada.')
+    for linha in listar_arq.stdout.splitlines():
+        if linha.startswith(('Symbolic Link = ', 'Hard Link = ')):
+            raise ValueError('Backup contém links; restauração recusada.')
+        if linha.startswith('Path = '):
+            p = linha[7:].replace('\\', '/')
+            if p.startswith('/') or ':' in p or '..' in p.split('/'):
+                raise ValueError('Backup contém caminho fora da pasta isolada.')
+    scratch = os.path.join(BASE, 'scratch')
+    os.makedirs(scratch, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix='restauracao-', dir=scratch) as pasta:
+        r = subprocess.run([sete_zip, 'x', '-y', f'-p{senha}', f'-o{pasta}', arquivo],
+                           capture_output=True, text=True, encoding='utf-8', errors='replace')
+        if r.returncode:
+            raise ValueError('A extração isolada do backup falhou.')
+        quantidade = validar_restaurado(pasta)
+        ignorar = shutil.ignore_patterns('__pycache__', 'data.js', 'mensagens.js', '*.tmp')
+        for nome in ('scripts', 'dashboard'):
+            shutil.copytree(os.path.join(BASE, nome), os.path.join(pasta, nome), dirs_exist_ok=True, ignore=ignorar)
+        shutil.copy2(os.path.join(BASE, 'operacao_local.py'), pasta)
+        env = dict(os.environ, MRMOTOS_SEM_IA='1', PYTHONIOENCODING='utf-8')
+        env.pop('MRMOTOS_ARQUIVOS_RAW', None)
+        for script in ('01_preprocessar.py', '03_analisar_conversas.py'):
+            r = subprocess.run([sys.executable, os.path.join(pasta, 'scripts', script)], cwd=pasta,
+                               env=env, capture_output=True, text=True, encoding='utf-8', errors='replace')
+            if r.returncode:
+                raise ValueError(f'Reconstrução local falhou em {script}; produção intacta.')
+        with open(os.path.join(pasta, 'dashboard', 'data.js'), encoding='utf-8') as f:
+            txt = f.read()
+        dados = json.loads(txt[txt.index('{'):txt.rstrip().rstrip(';').rindex('}') + 1])
+        if not dados.get('conversas'):
+            raise ValueError('Painel restaurado não tem conversas.')
+        resultado = {'testado_em': datetime.now().isoformat(timespec='seconds'), 'arquivo': os.path.basename(arquivo),
+                     'classificacoes': quantidade, 'conversas': len(dados['conversas']), 'ok': True, 'chamadas_ia': 0}
+    path = os.path.join(BASE, 'dados', 'backup_restauracao.json')
+    with open(path + '.tmp', 'w', encoding='utf-8') as f:
+        json.dump(resultado, f, ensure_ascii=False, indent=2)
+    os.replace(path + '.tmp', path)
+    print(f"✅ Restauração isolada conferida: {quantidade} análises, {resultado['conversas']} conversas no painel. Sem IA.")
+    return resultado
+
+
+def copiar_secundario(arquivo, destino):
+    if os.path.realpath(os.path.dirname(arquivo)) == os.path.realpath(destino):
+        raise ValueError('O destino secundário precisa ser diferente do principal.')
+    os.makedirs(destino, exist_ok=True)
+    alvo = os.path.join(destino, os.path.basename(arquivo))
+    shutil.copy2(arquivo, alvo + '.parcial')
+    import hashlib
+    def digest(p):
+        h = hashlib.sha256()
+        with open(p, 'rb') as f:
+            for bloco in iter(lambda: f.read(1024 * 1024), b''):
+                h.update(bloco)
+        return h.digest()
+    if digest(arquivo) != digest(alvo + '.parcial'):
+        raise ValueError('A cópia secundária não passou na conferência.')
+    os.replace(alvo + '.parcial', alvo)
+    print('✅ Segunda cópia criptografada conferida.')
 
 
 def var_usuario(nome):
@@ -107,11 +196,18 @@ def fazer_backup(destino, senha, sete_zip):
 
     print(f"✅ Backup criado e conferido: {nome} ({os.path.getsize(nome) / 1e6:.0f} MB)")
     print(f"   Conteúdo: {', '.join(itens)}")
+    # A rodada semanal também prova que os dados restaurados conseguem gerar o painel.
+    # Só depois desse teste é permitido eliminar os backups mais antigos.
+    testar_restauracao(nome, senha, sete_zip)
     antigos = listar(destino)[:-MANTER]
     for a in antigos:
         os.remove(a)
     if antigos:
         print(f"   {len(antigos)} backup(s) antigo(s) removido(s); mantidos os {MANTER} mais recentes.")
+    secundario = var_usuario('MRMOTOS_BACKUP_DESTINO_SECUNDARIO')
+    if secundario:
+        copiar_secundario(nome, secundario)
+    return nome
 
 
 def main():
@@ -123,6 +219,7 @@ def main():
     ap.add_argument("--se-vencido", action="store_true", help="só faz se o último backup tiver mais de 7 dias")
     ap.add_argument("--listar", action="store_true")
     ap.add_argument("--destino")
+    ap.add_argument('--testar-restauracao', action='store_true', help='extrai o último backup e reconstrói o painel em pasta isolada, sem API')
     args = ap.parse_args()
 
     destino = args.destino or var_usuario("MRMOTOS_BACKUP_DESTINO") or DESTINO_PADRAO
@@ -135,7 +232,7 @@ def main():
     if not os.path.isdir(os.path.splitdrive(destino)[0] + os.sep):
         print(f"⚠️  Destino indisponível ({destino}). O disco de backup está conectado?")
         sys.exit(3)
-    if args.se_vencido:
+    if args.se_vencido and not args.testar_restauracao:
         existentes = listar(destino)
         if existentes and datetime.now() - datetime.fromtimestamp(os.path.getmtime(existentes[-1])) < INTERVALO:
             print(f"Backup em dia (último: {os.path.basename(existentes[-1])}).")
@@ -150,6 +247,11 @@ def main():
     sete_zip = achar_7zip()
     if not sete_zip:
         sys.exit("⚠️  7-Zip não encontrado. Instale em https://www.7-zip.org")
+    if args.testar_restauracao:
+        backups = listar(destino)
+        if not backups:
+            sys.exit('Nenhum backup para testar.')
+        return testar_restauracao(backups[-1], senha, sete_zip)
     fazer_backup(destino, senha, sete_zip)
 
 

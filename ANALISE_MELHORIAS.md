@@ -1,5 +1,32 @@
 # Análise de melhorias — painel ChatGuru / MR Motos
 
+## Atualização de 02/10/2026
+
+Implementadas melhorias locais sem chamadas adicionais ao Gemini:
+
+- Cache incremental da IA (resumo anterior + contexto recente + mensagens novas),
+  com confirmação de prefixo, limite de rodadas e retorno ao histórico completo quando necessário.
+- Aviso de CSV rejeitado encerrado após importação posterior concluída.
+- Validade por conversa comparada com o cache pago, data da análise e aviso no painel.
+- Primeira resposta, último atendimento humano e passagens entre vendedores; responsável
+  definido pelo gerente, separado do vendedor da venda confirmada.
+- Prioridade diária por recência, resposta pendente, retornos, encerramento e chegadas ao estoque.
+- Correções humanas separadas/auditadas, com nova conferência exigida após mudanças na conversa.
+- Diário de tokens para operações futuras, inclusive respostas inválidas, e alerta mensal configurável.
+- Ingestão reaproveita CSVs inalterados e reconstrói quando o histórico muda, mantendo multiplicidade.
+- Login com sessão/saída e carteira restrita opcional aplicada no servidor.
+- Mascaramento de nome no cabeçalho, e-mails e endereços explícitos no payload futuro,
+  preservando hashes existentes. Não é anonimização completa de texto livre.
+- Backup com código/caixa de entrada/dados locais, restauração isolada a cada novo backup
+  e segundo destino criptografado configurável. Restauração real conferida: 4.002 análises/conversas.
+
+Os logins existentes mantêm acesso à equipe até configuração explícita da carteira.
+Não foi escolhido destino secundário nem feita integração com serviços externos.
+Comparação paga entre respostas incrementais/completas, política de retenção e integração
+ChatGuru API continuam fora desta entrega. Configuração e limites em `COMO_USAR.md`.
+
+Os achados históricos abaixo são preservados como histórico da revisão anterior.
+
 **Revisão de 24/09/2026.** Substitui a análise de 23/09/2026, que está no histórico do git (commit `2c76ed3`). A maior parte dela já foi implementada.
 
 **Escopo.** Li por inteiro:

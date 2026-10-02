@@ -294,3 +294,89 @@ python tests/sintetico.py C:\temp\base --servir   # painel com a base inventada 
 
 O teste do painel no navegador (`tests/painel_smoke.js`) precisa de `npm install playwright` e
 `npx playwright install chromium`; sem eles, é pulado. O GitHub roda tudo a cada push (`.github/workflows/testes.yml`).
+# Ajustes locais de 02/10/2026 (sem reclassificar a base)
+
+O painel conserva as análises pagas. As melhorias abaixo usam os dados existentes;
+novos CSVs seguem o processamento normal, que pode chamar Gemini somente para
+conversas novas/alteradas e áudios ainda não transcritos. Não foi feita uma comparação
+paga entre análise incremental e análise completa.
+
+- **Validade da análise:** a ficha mostra a data da IA e avisa quando o histórico atual
+  difere do que foi analisado. O resumo anterior continua disponível e deve ser conferido
+  contra as mensagens. O topo avisa quantas análises estão nessa situação.
+  Um fechamento inferido por análise desatualizada não encerra a fila nem conta como
+  venda sugerida até nova análise/conferência. Vendas confirmadas pelo time são preservadas.
+- **Responsável:** por padrão é quem realizou o último atendimento humano entregue.
+  Templates, erros de envio e a conta de análise automática não mudam a carteira.
+  É uma inferência pelo CSV, pois o relatório não informa a atribuição oficial do ChatGuru.
+  A ficha separa primeira resposta, último atendimento e passagens entre vendedores.
+  O gerente pode definir o responsável atual em **Conferir análise e responsável**.
+  A venda confirmada mantém o vendedor informado no registro da venda.
+- **Prioridade diária:** encerrados ficam sem retomada; retornos vencidos, resposta recente
+  pendente e chegada da moto procurada ganham prioridade. Intenção alta sem atividade por
+  mais de 7 dias passa a média, e após 30 dias passa a baixa. A fila mantém seus filtros
+  de cadência e janela. A ficha mostra a indicação original da IA e o motivo da prioridade
+  de hoje. O cálculo acompanha a virada do dia, sem chamada à IA.
+- **Conferência humana:** etapa, gargalo, modelo, marca e prioridade podem ser corrigidos
+  na ficha. São guardados em `dados/ajustes_leads.json`, separados do cache pago, com
+  autor/data e auditoria em `dados/registros_log.jsonl`. Campos vazios voltam à análise
+  original. Quando a conversa muda, as correções de análise aguardam nova conferência;
+  o responsável definido continua valendo. Sem servidor, ficam só neste navegador.
+  A nota da IA é da conversa inteira, incluindo participantes; não isola o desempenho
+  individual. Tempo da primeira resposta é atribuído a quem respondeu primeiro.
+- **Consumo:** o gerente vê **Consumo e conferências do time**, no fim do painel, com
+  entrada, saída, respostas inválidas, operações recentes e estimativa de texto evitado.
+  `dados/uso_tokens.jsonl` registra as próximas respostas da classificação e dos áudios.
+  Não é possível reconstruir o gasto histórico completo a partir do cache antigo.
+  Tokens de leitura do cache são parte da entrada; não são somados duas vezes.
+  Para configurar um alerta mensal, crie `dados/operacao_config.json` com
+  `{"limite_tokens_mes": 1000000}` (substitua pelo limite desejado). É um alerta em tokens,
+  não um bloqueio de chamadas nem um orçamento monetário. Os registros não guardam mensagens.
+- **Ingestão:** `dados/ingestao_csv.json.gz` reaproveita os CSVs já incorporados.
+  Arquivos alterados/removidos/reordenados provocam reconstrução; a multiplicidade de
+  mensagens idênticas dentro de um mesmo CSV é mantida. O cache é descartável, e os
+  originais continuam no histórico. Ao alterar regras de ingestão, suba `VERSAO_INGESTAO`.
+  Para forçar reconstrução local, defina `MRMOTOS_RECONSTRUIR_CSV=1` ao executar o pré-processamento.
+- **Privacidade do envio:** futuras requisições omitem o nome no cabeçalho do chat,
+  preservam etiquetas reconhecidas e mascaram e-mails e endereços explicitamente escritos
+  como rua/avenida/alameda/travessa, além do mascaramento já existente. Não é anonimização
+  completa de texto livre. O hash canônico continua igual, evitando reclassificação em massa.
+
+O login pelo navegador agora usa sessão de até 8 horas e botão **Sair**. Trocar a senha
+ou remover o login invalida a sessão. A sessão também termina ao reiniciar o servidor.
+Clientes de API com HTTP Basic continuam compatíveis. Use HTTPS pelo acesso remoto;
+na rede local HTTP, o cookie não usa `Secure`, pois não funcionaria nesse protocolo.
+
+Por compatibilidade, os logins atuais mantêm o acesso à equipe. Para restringir um
+login já vinculado a vendedor à sua carteira, execute no terminal do projeto:
+
+```powershell
+python servidor.py --escopo NOME_DO_LOGIN carteira
+```
+
+Para devolver acesso à equipe, use `--escopo NOME_DO_LOGIN equipe`. O servidor filtra
+`data.js`, retomadas, vendas e correções, bloqueia outras conversas e gravações fora
+da carteira, e impede baixar `mensagens.js` inteiro. O gerente continua vendo todos.
+Depois de mudar o escopo ou transferir uma carteira, recarregue o painel. Dados já
+carregados numa aba anterior não podem ser retirados da memória do navegador.
+
+O backup agora inclui código, painel, CSVs em espera, correções e diário de tokens.
+Para conferir a restauração do último arquivo, sem extrair sobre a produção:
+
+```powershell
+python backup.py --testar-restauracao
+```
+
+Cada novo backup também executa esse teste antes de remover backups antigos.
+O teste extrai numa pasta temporária em `scratch/`, valida JSONs e reconstrói o painel
+com o código local e as classificações restauradas, sem Gemini. A pasta é removida ao
+terminar; o resultado fica em `dados/backup_restauracao.json`. Não testa a senha de
+um futuro computador nem abre acesso remoto. Guarde a senha do backup separadamente.
+Para uma segunda cópia criptografada, configure `MRMOTOS_BACKUP_DESTINO_SECUNDARIO`
+com uma pasta independente (disco externo ou pasta de sincronização já configurada).
+O próximo backup copia e confere o conteúdo por SHA-256. Nenhum destino secundário
+foi escolhido nem serviço externo contratado por estes ajustes.
+
+`MRMOTOS_SEM_IA=1` bloqueia as chamadas de classificação/transcrição e consultas de
+lote. Foi usado nas operações locais desta entrega; não ativa esse bloqueio permanente
+no funcionamento normal da loja.
