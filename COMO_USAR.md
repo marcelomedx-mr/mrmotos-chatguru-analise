@@ -14,6 +14,8 @@ desempenho do time, fila de follow-up e inteligência de estoque.
    Dica: configure o navegador para baixar direto em `raw/` (ou para perguntar onde salvar). CSV que não é o
    relatório de Mensagens (por exemplo, a fila exportada pelo próprio painel) vai para `raw/rejeitados/` com um
    aviso no painel, sem atrapalhar as exportações certas.
+   O aviso de rejeição some após uma importação posterior concluída com sucesso (ou em 24 horas).
+   O registro original fica no log; isso não recupera automaticamente o arquivo rejeitado.
 
    Sem o servidor, rode **em até 10 minutos** (os links dos áudios expiram):
 
@@ -26,6 +28,20 @@ desempenho do time, fila de follow-up e inteligência de estoque.
    A saída da vigia fica em `dados/atualizacao.log`.
 
 Pode exportar períodos que se sobrepõem: o que já foi registrado é ignorado.
+Conversas inalteradas não são reenviadas à IA. Nas alteradas, o sistema usa a classificação
+anterior como resumo, até seis mensagens recentes de contexto e apenas as mensagens novas,
+se isso reduzir o texto enviado em pelo menos 20%. Chats curtos usam o histórico completo
+quando ele custa menos. Alterações no histórico, nas transcrições, no nome do chat, no modelo
+ou na versão do prompt também pedem análise completa. Depois de quatro atualizações incrementais,
+a próxima relê tudo para limitar erros acumulados no resumo.
+
+Na instalação dessa melhoria, `python scripts/02_classificar_ia.py --preparar-incremental`
+prepara as análises existentes sem chamar a API nem reclassificar a base. Só prepara conversas
+cujo hash coincide com a análise salva. `--estimar` continua sem escrever dados ou chamar a API
+e mostra quantas análises serão incrementais/completas e a estimativa de texto evitado.
+As instruções e o schema continuam sendo enviados: a economia mostrada é do contexto da conversa,
+não uma promessa de redução equivalente no total da fatura.
+
 Se só uma das metades chegar, a vigia espera a outra por até 3 minutos (baixando os áudios nesse meio
 tempo); depois processa sozinha e o painel avisa. Exportação antiga, com as duas juntas, também funciona.
 Se o Excel/Google Planilhas abrir e salvar o CSV, tudo bem — o script aceita `,` ou `;`.

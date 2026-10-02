@@ -230,3 +230,20 @@ Vendas têm um problema parecido: cada gravação sobrescreve a anterior, sem hi
 2. **Esta semana:** 2.3 a 2.8 e os cabeçalhos do item 4.1. São pequenos e independentes entre si.
 3. **Em seguida:** testes + GitHub Action, e a robustez do item 3 (erro 400, lote sem bloquear, log).
 4. **Evolução:** medir o acerto da IA pelas confirmações (5.1), recalcular a prioridade (5.2), conversão por safra (5.3) e dono do lead (5.4).
+
+## 8. Aprimoramentos de 02/10/2026
+
+- **Contexto incremental implementado:** classificação anterior + seis mensagens recentes + mensagens novas,
+  somente quando o prefixo analisado mantém o mesmo hash e o texto cai pelo menos 20%.
+  Correções, mudanças de modelo/prompt e a quinta atualização usam o histórico completo.
+  Chats curtos ficam com o histórico completo quando custa menos. O schema e as categorias foram preservados.
+- **Medição determinística em base sintética:** 80 mensagens antigas + uma nova, 6.692 → 2.476 caracteres
+  no envio (63% menos texto). Mantida a otimização. Prompt, schema, resposta e raciocínio ficam fora dessa
+  medição; a economia na fatura depende das conversas reais e dos tokens reportados pela API.
+- **Migração sem chamadas à API:** as 4.002 classificações válidas foram preservadas e receberam o marcador
+  do histórico analisado. Zero pendentes. Backup em `dados/classificacao_ia.backup-antes-incremental.json`.
+  O marcador só avança junto de respostas válidas; lotes guardam a fotografia do envio.
+- **Aviso de CSV rejeitado resolvido:** a rejeição às 16h48 precedeu os envios corretos concluídos às 17h40
+  e 17h50. O painel retinha o aviso por 24 horas mesmo após o sucesso. Agora uma importação posterior
+  bem-sucedida encerra a notificação anterior; falhas e rejeições durante a rodada preservam o aviso.
+  O CSV rejeitado já não estava disponível para distinguir arquivo vazio de cabeçalhos incorretos.

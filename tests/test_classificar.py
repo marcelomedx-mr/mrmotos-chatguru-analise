@@ -152,8 +152,8 @@ def _preparar_main(ia, projeto, tmp_path, monkeypatch, n):
     monkeypatch.setattr(ia, "INPUT_PATH", str(entrada))
     monkeypatch.setenv("GEMINI_API_KEY", "teste")
     usados = {}
-    monkeypatch.setattr(ia, "rodar_direto", lambda client, pend, modelo, cache: usados.setdefault("direto", len(pend)) and 0)
-    monkeypatch.setattr(ia, "enviar_lotes", lambda client, pend, modelo: usados.setdefault("lote", len(pend)))
+    monkeypatch.setattr(ia, "rodar_direto", lambda client, pend, modelo, cache, memorias=None: usados.setdefault("direto", len(pend)) and 0)
+    monkeypatch.setattr(ia, "enviar_lotes", lambda client, pend, modelo, memorias=None: usados.setdefault("lote", len(pend)))
     return usados
 
 

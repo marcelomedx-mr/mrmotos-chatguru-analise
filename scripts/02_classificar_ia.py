@@ -7,10 +7,13 @@ dados/classificacao_ia.json (chave = chat_id). O 03_analisar_conversas.py usa
 essa classificação quando existe e cai nas regras de palavras-chave quando não.
 
 Só conversas novas ou alteradas são enviadas (cache por hash do texto), então
-rodar de novo após uma nova exportação do ChatGuru custa só a diferença.
+rodar de novo após uma nova exportação do ChatGuru poupa as conversas inalteradas.
+Nas alteradas, usa a classificação anterior + contexto recente + mensagens novas quando
+isso economiza pelo menos 20% do texto. Correções no histórico e revisões periódicas usam tudo.
 
 Uso:
     python 02_classificar_ia.py --estimar            # conta conversas pendentes, sem chamar a API
+    python 02_classificar_ia.py --preparar-incremental  # prepara o cache atual, sem chamar a API
     python 02_classificar_ia.py --amostra 20         # piloto: 20 conversas em chamadas diretas
     python 02_classificar_ia.py                      # pendentes: até 500 em chamadas diretas paralelas (minutos);
                                                      # acima disso, Batch API (metade do preço, mas pode levar horas)
@@ -28,6 +31,7 @@ Requer: pip install google-genai   e   GEMINI_API_KEY no ambiente.
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import random
@@ -55,6 +59,8 @@ TOKENS_FIXOS_POR_REQUISICAO = 2_500
 LIMITE_CHAMADA_DIRETA = 500
 CHAMADAS_PARALELAS = 8
 VERSAO_PROMPT = "v3"  # mude ao alterar o prompt/schema para reclassificar tudo
+MAX_ATUALIZACOES_INCREMENTAIS = 4  # a próxima relê o histórico para limitar erros acumulados
+MENSAGENS_DE_CONTEXTO = 6
 # v3 (09/2026): critérios de compra, moto do cliente, roteiro do atendimento, financeira, objeção +
 # resposta do vendedor, evidência e mensagem de retomada. O painel aceita classificações v2 enquanto
 # a reclassificação (em lote, ~US$ 5–8 para a base toda) não termina.
@@ -301,6 +307,50 @@ def hash_conversa(texto, modelo):
     return hashlib.sha256(f"{VERSAO_PROMPT}|{modelo}|{conteudo}".encode("utf-8")).hexdigest()[:16]
 
 
+def memoria_conversa(conv, atualizacoes=0):
+    """Marca o trecho coberto pela classificação; só avança junto de uma resposta válida."""
+    return {"quantidade_mensagens": len(conv["mensagens"]), "versao_prompt": VERSAO_PROMPT,
+            "atualizacoes": atualizacoes}
+
+
+def preparar_requisicao(conv, data_ref, modelo, atual):
+    """Resumo anterior + contexto recente + novidades, se o prefixo antigo continua idêntico.
+    O hash usado pelo cache continua sendo o do histórico COMPLETO, nunca o do resumo enviado."""
+    completo = formatar_conversa(conv, data_ref)
+    memoria = (atual or {}).get("memoria") or {}
+    n = memoria.get("quantidade_mensagens")
+    rodadas = memoria.get("atualizacoes", 0)
+    if (not isinstance(n, int) or isinstance(n, bool) or not 0 < n < len(conv["mensagens"])
+            or not isinstance(rodadas, int) or not 0 <= rodadas < MAX_ATUALIZACOES_INCREMENTAIS
+            or memoria.get("versao_prompt") != VERSAO_PROMPT or atual.get("modelo") != modelo
+            or validar(atual.get("classificacao"))):
+        return completo, memoria_conversa(conv)
+
+    prefixo = dict(conv, mensagens=conv["mensagens"][:n])
+    if hash_conversa(formatar_conversa(prefixo, data_ref), modelo) != atual.get("hash"):
+        # Correção, mensagem antiga inserida/reordenada, transcrição nova ou metadados alterados.
+        return completo, memoria_conversa(conv)
+
+    contexto = formatar_conversa(dict(conv, mensagens=conv["mensagens"][max(0, n - MENSAGENS_DE_CONTEXTO):n]), data_ref)
+    novas = formatar_conversa(dict(conv, mensagens=conv["mensagens"][n:]), data_ref)
+    estado = mascarar_dados_pessoais(json.dumps(atual["classificacao"], ensure_ascii=False, separators=(",", ":")))
+    texto = (
+        "Atualize a classificação da MESMA conversa usando o estado anterior e as mensagens novas.\n"
+        "O estado anterior resume o histórico e pode conter interpretações: não o trate como fala literal. "
+        "Mantenha os fatos anteriores que continuam válidos; corrija-os se as novas falas os contradizem. "
+        "Avalie o atendimento inteiro, não só as novidades. O estágio é o mais avançado já atingido. "
+        "Para evidência e resposta_objecao, use apenas falas literais abaixo ou citações já registradas "
+        "nesses campos do estado anterior. Não invente falas. Retorne o JSON completo do schema.\n\n"
+        f"Estado anterior (cobre {n} mensagens):\n{estado}\n\n"
+        "Contexto recente JÁ analisado (não são mensagens novas):\n" + contexto.split("Conversa:\n", 1)[1]
+        + "\n\nMensagens NOVAS:\n" + novas
+    )
+    # Em chats curtos, o resumo custa mais que o histórico. Exige economia de pelo menos 20%.
+    if len(texto) > len(completo) * 0.8:
+        return completo, memoria_conversa(conv)
+    return texto, memoria_conversa(conv, rodadas + 1)
+
+
 def config_requisicao():
     from google.genai import types
     # O Batch API ignora response_json_schema (testado em 22/09/2026: 1.790 de 1.790
@@ -397,7 +447,7 @@ def salvar_json(path, dados):
     os.replace(tmp, path)
 
 
-def registrar(cache, chat_id, h, modelo, dados, tokens):
+def registrar(cache, chat_id, h, modelo, dados, tokens, memoria=None):
     cache[chat_id] = {
         "hash": h,
         "modelo": modelo,
@@ -405,6 +455,8 @@ def registrar(cache, chat_id, h, modelo, dados, tokens):
         "tokens": tokens,
         "classificacao": dados,
     }
+    if memoria is not None:
+        cache[chat_id]["memoria"] = memoria
 
 
 # ──────────────────────────────────────────────
@@ -453,7 +505,7 @@ def chamar_uma(client, modelo, config, chat_id, texto):
     return None
 
 
-def rodar_direto(client, pendentes, modelo, cache):
+def rodar_direto(client, pendentes, modelo, cache, memorias=None):
     """Chamadas diretas em paralelo: a atualização do dia (dezenas a centenas de conversas) termina em
     poucos minutos, em vez de esperar a fila do Batch API (que pode levar horas)."""
     from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -474,7 +526,8 @@ def rodar_direto(client, pendentes, modelo, cache):
                     print(f"   [{i}/{len(pendentes)}] {chat_id}: {erro}")
                     falhas += 1
                     continue
-                registrar(cache, chat_id, h, modelo, dados, tokens_de(resp))   # só esta thread mexe no cache
+                registrar(cache, chat_id, h, modelo, dados, tokens_de(resp),
+                          memoria=(memorias or {}).get(chat_id))   # só esta thread mexe no cache
                 print(f"   [{i}/{len(pendentes)}] {chat_id}: {dados['estagio_funil']} / {dados['gargalo']}")
                 if i % 25 == 0:
                     salvar_json(OUTPUT_PATH, cache)
@@ -509,7 +562,7 @@ def dividir_em_lotes(pendentes):
     return lotes
 
 
-def enviar_lotes(client, pendentes, modelo):
+def enviar_lotes(client, pendentes, modelo, memorias=None):
     from google.genai import errors
     config = config_requisicao()
     jobs = []
@@ -559,6 +612,7 @@ def enviar_lotes(client, pendentes, modelo):
             "modelo": modelo,
             "enviado_em": datetime.now().strftime("%Y-%m-%dT%H:%M"),
             "hashes": {chat_id: h for chat_id, h, _ in pendentes},
+            "memorias": memorias or {},  # fotografia no envio; o histórico pode mudar enquanto o lote roda
             "jobs": jobs,
         })
 
@@ -615,7 +669,8 @@ def acompanhar_lotes(client, cache, esperar=False):
                 falhas += 1
                 motivos[erro.split(":")[0]] += 1
                 continue
-            registrar(cache, chat_id, estado["hashes"].get(chat_id), estado["modelo"], dados, tokens_de(r.response))
+            registrar(cache, chat_id, estado["hashes"].get(chat_id), estado["modelo"], dados, tokens_de(r.response),
+                      memoria=estado.get("memorias", {}).get(chat_id))
     salvar_json(OUTPUT_PATH, cache)
     os.remove(BATCH_STATE_PATH)
     if motivos:
@@ -646,9 +701,21 @@ def main():
     ap.add_argument("--modelo", default=MODELO_PADRAO)
     ap.add_argument("--amostra", type=int, help="classifica N conversas pendentes (sorteadas) em chamadas diretas")
     ap.add_argument("--estimar", action="store_true", help="só conta o que está pendente")
+    ap.add_argument("--preparar-incremental", action="store_true", help="prepara as análises já válidas, sem chamar a API")
     ap.add_argument("--retomar", action="store_true", help="espera os lotes já enviados terminarem e baixa o resultado")
     ap.add_argument("--limite", type=int, help="envia no máximo N conversas pendentes em lote (teste do Batch API)")
     args = ap.parse_args()
+
+    if args.preparar_incremental:
+        # Usa a mesma trava do pipeline: preparar o cache não pode sobrescrever respostas
+        # de uma atualização que esteja classificando ao mesmo tempo.
+        spec = importlib.util.spec_from_file_location("atualizar_memoria", os.path.join(BASE_DIR, "atualizar.py"))
+        atualizar = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(atualizar)
+        trava_preparacao = atualizar.travar()
+        if trava_preparacao is None:
+            print("Outra atualização está rodando. Prepare o cache depois que ela terminar.")
+            return atualizar.OCUPADO
 
     print("=" * 60)
     print("FASE 1.5: CLASSIFICACAO COM IA")
@@ -656,7 +723,7 @@ def main():
 
     cache = carregar_json(OUTPUT_PATH, {})
 
-    if not args.estimar:
+    if not (args.estimar or args.preparar_incremental):
         try:
             from google import genai
         except ImportError:
@@ -666,7 +733,7 @@ def main():
         client = genai.Client()
 
     em_lote = set()
-    if args.retomar or os.path.exists(BATCH_STATE_PATH):
+    if not args.preparar_incremental and (args.retomar or os.path.exists(BATCH_STATE_PATH)):
         if args.estimar:
             print("   Existem lotes em andamento; rode com --retomar para baixá-los.")
             return 0
@@ -687,7 +754,8 @@ def main():
     iso_ref = max((c['metricas'].get('ultima_mensagem_iso') or '' for c in conversas), default='')
     data_ref = datetime.strptime(iso_ref, "%Y-%m-%dT%H:%M").strftime("%d/%m/%Y %H:%M") if iso_ref else '—'
 
-    pendentes = []
+    pendentes, memorias = [], {}
+    preparados = incrementais = chars_completos = 0
     for conv in conversas:
         if conv['chat_id'] in em_lote:
             continue   # já está no lote em andamento
@@ -695,14 +763,34 @@ def main():
         h = hash_conversa(texto, args.modelo)
         atual = cache.get(conv['chat_id'])
         if atual and atual.get("hash") == h:
+            # Migração local: só associa memória quando a análise cobre exatamente esta conversa.
+            # Não muda o hash, a resposta ou os tokens; não dispara reclassificação.
+            if not args.estimar and not atual.get("memoria") and not validar(atual.get("classificacao")):
+                atual["memoria"] = memoria_conversa(conv)
+                preparados += 1
             continue
+        chars_completos += len(texto)
+        texto, memoria = preparar_requisicao(conv, data_ref, args.modelo, atual)
+        memorias[conv['chat_id']] = memoria
+        incrementais += bool(memoria["atualizacoes"])
         pendentes.append((conv['chat_id'], h, texto))
+
+    if preparados:
+        salvar_json(OUTPUT_PATH, cache)
+        print(f"   Memória preparada localmente: {preparados:,} análises, sem chamadas à API.")
+    if args.preparar_incremental:
+        print(f"   Preparação concluída. {len(pendentes):,} conversas alteradas aguardam análise normal.")
+        trava_preparacao.close()
+        return 0
 
     total_chars = sum(len(t) for _, _, t in pendentes)
     print(f"\n   {len(conversas):,} conversas | {len(conversas) - len(pendentes) - len(em_lote):,} já classificadas | "
           f"{len(pendentes):,} pendentes (~{total_chars / 3.5 / 1e6:.2f}M tokens de conversa)"
           + (f" | {len(em_lote):,} no lote em andamento" if em_lote else ""))
     print(f"   Modelo: {args.modelo} (raciocínio: {NIVEL_RACIOCINIO})")
+    if pendentes:
+        print(f"   Contexto: {incrementais:,} incrementais, {len(pendentes) - incrementais:,} completas; "
+              f"~{(chars_completos - total_chars) / 3.5:,.0f} tokens de texto evitados (estimativa; prompt/schema à parte).")
 
     if args.estimar or not pendentes:
         return 2 if em_lote else 0
@@ -712,7 +800,7 @@ def main():
         random.seed(42)
         amostra = random.sample(pendentes, min(args.amostra, len(pendentes)))
         print(f"\n[>] Piloto com {len(amostra)} conversas (chamadas diretas)...")
-        falhas = rodar_direto(client, amostra, args.modelo, cache)
+        falhas = rodar_direto(client, amostra, args.modelo, cache, memorias=memorias)
         resumo_tokens(cache, [c for c, _, _ in amostra])
         print(f"   [OK] {len(amostra) - falhas} classificadas, {falhas} falhas → {OUTPUT_PATH}")
         return codigo_saida(falhas, len(amostra))
@@ -723,7 +811,7 @@ def main():
     # Poucas conversas (atualização do dia): chamada direta é mais rápida que esperar a fila do lote
     if len(pendentes) <= LIMITE_CHAMADA_DIRETA and not args.limite:
         print(f"\n[>] {len(pendentes)} conversas: chamadas diretas, {CHAMADAS_PARALELAS} em paralelo (até {LIMITE_CHAMADA_DIRETA} não compensa esperar o lote)...")
-        falhas = rodar_direto(client, pendentes, args.modelo, cache)
+        falhas = rodar_direto(client, pendentes, args.modelo, cache, memorias=memorias)
         resumo_tokens(cache, [c for c, _, _ in pendentes])
         print(f"   [OK] {len(pendentes) - falhas} classificadas, {falhas} falhas → {OUTPUT_PATH}")
         if falhas:
@@ -735,7 +823,7 @@ def main():
         return 2
 
     print(f"\n[>] Enviando {len(pendentes):,} conversas (Batch API)...")
-    enviar_lotes(client, pendentes, args.modelo)
+    enviar_lotes(client, pendentes, args.modelo, memorias=memorias)
     print("   Lote enviado. O painel segue com as classificações anteriores; cada atualização confere se ele")
     print("   terminou (normalmente minutos a poucas horas; limite 48h). Para esperar agora: --retomar")
     return 2
