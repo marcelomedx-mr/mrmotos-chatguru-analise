@@ -451,13 +451,14 @@ def salvar_json(path, dados):
     os.replace(tmp, path)
 
 
-def registrar(cache, chat_id, h, modelo, dados, tokens, memoria=None):
+def registrar(cache, chat_id, h, modelo, dados, tokens, memoria=None, tipo_api='classificacao'):
     cache[chat_id] = {
         "hash": h,
         "modelo": modelo,
         "classificado_em": datetime.now().strftime("%Y-%m-%dT%H:%M"),
         "tokens": tokens,
         "classificacao": dados,
+        'tipo_api': tipo_api,
     }
     if memoria is not None:
         cache[chat_id]["memoria"] = memoria
@@ -733,7 +734,7 @@ def acompanhar_lotes(client, cache, esperar=False):
                 motivos[erro.split(":")[0]] += 1
                 continue
             registrar(cache, chat_id, estado["hashes"].get(chat_id), estado["modelo"], dados, tokens_de(r.response),
-                      memoria=estado.get("memorias", {}).get(chat_id))
+                      memoria=estado.get("memorias", {}).get(chat_id), tipo_api='classificacao_lote')
     salvar_json(OUTPUT_PATH, cache)
     os.remove(BATCH_STATE_PATH)
     if motivos:

@@ -31,6 +31,12 @@ const { chromium } = require('playwright');
         await page.selectOption('#historicoFonte', 'chamadas');
         await page.waitForFunction(() => !document.getElementById('historicoConteudo').hidden && document.getElementById('historicoTotal').textContent.includes('56'));
         if (!(await page.textContent('#historicoKpis')).includes('825')) throw new Error('Tokens do histórico incorretos');
+        if (!(await page.textContent('#historicoKpis')).includes('Custo estimado em reais')) throw new Error('Custo em reais ausente');
+        if (!(await page.textContent('#historicoTabela')).includes('R$')) throw new Error('Custo por chamada ausente');
+        await page.fill('#historicoCotacao', '10');
+        await page.click('#historicoFiltros button[type=submit]');
+        await page.waitForFunction(() => !document.getElementById('historicoConteudo').hidden && document.getElementById('historicoCustoNota').textContent.includes('10,0000'));
+        if (!(await page.textContent('#historicoKpis')).includes('0,01')) throw new Error('Cotação editada não recalculou o custo');
         if (await page.locator('#historicoTabela tbody tr').count() !== 50) throw new Error('Histórico sem paginação');
         if (prints) { await page.locator('#historicoKpis').scrollIntoViewIfNeeded(); await page.waitForTimeout(300); await page.screenshot({ path: path.join(prints, 'historico-celular.png') }); }
         if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) throw new Error('Histórico ultrapassou tela do celular');

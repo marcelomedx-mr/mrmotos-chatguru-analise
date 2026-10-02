@@ -4,6 +4,7 @@ import math
 import os
 from datetime import datetime
 from functools import lru_cache
+import custos_ia
 
 TIPOS = ('classificacao', 'classificacao_lote', 'audio', 'lote_envio', 'lote_consulta')
 RESULTADOS = ('valida', 'invalida', 'erro', 'atual', 'desatualizada', 'nao_verificada')
@@ -99,6 +100,7 @@ def _filtros(params):
 
 def consultar(base, params):
     p, fonte, pagina, tamanho = _filtros(params)
+    cambio = custos_ia.cambio(p.get('cotacao'))
     dados = _json(*_assinatura(os.path.join(base, 'dashboard', 'data.js')))
     conversas = {c['id']: c for c in dados.get('conversas', [])}
     ignoradas = 0
@@ -109,7 +111,8 @@ def consultar(base, params):
             c = conversas.get(cid, {})
             cl = entrada.get('classificacao') or {}
             registros.append({
-                'id': cid, 'em': entrada.get('classificado_em', ''), 'tipo': 'classificacao',
+                'id': cid, 'em': entrada.get('classificado_em', ''), 'tipo': entrada.get('tipo_api', 'classificacao'),
+                'modalidade_desconhecida': not entrada.get('tipo_api'),
                 'modelo': entrada.get('modelo', ''), 'tokens': _tokens(entrada),
                 'resultado': (c.get('validade_ia') or {}).get('estado', 'nao_verificada'),
                 'modo': entrada.get('modo', 'nao_registrado'),
@@ -136,7 +139,17 @@ def consultar(base, params):
     resumo = {k: 0 for k in ('entrada', 'saida', 'cache_leitura', 'validas', 'invalidas', 'erros',
                              'desatualizadas', 'sem_medicao', 'economia_chars_estimada')}
     dias = {}
+    custo_total = {'brl_min': 0.0, 'brl_max': 0.0, 'calculados': 0, 'indisponiveis': 0, 'faixas': 0}
     for r in selecionados:
+        r['custo'] = custos_ia.estimar(r, cambio['usd_brl'])
+        custo = r['custo']
+        if custo['brl_min'] is not None:
+            custo_total['brl_min'] += custo['brl_min']
+            custo_total['brl_max'] += custo['brl_max']
+            custo_total['calculados'] += 1
+            custo_total['faixas'] += custo['estado'] == 'faixa'
+        else:
+            custo_total['indisponiveis'] += custo['estado'] == 'indisponivel'
         tokens = r['tokens']
         for k in ('entrada', 'saida', 'cache_leitura'):
             resumo[k] += tokens.get(k, 0)
@@ -152,6 +165,7 @@ def consultar(base, params):
     return {'fonte': fonte, 'registros': selecionados[(pagina - 1) * tamanho:pagina * tamanho],
             'total': len(selecionados), 'pagina': pagina, 'paginas': paginas, 'resumo': resumo,
             'dias': dict(sorted(dias.items())), 'linhas_ignoradas': ignoradas,
+            'cambio': cambio, 'custo_total': custo_total,
             'nota': ('Uma última análise por conversa. Tokens são os dessa resposta, quando disponíveis; '
                      'não representam o consumo de todas as análises anteriores.' if fonte == 'analises' else
                      'Chamadas, respostas e tentativas registradas desde a implantação do diário. Envios e consultas de lote '

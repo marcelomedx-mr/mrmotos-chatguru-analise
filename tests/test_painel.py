@@ -47,7 +47,7 @@ def test_login_e_correcao_no_navegador(base_pronta, tmp_path):
     with open(os.path.join(base, 'dados', 'uso_tokens.jsonl'), 'w', encoding='utf-8') as f:
         for i in range(55):
             json.dump({'evento': f'sintetico-{i}', 'execucao': 'execucao-sintetica', 'em': '2026-10-02T12:00:00',
-                       'referencia': cid, 'tipo': 'classificacao', 'modelo': 'simulado', 'resultado': 'valida',
+                       'referencia': cid, 'tipo': 'classificacao', 'modelo': 'gemini-3.8-flash', 'resultado': 'valida',
                        'tokens': {'entrada': 12, 'saida': 3}, 'detalhes': {'modo': 'incremental'}}, f)
             f.write('\n')
         json.dump({'evento': 'erro-sintetico', 'execucao': 'execucao-sintetica', 'em': '2026-10-02T13:00:00',

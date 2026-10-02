@@ -2188,6 +2188,7 @@ kbd { display: inline-block; min-width: 1.3em; padding: 0 0.3em; border: 1px sol
 #content-history :focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 3px; }
 #content-history .kpi-card { display: flex; flex-direction: column; gap: .4rem; }
 #content-history .kpi-card small { color: var(--text-secondary); line-height: 1.5; }
+.history-cost-value { font-size: clamp(1.1rem, 2vw, 1.7rem); overflow-wrap: anywhere; }
 .history-note { border-left: 3px solid var(--accent-primary); padding: .75rem 1rem; background: var(--bg-card); }
 .history-table td { vertical-align: top; max-width: 260px; overflow-wrap: anywhere; }
 .history-table small { display: block; color: var(--text-secondary); margin-top: .35rem; line-height: 1.5; }

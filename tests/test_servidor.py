@@ -68,6 +68,7 @@ def test_historico_protegido_paginado_e_filtros_invalidos(servidor):
     assert status == 200 and r['total'] == 0 and r['registros'] == []
     assert pedir(porta, 'GET', '/api/historico-ia?inicio=2026-02-30', 'ana')[0] == 400
     assert pedir(porta, 'GET', '/api/historico-ia?pagina=1&pagina=2', 'ana')[0] == 400
+    assert pedir(porta, 'GET', '/api/historico-ia?cotacao=nan', 'ana')[0] == 400
 
 
 def test_browser_nao_reutiliza_basic_guardado(servidor):

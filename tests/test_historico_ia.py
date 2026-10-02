@@ -40,6 +40,44 @@ def test_cache_nao_vira_historico_ficticio(historico):
     assert open(path, 'rb').read() == antes
 
 
+def test_custo_total_filtrado_antes_da_paginacao(historico):
+    m, base = historico
+    path = os.path.join(base, 'dados', 'uso_tokens.jsonl')
+    with open(path, 'w', encoding='utf-8') as f:
+        for evento, tipo in (('e1', 'classificacao'), ('e2', 'classificacao_lote')):
+            f.write(json.dumps({'evento': evento, 'execucao': 'x', 'em': '2026-10-02T13:00',
+                               'tipo': tipo, 'modelo': 'gemini-3.8-flash', 'resultado': 'valida',
+                               'tokens': {'entrada': 1_000_000, 'saida': 0}}) + '\n')
+    r = m.consultar(base, {'fonte': 'chamadas', 'cotacao': '5', 'tamanho': '1'})
+    assert len(r['registros']) == 1 and r['custo_total']['calculados'] == 2
+    assert r['custo_total']['brl_min'] == pytest.approx(5.625)
+    r = m.consultar(base, {'fonte': 'chamadas', 'cotacao': '5', 'tipo': 'classificacao_lote'})
+    assert r['custo_total']['brl_min'] == pytest.approx(1.875)
+    r = m.consultar(base, {'fonte': 'chamadas', 'cotacao': '10'})
+    assert r['custo_total']['brl_min'] == pytest.approx(11.25) and r['cambio']['manual']
+
+
+def test_cache_custo_faixa_preserva_modalidade_e_nao_altera_cache(historico):
+    m, base = historico
+    path = os.path.join(base, 'dados', 'classificacao_ia.json')
+    with open(path, encoding='utf-8') as f:
+        cache = json.load(f)
+    cache['c1']['modelo'] = 'gemini-3.8-flash'
+    cache['c1']['tokens'] = {'entrada': 1_000_000, 'saida': 0}
+    cache['c2']['modelo'] = 'gemini-3.8-flash'
+    cache['c2']['tokens'] = {'entrada': 1_000_000, 'saida': 0}
+    cache['c2']['tipo_api'] = 'classificacao_lote'
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump(cache, f)
+    antes = open(path, 'rb').read()
+    r = m.consultar(base, {'cotacao': '5'})
+    assert r['custo_total']['brl_min'] == pytest.approx(3.75)
+    assert r['custo_total']['brl_max'] == pytest.approx(5.625)
+    assert r['custo_total']['faixas'] == 1
+    assert r['registros'][1]['tipo'] == 'classificacao_lote'
+    assert open(path, 'rb').read() == antes
+
+
 def test_jornal_dedup_filtros_paginacao_e_sem_textos(historico):
     m, base = historico
     path = os.path.join(base, 'dados', 'uso_tokens.jsonl')
@@ -70,7 +108,7 @@ def test_jornal_dedup_filtros_paginacao_e_sem_textos(historico):
 @pytest.mark.parametrize('params', [
     {'inicio': '2026-02-30'}, {'inicio': '2026-10-02', 'fim': '2026-09-01'},
     {'pagina': '-1'}, {'tamanho': '10000'}, {'fonte': '../dados'},
-    {'resultado': 'inventado'}, {'tipo': 'qualquer'}, {'busca': 'a' * 101}])
+    {'resultado': 'inventado'}, {'tipo': 'qualquer'}, {'busca': 'a' * 101}, {'cotacao': 'nan'}])
 def test_filtros_invalidos(historico, params):
     m, base = historico
     with pytest.raises(ValueError):

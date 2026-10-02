@@ -575,6 +575,7 @@
                 <label>Visão<select name="fonte" id="historicoFonte"><option value="analises">Últimas análises salvas</option><option value="chamadas">Chamadas e respostas registradas</option></select></label>
                 <label>De<input type="date" name="inicio"></label>
                 <label>Até<input type="date" name="fim"></label>
+                <label>Dólar em reais (US$ 1)<input type="number" name="cotacao" id="historicoCotacao" min="0.01" max="100" step="0.0001" placeholder="Cotação de referência"></label>
                 <label>Tipo<select name="tipo"><option value="">Todos</option><option value="classificacao">Análise direta</option><option value="classificacao_lote">Resultado de lote</option><option value="audio">Transcrição de áudio</option><option value="lote_envio">Envio de lote</option><option value="lote_consulta">Consulta de lote</option></select></label>
                 <label>Resultado<select name="resultado" id="historicoResultado"></select></label>
                 <label class="history-search">Buscar conversa, modelo ou execução<input type="search" name="busca" maxlength="100" placeholder="Nome do cliente ou identificador"></label>
@@ -584,6 +585,7 @@
             <p id="historicoStatus" role="status" aria-live="polite"></p>
             <div id="historicoConteudo" hidden>
                 <p id="historicoNota" class="history-note"></p>
+                <p id="historicoCustoNota" class="history-note"></p>
                 <div class="kpi-grid" id="historicoKpis"></div>
                 <div class="chart-card full-width">
                     <h3 class="chart-title">Registros por dia</h3>

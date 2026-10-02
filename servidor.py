@@ -479,7 +479,7 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             except json.JSONDecodeError:
                 return self._json(503, {'erro': 'Um arquivo do histórico está incompleto. Aguarde a atualização e tente novamente.'})
             except ValueError:
-                return self._json(400, {'erro': 'Confira as datas, filtros e paginação.'})
+                return self._json(400, {'erro': 'Confira a cotação, as datas, filtros e paginação.'})
             except OSError:
                 return self._json(503, {'erro': 'Não foi possível ler o histórico local. Tente novamente.'})
             return self._json(200, dados)

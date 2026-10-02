@@ -4,6 +4,18 @@ const HIST_TIPOS = { classificacao: 'Análise direta', classificacao_lote: 'Resu
 const HIST_RESULTADOS = { valida: 'Válida', invalida: 'Resposta inválida', erro: 'Falha', atual: 'Atual', desatualizada: 'Desatualizada', nao_verificada: 'Validade não verificada' };
 const HIST_MODOS = { completa: 'Conversa completa', incremental: 'Somente atualização', nao_registrado: 'Modo não registrado' };
 
+function moedaCusto(valor, detalhado = false) {
+    if (valor == null) return 'Não disponível';
+    if (valor > 0 && valor < (detalhado ? .000001 : .01)) return detalhado ? '< R$ 0,000001' : '< R$ 0,01';
+    return valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: detalhado ? 4 : 2, maximumFractionDigits: detalhado ? 6 : 2 });
+}
+
+function faixaCusto(custo, detalhado = false) {
+    if (custo.brl_min == null) return custo.estado === 'operacao' ? 'Valor nos resultados do lote' : 'Não disponível';
+    const minimo = moedaCusto(custo.brl_min, detalhado), maximo = moedaCusto(custo.brl_max, detalhado);
+    return minimo === maximo ? minimo : `${minimo} a ${maximo}`;
+}
+
 function opcoesHistorico() {
     const chamadas = document.getElementById('historicoFonte').value === 'chamadas';
     document.getElementById('historicoResultado').innerHTML = '<option value="">Todos</option>' +
@@ -60,7 +72,20 @@ function desenharHistorico(dados) {
     const chamadas = dados.fonte === 'chamadas', r = dados.resumo;
     const card = (valor, titulo, ajuda) => `<div class="kpi-card"><span class="kpi-value">${fmt(valor)}</span><span class="kpi-label">${esc(titulo)}</span><small>${esc(ajuda)}</small></div>`;
     document.getElementById('historicoNota').textContent = dados.nota;
+    const cotacao = document.getElementById('historicoCotacao');
+    if (!cotacao.value) cotacao.value = dados.cambio.usd_brl;
+    document.getElementById('historicoCustoNota').innerHTML = `${esc(dados.cambio.nota)}<br>
+        US$ 1 = R$ ${dados.cambio.usd_brl.toLocaleString('pt-BR', { minimumFractionDigits: 4, maximumFractionDigits: 4 })}.
+        ${dados.cambio.manual ? 'Cotação informada no filtro.' : `PTAX de venda em ${esc(dados.cambio.data)}.`}
+        Tabela de preços consultada em ${esc(dados.cambio.data)}.
+        <a href="https://ai.google.dev/gemini-api/docs/pricing#gemini-3.8-flash" target="_blank" rel="noopener noreferrer">Preços Google</a> ·
+        <a href="https://ptax.bcb.gov.br/ptax_internet/consultarUltimaCotacaoDolar.do" target="_blank" rel="noopener noreferrer">Referência Banco Central</a>
+        ${dados.custo_total.faixas ? '<br>Modalidade antiga não registrada: a faixa considera processamento em lote ou por chamada direta.' : ''}`;
+    const custo = dados.custo_total;
+    const totalCusto = custo.calculados ? faixaCusto(custo) : custo.indisponiveis ? 'Não disponível' : moedaCusto(0);
+    const custoCard = `<div class="kpi-card"><span class="kpi-value history-cost-value">${esc(totalCusto)}</span><span class="kpi-label">Custo estimado em reais</span><small>${fmt(custo.calculados)} registros calculados · ${fmt(custo.indisponiveis)} sem custo calculável. O total inclui apenas os registros calculados.</small></div>`;
     document.getElementById('historicoKpis').innerHTML =
+        custoCard +
         card(dados.total, chamadas ? 'Registros no período' : 'Últimas análises', chamadas ? 'Inclui tentativas e operações de lote' : 'Uma análise salva por conversa') +
         card(r.entrada + r.saida, 'Tokens medidos', `${fmt(r.entrada)} entrada · ${fmt(r.saida)} saída · ${fmt(r.cache_leitura)} da entrada em cache`) +
         card(chamadas ? r.erros + r.invalidas : r.desatualizadas, chamadas ? 'Falhas e respostas inválidas' : 'Análises desatualizadas', chamadas ? `${fmt(r.erros)} falhas · ${fmt(r.invalidas)} inválidas` : 'A conversa mudou após a análise') +
@@ -69,7 +94,7 @@ function desenharHistorico(dados) {
     const dias = Object.entries(dados.dias).slice(-14), max = Math.max(1, ...dias.map(([, v]) => v.registros));
     document.getElementById('historicoDias').innerHTML = dias.length ? dias.map(([dia, v]) =>
         `<div class="history-day"><span>${esc(dia)}</span><div class="history-bar"><div style="width:${Math.round(v.registros / max * 100)}%"></div></div><strong>${fmt(v.registros)}</strong><small>${fmt(v.tokens)} tokens medidos</small></div>`).join('') : '<p>Nenhum registro neste período.</p>';
-    const cabecalhos = ['Data e hora', 'Conversa', 'Processamento', 'Resultado', 'Tokens', 'Detalhes'];
+    const cabecalhos = ['Data e hora', 'Conversa', 'Processamento', 'Resultado', 'Tokens', 'Custo estimado (R$)', 'Detalhes'];
     document.getElementById('historicoTotal').textContent = `${fmt(dados.total)} registros encontrados. A ficha abre a situação atual da conversa.`;
     document.getElementById('historicoTabela').innerHTML = '<thead><tr>' + cabecalhos.map(c => `<th scope="col">${c}</th>`).join('') + '</tr></thead><tbody>' +
         (dados.registros.length ? dados.registros.map(item => {
@@ -82,10 +107,11 @@ function desenharHistorico(dados) {
                 `${esc(HIST_TIPOS[item.tipo] || item.tipo)}<small>${esc(item.modelo)}<br>${esc(HIST_MODOS[item.modo] || item.modo)}</small>`,
                 `<span class="history-result ${['erro', 'invalida', 'desatualizada'].includes(item.resultado) ? 'history-warning' : ''}">${esc(HIST_RESULTADOS[item.resultado] || item.resultado)}</span>${item.codigo_http ? `<small>HTTP ${esc(item.codigo_http)}</small>` : ''}`,
                 `${esc(valorToken('entrada'))} entrada<small>${esc(valorToken('saida'))} saída${'cache_leitura' in t ? `<br>${fmt(t.cache_leitura)} da entrada em cache` : ''}</small>`,
+                `${esc(faixaCusto(item.custo, true))}<small>${esc(item.custo.motivo || '')}</small>`,
                 `<details><summary>Ver detalhes</summary>${d.mensagens_analisadas != null ? `<p>${fmt(d.mensagens_analisadas)} mensagens analisadas</p>` : ''}${d.funil ? `<p>Etapa: ${esc(FUNNEL_LABELS[d.funil] || d.funil)}</p>` : ''}${d.gargalo ? `<p>Gargalo: ${esc(BOTTLENECK_LABELS[d.gargalo] || d.gargalo)}</p>` : ''}${d.prioridade ? `<p>Prioridade: ${esc(PRIORITY_LABELS[d.prioridade] || d.prioridade)}</p>` : ''}${item.tentativa ? `<p>Tentativa ${fmt(item.tentativa)}</p>` : ''}${item.duracao_ms != null ? `<p>Duração: ${(item.duracao_ms / 1000).toLocaleString('pt-BR')} s</p>` : ''}${d.quantidade_conversas ? `<p>${fmt(d.quantidade_conversas)} conversas no lote</p>` : ''}${d.estado_lote ? `<p>${esc(d.estado_lote)}</p>` : ''}${item.execucao ? `<p>Execução: ${esc(item.execucao)}</p>` : ''}${!Object.keys(d).length && !item.execucao ? '<p>Este registro antigo não tem detalhes adicionais.</p>' : ''}</details>`
             ];
             return '<tr>' + campos.map((html, i) => `<td data-title="${cabecalhos[i]}">${html}</td>`).join('') + '</tr>';
-        }).join('') : `<tr><td colspan="6">${chamadas ? 'Ainda não há chamadas registradas com estes filtros. O diário será preenchido nas próximas operações normais; as análises antigas estão na visão “Últimas análises salvas”.' : 'Nenhuma análise encontrada com estes filtros.'}</td></tr>`) + '</tbody>';
+        }).join('') : `<tr><td colspan="7">${chamadas ? 'Ainda não há chamadas registradas com estes filtros. O diário será preenchido nas próximas operações normais; as análises antigas estão na visão “Últimas análises salvas”.' : 'Nenhuma análise encontrada com estes filtros.'}</td></tr>`) + '</tbody>';
     document.getElementById('historicoPagina').textContent = `Página ${dados.pagina} de ${dados.paginas}`;
     document.getElementById('historicoAnterior').disabled = dados.pagina <= 1;
     document.getElementById('historicoProxima').disabled = dados.pagina >= dados.paginas;

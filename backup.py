@@ -37,7 +37,7 @@ PREFIXO = "mrmotos_chatguru_"
 
 # Caminhos relativos à pasta do projeto
 INCLUIR = [
-    'scripts', 'dashboard', 'atualizar.py', 'vigiar.py', 'servidor.py', 'operacao_local.py', 'historico_ia.py',
+    'scripts', 'dashboard', 'atualizar.py', 'vigiar.py', 'servidor.py', 'operacao_local.py', 'historico_ia.py', 'custos_ia.py',
     'backup.py', 'iniciar_com_windows.py', 'COMO_USAR.md', 'requirements.txt',
     'raw',
     "csv_processados",

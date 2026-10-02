@@ -333,6 +333,20 @@ paga entre análise incremental e análise completa.
   resumo dos tokens medidos, evolução diária e paginação. Os filtros gerais por primeiro
   contato não se aplicam a esta aba. **Atualizar registros** apenas relê os arquivos locais.
   No fim dessa aba, **Consumo e conferências do time** mantém o acompanhamento mensal.
+  **Custo estimado em reais** mostra o total dos registros calculáveis e uma coluna por
+  registro. Usa a tabela paga oficial do Gemini 3.8 Flash, consultada em 02/10/2026,
+  com desconto de lote e tratamento da entrada em cache. Inclui raciocínio na saída.
+  As tarifas publicadas para janeiro de 2027 são selecionadas pela data da operação.
+  A conversão inicial usa PTAX de venda de 02/10/2026: US$ 1 = R$ 5,2238.
+  O filtro **Dólar em reais** permite simular outra cotação sem salvar mudanças no servidor.
+  Todas as datas usam essa cotação de referência, não uma série de câmbio histórico.
+  No cache antigo, a modalidade de cobrança não foi registrada: o custo aparece como
+  uma faixa entre lote e chamada direta. Novas análises guardam essa modalidade.
+  Modelo sem tarifa cadastrada ou medição incompleta aparece como **Não disponível**;
+  esses valores não entram no total. O valor é estimado, sem impostos, spread, créditos,
+  armazenamento ou serviços extras; não substitui a fatura do Google. Fontes:
+  [preços Google](https://ai.google.dev/gemini-api/docs/pricing#gemini-3.8-flash) e
+  [PTAX Banco Central](https://ptax.bcb.gov.br/ptax_internet/consultarUltimaCotacaoDolar.do).
   `dados/uso_tokens.jsonl` registra as próximas operações; o diário começa vazio se não
   houve novas chamadas desde a implantação. A consulta nunca dispara uma análise.
   Não é possível reconstruir o gasto histórico completo a partir do cache antigo.
