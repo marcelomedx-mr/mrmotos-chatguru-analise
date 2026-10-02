@@ -263,6 +263,7 @@ def gerar_ia_simulada(base, seed=11):
     """dados/classificacao_ia.json com a mesma forma da resposta do Gemini, a partir das regras do 03."""
     rng = random.Random(seed)
     regras = _modulo(base, '03_analisar_conversas.py')
+    classificador = _modulo(base, '02_classificar_ia.py')
     with open(os.path.join(base, 'dados', 'conversas_processadas.json'), encoding='utf-8') as f:
         conversas = json.load(f)['conversas']
     saida = {}
@@ -321,7 +322,7 @@ def gerar_ia_simulada(base, seed=11):
                 'objecao_contornada': rng.random() < 0.5,
                 'mensagem_retomada': '' if prio == 'nenhuma' else f"Oi {primeiro}! Conseguiu pensar na {interesse.get('modelo') or 'moto'}? Posso te mandar uma simulação atualizada hoje.",
             })
-        saida[conv['chat_id']] = {'hash': hashlib.sha256(conv['chat_id'].encode()).hexdigest()[:16], 'modelo': 'simulado',
+        saida[conv['chat_id']] = {'hash': classificador.hash_conversa(classificador.formatar_conversa(conv, 'simulada'), 'simulado'), 'modelo': 'simulado',
                                   'classificado_em': REF.strftime('%Y-%m-%dT%H:%M'), 'tokens': {}, 'classificacao': classificacao}
     with open(os.path.join(base, 'dados', 'classificacao_ia.json'), 'w', encoding='utf-8') as f:
         json.dump(saida, f, ensure_ascii=False, indent=1)

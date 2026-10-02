@@ -1,0 +1,118 @@
+"""Regras locais do painel. Não importa SDKs nem faz chamadas à IA."""
+import json
+import os
+import re
+import threading
+import uuid
+from datetime import datetime
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+USO_PATH = os.path.join(BASE, 'dados', 'uso_tokens.jsonl')
+CONFIG_PATH = os.path.join(BASE, 'dados', 'operacao_config.json')
+_uso_lock = threading.Lock()
+EXECUCAO = uuid.uuid4().hex
+
+
+def ler(path, padrao=None):
+    try:
+        with open(path, encoding='utf-8') as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {} if padrao is None else padrao
+
+
+def papeis_atendimento(conv):
+    """Autor da primeira resposta e último atendimento humano entregue, não volume."""
+    humanos = [m for m in conv.get('mensagens', []) if not m.get('is_lead')
+               and m.get('tipo') != 'template' and m.get('status') != 'Erro'
+               and m.get('autor') and m['autor'] not in ('N/D', 'LEAD')
+               and 'análise de chats por ia' not in m['autor'].casefold()]
+    primeira_lead = next((m.get('criado_em') for m in conv.get('mensagens', []) if m.get('is_lead')), None)
+    primeira = next((m for m in humanos if primeira_lead is None or
+                     _data(m.get('criado_em')) >= _data(primeira_lead)), None)
+    historico = []
+    for m in humanos:
+        if not historico or historico[-1]['vendedor'] != m['autor']:
+            historico.append({'vendedor': m['autor'], 'em': m.get('criado_em')})
+    return {'primeiro_responsavel': (primeira or {}).get('autor'),
+            'responsavel_inferido': humanos[-1]['autor'] if humanos else 'Sem vendedor',
+            'historico_responsaveis': historico[-30:]}
+
+
+def _data(valor):
+    try:
+        return datetime.strptime((valor or '').replace('-', '/'), '%d/%m/%Y %H:%M:%S')
+    except (ValueError, TypeError):
+        try:
+            return datetime.strptime(valor, '%d/%m/%Y %H:%M')
+        except (ValueError, TypeError):
+            return datetime.min
+
+
+def validade_ia(conv, entrada, classificador):
+    if not entrada:
+        return {'estado': 'sem_ia', 'em': None}
+    texto = classificador.formatar_conversa(conv, '—')
+    atual = classificador.hash_conversa(texto, entrada.get('modelo', '')) == entrada.get('hash')
+    return {'estado': 'atual' if atual else 'desatualizada', 'em': entrada.get('classificado_em'),
+            'mensagens_analisadas': (entrada.get('memoria') or {}).get('quantidade_mensagens')}
+
+
+def anonimizar_payload(texto):
+    """Só o envio muda: a representação canônica usada pelo cache permanece estável."""
+    def chat(m):
+        etiquetas = re.findall(r'\b(?:COMPROU|TROCA|VENDER|CONSIGNAÇÃO|CONSIGNACAO|INSTAGRAM|FACEBOOK|INDICAÇÃO|INDICACAO)\b', m[2], re.I)
+        return m[1] + ': [cliente]' + (' • etiquetas: ' + ', '.join(dict.fromkeys(t.upper() for t in etiquetas)) if etiquetas else '')
+    texto = re.sub(r'(?im)^(Chat|Nome do chat(?: no ChatGuru)?):([^\n]*)', chat, texto)
+    texto = re.sub(r'(?i)\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b', '[e-mail]', texto)
+    # Endereço explicitamente identificado; preserva cidade/DDD e critérios de compra.
+    texto = re.sub(r'(?im)\b(?:rua|avenida|av\.|alameda|travessa)\s+[^\n,;]{3,100}(?:,?\s*\d{1,6})?', '[endereço]', texto)
+    return texto
+
+
+def registrar_uso(tipo, modelo, tokens, resultado, referencia=None, evento=None, economia_chars=0):
+    """Uma resposta por evento; inclui respostas inválidas cobradas. Nenhum texto pessoal."""
+    registro = {'evento': evento or uuid.uuid4().hex, 'execucao': EXECUCAO,
+                'em': datetime.now().isoformat(timespec='seconds'), 'tipo': tipo,
+                'modelo': modelo, 'resultado': resultado, 'referencia': referencia,
+                'tokens': tokens or {}, 'economia_chars_estimada': max(0, economia_chars)}
+    os.makedirs(os.path.dirname(USO_PATH), exist_ok=True)
+    with _uso_lock, open(USO_PATH, 'a', encoding='utf-8') as f:
+        f.write(json.dumps(registro, ensure_ascii=False) + '\n')
+
+
+def resumo_uso():
+    meses, execucoes, eventos = {}, {}, set()
+    try:
+        with open(USO_PATH, encoding='utf-8') as f:
+            for linha in f:
+                try:
+                    r = json.loads(linha)
+                    if r['evento'] in eventos:
+                        continue
+                    eventos.add(r['evento'])
+                    mes = r['em'][:7]
+                    for grupo, chave in ((meses, mes), (execucoes, r['execucao'])):
+                        s = grupo.setdefault(chave, {'entrada': 0, 'saida': 0, 'cache_leitura': 0,
+                                                    'respostas': 0, 'invalidas': 0, 'economia_chars_estimada': 0,
+                                                    'em': r['em'], 'tipos': {}})
+                        for k in ('entrada', 'saida', 'cache_leitura'):
+                            s[k] += r.get('tokens', {}).get(k, 0) or 0
+                        s['respostas'] += 1
+                        s['invalidas'] += r['resultado'] != 'valida'
+                        s['economia_chars_estimada'] += r.get('economia_chars_estimada', 0)
+                        s['tipos'][r['tipo']] = s['tipos'].get(r['tipo'], 0) + 1
+                except (ValueError, KeyError, TypeError):
+                    continue  # linha interrompida não descarta o resto do histórico
+    except FileNotFoundError:
+        pass
+    config = ler(CONFIG_PATH)
+    limite = config.get('limite_tokens_mes', 0)
+    if not isinstance(limite, int) or isinstance(limite, bool) or limite < 0:
+        limite = 0
+    atual = meses.get(datetime.now().strftime('%Y-%m'), {})
+    total = atual.get('entrada', 0) + atual.get('saida', 0)
+    return {'meses': meses, 'execucoes': sorted(execucoes.values(), key=lambda r: r['em'], reverse=True)[:30],
+            'limite_tokens_mes': limite, 'alerta_limite': bool(limite and total >= limite),
+            'nota': 'Registro iniciado nesta versão. O cache antigo não representa todo o consumo passado. '
+                    'Valores em tokens; economia de texto é uma estimativa, não uma fatura.'}

@@ -1,0 +1,131 @@
+import json
+import os
+from types import SimpleNamespace
+
+from conftest import carregar
+
+
+def modulo(projeto):
+    return carregar(os.path.join(projeto, 'operacao_local.py'))
+
+
+def test_papeis_ignoram_templates_erros_e_volume(projeto):
+    m = modulo(projeto)
+    def msg(autor, data, **kw):
+        return dict(autor=autor, criado_em=data, tipo='chat', is_lead=autor == 'LEAD', status='Enviada', **kw)
+    msgs = [msg('LEAD', '01-10-2026 09:00:00'), msg('Ana', '01-10-2026 09:01:00'),
+            msg('Ana', '01-10-2026 09:02:00'), msg('Bia', '01-10-2026 09:03:00')]
+    msgs += [dict(msg('Ana', '01-10-2026 09:04:00'), tipo='template'),
+             dict(msg('Ana', '01-10-2026 09:05:00'), status='Erro'),
+             msg('Marcelo - Análise de Chats por IA', '01-10-2026 09:06:00')]
+    r = m.papeis_atendimento({'mensagens': msgs})
+    assert r['primeiro_responsavel'] == 'Ana'
+    assert r['responsavel_inferido'] == 'Bia'
+    assert [x['vendedor'] for x in r['historico_responsaveis']] == ['Ana', 'Bia']
+
+
+def test_validade_compara_mesmo_hash_sem_chamada(projeto):
+    m = modulo(projeto)
+    fake = SimpleNamespace(formatar_conversa=lambda c, ref: c['texto'], hash_conversa=lambda t, mod: t + mod)
+    assert m.validade_ia({'texto': 'novo'}, {'hash': 'antigom', 'modelo': 'm'}, fake)['estado'] == 'desatualizada'
+    assert m.validade_ia({'texto': 'novo'}, {'hash': 'novom', 'modelo': 'm'}, fake)['estado'] == 'atual'
+
+
+def test_anonimiza_nome_email_endereco_preserva_contexto(projeto):
+    m = modulo(projeto)
+    texto = 'Nome do chat no ChatGuru: Maria Silva\nDDD do cliente: 62\nLEAD: Quero MT-07, entrada 5000\nmeu@email.com\nRua das Flores, 123\n'
+    r = m.anonimizar_payload(texto)
+    assert 'Maria Silva' not in r and 'meu@email.com' not in r and 'das Flores' not in r
+    assert 'MT-07' in r and '5000' in r and '62' in r
+
+
+def test_consumo_inclui_invalidas_e_nao_duplica_evento(projeto, monkeypatch):
+    m = modulo(projeto)
+    m.registrar_uso('classificacao', 'm', {'entrada': 100, 'saida': 10}, 'invalida', evento='lote-a-c1')
+    m.registrar_uso('classificacao', 'm', {'entrada': 100, 'saida': 10}, 'invalida', evento='lote-a-c1')
+    m.registrar_uso('audio', 'm', {'entrada': 20}, 'valida')
+    with open(m.CONFIG_PATH, 'w') as f:
+        json.dump({'limite_tokens_mes': 125}, f)
+    r = m.resumo_uso()
+    assert r['alerta_limite'] is True
+    s = next(iter(r['meses'].values()))
+    assert s['entrada'] == 120 and s['saida'] == 10
+    assert s['invalidas'] == 1 and s['respostas'] == 2
+
+
+def test_ingestao_pula_csv_inalterado_e_reconstroi_editado(projeto, monkeypatch):
+    import sintetico
+    pre = carregar(os.path.join(projeto, 'scripts', '01_preprocessar.py'), 'pre_local')
+    sintetico.gravar_exportacao(sintetico.gerar_conversas(3), os.path.join(projeto, 'raw'))
+    pre.main()
+    antes = json.load(open(pre.OUTPUT_PATH, encoding='utf-8'))['conversas']
+    original = pre.ler_linhas
+    chamadas = []
+    def espiar(caminhos, *args):
+        chamadas.extend(caminhos)
+        yield from original(caminhos, *args)
+    monkeypatch.setattr(pre, 'ler_linhas', espiar)
+    pre.main()
+    assert chamadas == []
+    assert json.load(open(pre.OUTPUT_PATH, encoding='utf-8'))['conversas'] == antes
+    hist, _ = pre.listar_csvs()
+    with open(hist[0], 'a', encoding='utf-8') as f:
+        f.write('\n')
+    pre.main()
+    assert hist[0] in chamadas
+
+
+def test_ingestao_incremental_igual_reconstrucao_com_sobreposicao(projeto, monkeypatch):
+    import sintetico
+    from datetime import timedelta
+    pre = carregar(os.path.join(projeto, 'scripts', '01_preprocessar.py'), 'pre_comparacao')
+    convs = sintetico.gerar_conversas(5)
+    # Mensagens legitimamente repetidas no mesmo arquivo não podem desaparecer.
+    convs[0].msgs.append(dict(convs[0].msgs[-1]))
+    sintetico.gravar_exportacao(convs, os.path.join(projeto, 'raw'))
+    pre.main()
+    convs[0].tags = 'COMPROU'
+    convs[0].avanca(3).lead('Quero outro modelo')
+    sintetico.gravar_exportacao(convs, os.path.join(projeto, 'raw'), hora=sintetico.REF + timedelta(hours=1))
+    pre.main()
+    incremental = json.load(open(pre.OUTPUT_PATH, encoding='utf-8'))
+    monkeypatch.setenv('MRMOTOS_RECONSTRUIR_CSV', '1')
+    pre.main()
+    completo = json.load(open(pre.OUTPUT_PATH, encoding='utf-8'))
+    assert incremental['conversas'] == completo['conversas']
+    assert incremental['meta']['mensagens_repetidas_descartadas'] == completo['meta']['mensagens_repetidas_descartadas']
+
+
+def test_guardas_impedem_chamadas_reais(projeto, monkeypatch):
+    import pytest
+    m = carregar(os.path.join(projeto, 'scripts', '02_classificar_ia.py'), 'ia_bloqueada')
+    monkeypatch.setenv('MRMOTOS_SEM_IA', '1')
+    with pytest.raises(RuntimeError, match='bloqueadas'):
+        m.chamar_uma(None, 'modelo', None, 'id', 'texto')
+    with pytest.raises(RuntimeError, match='bloqueadas'):
+        m.enviar_lotes(None, [], 'modelo')
+    audio = carregar(os.path.join(projeto, 'scripts', '00_audios.py'))
+    with pytest.raises(RuntimeError, match='bloqueadas'):
+        audio.transcrever_um(None, 'audio.ogg')
+
+
+def test_painel_marca_cache_antigo_sem_modificar_classificacao(base_pronta, tmp_path):
+    import shutil
+    import sintetico
+    base = str(tmp_path / 'validade')
+    shutil.copytree(base_pronta, base)
+    path = os.path.join(base, 'dados', 'conversas_processadas.json')
+    cachepath = os.path.join(base, 'dados', 'classificacao_ia.json')
+    antes = open(cachepath, 'rb').read()
+    d = json.load(open(path, encoding='utf-8'))
+    alvo = d['conversas'][0]
+    alvo['mensagens'][0]['texto'] += ' alteração posterior'
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump(d, f, ensure_ascii=False)
+    r = sintetico.rodar(base, '03_analisar_conversas.py')
+    assert r.returncode == 0, r.stderr
+    resultado = json.load(open(os.path.join(base, 'dados', 'analise_completa.json'), encoding='utf-8'))
+    estados = {c['chat_id']: c['validade_ia']['estado'] for c in resultado['conversas']}
+    assert estados[alvo['chat_id']] == 'desatualizada'
+    assert sum(v == 'desatualizada' for v in estados.values()) == 1
+    assert open(cachepath, 'rb').read() == antes

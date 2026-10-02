@@ -42,6 +42,9 @@ from collections import Counter
 from datetime import datetime
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, BASE_DIR)
+import operacao_local
+ECONOMIA_POR_CHAT = {}
 INPUT_PATH = os.path.join(BASE_DIR, "dados", "conversas_processadas.json")
 OUTPUT_PATH = os.path.join(BASE_DIR, "dados", "classificacao_ia.json")
 BATCH_STATE_PATH = os.path.join(BASE_DIR, "dados", "classificacao_ia_lote.json")
@@ -475,11 +478,17 @@ def segundos_para_tentar_de_novo(erro):
 def chamar_uma(client, modelo, config, chat_id, texto):
     """Uma conversa, com novas tentativas. Devolve a resposta ou None; erro de configuração (chave,
     modelo, requisição inválida) interrompe tudo."""
+    if os.environ.get('MRMOTOS_SEM_IA') == '1':
+        raise RuntimeError('Chamadas à IA bloqueadas por MRMOTOS_SEM_IA=1.')
     import httpx
     from google.genai import errors
     for tentativa in range(1, TENTATIVAS + 1):
         try:
-            return client.models.generate_content(model=modelo, contents=texto, config=config)
+            resp = client.models.generate_content(model=modelo, contents=operacao_local.anonimizar_payload(texto), config=config)
+            _, erro = ler_resposta(resp)
+            operacao_local.registrar_uso('classificacao', modelo, tokens_de(resp), 'invalida' if erro else 'valida',
+                                        chat_id, economia_chars=ECONOMIA_POR_CHAT.get(chat_id, 0))
+            return resp
         except errors.APIError as e:
             if e.code in (401, 402, 403, 404):
                 # chave, sem crédito na conta (Billing) ou modelo: vale para todas as chamadas
@@ -563,6 +572,8 @@ def dividir_em_lotes(pendentes):
 
 
 def enviar_lotes(client, pendentes, modelo, memorias=None):
+    if os.environ.get('MRMOTOS_SEM_IA') == '1':
+        raise RuntimeError('Chamadas à IA bloqueadas por MRMOTOS_SEM_IA=1.')
     from google.genai import errors
     config = config_requisicao()
     jobs = []
@@ -576,7 +587,7 @@ def enviar_lotes(client, pendentes, modelo, memorias=None):
         n += 1
         requests = [
             {
-                "contents": [{"role": "user", "parts": [{"text": texto}]}],
+                "contents": [{"role": "user", "parts": [{"text": operacao_local.anonimizar_payload(texto)}]}],
                 "config": config,
                 "metadata": {"chat_id": chat_id},
             }
@@ -613,6 +624,7 @@ def enviar_lotes(client, pendentes, modelo, memorias=None):
             "enviado_em": datetime.now().strftime("%Y-%m-%dT%H:%M"),
             "hashes": {chat_id: h for chat_id, h, _ in pendentes},
             "memorias": memorias or {},  # fotografia no envio; o histórico pode mudar enquanto o lote roda
+            "economias_chars": ECONOMIA_POR_CHAT,
             "jobs": jobs,
         })
 
@@ -629,6 +641,8 @@ def acompanhar_lotes(client, cache, esperar=False):
     """Confere os lotes enviados. Sem esperar (o normal nas atualizações), olha uma vez e devolve
     (False, 0) se algum ainda está na fila do Google. Quando todos terminaram, grava as classificações
     e devolve (True, falhas)."""
+    if os.environ.get('MRMOTOS_SEM_IA') == '1':
+        raise RuntimeError('Consultas à IA bloqueadas por MRMOTOS_SEM_IA=1.')
     estado = carregar_json(BATCH_STATE_PATH, None)
     if not estado:
         print("   Nenhum lote pendente.")
@@ -665,6 +679,10 @@ def acompanhar_lotes(client, cache, esperar=False):
                 falhas += 1
                 continue
             dados, erro = ler_resposta(r.response)
+            operacao_local.registrar_uso('classificacao_lote', estado['modelo'], tokens_de(r.response),
+                                        'invalida' if erro else 'valida', chat_id,
+                                        evento=f'{nome}:{chat_id}:{estado["hashes"].get(chat_id)}',
+                                        economia_chars=estado.get('economias_chars', {}).get(chat_id, 0))
             if erro:
                 falhas += 1
                 motivos[erro.split(":")[0]] += 1
@@ -769,11 +787,13 @@ def main():
                 atual["memoria"] = memoria_conversa(conv)
                 preparados += 1
             continue
-        chars_completos += len(texto)
+        tamanho_completo = len(texto)
+        chars_completos += tamanho_completo
         texto, memoria = preparar_requisicao(conv, data_ref, args.modelo, atual)
         memorias[conv['chat_id']] = memoria
         incrementais += bool(memoria["atualizacoes"])
         pendentes.append((conv['chat_id'], h, texto))
+        ECONOMIA_POR_CHAT[conv['chat_id']] = tamanho_completo - len(texto)
 
     if preparados:
         salvar_json(OUTPUT_PATH, cache)

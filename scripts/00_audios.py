@@ -37,6 +37,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, BASE_DIR)
+import operacao_local
 RAW_DIR = os.path.join(BASE_DIR, "raw")
 AUDIOS_DIR = os.path.join(BASE_DIR, "dados", "audios")
 TRANSCRICOES_PATH = os.path.join(BASE_DIR, "dados", "transcricoes.json")
@@ -164,6 +166,8 @@ def baixar():
 # ──────────────────────────────────────────────
 
 def transcrever_um(client, chave):
+    if os.environ.get('MRMOTOS_SEM_IA') == '1':
+        raise RuntimeError('Chamadas à IA bloqueadas por MRMOTOS_SEM_IA=1.')
     from google.genai import errors, types
     with open(os.path.join(AUDIOS_DIR, chave), "rb") as f:
         audio = f.read()
@@ -177,6 +181,10 @@ def transcrever_um(client, chave):
             )
             texto = (resp.text or "").strip()
             u = resp.usage_metadata
+            operacao_local.registrar_uso('audio', MODELO,
+                                        {'entrada': (u.prompt_token_count or 0) if u else 0,
+                                         'saida': ((u.candidates_token_count or 0) + (u.thoughts_token_count or 0)) if u else 0},
+                                        'valida' if texto else 'invalida')
             return texto, (u.prompt_token_count or 0) if u else 0, ((u.candidates_token_count or 0) + (u.thoughts_token_count or 0)) if u else 0
         except errors.APIError as e:
             # 400/401/403/404 são erro de configuração; 402 é falta de crédito na conta (Google AI Studio →
@@ -211,6 +219,8 @@ def transcrever(estimar=False):
             chave = futuros[fut]
             try:
                 texto, ti, to = fut.result()
+                if not texto:
+                    raise ValueError('Resposta de transcrição vazia; áudio permanece pendente.')
                 cache[chave] = {"texto": texto, "modelo": MODELO, "transcrito_em": datetime.now().strftime("%Y-%m-%dT%H:%M")}
                 tok_in += ti
                 tok_out += to

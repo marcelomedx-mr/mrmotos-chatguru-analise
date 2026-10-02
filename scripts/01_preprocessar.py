@@ -14,6 +14,7 @@ Cada execução junta histórico + caixa de entrada, descarta mensagens já regi
 
 import csv
 import glob
+import gzip
 import json
 import re
 import os
@@ -29,6 +30,27 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW_DIR = os.path.join(BASE_DIR, "raw")
 PROCESSADOS_DIR = os.path.join(BASE_DIR, "csv_processados")
 OUTPUT_PATH = os.path.join(BASE_DIR, "dados", "conversas_processadas.json")
+INGESTAO_PATH = os.path.join(BASE_DIR, 'dados', 'ingestao_csv.json.gz')
+VERSAO_INGESTAO = 1
+
+
+def assinaturas(caminhos):
+    return [[os.path.basename(p), os.stat(p).st_size, os.stat(p).st_mtime_ns] for p in caminhos]
+
+
+def carregar_ingestao(historico):
+    """Cache descartável; arquivo alterado/removido/reordenado exige reconstrução."""
+    if os.environ.get('MRMOTOS_RECONSTRUIR_CSV') == '1':
+        return None
+    try:
+        with gzip.open(INGESTAO_PATH, 'rt', encoding='utf-8') as f:
+            estado = json.load(f)
+        anteriores = estado['arquivos']
+        if estado['versao'] == VERSAO_INGESTAO and assinaturas(historico[:len(anteriores)]) == anteriores:
+            return estado
+    except (OSError, ValueError, KeyError, TypeError, EOFError):
+        pass
+    return None
 
 # ──────────────────────────────────────────────
 # FUNÇÕES DE PARSING
@@ -574,7 +596,19 @@ def main():
     arquivo_atual = None
     relatorio_arquivos = []
 
-    for row, caminho in ler_linhas(csvs_hist + csvs_novos, relatorio_arquivos, csvs_novos):
+    estado = carregar_ingestao(csvs_hist)
+    restantes_hist = csvs_hist
+    if estado:
+        for cid, conv in estado['conversas'].items():
+            conv['vendedores'] = defaultdict(int, conv['vendedores'])
+            conversations[cid] = conv
+        aceitas.update({tuple(k): n for k, n in estado['aceitas']})
+        total_rows, skipped_rows, duplicadas = estado['totais']
+        relatorio_arquivos = [dict(r, origem='histórico') for r in estado['relatorio']]
+        restantes_hist = csvs_hist[len(estado['arquivos']):]
+        print(f"   Cache local: {len(estado['arquivos'])} CSVs reaproveitados, sem analisar linhas novamente.")
+
+    for row, caminho in ler_linhas(restantes_hist + csvs_novos, relatorio_arquivos, csvs_novos):
         total_rows += 1
         if caminho != arquivo_atual:
             arquivo_atual, no_arquivo = caminho, Counter()
@@ -636,6 +670,15 @@ def main():
         }
         
         conv['messages'].append(msg)
+
+    # Fotografia antes de ordenar/mutar mensagens. Preserva a ordem de ingestão inclusive
+    # para datas iguais, os links originais e a multiplicidade em cada exportação.
+    os.makedirs(os.path.dirname(INGESTAO_PATH), exist_ok=True)
+    with gzip.open(INGESTAO_PATH + '.tmp', 'wt', encoding='utf-8') as f:
+        json.dump({'versao': VERSAO_INGESTAO, 'conversas': conversations,
+                   'aceitas': [[k, n] for k, n in aceitas.items()],
+                   'totais': [total_rows, skipped_rows, duplicadas], 'relatorio': relatorio_arquivos},
+                  f, ensure_ascii=False, separators=(',', ':'))
 
     # Tags do nome do chat mais recente (ex.: vendedor marcou "COMPROU" depois)
     for conv in conversations.values():
@@ -839,13 +882,30 @@ def main():
     print(f"   ✅ Arquivo salvo ({file_size_mb:.1f} MB)")
 
     # Só depois de salvar: move as exportações novas para o histórico
+    ordem_ingerida = list(csvs_hist)
     for caminho in csvs_novos:
         destino = os.path.join(PROCESSADOS_DIR, os.path.basename(caminho))
         if os.path.exists(destino):
             base, ext = os.path.splitext(destino)
             destino = f"{base} ({datetime.now():%Y%m%d-%H%M%S}){ext}"
         shutil.move(caminho, destino)
+        ordem_ingerida.append(destino)
         print(f"   📁 {os.path.basename(caminho)} → csv_processados/")
+
+    # Publica o cache apenas depois do output e da movimentação dos CSVs. Se cair antes,
+    # a próxima rodada reconstrói a partir dos originais em vez de perder mensagens.
+    with gzip.open(INGESTAO_PATH + '.tmp', 'rt', encoding='utf-8') as f:
+        fotografia = json.load(f)
+    fotografia['arquivos'] = assinaturas(listar_csvs()[0])
+    with gzip.open(INGESTAO_PATH + '.tmp', 'wt', encoding='utf-8') as f:
+        json.dump(fotografia, f, ensure_ascii=False, separators=(',', ':'))
+    if fotografia['arquivos'] == assinaturas(ordem_ingerida):
+        os.replace(INGESTAO_PATH + '.tmp', INGESTAO_PATH)
+    else:
+        os.remove(INGESTAO_PATH + '.tmp')
+        if os.path.exists(INGESTAO_PATH):
+            os.remove(INGESTAO_PATH)
+        print('   Histórico reordenado: a próxima rodada reconstruirá o cache de ingestão.')
     
     # 4. Resumo
     print(f"\n{'=' * 60}")

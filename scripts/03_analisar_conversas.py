@@ -17,6 +17,8 @@ from collections import defaultdict, Counter
 # CONFIGURAÇÃO
 # ──────────────────────────────────────────────
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, BASE_DIR)
+import operacao_local
 INPUT_PATH = os.path.join(BASE_DIR, "dados", "conversas_processadas.json")
 OUTPUT_PATH = os.path.join(BASE_DIR, "dados", "analise_completa.json")
 DASHBOARD_DATA_PATH = os.path.join(BASE_DIR, "dashboard", "data.js")
@@ -1172,6 +1174,7 @@ def main():
     print(f"   [OK] {len(conversas):,} conversas carregadas")
 
     classificacao_ia = carregar_classificacao_ia()
+    cache_ia = operacao_local.ler(IA_PATH)
     total_ia = sum(1 for c in conversas if c['chat_id'] in classificacao_ia)
     print(f"   [OK] {total_ia:,} com classificação por IA; {len(conversas) - total_ia:,} usarão as regras")
 
@@ -1215,6 +1218,8 @@ def main():
         first_contact = extract_first_contact_hour(conv)
 
         ia = classificacao_ia.get(conv['chat_id'])
+        validade = operacao_local.validade_ia(conv, cache_ia.get(conv['chat_id']) if ia else None, modulo_ia())
+        papeis = operacao_local.papeis_atendimento(conv)
         if ia:
             funnel, bottleneck, quality, financing, urgency, sentiment, interest = aplicar_ia(
                 ia, funnel, bottleneck, quality, financing, urgency, sentiment, interest)
@@ -1241,19 +1246,24 @@ def main():
             weekday_counter[first_contact['dia_semana_num']] += 1
         
         # Stats por vendedor
-        for vendedor in vendedores_reais(conv):
+        t1 = conv['metricas'].get('tempo_primeira_resposta_min')
+        primeiro_vendedor = papeis['primeiro_responsavel']
+        if primeiro_vendedor and t1 is not None and t1 >= 0:
+            seller_stats[primeiro_vendedor]['tempos_resposta'].append(t1)
+        for vendedor in [papeis['responsavel_inferido']]:
+            if vendedor == 'Sem vendedor':
+                continue
             seller_stats[vendedor]['total_chats'] += 1
             if quality['score_geral'] > 0:
                 seller_stats[vendedor]['scores'].append(quality['score_geral'])
-            t1 = conv['metricas'].get('tempo_primeira_resposta_min')
-            if t1 is not None and t1 >= 0:
-                seller_stats[vendedor]['tempos_resposta'].append(t1)
             seller_stats[vendedor]['funil'][funnel] += 1
             if funnel in ('proposta', 'negociacao', 'fechamento'):
                 seller_stats[vendedor]['conversoes'] += 1
         
         # Montar resultado
         resultado = {
+            'validade_ia': validade,
+            **papeis,
             'chat_id': conv['chat_id'],
             'chat_name': conv['chat_name'],
             'phone': conv['phone'],
@@ -1325,6 +1335,7 @@ def main():
             'data_fim': data_fim,
             'data_referencia_iso': ultima_atividade_iso,
             'classificadas_por_ia': sum(1 for r in resultados if r['fonte_classificacao'] == 'ia'),
+            'analises_desatualizadas': sum(r['validade_ia']['estado'] == 'desatualizada' for r in resultados),
             'arquivo_origem': data.get('meta', {}).get('arquivo_origem', 'ChatGuru - Conversas 22-09-2026.csv'),
         },
         'estatisticas_gerais': {
@@ -1364,6 +1375,8 @@ def main():
     dashboard_conversas = []
     for r in resultados:
         dashboard_conversas.append({
+            'validade_ia': r['validade_ia'],
+            **{k: r[k] for k in ('primeiro_responsavel', 'responsavel_inferido', 'historico_responsaveis')},
             **sinais.get(r['chat_id'], {}),
             'id': r['chat_id'],
             'nome': r['perfil_lead']['nome'],
@@ -1389,7 +1402,7 @@ def main():
             'fin_aprovado': r['financiamento']['aprovado'],
             'sentimento': r['sentimento'],
             'vendedores': vendedores_reais(r),
-            'vendedor_principal': (vendedores_reais(r) or ['Sem vendedor'])[0],
+            'vendedor_principal': r['responsavel_inferido'],
             'tempo_1a_resposta': r['metricas'].get('tempo_primeira_resposta_min'),
             'tempo_1a_resposta_util': r['metricas'].get('tempo_primeira_resposta_util_min'),
             'total_msgs': r['metricas'].get('total_mensagens', 0),
