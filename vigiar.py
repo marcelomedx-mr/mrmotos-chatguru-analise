@@ -69,7 +69,16 @@ def ler_json(caminho):
 
 
 def ler_status():
-    return ler_json(STATUS_PATH)
+    status = ler_json(STATUS_PATH)
+    aviso = status.get("aviso_vigia") or {}
+    # Uma importação posterior concluída substitui a notificação antiga. Se outra rejeição
+    # chegou durante a rodada, ela permanece: ainda não houve envio posterior a esse aviso.
+    if (aviso.get("em") and status.get("ok") and status.get("arquivos")
+            and not status.get("em_andamento")
+            and status.get("iniciado_em", "") > aviso["em"]
+            and status.get("concluido_em", "") >= status["iniciado_em"]):
+        status["aviso_vigia"] = None
+    return status
 
 
 def gravar_status(**campos):

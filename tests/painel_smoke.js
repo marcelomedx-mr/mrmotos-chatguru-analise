@@ -52,6 +52,29 @@ async function esperarPorta(url, tentativas = 50) {
                 body: fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'vendor', 'chart.umd.min.js')) }));
             await page.goto(url, { waitUntil: 'load' });
             await page.waitForTimeout(600);
+            // Aviso rejeitado antigo: uma importação posterior deve encerrá-lo. Avisos surgidos
+            // durante a rodada e atualizações com falha continuam visíveis.
+            if (nome === 'largo') {
+                const horario = minutos => new Date(Date.now() - minutos * 60000).toISOString();
+                const antigo = { texto: 'CSV antigo rejeitado', em: horario(10) };
+                let statusTeste = { aviso_vigia: antigo, avisos: [], arquivos: ['corrigido.csv'],
+                    iniciado_em: horario(8), concluido_em: horario(5), ok: true, em_andamento: false };
+                await page.route('**/api/status', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(statusTeste) }));
+                await page.reload();
+                await page.waitForTimeout(400);
+                if (await page.locator('#headerUpdate').isVisible()) problemas.push('aviso resolvido ainda visível');
+                statusTeste = { ...statusTeste, aviso_vigia: { texto: 'CSV novo rejeitado', em: horario(7) } };
+                await page.reload();
+                await page.waitForTimeout(400);
+                if (!(await page.locator('#headerUpdate').innerText()).includes('CSV novo rejeitado')) problemas.push('aviso novo ocultado');
+                statusTeste = { ...statusTeste, aviso_vigia: antigo, ok: false };
+                await page.reload();
+                await page.waitForTimeout(400);
+                if (!(await page.locator('#headerUpdate').innerText()).includes('CSV antigo rejeitado')) problemas.push('aviso ocultado após falha');
+                await page.unroute('**/api/status');
+                await page.reload();
+                await page.waitForTimeout(400);
+            }
             const abas = await page.$$eval('.nav-tab', els => els.map(e => e.dataset.tab));
             for (const aba of abas) {
                 await page.click(`.nav-tab[data-tab="${aba}"]`);

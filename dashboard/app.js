@@ -1289,6 +1289,14 @@ function aoMudarRegistros() {
 // minuto e avisa quando há dados novos (sem recarregar sozinho para não atrapalhar quem está usando).
 const CARREGADO_EM = new Date();
 
+function avisoVigiaAtual(st, agora = Date.now()) {
+    const aviso = st.aviso_vigia;
+    if (!aviso || agora - new Date(aviso.em).getTime() >= 86400000) return '';
+    const substituido = st.ok && (st.arquivos || []).length && !st.em_andamento
+        && st.iniciado_em > aviso.em && st.concluido_em >= st.iniciado_em;
+    return substituido ? '' : aviso.texto;
+}
+
 function acompanharAtualizacao() {
     const el = document.getElementById('headerUpdate');
     const checar = async () => {
@@ -1296,8 +1304,8 @@ function acompanharAtualizacao() {
         let st;
         try { const r = await fetch('/api/status'); if (!r.ok) return; st = await r.json(); } catch (e) { return; }
         const concluido = st.concluido_em ? new Date(st.concluido_em) : null;
-        // Arquivo que caiu em raw/ e não é a exportação de Mensagens (a vigia tirou do caminho): aviso por 24 h
-        const vigia = st.aviso_vigia && (Date.now() - new Date(st.aviso_vigia.em)) < 86400000 ? st.aviso_vigia.texto : '';
+        // Até 24 h, ou até uma importação posterior concluída. Compatível com servidores já abertos.
+        const vigia = avisoVigiaAtual(st);
         const listaAvisos = [...(st.avisos || []), ...(vigia ? [vigia] : [])];
         const avisos = listaAvisos.length ? ` ⚠️ ${listaAvisos.join('; ')}.` : '';
         const ultima = st.ultima_execucao || {};
