@@ -1,0 +1,15 @@
+const assert = require('assert/strict');
+const fs = require('fs');
+const vm = require('vm');
+const contexto = { document: { addEventListener() {} } };
+vm.createContext(contexto);
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), contexto);
+const calcular = (c, r = null) => contexto.prioridadeLocal(c, r, '2026-10-02').valor;
+assert.equal(calcular({ prioridade_ia: 'alta', _diasParado: 50 }), 'baixa');
+assert.equal(calcular({ prioridade_ia: 'alta', _diasParado: 12 }), 'media');
+assert.equal(calcular({ prioridade_ia: 'baixa', _diasParado: 1, ultimo_autor: 'lead' }), 'alta');
+assert.equal(calcular({ prioridade_ia: 'alta', _fechado: true }), 'nenhuma');
+assert.equal(calcular({ prioridade_ia: 'baixa', _diasParado: 70 }, { proximo_em: '2026-10-02', resultado: 'retorno' }), 'alta');
+assert.equal(calcular({ prioridade_ia: 'alta' }, { resultado: 'perdido' }), 'nenhuma');
+assert.equal(calcular({ prioridade_ia: 'baixa', _diasParado: 45, _estoque: [{ desde: '2026-10-01' }] }), 'alta');
+console.log('Prioridade local: recência, encerramento, retorno e estoque conferidos.');

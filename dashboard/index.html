@@ -24,12 +24,14 @@
                     <p class="header-subtitle">WhatsApp / ChatGuru • dados de <span id="headerPeriod">—</span></p>
                     <p class="header-freshness" id="headerFreshness"></p>
                     <p class="header-update" id="headerUpdate" hidden></p>
+                    <p class="header-freshness" id="headerValidadeIa" hidden></p>
                 </div>
             </div>
             <div class="header-tools">
                 <button type="button" class="btn-tool" id="btnBusca" title="Buscar cliente (Ctrl+K ou /)">🔍 <span>Buscar</span></button>
                 <button type="button" class="btn-tool btn-tool-destaque" id="btnAtender" title="Atender a fila, um cliente por vez">▶ <span>Atender</span></button>
                 <button type="button" class="btn-tool" id="btnTema" title="Alternar tema claro/escuro">🌓</button>
+                <button type="button" class="btn-tool" id="btnSair" hidden>Sair</button>
             </div>
             <div class="header-right">
                 <div class="header-stat">
@@ -670,6 +672,7 @@
                         <p class="evidencia" id="mEvidencia" hidden></p>
                     </div>
                     <p class="summary-source" id="mFonte">—</p>
+                    <div id="mAjustes" class="local-ajustes"></div>
                 </div>
 
                 <div class="registro-box">
@@ -851,7 +854,9 @@
         </div>
     </div>
 
+    <aside id="consumoLocal" class="local-ajustes" hidden></aside>
     <script src="data.js"></script>
+    <script src="operacao.js"></script>
     <script src="app.js"></script>
 </body>
 </html>

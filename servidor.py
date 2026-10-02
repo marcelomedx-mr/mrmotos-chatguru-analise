@@ -64,6 +64,8 @@ from datetime import datetime, timedelta
 from urllib.parse import parse_qs, quote, urlparse
 
 import vigiar   # vigia da pasta raw/ (mesmo diretório)
+import operacao_local
+from http.cookies import SimpleCookie
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 DASHBOARD_DIR = os.path.join(BASE, "dashboard")
@@ -75,6 +77,9 @@ REGISTROS_LOG_PATH = os.path.join(BASE, "dados", "registros_log.jsonl")   # audi
 METAS_PATH = os.path.join(BASE, "dados", "metas.json")             # metas de vendas do mês (loja e vendedor)
 VENDEDORES_INATIVOS_PATH = os.path.join(BASE, "dados", "vendedores_inativos.json")   # quem saiu da loja: some dos rankings
 RE_MES = re.compile(r"^\d{4}-\d{2}$")
+AJUSTES_PATH = os.path.join(BASE, 'dados', 'ajustes_leads.json')
+_cookies = {}
+COOKIE_SEGUNDOS = 8 * 60 * 60
 LOG_MAX_BYTES = 5_000_000
 
 RESULTADOS = {"tentativa", "respondeu", "retorno", "proposta", "visita", "perdido", "comprou"}
@@ -143,6 +148,7 @@ def resolver_vendedor(busca):
 
 def criar_usuario(nome, vendedor=None):
     usuarios = carregar(USUARIOS_PATH, {})
+    escopo = usuarios.get(nome, {}).get('escopo')
     vendedor = resolver_vendedor(vendedor) if vendedor else usuarios.get(nome, {}).get("vendedor")
     senha = getpass.getpass(f"Senha para '{nome}' (mín. 10 caracteres): ")
     if len(senha) < 10:
@@ -154,6 +160,8 @@ def criar_usuario(nome, vendedor=None):
     usuarios[nome] = {"salt": salt, "hash": hash_senha(senha, salt), "criado_em": datetime.now().strftime("%Y-%m-%d %H:%M")}
     if vendedor:
         usuarios[nome]["vendedor"] = vendedor
+    if escopo:
+        usuarios[nome]['escopo'] = escopo
     salvar(USUARIOS_PATH, usuarios)
     print(f"Usuário '{nome}' salvo" + (f", ligado a {vendedor}" if vendedor else "") + f". Usuários: {', '.join(usuarios)}")
 
@@ -402,14 +410,28 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         if ip_bloqueado(ip):
             self.send_error(429, "Muitas tentativas. Aguarde alguns minutos.")
             return False
-        self.usuario = autenticar(self.headers.get("Authorization"), usuarios_atuais())
+        usuarios = usuarios_atuais()
+        cookie = SimpleCookie()
+        try:
+            cookie.load(self.headers.get('Cookie', ''))
+        except Exception:
+            pass
+        token = cookie.get('mrmotos_sessao')
+        with _lock:
+            sessao = _cookies.get(token.value if token else '')
+            self.usuario = sessao[0] if sessao and sessao[1] > time.time() and usuarios.get(sessao[0], {}).get('hash') == sessao[2] else None
+        # Navegadores usam só cookie: credenciais Basic guardadas pela versão antiga
+        # não podem reabrir a sessão automaticamente depois de clicar em Sair.
+        if not self.usuario and not self.headers.get('Sec-Fetch-Mode'):
+            self.usuario = autenticar(self.headers.get("Authorization"), usuarios)
         if self.usuario:
             return True
-        if self.headers.get("Authorization"):
+        if self.headers.get("Authorization") and not self.headers.get('Sec-Fetch-Mode'):
             registrar_falha(ip)
             time.sleep(1)
-        self.send_response(401)
-        self.send_header("WWW-Authenticate", 'Basic realm="Painel MR Motos", charset="UTF-8"')
+        self.send_response(401 if self.path.startswith('/api/') else 303)
+        if not self.path.startswith('/api/'):
+            self.send_header('Location', '/login.html')
         self.send_header("Content-Length", "0")
         self.end_headers()
         return False
@@ -420,7 +442,8 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(corpo)))
         self.end_headers()
-        self.wfile.write(corpo)
+        if self.command != 'HEAD':
+            self.wfile.write(corpo)
 
     def list_directory(self, path):
         self.send_error(404)          # sem listagem de pastas
@@ -430,19 +453,27 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         caminho = self.path.split("?")[0]
         if caminho == "/api/primeiro-acesso":
             return self._get_primeiro_acesso()
-        if caminho in ("/primeiro-acesso.html", "/primeiro-acesso.js"):
+        if caminho in ("/primeiro-acesso.html", "/primeiro-acesso.js", '/login.html', '/login.js', '/style.css', '/tema.js'):
             return super().do_GET()   # a página de criar a própria senha é pública: quem chega aqui ainda não tem login
         if not self._checar_acesso():
             return
         if self.path == "/api/eu":
             vendedor = usuarios_atuais().get(self.usuario, {}).get("vendedor")
-            return self._json(200, {"usuario": self.usuario, "vendedor": vendedor})
+            return self._json(200, {"usuario": self.usuario, "vendedor": vendedor, 'escopo': 'carteira' if self._carteira() else 'equipe'})
+        if caminho == '/api/ajustes':
+            return self._json(200, self._filtrar_registros(carregar(AJUSTES_PATH, {})))
+        if caminho == '/api/uso-tokens':
+            if usuarios_atuais().get(self.usuario, {}).get('vendedor'):
+                return self._json(403, {'erro': 'somente o gerente consulta o consumo'})
+            return self._json(200, operacao_local.resumo_uso())
         if self.path == "/api/retomadas":
             with _lock:
-                return self._json(200, carregar(RETOMADAS_PATH, {}))
+                dados = carregar(RETOMADAS_PATH, {})
+            return self._json(200, self._filtrar_registros(dados))
         if self.path == "/api/vendas":
             with _lock:
-                return self._json(200, carregar(VENDAS_PATH, {}))
+                dados = carregar(VENDAS_PATH, {})
+            return self._json(200, self._filtrar_registros(dados))
         if self.path == "/api/metas":
             with _lock:
                 return self._json(200, carregar(METAS_PATH, {}))
@@ -453,10 +484,30 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             chat_id = self.path[len("/api/conversa/"):]
             if not RE_ID.match(chat_id):
                 return self._json(400, {"erro": "conversa inválida"})
+            if not self._pode_lead(chat_id):
+                return self._json(403, {'erro': 'conversa fora da sua carteira'})
             return self._json(200, {"mensagens": conversa(chat_id)})
         if self.path == "/api/status":
             # ultima_execucao: etapas e avisos da última rodada (também quando o atualizar.py foi rodado à mão)
             return self._json(200, dict(vigiar.ler_status(), ultima_execucao=vigiar.ler_json(vigiar.ETAPAS_PATH)))
+        alvo = os.path.realpath(self.translate_path(self.path))
+        if self._carteira():
+            if alvo == os.path.realpath(os.path.join(DASHBOARD_DIR, 'mensagens.js')):
+                return self._json(403, {'erro': 'use a ficha da conversa'})
+            if alvo == os.path.realpath(os.path.join(DASHBOARD_DIR, 'data.js')):
+                dados = self._dados_painel()
+                permitidos = self._ids_carteira(dados)
+                dados['conversas'] = [c for c in dados.get('conversas', []) if c['id'] in permitidos]
+                dados['templates_retomada'] = []
+                dados['meta'] = dict(dados.get('meta', {}), total_conversas=len(dados['conversas']))
+                corpo = ('const DASHBOARD_DATA = ' + json.dumps(dados, ensure_ascii=False) + ';').encode('utf-8')
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/javascript; charset=utf-8')
+                self.send_header('Content-Length', str(len(corpo)))
+                self.end_headers()
+                if self.command != 'HEAD':
+                    self.wfile.write(corpo)
+                return
         if "gzip" in self.headers.get("Accept-Encoding", "") and self._enviar_comprimido():
             return
         return super().do_GET()
@@ -491,30 +542,82 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
 
     def do_HEAD(self):
         if self._checar_acesso():
+            if self._carteira():
+                return self.do_GET()
             super().do_HEAD()
 
+    def _carteira(self):
+        u = usuarios_atuais().get(self.usuario, {})
+        return bool(u.get('vendedor') and u.get('escopo') == 'carteira')
+
+    def _dados_painel(self):
+        path = os.path.join(DASHBOARD_DIR, 'data.js')
+        try:
+            with open(path, encoding='utf-8') as f:
+                txt = f.read()
+            return json.loads(txt[txt.index('{'):txt.rstrip().rstrip(';').rindex('}') + 1])
+        except (OSError, ValueError):
+            return {'conversas': []}
+
+    def _ids_carteira(self, dados=None):
+        u = usuarios_atuais().get(self.usuario, {})
+        if not (u.get('vendedor') and u.get('escopo') == 'carteira'):
+            return None
+        ajustes = carregar(AJUSTES_PATH, {})
+        return {c['id'] for c in (dados or self._dados_painel()).get('conversas', [])
+                if (ajustes.get(c['id'], {}).get('campos', {}).get('responsavel') or c.get('vendedor_principal')) == u['vendedor']}
+
+    def _pode_lead(self, cid):
+        permitidos = self._ids_carteira()
+        return permitidos is None or cid in permitidos
+
+    def _filtrar_registros(self, registros):
+        permitidos = self._ids_carteira()
+        if permitidos is None:
+            return registros
+        return {k: v for k, v in registros.items() if k in permitidos}
+
     def do_POST(self):
-        if self.path not in ("/api/retomadas", "/api/vendas", "/api/metas", "/api/vendedores", "/api/primeiro-acesso"):
+        if self.path not in ("/api/retomadas", "/api/vendas", "/api/metas", "/api/vendedores", "/api/primeiro-acesso", '/api/ajustes', '/api/login', '/api/sair'):
             return self.send_error(404)
         # Criar a própria senha é o único POST que não exige login (a pessoa ainda não tem um)
-        publico = self.path == "/api/primeiro-acesso"
+        publico = self.path in ("/api/primeiro-acesso", '/api/login')
         if not publico and not self._checar_acesso():
             return
-        # Formulário de outro site não consegue mandar JSON sem pré-verificação do navegador (proteção CSRF)
-        if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
-            return self._json(415, {"erro": "envie JSON"})
         try:
             tamanho = int(self.headers.get("Content-Length", 0))
         except ValueError:
             tamanho = -1
         if not 0 <= tamanho <= 10_000:
             return self.send_error(413)
+        # Consome o corpo limitado antes de rejeitar: fechar com bytes ainda chegando
+        # pode resetar o TCP no Windows e fazer o cliente perder a resposta 415.
+        self.connection.settimeout(10)
         try:
-            req = json.loads(self.rfile.read(tamanho) or b"{}")
+            corpo = self.rfile.read(tamanho)
+        except OSError:
+            return self._json(400, {'erro': 'requisição incompleta'})
+        # Formulário de outro site não consegue mandar JSON sem pré-verificação (CSRF).
+        if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
+            return self._json(415, {"erro": "envie JSON"})
+        try:
+            req = json.loads(corpo or b"{}")
         except ValueError:
             req = None
         if not isinstance(req, dict):
             return self._json(400, {"erro": "requisição inválida"})
+        if self.path == '/api/login':
+            return self._post_login(req)
+        if self.path == '/api/sair':
+            cookie = SimpleCookie(self.headers.get('Cookie', ''))
+            with _lock:
+                if cookie.get('mrmotos_sessao'):
+                    _cookies.pop(cookie['mrmotos_sessao'].value, None)
+            self.send_response(200)
+            self.send_header('Set-Cookie', 'mrmotos_sessao=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0')
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+            return
         if publico:
             return self._post_primeiro_acesso(req)
         if self.path == "/api/metas":
@@ -524,10 +627,77 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         if not RE_ID.match(str(req.get("id", ""))):
             return self._json(400, {"erro": "requisição inválida"})
         chat_id = str(req["id"])
+        if not self._pode_lead(chat_id):
+            return self._json(403, {'erro': 'conversa fora da sua carteira'})
         agora = datetime.now().strftime("%Y-%m-%dT%H:%M")
+        if self.path == '/api/ajustes':
+            return self._post_ajustes(chat_id, req, agora)
         if self.path == "/api/retomadas":
             return self._post_retomada(chat_id, req, agora)
         return self._post_venda(chat_id, req, agora)
+
+    def _post_login(self, req):
+        if ip_bloqueado(self.origem()):
+            return self._json(429, {'erro': 'Muitas tentativas. Aguarde alguns minutos.'})
+        nome, senha = req.get('usuario'), req.get('senha')
+        if not isinstance(nome, str) or not isinstance(senha, str) or len(nome) > 100 or len(senha) > 512:
+            return self._json(400, {'erro': 'login inválido'})
+        cabecalho = 'Basic ' + base64.b64encode(f'{nome}:{senha}'.encode('utf-8')).decode()
+        usuarios = usuarios_atuais()
+        usuario = autenticar(cabecalho, usuarios)
+        if not usuario:
+            registrar_falha(self.origem())
+            return self._json(401, {'erro': 'Usuário ou senha inválidos.'})
+        token = secrets.token_urlsafe(32)
+        with _lock:
+            for chave, sessao in list(_cookies.items()):
+                if sessao[1] <= time.time():
+                    _cookies.pop(chave, None)
+            _cookies[token] = (usuario, time.time() + COOKIE_SEGUNDOS, usuarios[usuario]['hash'])
+        self.send_response(200)
+        # Tailscale termina TLS na máquina local. Não confia no cabeçalho de um cliente externo.
+        seguro = self.client_address[0] in ('127.0.0.1', '::1') and self.headers.get('X-Forwarded-Proto') == 'https'
+        self.send_header('Set-Cookie', f'mrmotos_sessao={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={COOKIE_SEGUNDOS}' + ('; Secure' if seguro else ''))
+        self.send_header('Content-Length', '0')
+        self.end_headers()
+
+    def _post_ajustes(self, cid, req, agora):
+        campos = req.get('campos')
+        vendedor_login = usuarios_atuais().get(self.usuario, {}).get('vendedor')
+        conversa_atual = next((c for c in self._dados_painel().get('conversas', []) if c['id'] == cid), {})
+        enums = {'funil': {'sem_atendimento', 'primeiro_contato', 'sondagem', 'simulacao', 'proposta', 'negociacao', 'fechamento'},
+                 'prioridade': {'alta', 'media', 'baixa', 'nenhuma'},
+                 'gargalo_cod': {'SEM_RESPOSTA_LEAD', 'SEM_ESTOQUE', 'VEND_NAO_SEGUIU', 'FRETE_DISTANCIA', 'NAO_IDENTIFICADO',
+                                 'FIN_REPROVADO', 'VENDA_FECHADA', 'SEM_RESPOSTA_VEND', 'APENAS_CONSULTA', 'SEM_ENTRADA',
+                                 'COND_PAGTO', 'PRECO_ALTO', 'CONSORCIO', 'SEM_INTERESSE', 'AVALIACAO_TROCA', 'COMPROU_OUTRO_LUGAR'}}
+        permitidos = set(enums) | {'modelo', 'marca', 'responsavel'}
+        if not isinstance(campos, dict) or set(campos) - permitidos:
+            return self._json(400, {'erro': 'campos de correção inválidos'})
+        for k, v in campos.items():
+            if not isinstance(v, str) or not v.strip() or len(v) > 100 or (k in enums and v not in enums[k]):
+                return self._json(400, {'erro': 'valor de correção inválido'})
+        if 'responsavel' in campos and vendedor_login:
+            return self._json(403, {'erro': 'somente o gerente transfere a carteira'})
+        if 'responsavel' in campos:
+            conhecidos = {v for c in self._dados_painel().get('conversas', []) for v in c.get('vendedores', [])}
+            if campos['responsavel'] not in conhecidos | {'Sem vendedor'}:
+                return self._json(400, {'erro': 'vendedor desconhecido'})
+        with _lock:
+            ajustes = carregar(AJUSTES_PATH, {})
+            antes = ajustes.get(cid)
+            # Vendedor pode corrigir análise, mas não apagar uma transferência definida pelo gerente.
+            if vendedor_login and (antes or {}).get('campos', {}).get('responsavel'):
+                campos['responsavel'] = antes['campos']['responsavel']
+            depois = {'campos': campos, 'por': self.usuario, 'em': agora,
+                      'obs': texto(req.get('obs'), 300), 'total_msgs': conversa_atual.get('total_msgs'),
+                      'ultima_msg_iso': conversa_atual.get('ultima_msg_iso')} if campos else None
+            auditar('ajuste_lead', cid, self.usuario, antes, depois)
+            if depois:
+                ajustes[cid] = depois
+            else:
+                ajustes.pop(cid, None)
+            salvar(AJUSTES_PATH, ajustes)
+        return self._json(200, {'ajuste': depois})
 
     def _post_primeiro_acesso(self, req):
         """Consome o convite e define a senha escolhida pela própria pessoa. Uso único: o convite some do
@@ -544,10 +714,13 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             valido = convite_valido(usuarios, nome, token)
             if valido:
                 vendedor = usuarios[nome].get("vendedor")
+                escopo = usuarios[nome].get('escopo')
                 salt = secrets.token_hex(16)
                 usuarios[nome] = {"salt": salt, "hash": hash_senha(senha, salt), "criado_em": datetime.now().strftime("%Y-%m-%d %H:%M")}
                 if vendedor:
                     usuarios[nome]["vendedor"] = vendedor
+                if escopo:
+                    usuarios[nome]['escopo'] = escopo
                 salvar(USUARIOS_PATH, usuarios)
                 auditar("usuario_senha_definida", nome, nome, None, {"em": usuarios[nome]["criado_em"]})
         if not valido:
@@ -723,7 +896,20 @@ def main():
     ap.add_argument("--vincular", nargs=2, metavar=("USUARIO", "VENDEDOR"), help="liga um login existente a um vendedor ('-' desliga)")
     ap.add_argument("--listar-usuarios", action="store_true")
     ap.add_argument("--remover-usuario", metavar="NOME")
+    ap.add_argument('--escopo', nargs=2, metavar=('USUARIO', 'carteira|equipe'), help='restringe um login à carteira no servidor ou libera a equipe')
     args = ap.parse_args()
+
+    if args.escopo:
+        nome, escopo = args.escopo
+        usuarios = carregar(USUARIOS_PATH, {})
+        if nome not in usuarios or escopo not in ('carteira', 'equipe'):
+            sys.exit('Informe um usuário existente e escopo carteira ou equipe.')
+        if escopo == 'carteira' and not usuarios[nome].get('vendedor'):
+            sys.exit('Vincule o usuário a um vendedor antes de restringir a carteira.')
+        usuarios[nome]['escopo'] = escopo
+        salvar(USUARIOS_PATH, usuarios)
+        print(f'Escopo de {nome}: {escopo}. Recarregue o painel para aplicar a carteira.')
+        return
 
     if args.criar_usuario:
         return criar_usuario(args.criar_usuario, args.vendedor)

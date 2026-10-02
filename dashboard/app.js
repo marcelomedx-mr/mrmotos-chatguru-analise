@@ -76,6 +76,9 @@ const naEquipe = v => !!v && v !== 'Sem vendedor' && (mostrarInativos || !deslig
 let modoServidor = false;
 let usuarioAtual = '';
 let vendedorAtual = '';   // login ligado a um vendedor (servidor.py --vincular): o painel abre na fila dele
+const AJUSTES_STORAGE_KEY = 'mrmotos.ajustesLeads';
+let ajustesLeads = lerLocal(AJUSTES_STORAGE_KEY);
+let ultimoUso = { meses: {}, nota: 'Consumo disponível com o servidor do painel.' };
 
 // ── CHART DEFAULTS ───────────────────────────────
 // Sem o Chart.js (arquivo ausente), o painel segue funcionando: só os gráficos ficam em branco
@@ -243,16 +246,44 @@ const MODELOS = {};  // chave → { nome, marca } mais frequentes
 function statusVenda(c) {
     const v = vendas[c.id];
     if (v) return v.status;   // 'confirmada' | 'negada'
-    return c.funil === 'fechamento' && (!c.tipo_negocio || c.tipo_negocio === 'compra' || c.tipo_negocio === 'troca') ? 'sugerida' : '';
+    return c.funil === 'fechamento' && fechamentoConferido(c) && (!c.tipo_negocio || c.tipo_negocio === 'compra' || c.tipo_negocio === 'troca') ? 'sugerida' : '';
+}
+
+function fechamentoConferido(c) {
+    return c.validade_ia?.estado !== 'desatualizada' || (!!ajustesLeads[c.id]?.campos.funil && !c._ajusteDesatualizado);
 }
 
 // _venda conta nos números (confirmada ou indicada pela IA); _fechado tira o lead da fila.
 // Chamada de novo sempre que alguém confirma ou nega uma venda.
 function aplicarVendas() {
     D.conversas.forEach(c => {
+        if (!c._baseLocal) {
+            c._baseLocal = Object.fromEntries(['funil', 'gargalo_cod', 'gargalo_desc', 'modelo', 'marca', 'vendedor_principal', 'prioridade'].map(k => [k, c[k]]));
+            c.prioridade_ia = c.prioridade;
+        }
+        Object.assign(c, c._baseLocal);
+        const campos = ajustesLeads[c.id]?.campos || {};
+        const ajuste = ajustesLeads[c.id];
+        c._ajusteDesatualizado = !!ajuste && ((ajuste.total_msgs != null && ajuste.total_msgs !== c.total_msgs)
+            || (ajuste.ultima_msg_iso && ajuste.ultima_msg_iso !== c.ultima_msg_iso));
+        c._corrigido = Object.keys(campos).length > 0;
+        for (const [k, v] of Object.entries(campos)) {
+            if (k === 'responsavel') c.vendedor_principal = v;
+            else if (k !== 'prioridade' && !c._ajusteDesatualizado) c[k] = v;
+        }
+        if (campos.gargalo_cod && !c._ajusteDesatualizado) c.gargalo_desc = BOTTLENECK_LABELS[c.gargalo_cod] || c.gargalo_cod;
+        c._prioridadeManual = c._ajusteDesatualizado ? null : campos.prioridade;
+        c._mk = modeloKey(c.modelo);
+        c._proposta = STAGE_IDX[c.funil] >= STAGE_IDX.proposta;
+        if (c._estoque) c._estoque = ESTOQUE.filter(it => c._mk.length >= 3 && /[A-Z]/.test(c._mk)
+            && modeloKey(it.nome).includes(c._mk) && (c.marca === 'N/I' || !c.marca || modeloKey(c.marca) === modeloKey(it.marca)));
         c._vendaStatus = statusVenda(c);
         c._venda = c._vendaStatus === 'confirmada' || c._vendaStatus === 'sugerida';
-        c._fechado = c._vendaStatus === 'confirmada' || (c.funil === 'fechamento' && c._vendaStatus !== 'negada');
+        c._fechado = c._vendaStatus === 'confirmada' || (c.funil === 'fechamento' && fechamentoConferido(c) && c._vendaStatus !== 'negada');
+        c._desfecho = desfecho(c);
+        const prio = prioridadeLocal(c, (retomadas[c.id] || []).at(-1), hojeISO());
+        c.prioridade = prio.valor;
+        c._motivoPrioridade = prio.motivo;
         c._desfecho = desfecho(c);
     });
 }
@@ -308,6 +339,8 @@ const DIAS_CHEGOU = 7;    // chegou ao site nos últimos 7 dias: avisar quem pro
         if (c._diasParado != null && c._diasParado <= 30) c._estoque.forEach(it => { it._procura30 = (it._procura30 || 0) + 1; });
     });
 })();
+
+aplicarVendas(); // considera também as chegadas ao estoque no cálculo diário
 
 // Dias no site: da 1ª leitura em que apareceu até hoje (ou até sair). desde_inicio = já estava quando o
 // histórico começou, então a idade real é maior ("≥")
@@ -683,6 +716,10 @@ function renderHeader() {
     document.getElementById('headerVendas').textContent = fmt(rows.filter(c => c._venda).length);
     document.getElementById('headerPendentes').textContent = fmt(quentes);
     document.getElementById('tabCountOpp').textContent = quentes ? quentes : '';
+    const velhas = D.conversas.filter(c => c.validade_ia?.estado === 'desatualizada').length;
+    const validade = document.getElementById('headerValidadeIa');
+    validade.hidden = !velhas;
+    validade.textContent = velhas ? `⚠️ ${fmt(velhas)} análises aguardam atualização após mudanças nas conversas. Confira as mensagens nas fichas.` : '';
 }
 
 function mkChart(id, config) {
@@ -1138,7 +1175,7 @@ const RESULTADOS = {
     comprou: { icone: '✅', label: 'Comprou com a gente', encerra: true },
 };
 
-const VENDEDORES = [...new Set(D.conversas.map(c => c.vendedor_principal))].filter(v => v && v !== 'Sem vendedor').sort();
+const VENDEDORES = [...new Set(D.conversas.flatMap(c => [c.vendedor_principal, ...(c.vendedores || [])]))].filter(v => v && v !== 'Sem vendedor').sort();
 
 function lerLocal(chave, migrar) {
     try {
@@ -1234,12 +1271,17 @@ async function sincronizar() {
         const quem = await eu.json();
         usuarioAtual = quem.usuario;
         vendedorAtual = quem.vendedor || '';
+        document.getElementById('btnSair').hidden = quem.usuario === 'local';
         if (!(await buscarRegistros())) return;
         modoServidor = true;
         document.querySelector('.results-hint').textContent =
             `✔ registra o que aconteceu no contato (você: ${usuarioAtual}${vendedorAtual ? `, fila de ${shortName(vendedorAtual)}` : ''}); o time todo vê. O lead volta para a fila na data combinada ou quando o cliente escrever.`;
         if (vendedorAtual) abrirMinhaFila();
         acompanharAtualizacao();
+        if (!vendedorAtual) {
+            const uso = await fetch('/api/uso-tokens');
+            if (uso.ok) { ultimoUso = await uso.json(); renderConsumo(ultimoUso); }
+        }
     } catch (e) { /* servidor estático sem API: segue no modo local */ }
 }
 
@@ -1259,14 +1301,13 @@ let assinaturaRegistros = '';
 
 // Busca retomadas e vendas do servidor; só redesenha se algo mudou (por exemplo, outra pessoa registrou)
 async function buscarRegistros() {
-    const [a, b, m, iv] = await Promise.all([fetch('/api/retomadas'), fetch('/api/vendas'), fetch('/api/metas'), fetch('/api/vendedores')]);
+    const [a, b, m, iv, aj] = await Promise.all([fetch('/api/retomadas'), fetch('/api/vendas'), fetch('/api/metas'), fetch('/api/vendedores'), fetch('/api/ajustes')]);
     if (!a.ok || !b.ok) return false;
-    const novos = [await a.json(), await b.json(), m.ok ? await m.json() : metas, iv.ok ? await iv.json() : vendedoresInativos];
+    const novos = [await a.json(), await b.json(), m.ok ? await m.json() : metas, iv.ok ? await iv.json() : vendedoresInativos, aj.ok ? await aj.json() : ajustesLeads];
     const assinatura = JSON.stringify(novos);
     if (assinatura !== assinaturaRegistros) {
         assinaturaRegistros = assinatura;
-        [retomadas, vendas, metas, vendedoresInativos] = novos;
-        popularFiltroVendedor();   // o filtro do topo marca quem foi desligado
+        [retomadas, vendas, metas, vendedoresInativos, ajustesLeads] = novos;
         aoMudarRegistros();
     }
     return true;
@@ -1276,6 +1317,7 @@ async function buscarRegistros() {
 // A aba Leads só é redesenhada ao voltar para ela, para não perder a página de quem está navegando.
 function aoMudarRegistros() {
     aplicarVendas();
+    popularFiltroVendedor();
     ['overview', 'opportunities', 'sellers', 'products', 'bottlenecks', 'leads'].forEach(t => dirtyTabs.add(t));
     renderHeader();
     if (currentTab !== 'leads') renderTab(currentTab);
@@ -1963,15 +2005,16 @@ const T1R_FAIXAS = [
     { label: 'sem resposta', test: t => t == null, color: '#475569' },
 ];
 
-function statsVendedor(rows) {
-    const t = rows.map(c => c.tempo_1a_resposta).filter(x => x != null && x >= 0);
-    const tUtil = rows.map(c => c.tempo_1a_resposta_util).filter(x => x != null && x >= 0);
+function statsVendedor(rows, primeiras = rows) {
+    const t = primeiras.map(c => c.tempo_1a_resposta).filter(x => x != null && x >= 0);
+    const tUtil = primeiras.map(c => c.tempo_1a_resposta_util).filter(x => x != null && x >= 0);
     const notas = rows.map(c => c._nota).filter(x => x != null);
     const n = rows.length;
     return {
         leads: n,
+        primeiras: primeiras.length,
         t1r: t.length ? median(t) : null,
-        rapido: t.length ? t.filter(x => x <= 15).length / n : 0,
+        rapido: t.length ? t.filter(x => x <= 15).length / primeiras.length : 0,
         t1rUtil: tUtil.length ? median(tUtil) : null,
         naoSeguiu: rows.filter(c => c.gargalo_cod === 'VEND_NAO_SEGUIU').length / (n || 1),
         proposta: rows.filter(c => c._proposta).length / (n || 1),
@@ -2007,7 +2050,7 @@ function renderRankingNotas() {
     const saidos = linhas.filter(l => desligado(l.vendedor)).sort((a, b) => b.n - a.n);
 
     document.getElementById('rankingInfo').textContent = R.length
-        ? `Média das notas da IA (0–10) para cordialidade, proatividade e clareza, só nas conversas em que o vendedor respondeu. `
+        ? `Média das notas da IA (0–10) das conversas da carteira atual, para cordialidade, proatividade e clareza. A nota inclui todos os participantes e não isola desempenho individual. `
           + `Entra na posição quem tem ${MIN_CONVERSAS_RANKING} ou mais conversas avaliadas no período; os demais ficam abaixo, sem posição. `
           + 'Vale o período, o canal e o tipo de negócio escolhidos no topo (o filtro de vendedor não se aplica: aqui todos se comparam).'
           + (saidos.length ? ' Quem saiu da loja aparece no fim, sem posição, e não entra na média do time.' : '')
@@ -2217,19 +2260,19 @@ function renderSellers(R) {
     if (MOSTRAR_METAS && !editandoMetas) renderMetas();
     renderRankingNotas();
     // Quem saiu da loja fica de fora (a menos que a pessoa peça para ver): placar, boas práticas, roteiro e gráficos
-    const vendedores = contar(R.filter(c => naEquipe(c.vendedor_principal)), c => c.vendedor_principal).map(([v]) => v);
+    const vendedores = [...new Set(R.flatMap(c => [c.vendedor_principal, c.primeiro_responsavel]).filter(naEquipe))].sort();
     // "Quentes esperando" é a pendência de hoje: conta como a fila, sem o período
     const quentes = quentesAguardando();
-    const linhas = vendedores.map(v => ({ vendedor: v, ...statsVendedor(R.filter(c => c.vendedor_principal === v)),
+    const linhas = vendedores.map(v => ({ vendedor: v, ...statsVendedor(R.filter(c => c.vendedor_principal === v), R.filter(c => c.primeiro_responsavel === v)),
         quentes: quentes.filter(c => c.vendedor_principal === v).length }));
     const time = { ...statsVendedor(R.filter(c => naEquipe(c.vendedor_principal))),
         quentes: quentes.filter(c => naEquipe(c.vendedor_principal)).length };
 
     renderDataTable('tblVendedores', [
         { key: 'vendedor', label: 'Vendedor', html: r => esc(shortName(r.vendedor)) + (desligado(r.vendedor) ? ' <span class="tag-mini tag-parada">desligado</span>' : '') },
-        { key: 'leads', label: 'Leads', num: true, fmt: fmt, title: 'Conversas em que o vendedor mandou mais mensagens' },
+        { key: 'leads', label: 'Leads', num: true, fmt: fmt, title: 'Carteira atual: responsável definido pelo gerente ou último atendimento humano entregue' },
         { key: 't1r', label: '1ª resposta (mediana)', num: true, fmt: v => v == null ? '—' : formatMinutes(v), bad: v => v != null && v > 60, good: v => v != null && v <= 15, title: 'Tempo corrido entre a 1ª mensagem do cliente e a 1ª resposta humana do vendedor (mensagens automáticas e com erro não contam)' },
-        { key: 'rapido', label: 'Resp. ≤ 15 min', num: true, html: r => pctComN(r.rapido, r.leads), good: v => v >= 0.5, title: '% dos leads respondidos em até 15 minutos' },
+        { key: 'rapido', label: 'Resp. ≤ 15 min', num: true, html: r => pctComN(r.rapido, r.primeiras), good: v => v >= 0.5, title: '% dos atendimentos iniciados por esse vendedor respondidos em até 15 minutos' },
         { key: 't1rUtil', label: '1ª resposta (horário útil)', num: true, fmt: v => v == null ? '—' : formatMinutes(v), bad: v => v != null && v > 30, good: v => v != null && v <= 10, title: 'Mediana contando só o tempo dentro do horário comercial: lead das 22h respondido às 8h05 conta 5 min. É a comparação justa entre vendedores.' },
         { key: 'naoSeguiu', label: 'Não deu seguimento', num: true, html: r => pctComN(r.naoSeguiu, r.leads), bad: v => v > time.naoSeguiu * 1.3, title: '% dos leads em que a IA apontou que o vendedor abandonou a conversa' },
         { key: 'proposta', label: 'Chegou a proposta', num: true, html: r => pctComN(r.proposta, r.leads), good: v => v > time.proposta * 1.15, title: '% dos leads que receberam valor/condição ou foram além (entre parênteses, quantos leads)' },
@@ -2253,7 +2296,7 @@ function renderSellers(R) {
             datasets: T1R_FAIXAS.map(f => ({
                 label: f.label,
                 data: vendedores.map(v => {
-                    const rows = R.filter(c => c.vendedor_principal === v);
+                    const rows = R.filter(c => c.primeiro_responsavel === v);
                     return Math.round(rows.filter(c => f.test(c.tempo_1a_resposta)).length / (rows.length || 1) * 1000) / 10;
                 }),
                 backgroundColor: f.color,
@@ -3178,7 +3221,8 @@ function openLeadModal(leadId) {
     set('mDuracao', `${c.duracao_dias} dia(s) (${c.primeira_msg || ''} a ${c.ultima_msg || ''})`);
     set('mMsgs', `${c.total_msgs} mensagens (${c.msgs_lead} do cliente, ${c.msgs_vendedor} do vendedor)`);
 
-    set('mVendedor', c.vendedor_principal + (c.vendedores.length > 1 ? ` (+ ${c.vendedores.slice(1).join(', ')})` : ''));
+    const outros = c.vendedores.filter(v => v !== c.vendedor_principal);
+    set('mVendedor', c.vendedor_principal + (outros.length ? ` (participaram também: ${outros.join(', ')})` : ''));
     const scoreEl = document.getElementById('mScoreGeral');
     scoreEl.textContent = `${c.score_geral} / 10`;
     scoreEl.style.background = c.score_geral >= 7 ? '#10b981' : c.score_geral >= 5 ? '#f59e0b' : '#ef4444';
@@ -3202,8 +3246,9 @@ function openLeadModal(leadId) {
     ev.hidden = !c.evidencia;
     ev.textContent = c.evidencia ? `Base na conversa: “${c.evidencia}”` : '';
     set('mFonte', c.fonte === 'ia'
-        ? `Classificado por IA • prioridade de retomada: ${PRIORITY_LABELS[c.prioridade] || '—'}`
+        ? `${c.validade_ia?.estado === 'desatualizada' ? '⚠️ Análise desatualizada: há alterações posteriores. Confira a conversa antes de agir.' : 'Classificado por IA'} • análise de ${formatDate(c.validade_ia?.em) || 'data não disponível'} • prioridade hoje: ${PRIORITY_LABELS[c.prioridade] || '—'}`
         : 'Classificado por regras de palavras-chave (sem análise de IA)');
+    renderAjustesFicha(c);
     set('mCidadeLead', c.cidade_lead || '—');
     set('mTipoNegocio', TIPO_NEGOCIO_LABELS[c.tipo_negocio] || '—');
 

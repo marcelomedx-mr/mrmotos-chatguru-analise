@@ -26,6 +26,7 @@ def servidor(projeto, tmp_path, monkeypatch):
                       ("REGISTROS_LOG_PATH", "registros_log.jsonl"), ("METAS_PATH", "metas.json"),
                       ("VENDEDORES_INATIVOS_PATH", "vendedores_inativos.json")):
         monkeypatch.setattr(srv_mod, nome, str(dados / arq))
+    monkeypatch.setattr(srv_mod, 'AJUSTES_PATH', str(dados / 'ajustes_leads.json'))
     monkeypatch.setattr(srv_mod, "ITERACOES", 1000)   # teste rápido; a senha real usa 200 mil
     usuarios = {}
     for nome in ("ana", "beto"):
@@ -58,6 +59,101 @@ def test_sem_senha_nao_entra(servidor):
     assert pedir(porta, "GET", "/api/eu")[0] == 401
 
 
+def test_browser_nao_reutiliza_basic_guardado(servidor):
+    _, porta, _ = servidor
+    con = http.client.HTTPConnection('127.0.0.1', porta)
+    con.request('GET', '/api/eu', headers={'Sec-Fetch-Mode': 'cors',
+        'Authorization': 'Basic ' + base64.b64encode(b'ana:senha-segura-123').decode()})
+    r = con.getresponse(); r.read()
+    assert r.status == 401
+    assert pedir(porta, 'GET', '/api/eu', 'ana')[0] == 200
+
+
+def test_login_cookie_saida_e_revogacao(servidor):
+    m, porta, dados = servidor
+    status, cab, _ = pedir(porta, 'POST', '/api/login', corpo={'usuario': 'ana', 'senha': 'senha-segura-123'})
+    assert status == 200
+    assert 'HttpOnly' in cab['Set-Cookie'] and 'SameSite=Strict' in cab['Set-Cookie']
+    cookie = cab['Set-Cookie'].split(';')[0]
+    def via_cookie(metodo, url, body=None):
+        con = http.client.HTTPConnection('127.0.0.1', porta)
+        con.request(metodo, url, headers={'Cookie': cookie, 'Content-Type': 'application/json'}, body=body)
+        r = con.getresponse()
+        r.read()
+        return r.status
+    assert via_cookie('GET', '/api/eu') == 200
+    assert via_cookie('POST', '/api/sair', '{}') == 200
+    assert via_cookie('GET', '/api/eu') == 401
+    _, cab, _ = pedir(porta, 'POST', '/api/login', corpo={'usuario': 'ana', 'senha': 'senha-segura-123'})
+    cookie = cab['Set-Cookie'].split(';')[0]
+    u = m.carregar(m.USUARIOS_PATH, {})
+    u.pop('ana')
+    m.salvar(m.USUARIOS_PATH, u)
+    assert via_cookie('GET', '/api/eu') == 401
+
+
+def test_correcoes_auditadas_e_transferencia_so_gerente(servidor):
+    m, porta, dados = servidor
+    assert pedir(porta, 'POST', '/api/ajustes', 'beto', {'id': 'c1', 'campos': {'funil': 'proposta'}})[0] == 200
+    assert pedir(porta, 'POST', '/api/ajustes', 'beto', {'id': 'c1', 'campos': {'responsavel': 'Ana'}})[0] == 403
+    assert pedir(porta, 'POST', '/api/ajustes', 'ana', {'id': 'c1', 'campos': {'funil': 'inventado'}})[0] == 400
+    assert pedir(porta, 'POST', '/api/ajustes', 'ana', {'id': 'c1', 'campos': {'score_geral': 10}})[0] == 400
+    assert pedir(porta, 'GET', '/api/ajustes', 'ana')[2]['c1']['campos'] == {'funil': 'proposta'}
+    assert pedir(porta, 'POST', '/api/ajustes', 'ana', {'id': 'c1', 'campos': {}})[0] == 200
+    log = [json.loads(l) for l in (dados / 'registros_log.jsonl').read_text(encoding='utf-8').splitlines()]
+    assert log[-1]['antes']['campos']['funil'] == 'proposta' and log[-1]['depois'] is None
+
+
+def test_carteira_filtra_dados_conversas_registros_e_post(servidor, tmp_path, monkeypatch):
+    m, porta, dados = servidor
+    dash = tmp_path / 'dashboard'
+    dash.mkdir()
+    monkeypatch.setattr(m, 'DASHBOARD_DIR', str(dash))
+    conteudo = {'meta': {}, 'templates_retomada': ['privado'], 'conversas': [
+        {'id': 'meu', 'vendedor_principal': 'Beto Vendedor', 'nome': 'Cliente B'},
+        {'id': 'outro', 'vendedor_principal': 'Ana', 'nome': 'Segredo A'}]}
+    (dash / 'data.js').write_text('const DASHBOARD_DATA = ' + json.dumps(conteudo) + ';', encoding='utf-8')
+    (dash / 'mensagens.js').write_text('window.MENSAGENS = {};', encoding='utf-8')
+    usuarios = m.carregar(m.USUARIOS_PATH, {})
+    usuarios['beto']['escopo'] = 'carteira'
+    m.salvar(m.USUARIOS_PATH, usuarios)
+    m.salvar(m.RETOMADAS_PATH, {'meu': [], 'outro': [{'obs': 'segredo'}]})
+    assert pedir(porta, 'GET', '/api/retomadas', 'beto')[2] == {'meu': []}
+    for url in ('/data.js', '/data.js?x=1', '/%64ata.js'):
+        status, _, body = pedir(porta, 'GET', url, 'beto')
+        assert status == 200 and b'Segredo A' not in body and b'Cliente B' in body
+    assert pedir(porta, 'GET', '/mensagens.js', 'beto')[0] == 403
+    assert pedir(porta, 'GET', '/api/conversa/outro', 'beto')[0] == 403
+    assert pedir(porta, 'POST', '/api/retomadas', 'beto', {'id': 'outro', 'resultado': 'tentativa'})[0] == 403
+    assert pedir(porta, 'POST', '/api/retomadas', 'beto', {'id': 'meu', 'resultado': 'tentativa'})[0] == 200
+    assert b'Segredo A' in pedir(porta, 'GET', '/data.js', 'ana')[2]
+
+
+def test_transferencia_manual_prevalece_na_carteira(servidor, tmp_path, monkeypatch):
+    m, porta, _ = servidor
+    dash = tmp_path / 'dash'; dash.mkdir()
+    monkeypatch.setattr(m, 'DASHBOARD_DIR', str(dash))
+    (dash / 'data.js').write_text('const DASHBOARD_DATA = ' + json.dumps({'conversas': [
+        {'id': 'c1', 'vendedor_principal': 'Ana', 'vendedores': ['Ana', 'Beto Vendedor']}], 'meta': {}}) + ';', encoding='utf-8')
+    usuarios = m.carregar(m.USUARIOS_PATH, {})
+    usuarios['beto']['escopo'] = 'carteira'; m.salvar(m.USUARIOS_PATH, usuarios)
+    assert pedir(porta, 'GET', '/api/conversa/c1', 'beto')[0] == 403
+    assert pedir(porta, 'POST', '/api/ajustes', 'ana', {'id': 'c1', 'campos': {'responsavel': 'Beto Vendedor'}})[0] == 200
+    assert pedir(porta, 'GET', '/api/conversa/c1', 'beto')[0] == 200
+    assert pedir(porta, 'POST', '/api/ajustes', 'beto', {'id': 'c1', 'campos': {}})[0] == 200
+    assert pedir(porta, 'GET', '/api/conversa/c1', 'beto')[0] == 200
+
+
+def test_troca_senha_preserva_escopo(servidor, monkeypatch):
+    m, _, _ = servidor
+    usuarios = m.carregar(m.USUARIOS_PATH, {})
+    usuarios['beto']['escopo'] = 'carteira'
+    m.salvar(m.USUARIOS_PATH, usuarios)
+    monkeypatch.setattr(m.getpass, 'getpass', lambda _: 'nova-senha-sintetica-123')
+    m.criar_usuario('beto')
+    assert m.carregar(m.USUARIOS_PATH, {})['beto']['escopo'] == 'carteira'
+
+
 def test_cabecalhos_de_seguranca(servidor):
     _, porta, _ = servidor
     status, cab, _ = pedir(porta, "GET", "/api/eu", "ana")
@@ -73,6 +169,8 @@ def test_post_so_com_json(servidor):
     _, porta, _ = servidor
     status, _, _ = pedir(porta, "POST", "/api/retomadas", "ana", {"id": "abc", "resultado": "tentativa"}, tipo="text/plain")
     assert status == 415
+    for _ in range(10):
+        assert pedir(porta, 'POST', '/api/primeiro-acesso', corpo={'usuario': 'teste', 'senha': 'sintetica-12345'}, tipo='text/plain')[0] == 415
 
 
 def test_desfazer_apaga_so_o_registro_de_quem_pediu(servidor):
