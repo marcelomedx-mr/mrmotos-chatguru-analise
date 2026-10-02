@@ -27,6 +27,7 @@ def servidor(projeto, tmp_path, monkeypatch):
                       ("VENDEDORES_INATIVOS_PATH", "vendedores_inativos.json")):
         monkeypatch.setattr(srv_mod, nome, str(dados / arq))
     monkeypatch.setattr(srv_mod, 'AJUSTES_PATH', str(dados / 'ajustes_leads.json'))
+    monkeypatch.setattr(srv_mod, 'BASE', projeto)
     monkeypatch.setattr(srv_mod, "ITERACOES", 1000)   # teste rápido; a senha real usa 200 mil
     usuarios = {}
     for nome in ("ana", "beto"):
@@ -57,6 +58,16 @@ def pedir(porta, metodo, caminho, usuario=None, corpo=None, tipo="application/js
 def test_sem_senha_nao_entra(servidor):
     _, porta, _ = servidor
     assert pedir(porta, "GET", "/api/eu")[0] == 401
+
+
+def test_historico_protegido_paginado_e_filtros_invalidos(servidor):
+    _, porta, _ = servidor
+    assert pedir(porta, 'GET', '/api/historico-ia')[0] == 401
+    assert pedir(porta, 'GET', '/api/historico-ia', 'beto')[0] == 403
+    status, _, r = pedir(porta, 'GET', '/api/historico-ia?fonte=chamadas', 'ana')
+    assert status == 200 and r['total'] == 0 and r['registros'] == []
+    assert pedir(porta, 'GET', '/api/historico-ia?inicio=2026-02-30', 'ana')[0] == 400
+    assert pedir(porta, 'GET', '/api/historico-ia?pagina=1&pagina=2', 'ana')[0] == 400
 
 
 def test_browser_nao_reutiliza_basic_guardado(servidor):

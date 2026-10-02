@@ -50,7 +50,7 @@ function renderConsumo(uso) {
     }));
     box.hidden = false;
     box.innerHTML = `<details><summary>Consumo e conferências do time</summary>
-        <p>${esc(mes)}: ${fmt(atual.entrada || 0)} tokens de entrada / ${fmt(atual.saida || 0)} de saída • ${fmt(atual.invalidas || 0)} respostas inválidas.
+        <p>${esc(mes)}: ${fmt(atual.entrada || 0)} tokens de entrada / ${fmt(atual.saida || 0)} de saída • ${fmt(atual.invalidas || 0)} respostas inválidas • ${fmt(atual.erros || 0)} falhas.
         ${uso.limite_tokens_mes ? `Limite de alerta: ${fmt(uso.limite_tokens_mes)} tokens. ${uso.alerta_limite ? '⚠️ Limite atingido.' : ''}` : 'Sem limite de alerta configurado.'}</p>
         <p>Texto evitado: aproximadamente ${fmt(Math.round((atual.economia_chars_estimada || 0) / 3.5))} tokens de contexto.</p><p>${esc(uso.nota || '')}</p>
         <p>${fmt(conferir.length)} clientes conferidos; ${fmt(diferentes)} de ${fmt(campos)} campos conferidos diferem da análise original. Amostra escolhida pelo time; não mede precisão na base inteira.</p>

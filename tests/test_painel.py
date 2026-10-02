@@ -41,7 +41,19 @@ def test_login_e_correcao_no_navegador(base_pronta, tmp_path):
     salt = 'ab' * 16
     with open(os.path.join(base, 'dados', 'painel_usuarios.json'), 'w', encoding='utf-8') as f:
         json.dump({'teste': {'salt': salt, 'hash': m.hash_senha('senha-sintetica-123', salt)}}, f)
-    r = subprocess.run([node, os.path.join(RAIZ, 'tests', 'login_smoke.js'), base], cwd=RAIZ, capture_output=True, text=True, timeout=120)
+    with open(os.path.join(base, 'dados', 'classificacao_ia.json'), encoding='utf-8') as f:
+        cache = json.load(f)
+        cid = next(iter(cache))
+    with open(os.path.join(base, 'dados', 'uso_tokens.jsonl'), 'w', encoding='utf-8') as f:
+        for i in range(55):
+            json.dump({'evento': f'sintetico-{i}', 'execucao': 'execucao-sintetica', 'em': '2026-10-02T12:00:00',
+                       'referencia': cid, 'tipo': 'classificacao', 'modelo': 'simulado', 'resultado': 'valida',
+                       'tokens': {'entrada': 12, 'saida': 3}, 'detalhes': {'modo': 'incremental'}}, f)
+            f.write('\n')
+        json.dump({'evento': 'erro-sintetico', 'execucao': 'execucao-sintetica', 'em': '2026-10-02T13:00:00',
+                   'tipo': 'audio', 'modelo': 'simulado', 'resultado': 'erro', 'tokens': {}, 'codigo_http': 429}, f)
+        f.write('\n')
+    r = subprocess.run([node, os.path.join(RAIZ, 'tests', 'login_smoke.js'), base, str(len(cache))], cwd=RAIZ, capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr
 
 

@@ -70,12 +70,19 @@ def anonimizar_payload(texto):
     return texto
 
 
-def registrar_uso(tipo, modelo, tokens, resultado, referencia=None, evento=None, economia_chars=0):
+def registrar_uso(tipo, modelo, tokens, resultado, referencia=None, evento=None, economia_chars=0,
+                  detalhes=None, tentativa=None, duracao_ms=None, codigo_http=None):
     """Uma resposta por evento; inclui respostas inválidas cobradas. Nenhum texto pessoal."""
     registro = {'evento': evento or uuid.uuid4().hex, 'execucao': EXECUCAO,
                 'em': datetime.now().isoformat(timespec='seconds'), 'tipo': tipo,
                 'modelo': modelo, 'resultado': resultado, 'referencia': referencia,
                 'tokens': tokens or {}, 'economia_chars_estimada': max(0, economia_chars)}
+    permitidos = ('modo', 'mensagens_analisadas', 'funil', 'gargalo', 'prioridade', 'quantidade_conversas', 'estado_lote')
+    if detalhes:
+        registro['detalhes'] = {k: v for k, v in detalhes.items() if k in permitidos and isinstance(v, (str, int))}
+    for k, v in (('tentativa', tentativa), ('duracao_ms', duracao_ms), ('codigo_http', codigo_http)):
+        if isinstance(v, int) and not isinstance(v, bool) and v >= 0:
+            registro[k] = v
     os.makedirs(os.path.dirname(USO_PATH), exist_ok=True)
     with _uso_lock, open(USO_PATH, 'a', encoding='utf-8') as f:
         f.write(json.dumps(registro, ensure_ascii=False) + '\n')
@@ -94,12 +101,13 @@ def resumo_uso():
                     mes = r['em'][:7]
                     for grupo, chave in ((meses, mes), (execucoes, r['execucao'])):
                         s = grupo.setdefault(chave, {'entrada': 0, 'saida': 0, 'cache_leitura': 0,
-                                                    'respostas': 0, 'invalidas': 0, 'economia_chars_estimada': 0,
+                                                    'respostas': 0, 'invalidas': 0, 'erros': 0, 'economia_chars_estimada': 0,
                                                     'em': r['em'], 'tipos': {}})
                         for k in ('entrada', 'saida', 'cache_leitura'):
                             s[k] += r.get('tokens', {}).get(k, 0) or 0
-                        s['respostas'] += 1
-                        s['invalidas'] += r['resultado'] != 'valida'
+                        s['respostas'] += r['resultado'] in ('valida', 'invalida') and r['tipo'] in ('classificacao', 'classificacao_lote', 'audio')
+                        s['invalidas'] += r['resultado'] == 'invalida'
+                        s['erros'] += r['resultado'] == 'erro'
                         s['economia_chars_estimada'] += r.get('economia_chars_estimada', 0)
                         s['tipos'][r['tipo']] = s['tipos'].get(r['tipo'], 0) + 1
                 except (ValueError, KeyError, TypeError):

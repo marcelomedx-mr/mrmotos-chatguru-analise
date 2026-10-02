@@ -24,6 +24,7 @@ Segurança:
 API usada pelo painel (POST só com Content-Type: application/json):
     GET  /api/eu          → {"usuario": "...", "vendedor": "..." ou null}
     GET  /api/status      → estado da última atualização automática (vigiar.py)
+    GET  /api/historico-ia → histórico local paginado, filtros por data/tipo/resultado/busca (só gerente)
     GET  /api/retomadas   → {chat_id: [{"em", "por", "resultado", "proximo_em", "obs", "ultima_msg_iso"}, ...]}
     POST /api/retomadas   ← {"id", "resultado", "proximo_em", "obs", "ultima_msg_iso"} ou {"id", "desfazer": true}
                             (desfazer apaga o último registro de QUEM PEDIU, nunca o de outra pessoa)
@@ -65,6 +66,7 @@ from urllib.parse import parse_qs, quote, urlparse
 
 import vigiar   # vigia da pasta raw/ (mesmo diretório)
 import operacao_local
+import historico_ia
 from http.cookies import SimpleCookie
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -466,6 +468,21 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             if usuarios_atuais().get(self.usuario, {}).get('vendedor'):
                 return self._json(403, {'erro': 'somente o gerente consulta o consumo'})
             return self._json(200, operacao_local.resumo_uso())
+        if caminho == '/api/historico-ia':
+            if usuarios_atuais().get(self.usuario, {}).get('vendedor'):
+                return self._json(403, {'erro': 'Somente o gerente consulta o histórico da IA.'})
+            params = parse_qs(urlparse(self.path).query, keep_blank_values=True)
+            if any(len(v) != 1 for v in params.values()):
+                return self._json(400, {'erro': 'Filtros repetidos.'})
+            try:
+                dados = historico_ia.consultar(BASE, {k: v[0] for k, v in params.items()})
+            except json.JSONDecodeError:
+                return self._json(503, {'erro': 'Um arquivo do histórico está incompleto. Aguarde a atualização e tente novamente.'})
+            except ValueError:
+                return self._json(400, {'erro': 'Confira as datas, filtros e paginação.'})
+            except OSError:
+                return self._json(503, {'erro': 'Não foi possível ler o histórico local. Tente novamente.'})
+            return self._json(200, dados)
         if self.path == "/api/retomadas":
             with _lock:
                 dados = carregar(RETOMADAS_PATH, {})

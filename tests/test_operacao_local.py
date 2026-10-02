@@ -53,6 +53,19 @@ def test_consumo_inclui_invalidas_e_nao_duplica_evento(projeto, monkeypatch):
     assert s['invalidas'] == 1 and s['respostas'] == 2
 
 
+def test_falhas_e_operacoes_nao_inflam_respostas_ou_tokens(projeto):
+    m = modulo(projeto)
+    m.registrar_uso('classificacao', 'm', {}, 'erro', 'c1', tentativa=2, codigo_http=429,
+                    duracao_ms=110, detalhes={'texto': 'SEGREDO', 'modo': 'incremental'})
+    m.registrar_uso('lote_envio', 'm', {}, 'valida')
+    r = m.resumo_uso()
+    s = next(iter(r['meses'].values()))
+    assert s['respostas'] == 0 and s['invalidas'] == 0 and s['erros'] == 1
+    assert s['entrada'] + s['saida'] == 0
+    texto = open(m.USO_PATH, encoding='utf-8').read()
+    assert 'SEGREDO' not in texto and '429' in texto and 'incremental' in texto
+
+
 def test_ingestao_pula_csv_inalterado_e_reconstroi_editado(projeto, monkeypatch):
     import sintetico
     pre = carregar(os.path.join(projeto, 'scripts', '01_preprocessar.py'), 'pre_local')

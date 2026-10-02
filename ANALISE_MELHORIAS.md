@@ -13,6 +13,9 @@ Implementadas melhorias locais sem chamadas adicionais ao Gemini:
 - Prioridade diária por recência, resposta pendente, retornos, encerramento e chegadas ao estoque.
 - Correções humanas separadas/auditadas, com nova conferência exigida após mudanças na conversa.
 - Diário de tokens para operações futuras, inclusive respostas inválidas, e alerta mensal configurável.
+- Aba **Histórico da IA** para o gerente: últimas análises e diário de chamadas separados,
+  filtros, paginação, evolução diária, tokens medidos, falhas/tentativas e acesso à ficha.
+  Consulta local sem IA; sem reconstrução fictícia do consumo anterior ao diário.
 - Ingestão reaproveita CSVs inalterados e reconstrói quando o histórico muda, mantendo multiplicidade.
 - Login com sessão/saída e carteira restrita opcional aplicada no servidor.
 - Mascaramento de nome no cabeçalho, e-mails e endereços explícitos no payload futuro,
@@ -22,6 +25,9 @@ Implementadas melhorias locais sem chamadas adicionais ao Gemini:
 
 Os logins existentes mantêm acesso à equipe até configuração explícita da carteira.
 Não foi escolhido destino secundário nem feita integração com serviços externos.
+Histórico da IA conferido no Chromium (desktop/celular), com 103 testes na suíte e
+validação local de 4.002 análises preservadas, nenhum registro fictício de chamada
+e nenhuma chamada adicional ao Gemini. O diário está vazio até as próximas operações normais.
 Comparação paga entre respostas incrementais/completas, política de retenção e integração
 ChatGuru API continuam fora desta entrega. Configuração e limites em `COMO_USAR.md`.
 

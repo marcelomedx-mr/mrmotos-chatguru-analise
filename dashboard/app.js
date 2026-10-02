@@ -684,7 +684,9 @@ function initTabs() {
 }
 
 function showTab(name) {
+    if (name === 'history' && vendedorAtual) name = 'overview';
     currentTab = name;
+    document.querySelector('.sticky-bar').classList.toggle('history-active', name === 'history');
     document.querySelectorAll('.nav-tab').forEach(t => {
         t.classList.toggle('active', t.dataset.tab === name);
         t.setAttribute('aria-selected', t.dataset.tab === name);
@@ -696,6 +698,7 @@ function showTab(name) {
 
 // Cada aba só é desenhada quando fica visível (Chart.js não mede canvas escondido)
 function renderTab(name) {
+    if (name === 'history') { renderHistorico(); return; }
     if (!dirtyTabs.has(name)) return;
     dirtyTabs.delete(name);
     const rows = baseRows();
@@ -1271,9 +1274,12 @@ async function sincronizar() {
         const quem = await eu.json();
         usuarioAtual = quem.usuario;
         vendedorAtual = quem.vendedor || '';
+        document.getElementById('tab-history').hidden = !!vendedorAtual;
+        if (vendedorAtual && currentTab === 'history') showTab('overview');
         document.getElementById('btnSair').hidden = quem.usuario === 'local';
         if (!(await buscarRegistros())) return;
         modoServidor = true;
+        if (currentTab === 'history') renderHistorico();
         document.querySelector('.results-hint').textContent =
             `✔ registra o que aconteceu no contato (você: ${usuarioAtual}${vendedorAtual ? `, fila de ${shortName(vendedorAtual)}` : ''}); o time todo vê. O lead volta para a fila na data combinada ou quando o cliente escrever.`;
         if (vendedorAtual) abrirMinhaFila();

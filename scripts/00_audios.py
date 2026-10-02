@@ -173,6 +173,7 @@ def transcrever_um(client, chave):
         audio = f.read()
     config = types.GenerateContentConfig(thinking_config=types.ThinkingConfig(thinking_level="low"), max_output_tokens=4096)
     for tentativa in range(1, TENTATIVAS + 1):
+        inicio = time.monotonic()
         try:
             resp = client.models.generate_content(
                 model=MODELO,
@@ -183,16 +184,23 @@ def transcrever_um(client, chave):
             u = resp.usage_metadata
             operacao_local.registrar_uso('audio', MODELO,
                                         {'entrada': (u.prompt_token_count or 0) if u else 0,
-                                         'saida': ((u.candidates_token_count or 0) + (u.thoughts_token_count or 0)) if u else 0},
-                                        'valida' if texto else 'invalida')
+                                         'saida': (u.candidates_token_count or 0) + (u.thoughts_token_count or 0)} if u else {},
+                                        'valida' if texto else 'invalida', tentativa=tentativa,
+                                        duracao_ms=round((time.monotonic() - inicio) * 1000))
             return texto, (u.prompt_token_count or 0) if u else 0, ((u.candidates_token_count or 0) + (u.thoughts_token_count or 0)) if u else 0
         except errors.APIError as e:
+            operacao_local.registrar_uso('audio', MODELO, {}, 'erro', tentativa=tentativa,
+                                        codigo_http=e.code, duracao_ms=round((time.monotonic() - inicio) * 1000))
             # 400/401/403/404 são erro de configuração; 402 é falta de crédito na conta (Google AI Studio →
             # Billing). Nenhum dos dois se resolve tentando de novo — repetir só perde 10 a 120s por vez, à toa.
             if e.code in (400, 401, 402, 403, 404) or tentativa == TENTATIVAS:
                 raise
             m = re.search(r"retry in ([\d.]+)s", str(e))
             time.sleep(float(m.group(1)) + 1 if m else min(60, 5 * 2 ** (tentativa - 1)))
+        except Exception:
+            operacao_local.registrar_uso('audio', MODELO, {}, 'erro', tentativa=tentativa,
+                                        duracao_ms=round((time.monotonic() - inicio) * 1000))
+            raise
 
 
 def transcrever(estimar=False):

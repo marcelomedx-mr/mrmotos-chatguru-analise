@@ -324,10 +324,22 @@ paga entre análise incremental e análise completa.
   o responsável definido continua valendo. Sem servidor, ficam só neste navegador.
   A nota da IA é da conversa inteira, incluindo participantes; não isola o desempenho
   individual. Tempo da primeira resposta é atribuído a quem respondeu primeiro.
-- **Consumo:** o gerente vê **Consumo e conferências do time**, no fim do painel, com
-  entrada, saída, respostas inválidas, operações recentes e estimativa de texto evitado.
-  `dados/uso_tokens.jsonl` registra as próximas respostas da classificação e dos áudios.
+- **Histórico da IA:** nova aba no menu superior, disponível ao gerente. A visão
+  **Últimas análises salvas** mostra uma análise por conversa, data, modelo, tokens
+  disponíveis, validade e acesso à ficha atual. Não é um histórico de todas as versões.
+  **Chamadas e respostas registradas** mostra o diário, incluindo respostas inválidas,
+  falhas, tentativas, duração, análise completa/incremental, áudios e operações de lote.
+  Há filtros por data da operação, tipo, resultado e busca por conversa/modelo/execução,
+  resumo dos tokens medidos, evolução diária e paginação. Os filtros gerais por primeiro
+  contato não se aplicam a esta aba. **Atualizar registros** apenas relê os arquivos locais.
+  No fim dessa aba, **Consumo e conferências do time** mantém o acompanhamento mensal.
+  `dados/uso_tokens.jsonl` registra as próximas operações; o diário começa vazio se não
+  houve novas chamadas desde a implantação. A consulta nunca dispara uma análise.
   Não é possível reconstruir o gasto histórico completo a partir do cache antigo.
+  “Sem medição” não significa custo zero. Envios/consultas de lote são operações;
+  cada resultado de lote aparece separado por conversa. Os registros não guardam
+  mensagens, transcrições, nomes, chaves nem textos de erros da API. Os nomes exibidos
+  vêm do painel atual. Correções humanas continuam na auditoria local separada.
   Tokens de leitura do cache são parte da entrada; não são somados duas vezes.
   Para configurar um alerta mensal, crie `dados/operacao_config.json` com
   `{"limite_tokens_mes": 1000000}` (substitua pelo limite desejado). É um alerta em tokens,

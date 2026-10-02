@@ -2174,6 +2174,45 @@ kbd { display: inline-block; min-width: 1.3em; padding: 0 0.3em; border: 1px sol
 .login-card button, .local-ajustes button { color: white; background: #4f46e5; border: 1px solid transparent; border-radius: 6px; padding: 10px 14px; min-height: 44px; font: inherit; cursor: pointer; }
 .login-card button:disabled, .local-ajustes button:disabled { opacity: 0.65; cursor: wait; }
 .local-ajustes summary { cursor: pointer; padding: 8px 0; }
+/* Histórico usa a data da operação, independente do primeiro contato do lead. */
+.nav-tab[hidden] { display: none; }
+.history-active #globalFilters, .history-active #gfToggle { display: none; }
+.history-heading { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 1rem; }
+.history-heading h2 { margin: 0 0 .4rem; }
+.history-heading p, .history-note { color: var(--text-secondary); line-height: 1.5; }
+.history-filters { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; padding: 1rem; background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px; }
+.history-filters label { display: grid; gap: .4rem; font-size: .85rem; flex: 1 1 130px; min-width: 0; }
+.history-filters label:first-child, .history-filters .history-search { flex-basis: 240px; }
+.history-filters input, .history-filters select { width: 100%; min-height: 44px; padding: .6rem; font: inherit; color: var(--text-primary); background: var(--bg-input); border: 1px solid var(--border-color); border-radius: 6px; box-sizing: border-box; }
+#content-history button { min-height: 44px; }
+#content-history :focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 3px; }
+#content-history .kpi-card { display: flex; flex-direction: column; gap: .4rem; }
+#content-history .kpi-card small { color: var(--text-secondary); line-height: 1.5; }
+.history-note { border-left: 3px solid var(--accent-primary); padding: .75rem 1rem; background: var(--bg-card); }
+.history-table td { vertical-align: top; max-width: 260px; overflow-wrap: anywhere; }
+.history-table small { display: block; color: var(--text-secondary); margin-top: .35rem; line-height: 1.5; }
+.history-table details summary { cursor: pointer; padding: .5rem 0; }
+.history-table details p { margin: .4rem 0; }
+.history-open { color: var(--accent-primary); background: none; border: 0; font: inherit; cursor: pointer; padding: .2rem; text-align: left; overflow-wrap: anywhere; }
+.history-result { display: inline-block; padding: .3rem .6rem; border: 1px solid var(--border-color); border-radius: 6px; }
+.history-warning { border-color: #b45309; color: var(--text-primary); background: rgba(245,158,11,.14); }
+.history-pagination { display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 1rem; margin-top: 1rem; }
+.history-pagination button:disabled { opacity: .5; cursor: default; }
+.history-day { display: grid; grid-template-columns: 95px minmax(40px,1fr) 50px 160px; gap: .75rem; align-items: center; margin: .75rem 0; font-size: .85rem; }
+.history-bar { height: 14px; background: var(--bg-input); border-radius: 4px; overflow: hidden; }
+.history-bar > div { height: 100%; background: var(--accent-primary); min-width: 2px; }
+.history-day small { color: var(--text-secondary); text-align: right; }
+@media (max-width: 600px) {
+    .history-heading { align-items: stretch; flex-direction: column; }
+    .history-filters .history-search { flex-basis: 100%; }
+    .history-day { grid-template-columns: 85px minmax(40px,1fr) 35px; }
+    .history-day small { grid-column: 2 / 4; }
+    .history-table, .history-table tbody, .history-table tr, .history-table td { display: block; width: 100%; min-width: 0; max-width: none; box-sizing: border-box; }
+    .history-table thead { display: none; }
+    .history-table tr { border-bottom: 2px solid var(--border-color); padding: .5rem 0; }
+    .history-table td { border: 0; white-space: normal; padding: .4rem .5rem; }
+    .history-table td::before { content: attr(data-title); display: block; font-size: .75rem; color: var(--text-secondary); margin-bottom: .25rem; }
+}
 @media (max-width: 600px) {
     .modal-header { position: relative; padding: 1rem; align-items: flex-start; }
     .modal-avatar { display: none; }

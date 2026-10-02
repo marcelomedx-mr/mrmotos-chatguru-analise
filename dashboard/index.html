@@ -72,6 +72,9 @@
         <button class="nav-tab" data-tab="leads" id="tab-leads" role="tab">
             <span class="tab-icon">🔍</span> Explorar Leads
         </button>
+        <button class="nav-tab" data-tab="history" id="tab-history" role="tab" hidden>
+            <span class="tab-icon">🧾</span> Histórico da IA
+        </button>
     </nav>
 
     <!-- GLOBAL FILTERS (em tela estreita ficam recolhidos atrás do botão) -->
@@ -563,6 +566,39 @@
             <div class="pagination" id="pagination"></div>
         </section>
 
+        <section class="tab-content" id="content-history" aria-labelledby="tab-history">
+            <div class="history-heading">
+                <div><h2>Histórico da IA</h2><p>Chamadas à API, tokens e análises de conversas. Consultar este painel não chama a IA.</p></div>
+                <button type="button" class="btn-secondary" id="historicoAtualizar">Atualizar registros</button>
+            </div>
+            <form id="historicoFiltros" class="history-filters">
+                <label>Visão<select name="fonte" id="historicoFonte"><option value="analises">Últimas análises salvas</option><option value="chamadas">Chamadas e respostas registradas</option></select></label>
+                <label>De<input type="date" name="inicio"></label>
+                <label>Até<input type="date" name="fim"></label>
+                <label>Tipo<select name="tipo"><option value="">Todos</option><option value="classificacao">Análise direta</option><option value="classificacao_lote">Resultado de lote</option><option value="audio">Transcrição de áudio</option><option value="lote_envio">Envio de lote</option><option value="lote_consulta">Consulta de lote</option></select></label>
+                <label>Resultado<select name="resultado" id="historicoResultado"></select></label>
+                <label class="history-search">Buscar conversa, modelo ou execução<input type="search" name="busca" maxlength="100" placeholder="Nome do cliente ou identificador"></label>
+                <button type="submit" class="btn-secondary">Filtrar</button>
+                <button type="button" class="btn-secondary" id="historicoLimpar">Limpar</button>
+            </form>
+            <p id="historicoStatus" role="status" aria-live="polite"></p>
+            <div id="historicoConteudo" hidden>
+                <p id="historicoNota" class="history-note"></p>
+                <div class="kpi-grid" id="historicoKpis"></div>
+                <div class="chart-card full-width">
+                    <h3 class="chart-title">Registros por dia</h3>
+                    <p class="chart-help">Últimos 14 dias com registros no período selecionado. Os filtros usam a data da chamada ou da análise.</p>
+                    <div id="historicoDias" class="history-days"></div>
+                </div>
+                <div class="chart-card full-width">
+                    <h3 class="chart-title">Detalhamento</h3>
+                    <p id="historicoTotal" class="chart-help"></p>
+                    <div class="table-wrapper"><table class="leads-table data-table history-table" id="historicoTabela"></table></div>
+                    <div class="history-pagination"><button type="button" class="btn-secondary" id="historicoAnterior">Anterior</button><span id="historicoPagina"></span><button type="button" class="btn-secondary" id="historicoProxima">Próxima</button></div>
+                </div>
+            </div>
+            <aside id="consumoLocal" class="local-ajustes" hidden></aside>
+        </section>
     </main>
 
     <!-- FOOTER -->
@@ -854,9 +890,9 @@
         </div>
     </div>
 
-    <aside id="consumoLocal" class="local-ajustes" hidden></aside>
     <script src="data.js"></script>
     <script src="operacao.js"></script>
+    <script src="historico.js"></script>
     <script src="app.js"></script>
 </body>
 </html>

@@ -3,7 +3,7 @@ const path = require('path');
 const fs = require('fs');
 const { chromium } = require('playwright');
 (async () => {
-    const base = process.argv[2], port = 8800 + Math.floor(Math.random() * 90);
+    const base = process.argv[2], analises = process.argv[3], port = 8800 + Math.floor(Math.random() * 90);
     const srv = spawn(process.env.PYTHON || 'python3', [path.join(base, 'servidor.py'), '--so-local', '--sem-vigia', '--porta', String(port)], { cwd: base, stdio: 'ignore' });
     let browser;
     try {
@@ -25,6 +25,31 @@ const { chromium } = require('playwright');
         await page.click('button[type=submit]');
         await page.waitForURL(url + '/');
         await page.waitForFunction(() => modoServidor);
+        await page.click('#tab-history');
+        await page.waitForFunction(() => !document.getElementById('historicoConteudo').hidden);
+        if (!(await page.textContent('#historicoTotal')).startsWith(analises + ' registros')) throw new Error('Histórico não mostra últimas análises');
+        await page.selectOption('#historicoFonte', 'chamadas');
+        await page.waitForFunction(() => !document.getElementById('historicoConteudo').hidden && document.getElementById('historicoTotal').textContent.includes('56'));
+        if (!(await page.textContent('#historicoKpis')).includes('825')) throw new Error('Tokens do histórico incorretos');
+        if (await page.locator('#historicoTabela tbody tr').count() !== 50) throw new Error('Histórico sem paginação');
+        if (prints) { await page.locator('#historicoKpis').scrollIntoViewIfNeeded(); await page.waitForTimeout(300); await page.screenshot({ path: path.join(prints, 'historico-celular.png') }); }
+        if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) throw new Error('Histórico ultrapassou tela do celular');
+        await page.click('#historicoProxima');
+        await page.waitForFunction(() => document.getElementById('historicoPagina').textContent === 'Página 2 de 2');
+        if (await page.locator('#historicoTabela tbody tr').count() !== 6) throw new Error('Segunda página incorreta');
+        await page.selectOption('#historicoResultado', 'erro');
+        await page.click('#historicoFiltros button[type=submit]');
+        await page.waitForFunction(() => !document.getElementById('historicoConteudo').hidden && document.getElementById('historicoTotal').textContent.includes('1 registros'));
+        if (!(await page.textContent('#historicoTabela')).includes('HTTP 429')) throw new Error('Falha não aparece no histórico');
+        await page.click('#historicoLimpar');
+        await page.waitForFunction(n => !document.getElementById('historicoConteudo').hidden && document.getElementById('historicoTotal').textContent.startsWith(n + ' registros'), analises);
+        await page.click('#historicoTabela [data-history-id] >> nth=0');
+        await page.waitForFunction(() => !!modalLeadId);
+        await page.click('#btnCloseModal');
+        await page.setViewportSize({ width: 1440, height: 1000 });
+        await page.evaluate(() => scrollTo(0, 0));
+        if (prints) { await page.waitForTimeout(300); await page.screenshot({ path: path.join(prints, 'historico-desktop.png') }); }
+        await page.setViewportSize({ width: 390, height: 844 });
         await page.evaluate(() => openLeadModal(D.conversas[0].id));
         const cabe = await page.evaluate(() => {
             const nome = document.getElementById('mNome').getBoundingClientRect();

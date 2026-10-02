@@ -45,6 +45,7 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, BASE_DIR)
 import operacao_local
 ECONOMIA_POR_CHAT = {}
+MEMORIAS_POR_CHAT = {}
 INPUT_PATH = os.path.join(BASE_DIR, "dados", "conversas_processadas.json")
 OUTPUT_PATH = os.path.join(BASE_DIR, "dados", "classificacao_ia.json")
 BATCH_STATE_PATH = os.path.join(BASE_DIR, "dados", "classificacao_ia_lote.json")
@@ -460,6 +461,15 @@ def registrar(cache, chat_id, h, modelo, dados, tokens, memoria=None):
     }
     if memoria is not None:
         cache[chat_id]["memoria"] = memoria
+        cache[chat_id]['modo'] = 'incremental' if memoria.get('atualizacoes') else 'completa'
+
+
+def detalhes_analise(dados=None, memoria=None, economia=0):
+    dados, memoria = dados or {}, memoria or {}
+    return {'modo': 'incremental' if economia else 'completa',
+            'mensagens_analisadas': memoria.get('quantidade_mensagens'),
+            'funil': dados.get('estagio_funil'), 'gargalo': dados.get('gargalo'),
+            'prioridade': dados.get('prioridade_retomada')}
 
 
 # ──────────────────────────────────────────────
@@ -483,13 +493,20 @@ def chamar_uma(client, modelo, config, chat_id, texto):
     import httpx
     from google.genai import errors
     for tentativa in range(1, TENTATIVAS + 1):
+        inicio = time.monotonic()
+        economia = ECONOMIA_POR_CHAT.get(chat_id, 0)
         try:
             resp = client.models.generate_content(model=modelo, contents=operacao_local.anonimizar_payload(texto), config=config)
-            _, erro = ler_resposta(resp)
+            dados, erro = ler_resposta(resp)
             operacao_local.registrar_uso('classificacao', modelo, tokens_de(resp), 'invalida' if erro else 'valida',
-                                        chat_id, economia_chars=ECONOMIA_POR_CHAT.get(chat_id, 0))
+                                        chat_id, economia_chars=economia,
+                                        detalhes=detalhes_analise(dados, MEMORIAS_POR_CHAT.get(chat_id), economia),
+                                        tentativa=tentativa, duracao_ms=round((time.monotonic() - inicio) * 1000))
             return resp
         except errors.APIError as e:
+            operacao_local.registrar_uso('classificacao', modelo, {}, 'erro', chat_id,
+                                        tentativa=tentativa, codigo_http=e.code,
+                                        duracao_ms=round((time.monotonic() - inicio) * 1000))
             if e.code in (401, 402, 403, 404):
                 # chave, sem crédito na conta (Billing) ou modelo: vale para todas as chamadas
                 # seguintes também, não adianta insistir nem seguir para as outras conversas
@@ -506,6 +523,8 @@ def chamar_uma(client, modelo, config, chat_id, texto):
             print(f"   {chat_id}: erro {e.code}, nova tentativa em {espera:.0f}s...")
             time.sleep(espera)
         except (httpx.TransportError, ConnectionError) as e:
+            operacao_local.registrar_uso('classificacao', modelo, {}, 'erro', chat_id,
+                                        tentativa=tentativa, duracao_ms=round((time.monotonic() - inicio) * 1000))
             # queda de internet / DNS: espera e tenta de novo
             if tentativa == TENTATIVAS:
                 print(f"   {chat_id}: sem conexão ({e})")
@@ -519,6 +538,8 @@ def rodar_direto(client, pendentes, modelo, cache, memorias=None):
     poucos minutos, em vez de esperar a fila do Batch API (que pode levar horas)."""
     from concurrent.futures import ThreadPoolExecutor, as_completed
     config = config_requisicao()
+    MEMORIAS_POR_CHAT.clear()
+    MEMORIAS_POR_CHAT.update(memorias or {})
     falhas = 0
     with ThreadPoolExecutor(CHAMADAS_PARALELAS) as ex:
         futuros = {ex.submit(chamar_uma, client, modelo, config, chat_id, texto): (chat_id, h)
@@ -593,13 +614,20 @@ def enviar_lotes(client, pendentes, modelo, memorias=None):
             }
             for chat_id, _, texto in lote
         ]
+        inicio = time.monotonic()
         try:
             job = client.batches.create(
                 model=modelo,
                 src=requests,
                 config={"display_name": f"mrmotos-chatguru-{datetime.now():%Y%m%d-%H%M}-{n}"},
             )
+            operacao_local.registrar_uso('lote_envio', modelo, {}, 'valida',
+                                        detalhes={'quantidade_conversas': len(lote)},
+                                        duracao_ms=round((time.monotonic() - inicio) * 1000))
         except errors.APIError as e:
+            operacao_local.registrar_uso('lote_envio', modelo, {}, 'erro', codigo_http=e.code,
+                                        detalhes={'quantidade_conversas': len(lote)},
+                                        duracao_ms=round((time.monotonic() - inicio) * 1000))
             if e.code != 429:
                 raise
             # Cota de tokens enfileirados em lote. Na prática ela ficou abaixo dos 3M
@@ -653,7 +681,16 @@ def acompanhar_lotes(client, cache, esperar=False):
         for nome in jobs:
             if nome in finalizados:
                 continue
-            job = client.batches.get(name=nome)
+            inicio = time.monotonic()
+            try:
+                job = client.batches.get(name=nome)
+            except Exception:
+                operacao_local.registrar_uso('lote_consulta', estado['modelo'], {}, 'erro',
+                                            duracao_ms=round((time.monotonic() - inicio) * 1000))
+                raise
+            operacao_local.registrar_uso('lote_consulta', estado['modelo'], {}, 'valida',
+                                        detalhes={'estado_lote': job.state.name},
+                                        duracao_ms=round((time.monotonic() - inicio) * 1000))
             if job.state.name in ESTADOS_FINAIS:
                 finalizados[nome] = job
         pend = len(jobs) - len(finalizados)
@@ -670,19 +707,27 @@ def acompanhar_lotes(client, cache, esperar=False):
     for nome, job in finalizados.items():
         chat_ids = jobs[nome]["chat_ids"]
         if job.state.name != "JOB_STATE_SUCCEEDED":
+            for chat_id in chat_ids:
+                operacao_local.registrar_uso('classificacao_lote', estado['modelo'], {}, 'erro', chat_id,
+                                            evento=f'{nome}:{chat_id}:{estado["hashes"].get(chat_id)}',
+                                            detalhes={'estado_lote': job.state.name})
             print(f"   Lote {nome} terminou como {job.state.name}; {len(chat_ids)} conversas ficam para a próxima execução")
             falhas += len(chat_ids)
             continue
         for i, r in enumerate(job.dest.inlined_responses or []):
             chat_id = (r.metadata or {}).get("chat_id") or chat_ids[i]
             if r.error or not r.response:
+                operacao_local.registrar_uso('classificacao_lote', estado['modelo'], {}, 'erro', chat_id,
+                                            evento=f'{nome}:{chat_id}:{estado["hashes"].get(chat_id)}')
                 falhas += 1
                 continue
             dados, erro = ler_resposta(r.response)
             operacao_local.registrar_uso('classificacao_lote', estado['modelo'], tokens_de(r.response),
                                         'invalida' if erro else 'valida', chat_id,
                                         evento=f'{nome}:{chat_id}:{estado["hashes"].get(chat_id)}',
-                                        economia_chars=estado.get('economias_chars', {}).get(chat_id, 0))
+                                        economia_chars=estado.get('economias_chars', {}).get(chat_id, 0),
+                                        detalhes=detalhes_analise(dados, estado.get('memorias', {}).get(chat_id),
+                                                                estado.get('economias_chars', {}).get(chat_id, 0)))
             if erro:
                 falhas += 1
                 motivos[erro.split(":")[0]] += 1
