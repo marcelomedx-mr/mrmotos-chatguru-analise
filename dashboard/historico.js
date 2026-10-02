@@ -71,16 +71,8 @@ async function carregarHistorico() {
 function desenharHistorico(dados) {
     const chamadas = dados.fonte === 'chamadas', r = dados.resumo;
     const card = (valor, titulo, ajuda) => `<div class="kpi-card"><span class="kpi-value">${fmt(valor)}</span><span class="kpi-label">${esc(titulo)}</span><small>${esc(ajuda)}</small></div>`;
-    document.getElementById('historicoNota').textContent = dados.nota;
     const cotacao = document.getElementById('historicoCotacao');
     if (!cotacao.value) cotacao.value = dados.cambio.usd_brl;
-    document.getElementById('historicoCustoNota').innerHTML = `${esc(dados.cambio.nota)}<br>
-        US$ 1 = R$ ${dados.cambio.usd_brl.toLocaleString('pt-BR', { minimumFractionDigits: 4, maximumFractionDigits: 4 })}.
-        ${dados.cambio.manual ? 'Cotação informada no filtro.' : `PTAX de venda em ${esc(dados.cambio.data)}.`}
-        Tabela de preços consultada em ${esc(dados.cambio.data)}.
-        <a href="https://ai.google.dev/gemini-api/docs/pricing#gemini-3.8-flash" target="_blank" rel="noopener noreferrer">Preços Google</a> ·
-        <a href="https://ptax.bcb.gov.br/ptax_internet/consultarUltimaCotacaoDolar.do" target="_blank" rel="noopener noreferrer">Referência Banco Central</a>
-        ${dados.custo_total.faixas ? '<br>Modalidade antiga não registrada: a faixa considera processamento em lote ou por chamada direta.' : ''}`;
     const custo = dados.custo_total;
     const totalCusto = custo.calculados ? faixaCusto(custo) : custo.indisponiveis ? 'Não disponível' : moedaCusto(0);
     const custoCard = `<div class="kpi-card"><span class="kpi-value history-cost-value">${esc(totalCusto)}</span><span class="kpi-label">Custo estimado em reais</span><small>${fmt(custo.calculados)} registros calculados · ${fmt(custo.indisponiveis)} sem custo calculável. O total inclui apenas os registros calculados.</small></div>`;

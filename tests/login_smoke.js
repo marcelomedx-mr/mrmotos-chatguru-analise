@@ -34,8 +34,10 @@ const { chromium } = require('playwright');
         if (!(await page.textContent('#historicoKpis')).includes('Custo estimado em reais')) throw new Error('Custo em reais ausente');
         if (!(await page.textContent('#historicoTabela')).includes('R$')) throw new Error('Custo por chamada ausente');
         await page.fill('#historicoCotacao', '10');
+        const cotacaoAtualizada = page.waitForResponse(r => r.url().includes('/api/historico-ia?') && new URL(r.url()).searchParams.get('cotacao') === '10');
         await page.click('#historicoFiltros button[type=submit]');
-        await page.waitForFunction(() => !document.getElementById('historicoConteudo').hidden && document.getElementById('historicoCustoNota').textContent.includes('10,0000'));
+        if ((await (await cotacaoAtualizada).json()).cambio.usd_brl !== 10) throw new Error('Cotação editada não aplicada');
+        await page.waitForFunction(() => !document.getElementById('historicoConteudo').hidden);
         if (!(await page.textContent('#historicoKpis')).includes('0,01')) throw new Error('Cotação editada não recalculou o custo');
         if (await page.locator('#historicoTabela tbody tr').count() !== 50) throw new Error('Histórico sem paginação');
         if (prints) { await page.locator('#historicoKpis').scrollIntoViewIfNeeded(); await page.waitForTimeout(300); await page.screenshot({ path: path.join(prints, 'historico-celular.png') }); }
