@@ -211,6 +211,9 @@ python iniciar_com_windows.py                            # uma vez: o servidor s
 **Servidor iniciando com o Windows:** `python iniciar_com_windows.py` cria a tarefa "MR Motos - Painel",
 que roda o servidor sem janela sempre que você entra no Windows; a saída fica em `dados/servidor.log`
 (trocado por `servidor.log.1` a cada 5 MB).
+Se o vigia encontrar a trava ocupada durante um reinício, ele aguarda e tenta novamente
+a cada 10 segundos. Ao liberar a trava, assume a vigilância sem precisar de outro reinício;
+apenas uma instância processa a pasta por vez.
 `--status` mostra se está rodando, `--parar` para agora, `--remover` desfaz. Com a tarefa ativa, não abra
 `python servidor.py` num terminal ao mesmo tempo (os dois disputariam a porta 8080). O computador precisa
 estar ligado, com a sua conta aberta e sem suspender.

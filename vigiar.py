@@ -191,6 +191,20 @@ def capturar_audios(arquivos, avisar=print, motivo="atualização em andamento")
     registrar_log("áudios de " + ", ".join(nomes), proc)
 
 
+def aguardar_trava(parar=None, avisar=print):
+    """Mantém a vigilância disponível durante a saída de uma instância anterior."""
+    avisou = False
+    while not (parar and parar.is_set()):
+        trava = _atualizar.travar(TRAVA_VIGIA)
+        if trava is not None:
+            return trava
+        if not avisou:
+            avisar('[vigia] outra instância está vigiando; aguardando a liberação da trava para assumir')
+            avisou = True
+        (parar.wait(INTERVALO) if parar else time.sleep(INTERVALO))
+    return None
+
+
 def vigiar(parar=None, avisar=print):
     """Laço da vigia. `parar` é um threading.Event opcional (usado pelo servidor).
 
@@ -198,10 +212,8 @@ def vigiar(parar=None, avisar=print):
     exportação chegar no meio (a IA em lote pode demorar), baixa os áudios dela antes de vencerem.
     """
     os.makedirs(RAW_DIR, exist_ok=True)
-    trava = _atualizar.travar(TRAVA_VIGIA)
+    trava = aguardar_trava(parar, avisar)
     if trava is None:
-        # Duas vigias juntariam e moveriam os mesmos arquivos ao mesmo tempo
-        avisar("[vigia] outra vigia já está rodando (servidor.py ou vigiar.py aberto em outra janela); esta fica desligada")
         return
     anterior = ler_status()
     if anterior.get("em_andamento"):   # servidor foi fechado no meio de uma atualização
