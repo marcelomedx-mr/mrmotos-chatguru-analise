@@ -3,6 +3,36 @@
 Análise das conversas de WhatsApp (ChatGuru) com IA: funil, motivos de perda, motos mais procuradas,
 desempenho do time, fila de follow-up e inteligência de estoque.
 
+## Navegação, avisos e registros
+
+- Abra **Atualizações e pendências**, abaixo do cabeçalho, para conferir a última rodada,
+  seus arquivos e etapas, e instruções para CSV rejeitado ou áudio vencido. Consultar a central
+  ou o histórico não chama a IA. Para recuperar links vencidos, exporte novamente o mesmo
+  período no ChatGuru e salve os CSVs novos em `raw/` imediatamente; repetir o arquivo antigo
+  não renova seus links. Transcrever novos áudios ou atualizar análises pode consumir tokens.
+- A linha de conexão informa se os registros estão **compartilhados com o time**, apenas
+  **neste navegador**, **sem conexão** ou com a **sessão encerrada**. Sem conexão no painel
+  servido pelo servidor, as gravações ficam bloqueadas. Reconecte ou entre novamente antes
+  de salvar; os campos do formulário não são limpos por essa falha.
+  Se a sessão terminou, **Entrar novamente em outra aba** preserva a tela em andamento.
+  Após entrar, volte à aba original e clique em **Conferir sessão**.
+- **Vendas confirmadas** nos indicadores, rankings e metas exigem confirmação humana.
+  Indicações da IA permanecem em **Oportunidades → Vendas a confirmar**. Seus totais podem
+  ser menores que os exibidos anteriormente, que somavam confirmações e indicações.
+- No celular, use **Ir para** para trocar de tela. Na fila, filtros de prioridade/janela
+  ficam em detalhes, e os indicadores completos aparecem depois dos clientes. O histórico
+  abre com dez registros por página, com controles de paginação no topo e no final.
+- Use setas, Home e End entre abas no computador; Enter ordena colunas ou abre uma linha
+  selecionada. Tab permanece no diálogo aberto e Escape fecha e devolve o foco. Gráficos
+  oferecem **Ver valores em texto**. Login e convite permitem conferir a senha digitada.
+- A ficha distingue **análise desatualizada** de **conteúdo incompleto**: uma análise atual
+  pode não conter a fala de áudios sem transcrição. Confira essa indicação junto ao resumo.
+
+Recarregue o painel após a atualização dos arquivos de interface. A informação nova de
+saúde do vigia é carregada pelo servidor no próximo reinício normal. Até lá a central
+declara que a versão em execução não informa a checagem atual; isso não indica que ele parou.
+O horário da última atualização, sozinho, não comprova que o monitoramento está ativo.
+
 ## Rotina diária
 
 1. No ChatGuru: **Relatórios → Mensagens**, filtre o período e clique em **Exportar Relatório**.
