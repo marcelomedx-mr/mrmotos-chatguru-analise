@@ -49,6 +49,23 @@ _atualizar = importlib.util.module_from_spec(_spec_at)
 _spec_at.loader.exec_module(_atualizar)   # travar() e o código OCUPADO
 
 _rodando = threading.Lock()
+_monitor_lock = threading.Lock()
+_monitoramento = {"estado": "parado", "em": None, "monotonic": None}
+
+
+def marcar_monitoramento(estado):
+    with _monitor_lock:
+        _monitoramento.update(estado=estado, em=datetime.now().strftime('%Y-%m-%dT%H:%M:%S'), monotonic=time.monotonic())
+
+
+def monitoramento():
+    """Saúde desta instância, sem inferir atividade a partir de atualizações antigas."""
+    with _monitor_lock:
+        estado = dict(_monitoramento)
+    marca = estado.pop('monotonic')
+    if marca is not None and estado['estado'] not in ('parado', 'falha') and time.monotonic() - marca > INTERVALO * 6:
+        estado['estado'] = 'sem_informacao'
+    return estado
 
 
 def assinatura(caminho):
@@ -195,6 +212,7 @@ def aguardar_trava(parar=None, avisar=print):
     """Mantém a vigilância disponível durante a saída de uma instância anterior."""
     avisou = False
     while not (parar and parar.is_set()):
+        marcar_monitoramento('aguardando_trava')
         trava = _atualizar.travar(TRAVA_VIGIA)
         if trava is not None:
             return trava
@@ -206,6 +224,16 @@ def aguardar_trava(parar=None, avisar=print):
 
 
 def vigiar(parar=None, avisar=print):
+    try:
+        _vigiar(parar, avisar)
+    except BaseException:
+        marcar_monitoramento('falha')
+        raise
+    else:
+        marcar_monitoramento('parado')
+
+
+def _vigiar(parar=None, avisar=print):
     """Laço da vigia. `parar` é um threading.Event opcional (usado pelo servidor).
 
     A atualização roda numa thread à parte: assim a vigia continua olhando a pasta e, se outra
@@ -235,6 +263,7 @@ def vigiar(parar=None, avisar=print):
     while not (parar and parar.is_set()):
         try:
             em_curso = atual["thread"] is not None and atual["thread"].is_alive()
+            marcar_monitoramento('processando' if em_curso else 'monitorando')
             presentes = {os.path.basename(c) for c in glob.glob(os.path.join(RAW_DIR, "*.csv"))}
             for sig in [s for s, rodada in falhas.items() if not rodada <= presentes]:
                 del falhas[sig]

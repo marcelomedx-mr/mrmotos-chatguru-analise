@@ -60,6 +60,14 @@ def test_sem_senha_nao_entra(servidor):
     assert pedir(porta, "GET", "/api/eu")[0] == 401
 
 
+def test_status_informa_monitoramento_atual_sem_depender_da_ultima_rodada(servidor, monkeypatch):
+    m, porta, _ = servidor
+    monkeypatch.setattr(m.vigiar, 'monitoramento', lambda: {'estado': 'parado', 'em': None})
+    codigo, _, corpo = pedir(porta, 'GET', '/api/status', 'ana')
+    assert codigo == 200
+    assert corpo['monitoramento']['estado'] == 'parado'
+
+
 def test_historico_protegido_paginado_e_filtros_invalidos(servidor):
     _, porta, _ = servidor
     assert pedir(porta, 'GET', '/api/historico-ia')[0] == 401

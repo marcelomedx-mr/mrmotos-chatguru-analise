@@ -506,7 +506,7 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             return self._json(200, {"mensagens": conversa(chat_id)})
         if self.path == "/api/status":
             # ultima_execucao: etapas e avisos da última rodada (também quando o atualizar.py foi rodado à mão)
-            return self._json(200, dict(vigiar.ler_status(), ultima_execucao=vigiar.ler_json(vigiar.ETAPAS_PATH)))
+            return self._json(200, dict(vigiar.ler_status(), ultima_execucao=vigiar.ler_json(vigiar.ETAPAS_PATH), monitoramento=vigiar.monitoramento()))
         alvo = os.path.realpath(self.translate_path(self.path))
         if self._carteira():
             if alvo == os.path.realpath(os.path.join(DASHBOARD_DIR, 'mensagens.js')):

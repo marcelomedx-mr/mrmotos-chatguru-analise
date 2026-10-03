@@ -4,6 +4,15 @@ import threading
 from conftest import carregar
 
 
+def test_saude_do_vigia_nao_confunde_sucesso_antigo_com_monitor_ativo(projeto, monkeypatch):
+    m = carregar(os.path.join(projeto, 'vigiar.py'))
+    assert m.monitoramento()['estado'] == 'parado'
+    m.marcar_monitoramento('monitorando')
+    assert m.monitoramento()['estado'] == 'monitorando'
+    monkeypatch.setattr(m.time, 'monotonic', lambda: m._monitoramento['monotonic'] + 90)
+    assert m.monitoramento()['estado'] == 'sem_informacao'
+
+
 def test_trava_temporariamente_ocupada_nao_desliga_vigia(projeto, monkeypatch):
     m = carregar(os.path.join(projeto, 'vigiar.py'))
     trava = object()
