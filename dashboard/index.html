@@ -40,7 +40,7 @@
                 </div>
                 <div class="header-stat">
                     <span class="header-stat-value" id="headerVendas">—</span>
-                    <span class="header-stat-label">Vendas</span>
+                    <span class="header-stat-label">Vendas confirmadas</span>
                 </div>
                 <div class="header-stat">
                     <span class="header-stat-value" id="headerPendentes">—</span>
@@ -49,11 +49,23 @@
             </div>
         </div>
     </header>
+    <div class="operation-strip" role="status" aria-live="polite">
+        <span id="connectionState">Conectando ao painel…</span>
+        <button type="button" class="btn-link" id="btnReconectar" hidden>Reconectar</button>
+        <a class="btn-link" id="btnLogin" href="/login.html" target="_blank" rel="noopener" hidden>Entrar novamente em outra aba</a>
+        <button type="button" class="btn-secondary" id="btnOperacao">Atualizações e pendências</button>
+    </div>
 
     <!-- Abas + filtros ficam presos no topo ao rolar -->
     <div class="sticky-bar">
     <!-- NAVIGATION TABS -->
-    <nav class="nav-tabs" role="tablist">
+    <label class="compact-nav">Ir para<select id="navegacaoCompacta">
+        <option value="overview">Visão Geral</option><option value="opportunities">Minha fila / Oportunidades</option>
+        <option value="sellers">Atendimento</option><option value="products">Motos</option>
+        <option value="bottlenecks">Funil e Gargalos</option><option value="leads">Explorar Leads</option>
+        <option value="history" id="mobileHistory" hidden>Histórico da IA</option>
+    </select></label>
+    <nav class="nav-tabs" role="tablist" aria-label="Telas do painel">
         <button class="nav-tab active" data-tab="overview" id="tab-overview" role="tab">
             <span class="tab-icon">📊</span> Visão Geral
         </button>
@@ -113,6 +125,7 @@
         </div>
         <button type="button" class="btn-secondary gf-clear" id="gfLimpar">Limpar</button>
     </div>
+    <p class="filter-context" id="filterContext"></p>
     </div>
 
     <!-- MAIN CONTENT -->
@@ -126,14 +139,14 @@
             <div class="insights-grid" id="insightsGrid"></div>
 
             <div class="chart-card full-width">
-                <h3 class="chart-title">Evolução semanal — leads, propostas e vendas</h3>
+                <h3 class="chart-title">Evolução semanal — leads, propostas e vendas confirmadas</h3>
                 <p class="chart-help">Semana do 1º contato (semanas com menos de 5 leads no início foram omitidas). Semana marcada com * ainda está em andamento. Clique numa barra para ver os leads daquela semana.</p>
                 <div class="chart-container"><canvas id="chartWeekly"></canvas></div>
             </div>
 
             <div class="chart-card full-width">
                 <h3 class="chart-title">Conversão por safra — leads de cada semana que compraram</h3>
-                <p class="chart-help">Compradores que chegaram em cada semana e quantos compraram em até 14 e 30 dias do 1º contato (venda confirmada pela data informada; indicada pela IA, pela última mensagem). Compara semanas de forma justa: semana recente ainda não teve tempo e aparece como "em maturação".</p>
+                <p class="chart-help">Compradores que chegaram em cada semana e quantos tiveram venda confirmada pelo time em até 14 e 30 dias do 1º contato, pela data registrada. Indicações da IA ficam fora desta conversão. Semana recente ainda não teve tempo e aparece como "em maturação".</p>
                 <div class="table-wrapper"><table class="leads-table data-table" id="tblSafras"></table></div>
             </div>
 
@@ -158,7 +171,7 @@
 
         <!-- TAB: OPORTUNIDADES -->
         <section class="tab-content" id="content-opportunities">
-            <div class="kpi-grid" id="oppKpis"></div>
+            <details class="queue-metrics" id="queueMetrics" open><summary>Indicadores e resultados da fila</summary><div class="kpi-grid" id="oppKpis"></div></details>
 
             <div class="filters-bar opp-controls">
                 <div class="filter-group">
@@ -175,8 +188,9 @@
                         <option value="confirmar">✅ Vendas a confirmar (a IA indica venda)</option>
                     </select>
                 </div>
+                <details class="queue-filter-details" id="queueFilters" open><summary>Prioridade e janela da fila</summary><div class="queue-filter-fields">
                 <div class="filter-group">
-                    <label for="oppPrioridade">Prioridade (IA)</label>
+                    <label for="oppPrioridade">Prioridade de hoje</label>
                     <select id="oppPrioridade">
                         <option value="alta" selected>🔥 Só alta</option>
                         <option value="media">⏳ Só média</option>
@@ -196,6 +210,7 @@
                 <div class="filter-group filter-check">
                     <label title="Quem já foi retomado some da fila até a data combinada ou até o cliente escrever"><input type="checkbox" id="oppOcultarFeitos" checked> Ocultar já retomados</label>
                 </div>
+                </div></details>
                 <div class="filter-group filter-search">
                     <label for="oppBusca">Buscar</label>
                     <input type="text" id="oppBusca" placeholder="Cliente, moto, próximo passo...">
@@ -579,6 +594,7 @@
                 <label>Tipo<select name="tipo"><option value="">Todos</option><option value="classificacao">Análise direta</option><option value="classificacao_lote">Resultado de lote</option><option value="audio">Transcrição de áudio</option><option value="lote_envio">Envio de lote</option><option value="lote_consulta">Consulta de lote</option></select></label>
                 <label>Resultado<select name="resultado" id="historicoResultado"></select></label>
                 <label class="history-search">Buscar conversa, modelo ou execução<input type="search" name="busca" maxlength="100" placeholder="Nome do cliente ou identificador"></label>
+                <label>Registros por página<select name="tamanho" id="historicoTamanho"><option value="10">10</option><option value="20">20</option><option value="50" selected>50</option></select></label>
                 <button type="submit" class="btn-secondary">Filtrar</button>
                 <button type="button" class="btn-secondary" id="historicoLimpar">Limpar</button>
             </form>
@@ -593,6 +609,7 @@
                 <div class="chart-card full-width">
                     <h3 class="chart-title">Detalhamento</h3>
                     <p id="historicoTotal" class="chart-help"></p>
+                    <div class="history-pagination"><button type="button" class="btn-secondary" data-history-page="anterior">Anterior</button><span class="history-page-label"></span><button type="button" class="btn-secondary" data-history-page="proxima">Próxima</button></div>
                     <div class="table-wrapper"><table class="leads-table data-table history-table" id="historicoTabela"></table></div>
                     <div class="history-pagination"><button type="button" class="btn-secondary" id="historicoAnterior">Anterior</button><span id="historicoPagina"></span><button type="button" class="btn-secondary" id="historicoProxima">Próxima</button></div>
                 </div>
@@ -602,6 +619,18 @@
     </main>
 
     <!-- FOOTER -->
+    <div class="modal-overlay" id="systemModal" hidden>
+        <div class="modal-container system-panel" role="dialog" aria-modal="true" aria-labelledby="systemTitle">
+            <div class="modal-header"><h2 id="systemTitle">Atualizações e pendências</h2><button type="button" class="modal-close" id="systemClose" aria-label="Fechar atualizações">&times;</button></div>
+            <div class="modal-body">
+                <p id="systemStatus">Aguardando a consulta ao servidor.</p>
+                <p id="watcherState">Monitoramento: sem informação recente.</p>
+                <div id="systemWarnings"></div>
+                <details class="system-help"><summary>Como importar ou recuperar áudios</summary><ol><li>Exporte o relatório de Mensagens no ChatGuru, com o período desejado.</li><li>Salve os CSVs novos na pasta raw do computador do painel imediatamente. Os links de áudio podem vencer em 10 minutos.</li><li>O vigia incorpora os arquivos e evita duplicar mensagens já importadas. Transcrever novos áudios e analisar conversas novas ou alteradas pode consumir tokens.</li></ol><p>Para recuperar links vencidos, faça uma nova exportação do mesmo período. O CSV antigo não renova os links.</p></details>
+                <details class="system-help"><summary>Arquivos e etapas da última atualização</summary><div id="systemFiles">Sem informação.</div></details>
+            </div>
+        </div>
+    </div>
     <footer class="footer">
         <p>MR Motos Goiânia — <span id="footerFonte">—</span> • Processado em <span id="footerDate">—</span></p>
     </footer>
@@ -708,6 +737,7 @@
                         <p class="evidencia" id="mEvidencia" hidden></p>
                     </div>
                     <p class="summary-source" id="mFonte">—</p>
+                    <p class="audio-coverage" id="mAudioCoverage" role="status" hidden></p>
                     <div id="mAjustes" class="local-ajustes"></div>
                 </div>
 
@@ -893,6 +923,7 @@
     <script src="data.js"></script>
     <script src="operacao.js"></script>
     <script src="historico.js"></script>
+    <script src="interface.js"></script>
     <script src="app.js"></script>
 </body>
 </html>

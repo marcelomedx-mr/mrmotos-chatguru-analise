@@ -10,6 +10,15 @@ import pytest
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+def test_fluxos_ux_no_navegador(base_pronta):
+    node = shutil.which('node')
+    if not node:
+        pytest.skip('node não instalado')
+    r = subprocess.run([node, os.path.join(RAIZ, 'tests', 'ux_smoke.js'), base_pronta],
+                       cwd=RAIZ, capture_output=True, text=True, encoding='utf-8', timeout=180)
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
 def test_app_js_sem_erro_de_sintaxe():
     node = shutil.which("node")
     if not node:
@@ -53,7 +62,7 @@ def test_login_e_correcao_no_navegador(base_pronta, tmp_path):
         json.dump({'evento': 'erro-sintetico', 'execucao': 'execucao-sintetica', 'em': '2026-10-02T13:00:00',
                    'tipo': 'audio', 'modelo': 'simulado', 'resultado': 'erro', 'tokens': {}, 'codigo_http': 429}, f)
         f.write('\n')
-    r = subprocess.run([node, os.path.join(RAIZ, 'tests', 'login_smoke.js'), base, str(len(cache))], cwd=RAIZ, capture_output=True, text=True, timeout=120)
+    r = subprocess.run([node, os.path.join(RAIZ, 'tests', 'login_smoke.js'), base, str(len(cache))], cwd=RAIZ, capture_output=True, text=True, encoding='utf-8', timeout=120)
     assert r.returncode == 0, r.stdout + r.stderr
 
 
@@ -67,5 +76,5 @@ def test_painel_no_navegador(base_pronta):
     if not tem_playwright:
         pytest.skip("playwright não instalado (npm i playwright && npx playwright install chromium)")
     r = subprocess.run([node, os.path.join(RAIZ, "tests", "painel_smoke.js"), base_pronta],
-                       cwd=RAIZ, capture_output=True, text=True, timeout=600)
+                       cwd=RAIZ, capture_output=True, text=True, encoding='utf-8', timeout=600)
     assert r.returncode == 0, r.stdout + r.stderr

@@ -1,5 +1,6 @@
 /* Histórico lido do disco pelo servidor, sem chamar APIs de IA. */
 let historicoPagina = 1, historicoPaginas = 1, historicoPedido = null, historicoIniciado = false;
+let historicoTamanhoManual = false;
 const HIST_TIPOS = { classificacao: 'Análise direta', classificacao_lote: 'Resultado de lote', audio: 'Áudio', lote_envio: 'Envio de lote', lote_consulta: 'Consulta de lote' };
 const HIST_RESULTADOS = { valida: 'Válida', invalida: 'Resposta inválida', erro: 'Falha', atual: 'Atual', desatualizada: 'Desatualizada', nao_verificada: 'Validade não verificada' };
 const HIST_MODOS = { completa: 'Conversa completa', incremental: 'Somente atualização', nao_registrado: 'Modo não registrado' };
@@ -105,19 +106,32 @@ function desenharHistorico(dados) {
             return '<tr>' + campos.map((html, i) => `<td data-title="${cabecalhos[i]}">${html}</td>`).join('') + '</tr>';
         }).join('') : `<tr><td colspan="7">${chamadas ? 'Ainda não há chamadas registradas com estes filtros. O diário será preenchido nas próximas operações normais; as análises antigas estão na visão “Últimas análises salvas”.' : 'Nenhuma análise encontrada com estes filtros.'}</td></tr>`) + '</tbody>';
     document.getElementById('historicoPagina').textContent = `Página ${dados.pagina} de ${dados.paginas}`;
+    document.querySelectorAll('.history-page-label').forEach(el => { el.textContent = `Página ${dados.pagina} de ${dados.paginas}`; });
+    document.querySelectorAll('[data-history-page]').forEach(b => { b.disabled = b.dataset.historyPage === 'anterior' ? dados.pagina <= 1 : dados.pagina >= dados.paginas; });
     document.getElementById('historicoAnterior').disabled = dados.pagina <= 1;
     document.getElementById('historicoProxima').disabled = dados.pagina >= dados.paginas;
 }
 
 document.addEventListener('DOMContentLoaded', () => {
     opcoesHistorico();
+    if (matchMedia('(max-width: 600px)').matches) document.getElementById('historicoTamanho').value = '10';
     const aplicar = () => { historicoPagina = 1; carregarHistorico(); };
     document.getElementById('historicoFiltros').addEventListener('submit', e => { e.preventDefault(); aplicar(); });
     document.getElementById('historicoFonte').addEventListener('change', () => { opcoesHistorico(); aplicar(); });
-    document.getElementById('historicoLimpar').addEventListener('click', () => { document.getElementById('historicoFiltros').reset(); opcoesHistorico(); aplicar(); });
+    document.getElementById('historicoTamanho').addEventListener('change', () => { historicoTamanhoManual = true; aplicar(); });
+    matchMedia('(max-width: 600px)').addEventListener('change', e => {
+        if (historicoTamanhoManual) return;
+        document.getElementById('historicoTamanho').value = e.matches ? '10' : '50';
+        if (historicoIniciado) aplicar();
+    });
+    document.getElementById('historicoLimpar').addEventListener('click', () => { document.getElementById('historicoFiltros').reset(); if (matchMedia('(max-width: 600px)').matches) document.getElementById('historicoTamanho').value = '10'; opcoesHistorico(); aplicar(); });
     document.getElementById('historicoAtualizar').addEventListener('click', () => { carregarHistorico(); atualizarConsumoHistorico(); });
     document.getElementById('historicoAnterior').addEventListener('click', () => { if (historicoPagina > 1) { historicoPagina--; carregarHistorico(); } });
     document.getElementById('historicoProxima').addEventListener('click', () => { if (historicoPagina < historicoPaginas) { historicoPagina++; carregarHistorico(); } });
+    document.querySelectorAll('[data-history-page]').forEach(b => b.addEventListener('click', () => {
+        historicoPagina += b.dataset.historyPage === 'anterior' ? -1 : 1;
+        carregarHistorico();
+    }));
     document.getElementById('historicoTabela').addEventListener('click', e => {
         const botao = e.target.closest('[data-history-id]');
         if (botao && D.conversas.some(c => c.id === botao.dataset.historyId)) openLeadModal(botao.dataset.historyId);

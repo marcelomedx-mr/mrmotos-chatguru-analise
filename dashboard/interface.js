@@ -1,0 +1,145 @@
+/* Interações locais de interface; nenhuma operação de IA. */
+const dialogosAtivos = [], origemDialogos = new Map();
+let estadoConexao = location.protocol.startsWith('http') ? 'conectando' : 'local';
+function definirConexao(estado) {
+    estadoConexao = estado;
+    const nomes = { conectando: 'Conectando ao painel…', compartilhado: 'Conectado • registros compartilhados com o time',
+        local: 'Somente neste navegador • registros não compartilhados', offline: 'Sem conexão • gravações indisponíveis',
+        expirada: 'Sessão encerrada • entre novamente para salvar' };
+    document.getElementById('connectionState').textContent = nomes[estado];
+    document.querySelector('.operation-strip').dataset.state = ['offline', 'expirada'].includes(estado) ? 'erro' : estado;
+    document.getElementById('btnReconectar').hidden = !['offline','expirada'].includes(estado);
+    document.getElementById('btnReconectar').textContent = estado === 'expirada' ? 'Conferir sessão' : 'Reconectar';
+    document.getElementById('btnLogin').hidden = estado !== 'expirada';
+}
+function exigirGravacaoDisponivel() {
+    if (estadoConexao === 'compartilhado' || estadoConexao === 'local') return;
+    throw new Error(estadoConexao === 'expirada' ? 'Sua sessão terminou. Entre novamente; este registro ainda não foi salvo.'
+        : 'Sem conexão com o time. Reconecte antes de salvar; os campos preenchidos continuam disponíveis.');
+}
+function orientarAviso(texto) {
+    if (/áudio|audio|links vencidos|links expir/i.test(texto)) return 'Os textos foram importados, mas parte dos áudios pode estar fora da análise. Faça uma nova exportação do mesmo período e salve os novos CSVs em raw imediatamente. Reenviar o arquivo antigo não renova os links.';
+    if (/rejeitad|não é o relatório|vazio/i.test(texto)) return 'Confira se a exportação é o relatório de Mensagens do ChatGuru e contém mensagens no período. Gere um novo arquivo; o rejeitado foi separado e não entrou na base.';
+    if (/backup|disco|senha/i.test(texto)) return 'Confira o disco de backup e a configuração de senha no computador do painel. A atualização pode estar pronta, mas a cópia de segurança precisa ser conferida.';
+    if (/IA|crédito|lote|classifica/i.test(texto)) return 'Parte das conversas pode conservar a análise anterior ou usar regras. Confira a data da análise na ficha. A próxima atualização normal tenta completar; novas análises podem consumir tokens.';
+    if (/estoque/i.test(texto)) return 'O estoque pode estar com a leitura anterior. Confira no site da loja antes de prometer disponibilidade ao cliente.';
+    return 'Confira os arquivos e etapas abaixo. As informações anteriores continuam disponíveis; procure o responsável pelo painel caso a próxima atualização não resolva.';
+}
+function situacaoAtualizacao(st) {
+    const ultima = st.ultima_execucao || {};
+    const recente = ultima.concluido_em && (!st.concluido_em || Date.parse(ultima.concluido_em) > Date.parse(st.concluido_em)) ? ultima : st;
+    const avisos = [...new Set([...(recente.avisos || []), avisoVigiaAtual(st)].filter(Boolean))];
+    const horario = recente.concluido_em;
+    const falhou = recente === st ? st.ok === false : ['painel', 'preprocessar', 'juntar'].some(k => ultima.etapas?.[k] === 'falhou');
+    return {ultima, recente, avisos, horario, falhou};
+}
+function renderEstadoAtualizacao(st) {
+    const situacao = situacaoAtualizacao(st);
+    const {ultima, avisos, horario, falhou} = situacao;
+    document.getElementById('systemStatus').textContent = st.em_andamento ? 'Processando novos arquivos. Você pode continuar consultando os dados anteriores.'
+        : horario ? `Última atualização: ${formatDate(horario.slice(0,16))} • ${falhou ? 'falhou' : avisos.length ? 'concluída com pendências' : 'concluída'}.` : 'Ainda não há uma atualização registrada.';
+    document.getElementById('systemWarnings').innerHTML = avisos.length ? avisos.map(a => `<article class="system-warning"><h3>${esc(a)}</h3><p>${esc(orientarAviso(a))}</p></article>`).join('')
+        : falhou ? `<article class="system-warning"><h3>A atualização não terminou</h3><p>${esc(st.resumo || 'Não foi possível concluir esta rodada.')}</p><p>Confira se os CSVs são exportações de Mensagens. As etapas abaixo ajudam a identificar o que falta.</p></article>` : '<p>Sem pendências registradas na última atualização.</p>';
+    const v = st.monitoramento;
+    const nomes = {monitorando:'Monitorando a pasta raw',processando:'Monitorando durante o processamento',aguardando_trava:'Aguardando outra instância',parado:'Vigia parado',falha:'Vigia com falha'};
+    document.getElementById('watcherState').textContent = v ? `Vigia: ${nomes[v.estado] || 'sem informação recente'}${v.em ? ` • última checagem ${formatDate(v.em.slice(0,16))}` : ''}.`
+        : 'Vigia: esta versão do servidor não informa a checagem em tempo real. O último processamento não confirma que o monitoramento está ativo agora.';
+    const arquivos = st.arquivos || [];
+    const etapas = Object.entries(ultima.etapas || {}).map(([nome, estado]) => `<li>${esc(nome)}: ${esc(estado)}</li>`).join('');
+    document.getElementById('systemFiles').innerHTML = `<div class="system-files">${arquivos.length ? '<ul>' + arquivos.map(a=>`<li>${esc(a)}</li>`).join('') + '</ul>' : '<p>Nenhum arquivo registrado.</p>'}${etapas ? '<ul>' + etapas + '</ul>' : ''}<p>Consultar esta tela não chama a IA.</p></div>`;
+    document.getElementById('btnOperacao').textContent = avisos.length || falhou ? 'Atualizações • há pendências' : 'Atualizações e pendências';
+    return situacao;
+}
+function abrirDialogo(id, foco) {
+    if (!dialogosAtivos.includes(id)) {
+        origemDialogos.set(id, document.activeElement);
+        dialogosAtivos.push(id);
+    }
+    atualizarFundoDialogos();
+    (document.getElementById(foco) || document.getElementById(id).querySelector('button,input,[tabindex]'))?.focus();
+}
+function fecharDialogo(id) {
+    const i = dialogosAtivos.indexOf(id);
+    if (i < 0) return;
+    dialogosAtivos.splice(i, 1);
+    atualizarFundoDialogos();
+    const origem = origemDialogos.get(id);
+    origemDialogos.delete(id);
+    if (origem?.isConnected && origem.getClientRects().length) origem.focus();
+    else document.getElementById('btnBusca')?.focus();
+}
+function atualizarFundoDialogos() {
+    const ativo = document.getElementById(dialogosAtivos.at(-1));
+    for (const el of document.body.children) {
+        if (el.tagName !== 'SCRIPT') el.inert = !!ativo && el !== ativo && el.id !== 'aviso';
+    }
+}
+function prepararTabelasAcessiveis(raiz = document) {
+    raiz.querySelectorAll('th.sortable').forEach(th => {
+        if (!th.querySelector('button')) {
+            const b = document.createElement('button');
+            b.type = 'button'; b.className = 'table-sort';
+            b.append(...th.childNodes); th.append(b);
+        }
+        const ordem = th.classList.contains('sort-asc') ? 'ascending' : th.classList.contains('sort-desc') ? 'descending' : 'none';
+        th.setAttribute('aria-sort', ordem);
+    });
+}
+function atualizarContextoFiltros() {
+    const el = document.getElementById('filterContext');
+    const filtros = [G.vendedor && `Vendedor: ${shortName(G.vendedor)}`, G.canal && `Canal: ${G.canal}`, G.negocio && `Negócio: ${document.querySelector('#gfNegocio option:checked').textContent}`].filter(Boolean);
+    const periodo = [G.de && formatDia(G.de), G.ate && formatDia(G.ate)].filter(Boolean).join(' a ');
+    el.textContent = currentTab === 'history' ? 'Histórico: filtros pela data da operação; valores em reais são estimativas.'
+        : currentTab === 'opportunities' ? 'Pendências de hoje • o período do primeiro contato não restringe esta fila.'
+        : `Período do primeiro contato: ${periodo || 'toda a base'}${periodo ? ' • intervalo dos dados exportados' : ''}.`;
+    if (currentTab !== 'history' && filtros.length) el.textContent += ' ' + filtros.join(' • ');
+}
+function initInterface() {
+    definirConexao(estadoConexao);
+    const mobile = document.getElementById('navegacaoCompacta');
+    document.querySelectorAll('.nav-tab').forEach(tab => {
+        const painel = document.getElementById('content-' + tab.dataset.tab);
+        tab.setAttribute('aria-controls', painel.id);
+        painel.setAttribute('role', 'tabpanel'); painel.setAttribute('aria-labelledby', tab.id);
+        tab.addEventListener('keydown', e => {
+            const tabs = [...document.querySelectorAll('.nav-tab')].filter(t => !t.hidden);
+            const indice = tabs.indexOf(tab);
+            let alvo;
+            if (e.key === 'ArrowRight') alvo = tabs[(indice + 1) % tabs.length];
+            if (e.key === 'ArrowLeft') alvo = tabs[(indice - 1 + tabs.length) % tabs.length];
+            if (e.key === 'Home') alvo = tabs[0];
+            if (e.key === 'End') alvo = tabs.at(-1);
+            if (alvo) { e.preventDefault(); showTab(alvo.dataset.tab); alvo.focus(); }
+        });
+    });
+    mobile.addEventListener('change', () => showTab(mobile.value));
+    const mq = matchMedia('(max-width: 768px)');
+    const indicadores = document.getElementById('queueMetrics');
+    indicadores.open = !mq.matches;
+    document.getElementById('queueFilters').open = !mq.matches;
+    mq.addEventListener('change', e => { indicadores.open = !e.matches; document.getElementById('queueFilters').open = !e.matches; });
+    document.addEventListener('keydown', e => {
+        const ativo = document.getElementById(dialogosAtivos.at(-1));
+        if (!ativo || e.key !== 'Tab') return;
+        const itens = [...ativo.querySelectorAll('a[href],button,input,select,textarea,summary,[tabindex="0"]')]
+            .filter(el => !el.disabled && el.getClientRects().length && !el.closest('[inert]'));
+        if (!itens.length) return e.preventDefault();
+        const primeiro = itens[0], ultimo = itens.at(-1);
+        if (e.shiftKey && (document.activeElement === primeiro || !ativo.contains(document.activeElement))) { e.preventDefault(); ultimo.focus(); }
+        else if (!e.shiftKey && (document.activeElement === ultimo || !ativo.contains(document.activeElement))) { e.preventDefault(); primeiro.focus(); }
+    }, true);
+    document.addEventListener('keydown', e => {
+        const linha = e.target.closest('tr[data-ficha],tr.clickable');
+        if (linha && e.target === linha && ['Enter', ' '].includes(e.key)) { e.preventDefault(); linha.click(); }
+    });
+    document.getElementById('btnReconectar').addEventListener('click', sincronizar);
+    document.getElementById('btnOperacao').addEventListener('click', () => {
+        document.getElementById('systemModal').hidden = false;
+        abrirDialogo('systemModal', 'systemClose');
+    });
+    const fecharSistema = () => { document.getElementById('systemModal').hidden = true; fecharDialogo('systemModal'); };
+    document.getElementById('systemClose').addEventListener('click', fecharSistema);
+    document.getElementById('systemModal').addEventListener('click', e => { if (e.target.id === 'systemModal') fecharSistema(); });
+    document.addEventListener('keydown', e => { if(e.key === 'Escape' && dialogosAtivos.at(-1) === 'systemModal') { e.preventDefault(); e.stopImmediatePropagation(); fecharSistema(); } }, true);
+    prepararTabelasAcessiveis();
+}

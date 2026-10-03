@@ -26,6 +26,11 @@ async function esperarPorta(url, tentativas = 50) {
     throw new Error('servidor não respondeu em ' + url);
 }
 
+async function escolherAba(page, aba) {
+    if (await page.locator('#navegacaoCompacta').isVisible()) await page.selectOption('#navegacaoCompacta', aba);
+    else await page.click(`.nav-tab[data-tab="${aba}"]`);
+}
+
 (async () => {
     const base = path.resolve(process.argv[2] || '.');
     const prints = process.argv[3] ? path.resolve(process.argv[3]) : null;
@@ -40,7 +45,7 @@ async function esperarPorta(url, tentativas = 50) {
     let browser;
     try {
         await esperarPorta(url);
-        browser = await chromium.launch(exe ? { executablePath: exe } : {});
+        browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } : exe ? { executablePath: exe } : {});
         for (const [nome, viewport] of [['largo', { width: 1440, height: 900 }], ['lateral', { width: 480, height: 900 }], ['celular', { width: 390, height: 844 }]]) {
             const page = await browser.newPage({ viewport });
             page.on('pageerror', e => problemas.push(`[${nome}] erro de JS: ${e.message}`));
@@ -66,29 +71,35 @@ async function esperarPorta(url, tentativas = 50) {
                 statusTeste = { ...statusTeste, aviso_vigia: { texto: 'CSV novo rejeitado', em: horario(7) } };
                 await page.reload();
                 await page.waitForTimeout(400);
-                if (!(await page.locator('#headerUpdate').innerText()).includes('CSV novo rejeitado')) problemas.push('aviso novo ocultado');
+                if (!(await page.locator('#headerUpdate').innerText()).includes('pendências') || !(await page.locator('#systemWarnings').textContent()).includes('CSV novo rejeitado')) problemas.push('aviso novo ocultado');
                 statusTeste = { ...statusTeste, aviso_vigia: antigo, ok: false };
                 await page.reload();
                 await page.waitForTimeout(400);
-                if (!(await page.locator('#headerUpdate').innerText()).includes('CSV antigo rejeitado')) problemas.push('aviso ocultado após falha');
+                if (!(await page.locator('#headerUpdate').innerText()).includes('pendências') || !(await page.locator('#systemWarnings').textContent()).includes('CSV antigo rejeitado')) problemas.push('aviso ocultado após falha');
+                statusTeste = { avisos: [], arquivos: ['novo.csv'], iniciado_em: horario(4), concluido_em: horario(2), ok:true, em_andamento:false,
+                    ultima_execucao: { concluido_em:horario(5), avisos:['áudio antigo vencido'], etapas:{painel:'ok'} } };
+                await page.reload();
+                await page.waitForTimeout(400);
+                if (await page.locator('#headerUpdate').isVisible() || !(await page.locator('#systemWarnings').textContent()).includes('Sem pendências')) problemas.push('rodada concluída não encerrou aviso anterior');
                 await page.unroute('**/api/status');
                 await page.reload();
                 await page.waitForTimeout(400);
             }
             const abas = await page.$$eval('.nav-tab', els => els.map(e => e.dataset.tab));
             for (const aba of abas) {
-                await page.click(`.nav-tab[data-tab="${aba}"]`);
+                await escolherAba(page, aba);
                 await page.waitForTimeout(350);
                 if (prints) await page.screenshot({ path: path.join(prints, `${nome}-${aba}.png`), fullPage: nome === 'largo' });
             }
             // Fila: passa o mouse em tudo (dispara onmouseover injetado, se houver)
-            await page.click('.nav-tab[data-tab="opportunities"]');
+            await escolherAba(page, 'opportunities');
+            if (!(await page.locator('#queueFilters').evaluate(el => el.open))) await page.locator('#queueFilters summary').click();
             await page.selectOption('#oppPrioridade', 'alta,media,baixa').catch(() => {});
             await page.selectOption('#oppJanela', '').catch(() => {});
             await page.waitForTimeout(300);
             for (const el of (await page.$$('#oppBody button, #oppBody td')).slice(0, 80)) await el.hover().catch(() => {});
             // Ficha de um lead com nome malicioso e de um lead comum
-            await page.click('.nav-tab[data-tab="leads"]');
+            await escolherAba(page, 'leads');
             await page.fill('#filterSearch', 'onmouseover');
             await page.waitForTimeout(400);
             const linha = await page.$('#leadsTableBody tr');

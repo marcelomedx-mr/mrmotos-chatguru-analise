@@ -253,7 +253,7 @@ function fechamentoConferido(c) {
     return c.validade_ia?.estado !== 'desatualizada' || (!!ajustesLeads[c.id]?.campos.funil && !c._ajusteDesatualizado);
 }
 
-// _venda conta nos números (confirmada ou indicada pela IA); _fechado tira o lead da fila.
+// _venda conserva a hipótese de fechamento para a fila; indicadores usam confirmação do time.
 // Chamada de novo sempre que alguém confirma ou nega uma venda.
 function aplicarVendas() {
     D.conversas.forEach(c => {
@@ -644,6 +644,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initLeads();
     initModal();
     initFerramentas();
+    initInterface();
 
     const dias = D.conversas.map(c => c._dia).filter(Boolean).sort();
     document.getElementById('headerPeriod').textContent = dias.length ? `${formatDia(dias[0])} a ${formatDia(dias[dias.length - 1])}` : '—';
@@ -690,9 +691,12 @@ function showTab(name) {
     document.querySelectorAll('.nav-tab').forEach(t => {
         t.classList.toggle('active', t.dataset.tab === name);
         t.setAttribute('aria-selected', t.dataset.tab === name);
+        t.tabIndex = t.dataset.tab === name ? 0 : -1;
     });
     document.querySelectorAll('.tab-content').forEach(c => c.classList.toggle('active', c.id === 'content-' + name));
     try { localStorage.setItem(ABA_STORAGE_KEY, name); } catch (e) {}
+    document.getElementById('navegacaoCompacta').value = name;
+    atualizarContextoFiltros();
     renderTab(name);
 }
 
@@ -710,25 +714,35 @@ function renderTab(name) {
         bottlenecks: renderBottlenecks,
         leads: () => applyFilters(),
     })[name](rows);
+    prepararTabelasAcessiveis();
 }
 
 function renderHeader() {
     const rows = baseRows();
     const quentes = quentesAguardando().length;
     document.getElementById('headerTotalConversas').textContent = fmt(rows.length);
-    document.getElementById('headerVendas').textContent = fmt(rows.filter(c => c._venda).length);
+    document.getElementById('headerVendas').textContent = fmt(rows.filter(c => c._vendaStatus === 'confirmada').length);
     document.getElementById('headerPendentes').textContent = fmt(quentes);
     document.getElementById('tabCountOpp').textContent = quentes ? quentes : '';
     const velhas = D.conversas.filter(c => c.validade_ia?.estado === 'desatualizada').length;
     const validade = document.getElementById('headerValidadeIa');
     validade.hidden = !velhas;
     validade.textContent = velhas ? `⚠️ ${fmt(velhas)} análises aguardam atualização após mudanças nas conversas. Confira as mensagens nas fichas.` : '';
+    atualizarContextoFiltros();
 }
 
 function mkChart(id, config) {
     if (charts[id]) charts[id].destroy();
     const el = document.getElementById(id);
     if (!el || !TEM_GRAFICOS) return null;
+    el.setAttribute('role', 'img');
+    const titulo = el.closest('.chart-card')?.querySelector('.chart-title')?.textContent.trim() || 'Gráfico';
+    el.setAttribute('aria-label', titulo);
+    let alternativa = el.closest('.chart-card')?.querySelector(`[data-chart-text="${id}"]`);
+    if (!alternativa) { alternativa = document.createElement('details'); alternativa.className = 'chart-text'; alternativa.dataset.chartText = id; el.parentElement.after(alternativa); }
+    const series = config.data.datasets || [];
+    alternativa.innerHTML = '<summary>Ver valores em texto</summary><ul>' + (config.data.labels || []).map((label, i) =>
+        `<li>${esc(label)}: ${series.map(s => `${esc(s.label || 'Valor')} ${esc(s.data[i] ?? '—')}`).join(' · ')}</li>`).join('') + '</ul>';
     charts[id] = new Chart(el, config);
     return charts[id];
 }
@@ -770,8 +784,9 @@ function renderDrillBar() {
 // ═══════════════════════════════════════════════
 
 function renderOverview(R) {
-    const vendidos = R.filter(c => c._venda);
-    const confirmadas = vendidos.filter(c => c._vendaStatus === 'confirmada').length;
+    const vendidos = R.filter(c => c._vendaStatus === 'confirmada');
+    const confirmadas = vendidos.length;
+    const sugeridas = R.filter(c => c._vendaStatus === 'sugerida').length;
     const compradores = R.filter(c => c.tipo_negocio === 'compra' || c.tipo_negocio === 'troca');
     const semAtend = R.filter(c => c.funil === 'sem_atendimento');
     const t1r = R.map(c => c.tempo_1a_resposta).filter(t => t != null && t >= 0);
@@ -789,10 +804,10 @@ function renderOverview(R) {
     document.getElementById('kpiGrid').innerHTML = [
         kpi('💬', fmt(R.length) + delta(R.length, A && A.length, {}, ant), 'Leads no período', `${fmt(Math.round(R.length / nDias))} por dia com atividade`, 'kpi-primary',
             'Explorar todos', () => drillTo('todos os leads do filtro', null)),
-        kpi('✅', fmt(vendidos.length) + delta(vendidos.length, A && A.filter(c => c._venda).length, {}, ant), 'Vendas',
-            `${fmt(confirmadas)} confirmadas • ${fmt(vendidos.length - confirmadas)} só pela IA`
-                + (compradores.length ? ` • ${pct(vendidos.length, compradores.length)} dos compradores` : ''), 'kpi-success',
-            'Ver vendas', () => drillTo('vendas (confirmadas e indicadas pela IA)', c => c._venda)),
+        kpi('✅', fmt(confirmadas) + delta(confirmadas, A && A.filter(c => c._vendaStatus === 'confirmada').length, {}, ant), 'Vendas confirmadas',
+            `${fmt(sugeridas)} indicações da IA aguardam conferência`
+                + (compradores.length ? ` • ${pct(confirmadas, compradores.length)} dos compradores` : ''), 'kpi-success',
+            'Ver confirmadas', () => drillTo('vendas confirmadas pelo time', c => c._vendaStatus === 'confirmada')),
         kpi('📄', pct(R.filter(c => c._proposta).length, R.length) + delta(taxaProp(R), A && taxaProp(A), { pontos: true, fmtAnt: pctN }, ant), 'Chegaram a proposta',
             `${fmt(R.filter(c => c._proposta).length)} leads receberam valor/condição`, 'kpi-warning',
             'Ver', () => drillTo('leads que chegaram a proposta ou além', c => c._proposta)),
@@ -1042,7 +1057,7 @@ function renderWeekly(R) {
             datasets: [
                 { type: 'bar', label: 'Leads', data: semanas.map(s => por(s).length), backgroundColor: semanas.map(s => cor('rgba(99,102,241,0.55)', s)), borderRadius: 4, order: 3 },
                 { type: 'bar', label: 'Chegaram a proposta', data: semanas.map(s => por(s).filter(c => c._proposta).length), backgroundColor: semanas.map(s => cor('rgba(245,158,11,0.75)', s)), borderRadius: 4, order: 2 },
-                { type: 'line', label: 'Vendas', data: semanas.map(s => por(s).filter(c => c._venda).length), borderColor: '#10b981', backgroundColor: '#10b981', yAxisID: 'y2', tension: 0.15, order: 1,
+                { type: 'line', label: 'Vendas confirmadas', data: semanas.map(s => por(s).filter(c => c._vendaStatus === 'confirmada').length), borderColor: '#10b981', backgroundColor: '#10b981', yAxisID: 'y2', tension: 0.15, order: 1,
                   segment: { borderDash: ctx => emAndamento(semanas[ctx.p1DataIndex]) ? [6, 4] : undefined } },
             ],
         },
@@ -1059,11 +1074,11 @@ function renderWeekly(R) {
     });
 }
 
-// Data da venda de um lead: a informada na confirmação; indicada pela IA (sem confirmação), a última mensagem
+// Data da venda: somente a data registrada na confirmação pelo time.
 function dataDaVenda(c) {
     const v = vendas[c.id];
     if (v && v.status === 'confirmada') return v.data;
-    return c._vendaStatus === 'sugerida' ? (c.ultima_msg_iso || '').slice(0, 10) : null;
+    return null;
 }
 
 // Safras: compradores de cada semana e quantos compraram em até 14/30 dias. Janela ainda aberta = em maturação
@@ -1141,7 +1156,7 @@ function renderCanais(R) {
         return {
             canal, leads: n, share: n / R.length,
             proposta: rows.filter(c => c._proposta).length / n,
-            vendas: rows.filter(c => c._venda).length,
+            vendas: rows.filter(c => c._vendaStatus === 'confirmada').length,
             semAtend: rows.filter(c => c.funil === 'sem_atendimento').length / n,
             t1r: t.length ? median(t) : null,
         };
@@ -1267,18 +1282,21 @@ function descricaoRetomada(r, curta = false) {
 }
 
 async function sincronizar() {
-    if (!location.protocol.startsWith('http')) return;
+    if (!location.protocol.startsWith('http')) { definirConexao('local'); return; }
     try {
-        const eu = await fetch('/api/eu');
-        if (!eu.ok) return;
+        const eu = await fetch('/api/eu', { signal: AbortSignal.timeout(10000) });
+        if (!eu.ok) { definirConexao(eu.status === 401 ? 'expirada' : 'offline'); return; }
         const quem = await eu.json();
         usuarioAtual = quem.usuario;
         vendedorAtual = quem.vendedor || '';
         document.getElementById('tab-history').hidden = !!vendedorAtual;
+        document.getElementById('mobileHistory').hidden = !!vendedorAtual;
+        document.getElementById('mobileHistory').disabled = !!vendedorAtual;
         if (vendedorAtual && currentTab === 'history') showTab('overview');
         document.getElementById('btnSair').hidden = quem.usuario === 'local';
-        if (!(await buscarRegistros())) return;
+        if (!(await buscarRegistros())) { if (estadoConexao !== 'expirada') definirConexao('offline'); return; }
         modoServidor = true;
+        definirConexao('compartilhado');
         if (currentTab === 'history') renderHistorico();
         document.querySelector('.results-hint').textContent =
             `✔ registra o que aconteceu no contato (você: ${usuarioAtual}${vendedorAtual ? `, fila de ${shortName(vendedorAtual)}` : ''}); o time todo vê. O lead volta para a fila na data combinada ou quando o cliente escrever.`;
@@ -1288,7 +1306,7 @@ async function sincronizar() {
             const uso = await fetch('/api/uso-tokens');
             if (uso.ok) { ultimoUso = await uso.json(); renderConsumo(ultimoUso); }
         }
-    } catch (e) { /* servidor estático sem API: segue no modo local */ }
+    } catch (e) { if (estadoConexao !== 'expirada') definirConexao('offline'); }
 }
 
 // Cada vez que abre o painel, o vendedor cai direto na própria fila; o filtro Vendedor continua
@@ -1307,8 +1325,9 @@ let assinaturaRegistros = '';
 
 // Busca retomadas e vendas do servidor; só redesenha se algo mudou (por exemplo, outra pessoa registrou)
 async function buscarRegistros() {
-    const [a, b, m, iv, aj] = await Promise.all([fetch('/api/retomadas'), fetch('/api/vendas'), fetch('/api/metas'), fetch('/api/vendedores'), fetch('/api/ajustes')]);
-    if (!a.ok || !b.ok) return false;
+    const consultar = url => fetch(url, { signal: AbortSignal.timeout(10000) });
+    const [a, b, m, iv, aj] = await Promise.all([consultar('/api/retomadas'), consultar('/api/vendas'), consultar('/api/metas'), consultar('/api/vendedores'), consultar('/api/ajustes')]);
+    if (!a.ok || !b.ok) { definirConexao(a.status === 401 || b.status === 401 ? 'expirada' : 'offline'); return false; }
     const novos = [await a.json(), await b.json(), m.ok ? await m.json() : metas, iv.ok ? await iv.json() : vendedoresInativos, aj.ok ? await aj.json() : ajustesLeads];
     const assinatura = JSON.stringify(novos);
     if (assinatura !== assinaturaRegistros) {
@@ -1336,6 +1355,7 @@ function aoMudarRegistros() {
 // Com o servidor, a vigia processa sozinha cada exportação que cai em raw/. O painel pergunta a cada
 // minuto e avisa quando há dados novos (sem recarregar sozinho para não atrapalhar quem está usando).
 const CARREGADO_EM = new Date();
+let intervaloAtualizacao = null;
 
 function avisoVigiaAtual(st, agora = Date.now()) {
     const aviso = st.aviso_vigia;
@@ -1348,53 +1368,58 @@ function avisoVigiaAtual(st, agora = Date.now()) {
 function acompanharAtualizacao() {
     const el = document.getElementById('headerUpdate');
     const checar = async () => {
-        buscarRegistros().catch(() => {});
         let st;
-        try { const r = await fetch('/api/status'); if (!r.ok) return; st = await r.json(); } catch (e) { return; }
-        const concluido = st.concluido_em ? new Date(st.concluido_em) : null;
-        // Até 24 h, ou até uma importação posterior concluída. Compatível com servidores já abertos.
-        const vigia = avisoVigiaAtual(st);
-        const listaAvisos = [...(st.avisos || []), ...(vigia ? [vigia] : [])];
-        const avisos = listaAvisos.length ? ` ⚠️ ${listaAvisos.join('; ')}.` : '';
-        const ultima = st.ultima_execucao || {};
+        let situacao;
+        try {
+            const r = await fetch('/api/status', { signal: AbortSignal.timeout(10000) });
+            if (!r.ok) { definirConexao(r.status === 401 ? 'expirada' : 'offline'); return; }
+            st = await r.json();
+            if (!(await buscarRegistros())) return;
+            definirConexao('compartilhado');
+            situacao = renderEstadoAtualizacao(st);
+        } catch (e) { definirConexao('offline'); return; }
+        const {avisos, horario, falhou} = situacao;
+        const concluido = horario ? new Date(horario) : null;
         if (st.em_andamento) {
             el.hidden = false; el.className = 'header-update';
             el.textContent = `⏳ Processando nova exportação (${(st.arquivos || []).length} arquivo(s))…`;
         } else if (concluido && concluido > CARREGADO_EM) {
-            el.hidden = false; el.className = 'header-update ' + (st.ok ? (avisos ? 'aviso' : 'ok') : 'erro');
-            el.innerHTML = st.ok
-                ? `✅ Dados novos às ${esc(formatDate(st.concluido_em.slice(0, 16)))}.${esc(avisos)} <button type="button" class="btn-link" data-recarregar>Recarregar</button>`
-                : `⚠️ A atualização automática falhou (${esc(formatDate(st.concluido_em.slice(0, 16)))}). ${esc(st.resumo || '')} Veja dados/atualizacao.log no computador do servidor.`;
-        } else if ((ultima.avisos || []).length) {
-            el.hidden = false; el.className = 'header-update aviso';
-            el.textContent = `⚠️ Última atualização (${formatDate((ultima.concluido_em || '').slice(0, 16))}) com avisos: ${ultima.avisos.join('; ')}.`
-                + (vigia ? ` ⚠️ ${vigia}.` : '');
-        } else if (vigia) {
-            el.hidden = false; el.className = 'header-update aviso';
-            el.textContent = `⚠️ ${vigia}.`;
+            el.hidden = false; el.className = 'header-update ' + (falhou ? 'erro' : avisos.length ? 'aviso' : 'ok');
+            el.innerHTML = falhou
+                ? '⚠️ A atualização falhou. Abra Atualizações e pendências.'
+                : `✅ Dados novos às ${esc(formatDate(horario.slice(0, 16)))}.${avisos.length ? ' Há pendências; confira em Atualizações.' : ''} <button type="button" class="btn-link" data-recarregar>Recarregar</button>`;
+        } else if (avisos.length || falhou) {
+            el.hidden = false; el.className = 'header-update ' + (falhou ? 'erro' : 'aviso');
+            el.textContent = '⚠️ Há pendências na última atualização. Abra Atualizações e pendências.';
         } else {
             el.hidden = true;
         }
     };
     checar();
-    setInterval(checar, 60000);
+    if (!intervaloAtualizacao) intervaloAtualizacao = setInterval(checar, 60000);
 }
 
 async function postJSON(url, corpo) {
+    exigirGravacaoDisponivel();
     let r;
     try {
         r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
     } catch (e) {
+        definirConexao('offline');
         throw new Error('sem conexão com o servidor');
     }
     let dados = {};
     try { dados = await r.json(); } catch (e) {}
-    if (!r.ok) throw new Error(dados.erro || `o servidor recusou (código ${r.status})`);
+    if (!r.ok) {
+        if (r.status === 401) definirConexao('expirada');
+        throw new Error(r.status === 401 ? 'Sua sessão terminou. Entre novamente; nada foi salvo.' : dados.erro || `o servidor recusou (código ${r.status})`);
+    }
     return dados;
 }
 
 // Grava primeiro e só então muda a tela: se o servidor recusar, nada fica marcado por engano
 async function gravarRetomada(c, dados) {
+    exigirGravacaoDisponivel();
     if (modoServidor) {
         const r = await postJSON('/api/retomadas', { id: c.id, ultima_msg_iso: c.ultima_msg_iso, ...dados });
         if (r.registros.length) retomadas[c.id] = r.registros; else delete retomadas[c.id];
@@ -1409,6 +1434,7 @@ async function gravarRetomada(c, dados) {
 }
 
 async function gravarVenda(c, dados) {
+    exigirGravacaoDisponivel();
     if (modoServidor) {
         const r = await postJSON('/api/vendas', { id: c.id, ...dados });
         if (r.venda) vendas[c.id] = r.venda; else delete vendas[c.id];
@@ -1499,11 +1525,13 @@ function abrirRetomada(id) {
     document.getElementById('rDesfazer').hidden = !meuUltimoRegistro(c);
     document.getElementById('rHistorico').innerHTML = historicoHTML(c, 3);
     document.getElementById('retomadaModal').style.display = 'flex';
+    abrirDialogo('retomadaModal');
     document.querySelector('#rOpcoes input').focus();
 }
 
 function fecharRetomada() {
     document.getElementById('retomadaModal').style.display = 'none';
+    fecharDialogo('retomadaModal');
     retomadaLeadId = null;
 }
 
@@ -1856,6 +1884,8 @@ function filtrarOportunidades(R, f = lerFiltrosFila()) {
 }
 
 function renderOpportunities(R) {
+    const resumoFiltros = document.querySelector('#queueFilters > summary');
+    resumoFiltros.textContent = `Prioridade e janela • ${document.querySelector('#oppPrioridade option:checked').textContent} • ${document.querySelector('#oppJanela option:checked').textContent}`;
     const f = lerFiltrosFila();
     const base = { ...f, ocultar: true, busca: '' };
     const conta = (grupo, prios = f.prios) => filtrarOportunidades(R, { ...base, grupo, prios }).length;
@@ -2024,7 +2054,7 @@ function statsVendedor(rows, primeiras = rows) {
         t1rUtil: tUtil.length ? median(tUtil) : null,
         naoSeguiu: rows.filter(c => c.gargalo_cod === 'VEND_NAO_SEGUIU').length / (n || 1),
         proposta: rows.filter(c => c._proposta).length / (n || 1),
-        vendas: rows.filter(c => c._venda).length,
+        vendas: rows.filter(c => c._vendaStatus === 'confirmada').length,
         nota: notas.length ? notas.reduce((a, b) => a + b, 0) / notas.length : null,
     };
 }
@@ -2141,6 +2171,7 @@ async function onGerenciarChange(e) {
     aviso.hidden = true;
     caixa.disabled = true;
     try {
+        exigirGravacaoDisponivel();
         if (modoServidor) {
             const r = await postJSON('/api/vendedores', { vendedor, ativo });
             vendedoresInativos = r.inativos;
@@ -2208,14 +2239,14 @@ function renderMetas() {
     const nomes = [...new Set([...VENDEDORES, ...Object.keys(metaV)])].filter(naEquipe);
     const linha = (nome, meta, lista) => {
         const conf = lista.filter(x => x.confirmada).length, ia = lista.length - conf;
-        return { nome, meta, conf, ia, ritmo: ritmo(conf + ia), pct: meta ? (conf + ia) / meta : null };
+        return { nome, meta, conf, ia, ritmo: ritmo(conf), pct: meta ? conf / meta : null };
     };
     const linhas = nomes.map(n => linha(n, metaV[n] ?? null, doMes.filter(x => x.vendedor === n)));
     const loja = linha('Loja', m.loja ?? null, doMes);
     const nomeMes = new Date(+mes.slice(0, 4), +mes.slice(5, 7) - 1, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
     document.getElementById('metasTitulo').textContent = `Metas do mês — ${nomeMes}`;
     document.getElementById('metasInfo').textContent = (m.loja || Object.keys(metaV).length
-        ? `Dia ${dia} de ${diasMes}. Vendas = confirmadas pelo time + indicadas pela IA ainda sem conferência; "ritmo" projeta o fim do mês pelo passo atual.`
+        ? `Dia ${dia} de ${diasMes}. Meta e ritmo usam apenas vendas confirmadas pelo time. Indicações da IA aparecem separadas para conferência.`
         : 'Nenhuma meta definida para este mês.')
         + (podeEditarMetas() ? '' : ' Só o gerente (login sem vendedor ligado) altera as metas.')
         + (m.por ? ` Definidas por ${m.por} em ${formatDate(m.em)}.` : '');
@@ -2251,6 +2282,7 @@ async function onMetasClick(e) {
     const corpo = { mes: mesAtual(), loja, vendedores };
     b.disabled = true;
     try {
+        exigirGravacaoDisponivel();
         if (modoServidor) metas = (await postJSON('/api/metas', corpo)).metas;
         else { metas = { ...metas, [corpo.mes]: { loja, vendedores, por: 'este navegador', em: agoraLocal() } }; salvarLocal(METAS_STORAGE_KEY, metas); }
         editandoMetas = false;
@@ -2496,7 +2528,7 @@ function agruparModelos(R) {
         const m = g[c._mk] = g[c._mk] || { key: c._mk, leads: 0, proposta: 0, vendas: 0, estoque: 0, finRep: 0, abertos: 0, cats: {} };
         m.leads++;
         if (c._proposta) m.proposta++;
-        if (c._venda) m.vendas++;
+        if (c._vendaStatus === 'confirmada') m.vendas++;
         if (c.gargalo_cod === 'SEM_ESTOQUE') m.estoque++;
         if (c.gargalo_cod === 'FIN_REPROVADO') m.finRep++;
         if (c._desfecho === 'aberto') m.abertos++;
@@ -3008,14 +3040,18 @@ function renderDataTable(id, cols, rows, opts = {}) {
     html += '</tbody>';
     if (opts.footer) html += '<tfoot><tr>' + cols.map(c => cell({ ...c, bad: null, good: null }, opts.footer)).join('') + '</tr></tfoot>';
     tbl.innerHTML = html;
+    prepararTabelasAcessiveis(tbl);
 
     tbl.querySelectorAll('th.sortable').forEach(th => th.addEventListener('click', () => {
         st.dir = st.sort === th.dataset.key && st.dir === 'desc' ? 'asc' : 'desc';
         st.sort = th.dataset.key;
         renderDataTable(id, cols, rows, opts);
+        tbl.querySelector(`th[data-key="${st.sort}"] button`)?.focus();
     }));
-    if (opts.onRow) tbl.querySelectorAll('tbody tr.clickable').forEach(tr =>
-        tr.addEventListener('click', e => { if (!e.target.closest('a')) opts.onRow(sorted[tr.dataset.i]); }));
+    if (opts.onRow) tbl.querySelectorAll('tbody tr.clickable').forEach(tr => {
+        tr.tabIndex = 0;
+        tr.addEventListener('click', e => { if (!e.target.closest('a')) { tr.focus(); opts.onRow(sorted[tr.dataset.i]); } });
+    });
 }
 
 
@@ -3043,6 +3079,7 @@ function initLeads() {
             }
             document.querySelectorAll('#leadsTable th').forEach(h => h.classList.remove('sort-asc', 'sort-desc'));
             th.classList.add(sortDir === 'asc' ? 'sort-asc' : 'sort-desc');
+            prepararTabelasAcessiveis(document.getElementById('leadsTable'));
             applyFilters();
         });
     });
@@ -3067,9 +3104,13 @@ function initModal() {
             if (atenderAberto()) return fecharAtender();
             return;
         }
-        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); return abrirBusca(); }
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+            e.preventDefault();
+            if (!dialogosAtivos.length || buscaAberta()) abrirBusca();
+            return;
+        }
         const digitando = e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]');
-        if (digitando || e.ctrlKey || e.metaKey || e.altKey || retomadaAberta() || fichaAberta() || buscaAberta()) return;
+        if (digitando || e.ctrlKey || e.metaKey || e.altKey || retomadaAberta() || fichaAberta() || buscaAberta() || dialogosAtivos.at(-1) === 'systemModal') return;
         if (atenderAberto()) return atTecla(e);
         if (e.key === '/') { e.preventDefault(); abrirBusca(); }
     });
@@ -3151,7 +3192,7 @@ function renderTable() {
             ? `<span class="waiting-tag" title="Última mensagem foi do cliente">⏳ aguardando vendedor</span>` : '';
         const anoStr = c.ano && c.ano !== 'N/I' ? ` <span class="cell-sub">(${esc(c.ano)})</span>` : '';
 
-        return `<tr data-ficha="${esc(c.id)}" title="Clique para ver a Ficha Completa do Lead">
+        return `<tr data-ficha="${esc(c.id)}" tabindex="0" title="Abrir ficha do cliente (Enter)">
             <td class="cell-date">
                 <div title="Data e hora do primeiro contato do cliente">${esc(formatDate(c.primeira_msg_iso))}</div>
                 <div class="cell-sub" title="Última mensagem da conversa (do cliente ou da loja); o contador conta dessa data até hoje">últ. ${esc(formatDate(c.ultima_msg_iso))} · ${esc(timeAgo(c.ultima_msg_iso))}</div>
@@ -3260,7 +3301,7 @@ function openLeadModal(leadId) {
 
     document.getElementById('leadModal').style.display = 'flex';
     document.body.style.overflow = 'hidden';
-    document.getElementById('btnCloseModal').focus();
+    abrirDialogo('leadModal', 'btnCloseModal');
     renderConversa(c);
     renderEstoqueFicha(c);
     renderRegistrosFicha(c);
@@ -3292,6 +3333,7 @@ let modalLeadId = null;
 // abrindo o arquivo direto, carrega o mensagens.js inteiro uma vez
 const conversasCache = {};
 async function mensagensDe(id) {
+    if (location.protocol.startsWith('http') && !modoServidor) throw new Error('Sem conexão com o servidor');
     if (modoServidor && !window.MENSAGENS) {
         if (!conversasCache[id]) {
             const r = await fetch('/api/conversa/' + encodeURIComponent(id));
@@ -3323,14 +3365,23 @@ function renderConversa(c) {
     const info = document.getElementById('mConvInfo');
     box.innerHTML = '<p class="empty">Carregando conversa…</p>';
     info.textContent = '';
+    const cobertura = document.getElementById('mAudioCoverage');
+    cobertura.hidden = true;
     mensagensDe(c.id).then(msgs => {
         if (modalLeadId !== c.id) return;  // outra ficha foi aberta enquanto carregava
-        const audios = msgs.filter(m => m[4]).length;
+        const recebidos = msgs.filter(m => m[2] === 'áudio' && !m[5]);
+        const audios = recebidos.filter(m => m[4]).length;
+        const totalAudios = recebidos.length;
+        const faltam = Math.max(0, totalAudios - audios);
+        cobertura.hidden = !totalAudios;
+        cobertura.className = faltam ? 'audio-coverage aviso' : 'audio-coverage';
+        cobertura.textContent = faltam ? `Conteúdo incompleto: ${faltam} de ${totalAudios} áudios não têm transcrição. A análise pode não considerar o que foi dito neles. Confira os áudios no ChatGuru; recuperação pode exigir uma nova exportação.`
+            : `${totalAudios} áudio(s) com transcrição disponível. A validade da análise aparece acima.`;
         info.textContent = `${msgs.length} mensagens${audios ? ` • ${audios} áudio(s) transcrito(s)` : ''}`;
         box.innerHTML = msgs.length ? msgs.map(m => mensagemHTML(m, c)).join('') : '<p class="empty">Sem mensagens para esta conversa.</p>';
         box.scrollTop = box.scrollHeight;  // abre no fim: o que aconteceu por último
     }).catch(() => {
-        box.innerHTML = '<p class="empty">Não foi possível carregar as conversas (arquivo mensagens.js ausente). Rode o atualizar.py.</p>';
+        if (modalLeadId === c.id) box.innerHTML = '<p class="empty">Não foi possível carregar as mensagens. Confira a conexão e reabra a ficha. Se o problema continuar, consulte Atualizações e pendências.</p>';
     });
 }
 
@@ -3351,6 +3402,7 @@ function fichaAberta() {
 
 function closeLeadModal() {
     document.getElementById('leadModal').style.display = 'none';
+    fecharDialogo('leadModal');
     document.body.style.overflow = atenderAberto() ? 'hidden' : 'auto';   // a ficha pode abrir por cima do atendimento
 }
 
@@ -3485,6 +3537,7 @@ function copyText(text, el) {
         const old = el.textContent;
         el.textContent = '✔';
         setTimeout(() => { el.textContent = old; }, 1200);
+        mostrarAviso('Texto copiado.');
     };
     if (navigator.clipboard && window.isSecureContext) {
         navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text, done));
@@ -3496,10 +3549,13 @@ function copyText(text, el) {
 function fallbackCopy(text, done) {
     const ta = document.createElement('textarea');
     ta.value = text;
-    document.body.appendChild(ta);
+    const origem = document.activeElement;
+    (document.getElementById(dialogosAtivos.at(-1)) || document.body).appendChild(ta);
     ta.select();
-    try { document.execCommand('copy'); done(); } catch (e) {}
+    try { if (document.execCommand('copy')) done(); else mostrarAviso('Não foi possível copiar. Selecione o texto e copie manualmente.'); }
+    catch (e) { mostrarAviso('Não foi possível copiar. Selecione o texto e copie manualmente.'); }
     ta.remove();
+    origem?.focus();
 }
 
 function clearFilters() {
@@ -3582,11 +3638,12 @@ function abrirBusca() {
     const input = document.getElementById('buscaInput');
     input.value = '';
     renderBusca();
-    input.focus();
+    abrirDialogo('busca', 'buscaInput');
 }
 
 function fecharBusca() {
     document.getElementById('busca').hidden = true;
+    fecharDialogo('busca');
 }
 
 function renderBusca() {
@@ -3638,10 +3695,12 @@ function abrirAtender() {
     document.getElementById('atender').hidden = false;
     document.body.style.overflow = 'hidden';
     renderAtender();
+    abrirDialogo('atender', 'atFechar');
 }
 
 function fecharAtender() {
     document.getElementById('atender').hidden = true;
+    fecharDialogo('atender');
     document.body.style.overflow = 'auto';
     dirtyTabs.add('opportunities');
     renderTab(currentTab);
