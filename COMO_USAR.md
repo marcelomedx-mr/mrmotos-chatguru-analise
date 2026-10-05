@@ -156,6 +156,66 @@ site (uma moto só conta como "saiu" depois de faltar em duas leituras de dias d
 `servidor.py` rodando, a vigia confere o site sozinha uma vez por dia a partir das 7h, independente de ter
 chegado exportação nova. Para conferir na mão: `python atualizar.py --so-estoque` (não mexe nas conversas).
 
+**Leitura do site sem cache:** o site guarda cada página da listagem em cache num horário diferente; lida assim, a
+listagem vem com buracos e com anúncios já retirados (o painel chegou a ver 75 motos quando havia 82). O
+`00b_estoque.py` pede a versão atual de todas as páginas, espera 3 s entre elas e, se o site pedir calma (429), aguarda.
+
+**Central de estoque (sistema de Dossiê: site + RevendaMais):** a fonte única do estoque é o banco do Dossiê, em
+`..\@MR Motos - Dossiê` (ou na pasta da variável `MRMOTOS_DOSSIE_DIR`). Ele é lido **somente leitura** pelo
+`estoque_central.py`, que junta com a leitura do site e o histórico daqui. Do RevendaMais só entram dados do veículo
+(modelo, ano, cor, km, dia): placa, cliente, vendedor e valores nunca chegam ao painel. Sem o Dossiê na máquina, o painel
+segue só com a leitura do site, como antes. A central alimenta:
+
+- **o painel ao vivo:** com o servidor, a aba Estoque consulta `/api/estoque` ao abrir e a cada 5 minutos (uma leitura do
+  Dossiê vale 45 s para todos). Venda ou devolução lançada no RevendaMais tira a moto do estoque sozinha, sem recarregar;
+- **o `data.js`:** o `scripts/00c_dossie.py` grava `dados/estoque_central.json` e o 03 monta o mesmo estoque para as
+  análises, para o painel aberto como arquivo e como reserva;
+- **o dossiê aprovado:** `/api/dossie/<moto>/pdf` entrega o PDF só se a moto continua aprovada, no site e com o arquivo
+  igual ao da aprovação (cada download fica em `dados/registros_log.jsonl`: quem e de qual moto);
+- **a IA:** `dados/contexto_estoque.md`, regravado a cada atualização, traz o estoque de agora em texto, sem dados
+  pessoais (disponíveis, sem anúncio, saídas com motivo e procura por modelo em contagens), para anexar em conversas com
+  IA. A classificação das conversas não recebe o estoque: ele muda todo dia e a análise ficaria velha (o cruzamento com
+  os leads é feito no painel, sempre com o estoque atual e sem custo).
+
+**O servidor do painel mantém o Dossiê ligado e em dia** (`dossie_motor.py`, junto com a vigia): se o painel do Dossiê
+(porta 8765) estiver fora do ar, ele é ligado sem janela; das 7h às 21h o servidor pede ao Dossiê a conferência leve
+(listagem do site + alertas do RevendaMais, o "Conferir agora") a cada 30 minutos e a rodada completa (o "Rodar agora":
+anúncios, fotos, vídeos e PDFs) a cada 2 horas. Os pedidos entram na fila do próprio Dossiê; rodada feita à mão conta.
+A situação aparece em `/api/status` (`dossie`) e a saída do painel do Dossiê ligado daqui fica em
+`dados/dossie_painel.log`. Para desligar esse cuidado: variável `MRMOTOS_DOSSIE_MOTOR=0` (ou `--sem-vigia`). Não crie
+também as tarefas do `instalar_agendamento.bat` do Dossiê: fariam o mesmo trabalho em dobro (não quebra, só repete).
+
+A aba mostra de quando é a conferência do site e dos alertas e avisa por extenso quando ela tem mais de 24 h ou quando o
+painel do Dossiê está fora do ar. **Rota nova no servidor exige reiniciar a tarefa "MR Motos - Painel"**
+(`python iniciar_com_windows.py --parar` e iniciar de novo); até lá a aba funciona com o estoque do `data.js`.
+
+- **Aba Estoque (o que oferecer agora):** grade com a foto do site, km, preço, dias no site e quantos clientes do filtro
+  estão interessados (clique para ver quem). Cartões: **disponíveis**, **com dossiê aprovado**, **em estoque sem anúncio**
+  (entrou pelo RevendaMais e falta publicar: dá para oferecer, confirmando na loja), **vendidas ainda anunciadas** (pedir
+  a retirada do anúncio) e **saíram em 30 dias**. Cada número abre a lista que conta. O arquivo de saídas fica no fim.
+- **Card clicável:** no computador da loja, clicar no card (foto, nome ou área livre) abre a moto no **painel do Dossiê**,
+  para revisar e aprovar; "ver anúncio no site" continua no card. O painel do Dossiê só atende neste computador: em
+  outros aparelhos o card abre o anúncio. Se ele for publicado na rede (com senha), informe o endereço na variável
+  `MRMOTOS_DOSSIE_URL` e os cards passam a abrir o Dossiê de qualquer aparelho.
+- **Botão do dossiê:** no card da moto, na ficha do lead, na fila e no "Atender esta fila", **Abrir dossiê** abre o PDF
+  aprovado numa aba (dali dá para baixar ou compartilhar na conversa) e **Copiar mensagem** copia o mesmo texto do
+  "Preparar envio" do Dossiê. Moto sem aprovação mostra "Dossiê em revisão"; se o
+  site já mostra outro preço, o card avisa antes do envio.
+  Na **fila de Oportunidades** (botão 📄 da linha) e no **Atender esta fila** o PDF também fica a um clique, e a mensagem
+  sugerida já apresenta o dossiê quando a moto do cliente tem um aprovado.
+- **Já está na loja, ainda sem anúncio:** a fila "📦 Já está na loja, ainda sem anúncio" lista quem pediu um modelo que
+  entrou pelo RevendaMais e ainda não foi publicado (só quando nenhuma unidade do modelo está no site). A mensagem
+  sugerida avisa da chegada; na aba Estoque, a coluna **Clientes esperando** dá a ordem de publicação, e o filtro
+  **"Para aprovar: com interessados e sem dossiê"** dá a ordem de aprovação dos dossiês.
+- **Vendas do RevendaMais × painel:** cada venda lançada no RevendaMais é cruzada, por modelo e data, com as conversas. Quem
+  chegou a proposta e conversava perto da data entra em **Vendas a confirmar** ("foi este cliente?"); a ficha já sugere a
+  moto e o dia. Nada conta como venda sem alguém confirmar: o RevendaMais não informa o comprador. Na Visão Geral, o
+  painel **"Vendas da loja × vendas confirmadas no painel"** mostra quantas vendas da loja têm conversa confirmada, quantas
+  estão a conferir e quantas não passaram pelo WhatsApp acompanhado (não aparece para login que só vê a própria carteira).
+- **Tempo na loja:** onde o Dossiê ligou a moto à entrada no RevendaMais, idade e giro contam da **entrada no estoque**, não
+  do anúncio ("Na loja há", "Tempo até sair"); o card mostra quantos dias o anúncio levou para ir ao ar.
+- **Captação:** as colunas **Na loja agora** e **Sinal** destacam as motos oferecidas por clientes cujo modelo tem comprador
+  procurando e nenhuma unidade na loja (nem anunciada, nem aguardando anúncio).
 - **Aba Motos → Radar do estoque:** motos no site e idade mediana, **paradas** (45+ dias e no máximo 1 lead no último
   mês: reveja preço, fotos ou anúncio), com **preço reduzido**, que **chegaram** nos últimos 7 dias (e quantos clientes
   procuravam) e que **saíram do site** nos últimos 30 dias. Cada cartão filtra a tabela.
@@ -164,8 +224,9 @@ chegado exportação nova. Para conferir na mão: `python atualizar.py --so-esto
 - **"Procura × oferta × giro":** por categoria, marca ou faixa de preço — motos no site, paradas, quantas saíram e em
   quanto tempo, leads e **leads por moto no site**. O sinal (🟢 comprar mais / 🔴 segurar ou rever preço) compara com a
   média da loja; confira margem e preço de compra antes de decidir.
-- **"Saíram do site":** o que girou nos últimos 180 dias e em quanto tempo. Sair do site não prova venda, mas é o melhor
-  sinal de giro sem o sistema da loja. Uma moto só conta como saída depois de faltar em leituras de dois dias diferentes.
+- **"Saíram do site":** o que girou nos últimos 180 dias e em quanto tempo. A coluna **Motivo** diz se foi venda ou
+  devolução (do Dossiê); "Sem registro" é anúncio que saiu do site sem venda nem devolução lançada. "Anúncio antigo" é o que já
+  não existia quando o histórico começou (só estava na listagem em cache) e, como as devoluções, não entra no giro. Uma moto só conta como saída depois de faltar em leituras de dois dias diferentes.
 - **"Captação":** motos que clientes querem vender, consignar ou dar na troca, com km e valor pedido, e quantos
   compradores procuram o mesmo modelo. Comece pelas que têm comprador: é compra com demanda garantida.
 - **Oportunidades → "Perderam por falta — a moto está no estoque"** e **"Chegou a moto que procuravam"**: quem chamar.
@@ -270,7 +331,7 @@ continua livre para ver o time todo.
 | `csv_processados/` | Histórico de todas as exportações já incorporadas (`originais/`: as metades enviadas/recebidas antes de juntar) |
 | `dados/` | Conversas processadas, classificações da IA, áudios, transcrições, estoque e registros do time. **Dados pessoais — não compartilhar** |
 | `dashboard/` | O painel (`index.html`). `data.js` e `mensagens.js` são gerados pelo `atualizar.py`; `vendor/` tem o Chart.js |
-| `scripts/` | `00a_juntar_exportacoes` → `00_audios` → `00b_estoque` → `01_preprocessar` → `02_classificar_ia` → `03_analisar_conversas` |
+| `scripts/` | `00a_juntar_exportacoes` → `00_audios` → `00b_estoque` → `00c_dossie` → `01_preprocessar` → `02_classificar_ia` → `03_analisar_conversas` |
 | `tests/` | Testes automáticos com uma base inventada (nenhum dado real) |
 | (raiz) | `atualizar.py` (roda tudo), `servidor.py` (painel remoto + vigia), `iniciar_com_windows.py`, `vigiar.py` (vigia sem servidor), `backup.py` |
 
