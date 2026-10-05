@@ -178,18 +178,27 @@ def estoque_conferido_hoje():
     return ler_json(HISTORICO_ESTOQUE_PATH).get("atualizado_em") == datetime.now().strftime("%Y-%m-%d")
 
 
+ESPERA_NOVA_CHECAGEM = 30 * 60   # s: se a leitura do site falhou, só tenta de novo depois disso
+_ultima_checagem_estoque = 0.0
+
+
 def checar_estoque_diario(avisar=print):
     """A partir de HORA_ESTOQUE_DIARIO, confere o site uma vez por dia mesmo sem exportação nova do
     ChatGuru: o histórico de estoque (dias parado, saiu do site) depende de checagem regular, e nem
     todo dia tem exportação. Usa a mesma trava do atualizar.py; se uma atualização normal estiver
     rodando, não insiste — tenta de novo sozinha no próximo laço, sem contar como falha."""
+    global _ultima_checagem_estoque
     if datetime.now().hour < HORA_ESTOQUE_DIARIO or estoque_conferido_hoje():
+        return
+    # Site fora do ar não grava o histórico: sem esta espera, a checagem (e o painel inteiro) se repetiria a cada laço
+    if time.monotonic() - _ultima_checagem_estoque < ESPERA_NOVA_CHECAGEM and _ultima_checagem_estoque:
         return
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     proc = subprocess.run([sys.executable, os.path.join(BASE, "atualizar.py"), "--so-estoque"], cwd=BASE, env=env,
                           capture_output=True, text=True, encoding="utf-8", errors="replace")
     if proc.returncode == _atualizar.OCUPADO:
         return   # uma atualização normal está rodando; tenta de novo no próximo laço
+    _ultima_checagem_estoque = time.monotonic()
     registrar_log("estoque (checagem diária, sem exportação nova)", proc)
     ok = proc.returncode == 0
     avisar(f"[vigia] {datetime.now():%H:%M:%S} checagem diária do estoque {'concluída' if ok else 'FALHOU'}"

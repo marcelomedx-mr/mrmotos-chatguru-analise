@@ -37,7 +37,7 @@ PREFIXO = "mrmotos_chatguru_"
 
 # Caminhos relativos à pasta do projeto
 INCLUIR = [
-    'scripts', 'dashboard', 'atualizar.py', 'vigiar.py', 'servidor.py', 'operacao_local.py', 'historico_ia.py', 'custos_ia.py',
+    'scripts', 'dashboard', 'atualizar.py', 'vigiar.py', 'servidor.py', 'operacao_local.py', 'estoque_central.py', 'dossie_motor.py', 'historico_ia.py', 'custos_ia.py',
     'backup.py', 'iniciar_com_windows.py', 'COMO_USAR.md', 'requirements.txt',
     'raw',
     "csv_processados",
@@ -99,7 +99,8 @@ def testar_restauracao(arquivo, senha, sete_zip):
         ignorar = shutil.ignore_patterns('__pycache__', 'data.js', 'mensagens.js', '*.tmp')
         for nome in ('scripts', 'dashboard'):
             shutil.copytree(os.path.join(BASE, nome), os.path.join(pasta, nome), dirs_exist_ok=True, ignore=ignorar)
-        shutil.copy2(os.path.join(BASE, 'operacao_local.py'), pasta)
+        for nome in ('operacao_local.py', 'estoque_central.py'):   # módulos da raiz que o 01 e o 03 importam
+            shutil.copy2(os.path.join(BASE, nome), pasta)
         env = dict(os.environ, MRMOTOS_SEM_IA='1', PYTHONIOENCODING='utf-8')
         env.pop('MRMOTOS_ARQUIVOS_RAW', None)
         for script in ('01_preprocessar.py', '03_analisar_conversas.py'):

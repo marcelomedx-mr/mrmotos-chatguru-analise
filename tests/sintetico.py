@@ -252,6 +252,45 @@ def gravar_estoque(caminho, dias_atras=0):
         json.dump({"inicio": inicio, "atualizado_em": dia(0), "motos": motos}, f, ensure_ascii=False, indent=1)
 
 
+def gravar_central(caminho):
+    """dados/estoque_central.json: o retrato que o 00c gravaria a partir do sistema de Dossiê (site + RevendaMais).
+    A 1ª moto tem dossiê aprovado; há uma moto em estoque sem anúncio e uma vendida ainda anunciada.
+    Sem fotos: os testes de navegador não podem depender da internet."""
+    dia = lambda n: (REF - timedelta(days=n)).strftime('%Y-%m-%d')
+    listado = (REF + timedelta(minutes=5)).strftime('%Y-%m-%dT%H:%M:%S')   # o Dossiê leu o site depois do painel
+    motos = []
+    for i, (sigla, marca, modelo, fab, mod, preco) in enumerate(ESTOQUE):
+        slug = f"{marca}-{modelo}-{fab}-{mod}".lower().replace(' ', '-')
+        aprovado = i == 0
+        motos.append({
+            "slug": slug, "url": f"https://mrmotos.com.br/produtos/{slug}/", "titulo": f"{sigla} {modelo} {fab}/{mod}",
+            "marca": marca, "preco": float(preco), "thumb": None, "status": "aprovado" if aprovado else "rascunho",
+            "na_ultima_listagem": True, "criado_em": dia(30) + "T10:00:00", "entrada_rm": dia(40) if i < 3 else None,
+            "cor": "PRETO" if i < 3 else None,
+            "dossie": {"estado": "aprovado" if aprovado else "em_revisao", "aprovado_em": dia(2) + "T11:00:00" if aprovado else None,
+                       "mensagem": f"Olá! Segue o dossiê da {marca} {modelo} {fab}/{mod}." if aprovado else None,
+                       "preco": float(preco) if aprovado else None},
+        })
+    nome, marca, _ano, _preco, _ficou, saiu_ha = SAIDAS[0]
+    vendida = "https://mrmotos.com.br/produtos/" + nome.lower().replace(' ', '-').replace('/', '-') + "/"
+    central = {
+        "versao": 1, "gerado_em": listado,
+        "fontes": {"dossie": "ok", "site_listado_em": listado, "alertas_ate": dia(0), "ultima_rodada_em": listado},
+        "motos": motos,
+        "faltam_no_site": [{"veiculo": "YAMAHA MT09 TRACER", "ano": "2023", "cor": "CINZA", "km": 12500, "entrada": dia(6)}],
+        "retirar_do_site": [{"slug": "vendida-sintetica", "url": vendida, "titulo": nome, "motivo": "venda",
+                             "data": dia(saiu_ha), "origem": "revendamais"}],
+        "saidas": {vendida: {"motivo": "venda", "data": dia(saiu_ha), "fonte": "revendamais", "slug": "vendida-sintetica",
+                             "titulo": nome, "marca": marca, "thumb": None, "entrada_rm": dia(saiu_ha + 30)}},
+        "vendas_rm": [{"veiculo": nome.rsplit(' ', 1)[0], "ano": nome.rsplit(' ', 1)[1], "data": dia(saiu_ha), "url": vendida},
+                      {"veiculo": "HONDA CB 500F", "ano": "2021", "data": dia(3), "url": None}],
+        "fora_do_site": [],
+        "cobertura_dossie": {"aprovados": 1, "disponiveis": len(motos)},
+    }
+    with open(caminho, 'w', encoding='utf-8') as f:
+        json.dump(central, f, ensure_ascii=False, indent=1)
+
+
 def _modulo(base, nome_arquivo):
     spec = importlib.util.spec_from_file_location(nome_arquivo.replace('.py', ''), os.path.join(base, 'scripts', nome_arquivo))
     m = importlib.util.module_from_spec(spec)
@@ -353,6 +392,7 @@ def montar_base(destino, n=160, com_ia=True):
     copiar_projeto(destino)
     gravar_exportacao(gerar_conversas(n), os.path.join(destino, 'raw'))
     gravar_estoque(os.path.join(destino, 'dados', 'estoque.json'))
+    gravar_central(os.path.join(destino, 'dados', 'estoque_central.json'))
     for script in ('00a_juntar_exportacoes.py', '01_preprocessar.py'):
         r = rodar(destino, script)
         if r.returncode != 0:

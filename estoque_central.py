@@ -1,0 +1,467 @@
+# -*- coding: utf-8 -*-
+"""
+estoque_central.py — a central de estoque: uma leitura só para todas as pontas.
+
+A fonte é o banco do sistema de Dossiê (outra pasta, outro programa), que já junta o site (listagem
+sem cache, preço, foto) com os alertas do RevendaMais (entrada, venda, devolução). Aqui ele é lido
+SOMENTE LEITURA e vira um retrato que alimenta:
+
+  - o painel (scripts/03 → data.js, e ao vivo por /api/estoque no servidor.py);
+  - o botão do dossiê aprovado (o PDF só sai se o Dossiê o aponta como aprovado e o arquivo confere);
+  - o arquivo de contexto de estoque para conversas com IA (dados/contexto_estoque.md).
+
+Cuidados que não são opcionais:
+  - o pacote `dossie` nunca é importado (ele abre o banco para escrita, migra o esquema e carrega o .env);
+  - conexão curta (abrir, ler, fechar): leitor parado segura a manutenção do banco do Dossiê;
+  - nenhum arquivo do Dossiê fica aberto (no Windows isso faz o Dossiê falhar ao regravar): lê tudo de uma vez;
+  - do RevendaMais só saem dados do veículo (modelo, ano, cor, km, dia). Placa e número do veículo no
+    RevendaMais nunca entram no retrato; cliente, vendedor e valores o Dossiê nem guarda.
+
+Pasta do Dossiê: variável MRMOTOS_DOSSIE_DIR (padrão: "@MR Motos - Dossiê" ao lado deste projeto).
+"""
+
+import hashlib
+import json
+import os
+import re
+import sqlite3
+from datetime import datetime, timedelta
+from pathlib import Path
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+VERSAO = 1
+SAIDAS_DIAS = 180   # saídas desse período entram no painel (giro, arquivo)
+MOTIVOS = {"vendida": "venda", "devolvida": "devolucao"}
+FORA = ("vendida", "devolvida", "fora_do_site")
+RE_SLUG = re.compile(r"^[a-z0-9-]{1,120}$")
+RE_ANOS = re.compile(r"\b((?:19|20)\d{2})\s*/\s*((?:19|20)\d{2})\b")
+
+# Colunas lidas; a que faltar no banco (versão antiga do Dossiê) vira None em vez de derrubar a leitura.
+# alertas_rm.placa fica de fora de propósito.
+CAMPOS_MOTO = ("slug", "url", "titulo", "marca", "preco", "thumb", "status", "no_site", "visto_site_em",
+               "criado_em", "atualizado_em", "aprovado_em", "pdf_aprovado", "aprovado_hash")
+CAMPOS_ALERTA = ("id", "rm_id", "tipo", "data", "quando", "veiculo", "ano", "cor", "km", "slug", "estado")
+
+_aprovados = {}   # (slug, hash do PDF aprovado) -> (texto de envio, preço aprovado): o aprovado.json só é lido 1x por versão
+
+
+class DossieIndisponivel(Exception):
+    """O PDF pedido não pode ser entregue. codigo: invalido | ausente | nao_aprovado | arquivo | alterado."""
+
+    def __init__(self, codigo, mensagem):
+        super().__init__(mensagem)
+        self.codigo = codigo
+
+
+def pasta_dossie():
+    return os.environ.get("MRMOTOS_DOSSIE_DIR") or os.path.join(os.path.dirname(BASE), "@MR Motos - Dossiê")
+
+
+def ler_json(caminho):
+    try:
+        with open(caminho, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def _abrir(caminho_db):
+    con = sqlite3.connect(Path(caminho_db).resolve().as_uri() + "?mode=ro", uri=True, timeout=3)
+    con.row_factory = sqlite3.Row
+    return con
+
+
+def _ler(con, tabela, campos):
+    """Linhas da tabela só com os campos pedidos; coluna ausente vem None, tabela ausente vem []."""
+    colunas = {c[1] for c in con.execute(f"PRAGMA table_info({tabela})")}
+    if not colunas:
+        return []
+    lista = ", ".join(c if c in colunas else f"NULL AS {c}" for c in campos)
+    return [dict(linha) for linha in con.execute(f"SELECT {lista} FROM {tabela}")]
+
+
+def _ordem(a):
+    return (a["data"] or "", a["quando"] or "", a["id"] or 0)
+
+
+def _milhar(n):
+    return f"{int(n):,}".replace(",", ".")
+
+
+def _reais(valor):
+    """84900.0 -> 'R$ 84.900,00' (o formato do site)."""
+    return "R$ " + f"{valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".") if valor else ""
+
+
+def _versao_aprovada(pasta, moto):
+    """(texto de envio, preço) da versão aprovada. O texto é o mesmo que o painel do Dossiê prepara em
+    "Preparar envio"; o preço serve para avisar quando o site já mostra outro valor."""
+    chave = (moto["slug"], moto["aprovado_hash"] or moto["aprovado_em"])
+    if chave not in _aprovados:
+        try:
+            dados = json.loads((Path(pasta) / "motos" / moto["slug"] / "aprovado.json").read_bytes())["dados"]
+            _aprovados[chave] = (
+                f"Olá! Segue o dossiê da {dados['marca']} {dados['modelo']} {dados['ano']}.\n"
+                f"Quilometragem: {_milhar(dados['km'])} km. Preço: R$ {_milhar(dados['preco'])}.\n"
+                f"Fotos, informações e apresentação estão no PDF.\nAnúncio: {dados['links']['anuncio']}\n"
+                "Posso ajudar com troca, financiamento ou uma visita à MR Motos?", float(dados["preco"]))
+        except (OSError, ValueError, KeyError, TypeError):
+            return None, None   # arquivo sendo regravado ou incompleto: tenta de novo na próxima leitura
+    return _aprovados[chave]
+
+
+def _aprovado_em_disco(pasta, moto):
+    """Dossiê que pode ser oferecido: aprovado, moto no site e PDF na raiz de saida/ (subpastas são arquivo morto)."""
+    nome = moto["pdf_aprovado"]
+    return bool(moto["status"] == "aprovado" and moto["no_site"] and nome and os.path.basename(nome) == nome
+                and os.path.isfile(os.path.join(pasta, "saida", nome)))
+
+
+# ──────────────────────────────────────────────
+# RETRATO: o que o Dossiê sabe do estoque agora
+# ──────────────────────────────────────────────
+
+def retrato(dossie_dir=None):
+    """Lê o banco do Dossiê e devolve o retrato do estoque. None se o Dossiê não está nesta máquina;
+    sqlite3.Error se o banco não pôde ser lido (quem chama decide manter a última leitura)."""
+    pasta = dossie_dir or pasta_dossie()
+    caminho = os.path.join(pasta, "dados", "dossie.db")
+    if not os.path.exists(caminho):
+        return None
+    con = _abrir(caminho)
+    try:
+        motos = _ler(con, "motos", CAMPOS_MOTO)
+        tem_no_site = "no_site" in {c[1] for c in con.execute("PRAGMA table_info(motos)")}
+        alertas = sorted(_ler(con, "alertas_rm", CAMPOS_ALERTA), key=_ordem)
+        rodadas = _ler(con, "execucoes", ("fim",))
+    finally:
+        con.close()
+
+    for m in motos:
+        if not tem_no_site:   # banco antigo: sem a coluna, está no site quem não saiu
+            m["no_site"] = 0 if m["status"] in FORA else 1
+    listado = max((m["visto_site_em"] for m in motos if m["visto_site_em"]), default=None)
+    por_slug = {m["slug"]: m for m in motos}
+
+    entrada_de, saida_de = {}, {}   # o alerta mais recente de cada tipo ligado à moto
+    for a in alertas:
+        if a["slug"] and a["tipo"] == "entrada" and a["estado"] != "ignorado":
+            entrada_de[a["slug"]] = a
+        elif a["slug"] and a["tipo"] in ("venda", "devolucao") and a["estado"] == "aplicado":
+            saida_de[(a["slug"], a["tipo"])] = a
+
+    disponiveis, saidas, retirar, fora_do_site = [], {}, [], []
+    for m in motos:
+        if not m["url"]:
+            continue
+        if m["status"] in MOTIVOS:
+            motivo = MOTIVOS[m["status"]]
+            alerta = saida_de.get((m["slug"], motivo))
+            # Com alerta, vale o dia da operação no RevendaMais; sem ele, a saída foi marcada à mão no Dossiê
+            dia = alerta["data"] if alerta else (m["atualizado_em"] or "")[:10]
+            if not dia:
+                continue
+            entrada = entrada_de.get(m["slug"])
+            saidas[m["url"]] = {"motivo": motivo, "data": dia, "fonte": "revendamais" if alerta else "painel",
+                                "slug": m["slug"], "titulo": m["titulo"], "marca": m["marca"], "thumb": m["thumb"],
+                                "entrada_rm": entrada and entrada["data"]}
+            if listado and m["visto_site_em"] == listado:   # saiu do estoque, mas o site ainda anuncia
+                retirar.append({"slug": m["slug"], "url": m["url"], "titulo": m["titulo"], "motivo": motivo,
+                                "data": dia, "origem": saidas[m["url"]]["fonte"]})
+        elif m["status"] == "fora_do_site" or not m["no_site"]:
+            fora_do_site.append(m["url"])
+        else:
+            entrada = entrada_de.get(m["slug"])
+            aprovado = _aprovado_em_disco(pasta, m)
+            mensagem, preco_aprovado = _versao_aprovada(pasta, m) if aprovado else (None, None)
+            disponiveis.append({
+                "slug": m["slug"], "url": m["url"], "titulo": m["titulo"], "marca": m["marca"], "preco": m["preco"],
+                "thumb": m["thumb"], "status": m["status"],
+                "na_ultima_listagem": not listado or m["visto_site_em"] == listado,
+                "criado_em": m["criado_em"], "entrada_rm": entrada and entrada["data"], "cor": entrada and entrada["cor"],
+                "dossie": {"estado": "aprovado" if aprovado else "em_revisao",
+                           "aprovado_em": m["aprovado_em"] if aprovado else None,
+                           "mensagem": mensagem, "preco": preco_aprovado},
+            })
+
+    # Falta no site: o último alerta do veículo é uma entrada e não há moto disponível ligada a ele
+    por_veiculo = {}
+    for a in alertas:
+        if a["rm_id"] is not None:
+            por_veiculo.setdefault(a["rm_id"], []).append(a)
+    faltam = []
+    for grupo in por_veiculo.values():
+        ultimo = grupo[-1]
+        moto = por_slug.get(ultimo["slug"] or "")
+        if ultimo["tipo"] != "entrada" or ultimo["estado"] == "ignorado" or (moto and moto["status"] not in FORA):
+            continue
+        anos = [a["ano"] for a in grupo if a["ano"]]
+        faltam.append({
+            "veiculo": max((a["veiculo"] or "" for a in grupo), key=len),
+            "ano": next((x for x in reversed(anos) if "/" in x), anos[-1] if anos else None),
+            "cor": next((a["cor"] for a in grupo if a["cor"]), None),
+            "km": next((a["km"] for a in grupo if a["km"]), None),
+            "entrada": ultimo["data"],
+        })
+    faltam.sort(key=lambda f: f["entrada"] or "", reverse=True)
+    retirar.sort(key=lambda r: r["data"], reverse=True)
+    # Todas as vendas lançadas no RevendaMais, inclusive as de motos que o Dossiê não chegou a cadastrar: é o total
+    # de vendas da loja, para comparar com as vendas confirmadas no painel. Só modelo, ano e dia.
+    vendas = [{"veiculo": a["veiculo"], "ano": a["ano"], "data": a["data"],
+               "url": por_slug[a["slug"]]["url"] if a["estado"] == "aplicado" and a["slug"] in por_slug else None}
+              for a in alertas if a["tipo"] == "venda" and a["estado"] != "ignorado" and a["veiculo"] and a["data"]]
+    vendas.sort(key=lambda v: v["data"], reverse=True)
+
+    return {
+        "versao": VERSAO,
+        "gerado_em": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+        "fontes": {"dossie": "ok", "site_listado_em": listado,
+                   "alertas_ate": max((a["data"] for a in alertas if a["data"]), default=None),
+                   "ultima_rodada_em": max((r["fim"] for r in rodadas if r["fim"]), default=None)},
+        "motos": disponiveis,
+        "faltam_no_site": faltam,
+        "retirar_do_site": retirar,
+        "saidas": saidas,
+        "vendas_rm": vendas,
+        "fora_do_site": fora_do_site,
+        "cobertura_dossie": {"aprovados": sum(1 for d in disponiveis if d["dossie"]["estado"] == "aprovado"),
+                             "disponiveis": len(disponiveis)},
+    }
+
+
+def pdf_aprovado(slug, dossie_dir=None):
+    """(nome do arquivo, bytes) do dossiê aprovado e vigente da moto; DossieIndisponivel em qualquer dúvida.
+
+    Os bytes devolvidos são os mesmos que tiveram o hash conferido: o Dossiê pode arquivar o PDF entre
+    a listagem e o clique, e o cliente não pode receber uma versão que deixou de valer."""
+    if not isinstance(slug, str) or not RE_SLUG.fullmatch(slug):
+        raise DossieIndisponivel("invalido", "Moto inválida.")
+    pasta = dossie_dir or pasta_dossie()
+    caminho = os.path.join(pasta, "dados", "dossie.db")
+    if not os.path.exists(caminho):
+        raise DossieIndisponivel("ausente", "O sistema de Dossiê não está disponível neste computador.")
+    con = _abrir(caminho)
+    try:
+        moto = next((m for m in _ler(con, "motos", CAMPOS_MOTO) if m["slug"] == slug), None)
+    finally:
+        con.close()
+    nome = (moto or {}).get("pdf_aprovado") or ""
+    if not moto or moto["status"] != "aprovado" or not moto["no_site"] or not nome:
+        raise DossieIndisponivel("nao_aprovado", "Esta moto não tem dossiê aprovado no momento.")
+    saida = os.path.realpath(os.path.join(pasta, "saida"))
+    arquivo = os.path.realpath(os.path.join(saida, nome))
+    if os.path.basename(nome) != nome or not nome.lower().endswith(".pdf") or os.path.dirname(arquivo) != saida:
+        raise DossieIndisponivel("arquivo", "O dossiê aprovado não foi encontrado.")
+    try:
+        conteudo = Path(arquivo).read_bytes()
+    except OSError:
+        raise DossieIndisponivel("arquivo", "O dossiê aprovado não foi encontrado.") from None
+    if moto["aprovado_hash"] and hashlib.sha256(conteudo).hexdigest() != moto["aprovado_hash"]:
+        raise DossieIndisponivel("alterado", "O dossiê mudou depois da aprovação; revise e aprove a versão atual no Dossiê.")
+    return nome, conteudo
+
+
+# ──────────────────────────────────────────────
+# ESTOQUE DO PAINEL: retrato + leitura do site + histórico
+# ──────────────────────────────────────────────
+
+def _dias(de, ate):
+    return (datetime.strptime(ate[:10], "%Y-%m-%d") - datetime.strptime(de[:10], "%Y-%m-%d")).days
+
+
+def montar(dados_dir, central=None):
+    """O bloco "estoque" do painel: a mesma forma no data.js (03) e em /api/estoque (servidor).
+
+    Junta a leitura do site feita aqui (00b: estoque.json), o histórico (dias no site e preços, que só
+    existe aqui) e o retrato do Dossiê (`central`; None = Dossiê ausente, vale só o site, como antes).
+    A chave de tudo é o link do anúncio. None quando não há leitura nenhuma."""
+    site = ler_json(os.path.join(dados_dir, "estoque.json"))
+    if site is None and not central:
+        return None
+    site, central = site or {}, central or {}
+    historico = ler_json(os.path.join(dados_dir, "estoque_historico.json")) or {}
+    inicio, hist = historico.get("inicio"), historico.get("motos", {})
+    fontes = central.get("fontes") or {}
+    lido_site, listado = site.get("lido_em"), fontes.get("site_listado_em")
+    # Quem leu o site por último manda em preço, nome e foto quando os dois conhecem a moto
+    dossie_mais_novo = bool(listado) and (not lido_site or listado[:16] > lido_site[:16])
+    reais = central.get("saidas") or {}
+    da_central = {m["url"]: m for m in central.get("motos") or []}
+    fora = set(central.get("fora_do_site") or [])
+    lido_em = max(filter(None, [lido_site, (listado or "")[:16]]), default=None)
+
+    def completar(it, m):
+        h = hist.get(it["url"])
+        if h:
+            it["desde"] = h["primeira_vez"]
+            it["desde_inicio"] = h["primeira_vez"] == inicio   # já estava na 1ª leitura: idade real é maior
+            it["precos"] = h.get("precos", [])
+            it["km"] = h.get("km")
+            it["documentacao_ok"] = h.get("documentacao_ok")
+        elif m:   # o site daqui ainda não viu: conta desde quando o Dossiê viu
+            desde = (m.get("criado_em") or "")[:10] or None
+            it.update(desde=desde, desde_inicio=False, km=None, documentacao_ok=None,
+                      precos=[[desde, it["preco"]]] if desde and it.get("preco") else [])
+        it["slug"] = m["slug"] if m else None
+        it["cor"] = m.get("cor") if m else None
+        it["entrada_rm"] = m.get("entrada_rm") if m else None
+        it["dossie"] = m.get("dossie") if m else None
+        return it
+
+    itens, vistos = [], set()
+    for it in site.get("itens", []):
+        url = it["url"]
+        # Vendida ou devolvida (ou anúncio que o Dossiê já viu dar 404): não é estoque para oferecer a ninguém
+        if url in reais or url in fora or url in vistos:
+            continue
+        vistos.add(url)
+        it, m = dict(it), da_central.get(url)
+        it["origem"] = "ambos" if m else "site"
+        it["conferida"] = True
+        if m and dossie_mais_novo:
+            it["conferida"] = bool(m["na_ultima_listagem"])
+            it["nome"] = m["titulo"] or it["nome"]
+            it["imagem"] = m["thumb"] or it.get("imagem")
+            if m["preco"]:
+                it["preco"], it["preco_texto"] = m["preco"], _reais(m["preco"])
+        itens.append(completar(it, m))
+    for url, m in da_central.items():
+        if url in vistos:
+            continue
+        vistos.add(url)
+        anos = RE_ANOS.search(m["titulo"] or "")
+        itens.append(completar({
+            "nome": m["titulo"], "marca": m["marca"],
+            "ano_fabricacao": int(anos.group(1)) if anos else None, "ano_modelo": int(anos.group(2)) if anos else None,
+            "preco": m["preco"], "preco_texto": _reais(m["preco"]), "url": url, "imagem": m["thumb"],
+            # Só o Dossiê conhece: vale se a leitura dele é a mais nova e a moto estava nela
+            "origem": "dossie", "conferida": dossie_mais_novo and bool(m["na_ultima_listagem"]),
+        }, m))
+
+    dia_ref = (lido_em or datetime.now().strftime("%Y-%m-%d"))[:10]
+    limite = (datetime.strptime(dia_ref, "%Y-%m-%d") - timedelta(days=SAIDAS_DIAS)).strftime("%Y-%m-%d")
+    saidas, em_saida = [], set()
+
+    def saida(url, h, nome, sumiu_em):
+        real = reais.get(url)
+        saiu_em = sumiu_em
+        if real and (real["fonte"] == "revendamais" or not saiu_em):
+            saiu_em = real["data"]   # dia da operação no RevendaMais vale mais que o dia em que o anúncio sumiu
+        desde = h.get("primeira_vez")
+        if not saiu_em or url in em_saida:
+            return
+        saiu_em = max(saiu_em, desde or saiu_em)   # anúncio republicado depois: sem idade negativa
+        if saiu_em < limite:
+            return
+        em_saida.add(url)
+        anos = RE_ANOS.search(nome or "")
+        saidas.append({
+            "url": url, "nome": nome, "marca": h.get("marca") or (real or {}).get("marca"),
+            "ano_modelo": h.get("ano_modelo") or (int(anos.group(2)) if anos else None),
+            "desde": desde, "desde_inicio": bool(desde) and desde == inicio, "saiu_em": saiu_em,
+            "precos": h.get("precos", []), "km": h.get("km"),
+            "motivo": real["motivo"] if real else None, "imagem": (real or {}).get("thumb"),
+            "entrada_rm": (real or {}).get("entrada_rm"),
+            # Anúncio fantasma: já não existia quando o histórico começou (só estava na listagem em cache do site)
+            "artefato": bool(not real and desde and desde == inicio and not h.get("data_publicacao_site")
+                             and _dias(desde, saiu_em) <= 2),
+        })
+
+    for url, h in hist.items():
+        sumiu = h.get("ausente_desde") and h.get("ausente_ate") and h["ausente_ate"] > h["ausente_desde"]
+        if sumiu and url not in vistos:   # o Dossiê diz que está disponível: não saiu (a leitura daqui é que falhou)
+            saida(url, h, h["nome"], h["ausente_desde"])
+    for url, real in reais.items():
+        saida(url, hist.get(url) or {}, (hist.get(url) or {}).get("nome") or real.get("titulo") or url, None)
+
+    # Vendida/devolvida ainda anunciada: vale a leitura mais recente do site
+    anunciadas = {it["url"] for it in site.get("itens", [])}
+    if anunciadas and not dossie_mais_novo:
+        retirar = [{"slug": r.get("slug"), "url": url, "titulo": r.get("titulo"), "motivo": r["motivo"],
+                    "data": r["data"], "origem": r["fonte"]} for url, r in reais.items() if url in anunciadas]
+        retirar.sort(key=lambda r: r["data"], reverse=True)
+    else:
+        retirar = central.get("retirar_do_site") or []
+
+    return {
+        "lido_em": lido_em, "fonte": site.get("fonte"), "itens": itens, "inicio_historico": inicio, "saidas": saidas,
+        "saidas_conferidas_em": central.get("gerado_em"),
+        "gerado_em": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+        "fontes": {"dossie": fontes.get("dossie") or "ausente", "site_listado_em": listado,
+                   "alertas_ate": fontes.get("alertas_ate"), "ultima_rodada_em": fontes.get("ultima_rodada_em"),
+                   "site_painel_em": lido_site},
+        "faltam_no_site": central.get("faltam_no_site") or [],
+        "retirar_do_site": retirar,
+        "vendas_rm": [v for v in central.get("vendas_rm") or [] if v["data"] >= limite],
+        "cobertura_dossie": {"aprovados": sum(1 for it in itens if (it.get("dossie") or {}).get("estado") == "aprovado"),
+                             "disponiveis": len(itens)} if central else None,
+    }
+
+
+# ──────────────────────────────────────────────
+# CONTEXTO PARA IA: o estoque em texto, sem dados pessoais
+# ──────────────────────────────────────────────
+
+def _dia_br(iso):
+    return f"{iso[8:10]}/{iso[5:7]}/{iso[:4]}" + (f" {iso[11:16]}" if len(iso) > 10 else "") if iso else "—"
+
+
+def contexto_md(estoque, procura=None):
+    """Markdown curto com o estoque de agora, para colar ou anexar em conversas com IA (Claude, SellFlux...).
+
+    `procura` é opcional: [(modelo, leads, perdidos por falta de estoque)], só contagens. Nada aqui
+    identifica cliente, vendedor ou veículo (sem placa)."""
+    f = estoque.get("fontes") or {}
+    hoje = (estoque.get("lido_em") or estoque.get("gerado_em") or "")[:10]
+    linhas = [
+        "# Estoque da MR Motos — contexto para IA",
+        "",
+        f"Gerado em {_dia_br(estoque.get('gerado_em'))}. Fonte: sistema de Dossiê (site + alertas do RevendaMais) "
+        "e histórico do painel de Análise de Atendimento. Sem dados pessoais.",
+        "",
+        f"- Site conferido pelo Dossiê em: {_dia_br(f.get('site_listado_em'))}",
+        f"- Site lido pelo painel em: {_dia_br(f.get('site_painel_em'))}",
+        f"- Alertas do RevendaMais até: {_dia_br(f.get('alertas_ate'))}",
+        f"- Situação do Dossiê: {f.get('dossie') or 'ausente'}",
+        "",
+        "Confirme com a loja antes de prometer disponibilidade: o estoque muda ao longo do dia.",
+        "",
+        f"## Disponíveis agora ({len(estoque.get('itens') or [])})",
+        "",
+        "| Moto | Km | Cor | Preço | Dias no site | Dossiê aprovado | Anúncio |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for it in sorted(estoque.get("itens") or [], key=lambda i: i.get("nome") or ""):
+        dias = _dias(it["desde"], hoje) if it.get("desde") and hoje else None
+        linhas.append("| " + " | ".join([
+            it.get("nome") or "—",
+            _milhar(it["km"]) if it.get("km") else "—",
+            it.get("cor") or "—",
+            it.get("preco_texto") or "—",
+            "—" if dias is None else (("≥ " if it.get("desde_inicio") else "") + str(dias)),
+            "sim" if (it.get("dossie") or {}).get("estado") == "aprovado" else "não",
+            it.get("url") or "—",
+        ]) + " |")
+
+    faltam = estoque.get("faltam_no_site") or []
+    linhas += ["", f"## Em estoque, ainda sem anúncio no site ({len(faltam)})", ""]
+    linhas += [f"- {x.get('veiculo') or '—'}" + (f" {x['ano']}" if x.get("ano") else "") + (f", {x['cor'].lower()}" if x.get("cor") else "")
+               + (f", {_milhar(x['km'])} km" if x.get("km") else "") + f" — entrou em {_dia_br(x.get('entrada'))}" for x in faltam] or ["Nenhuma."]
+
+    retirar = estoque.get("retirar_do_site") or []
+    linhas += ["", f"## Vendidas ou devolvidas que o site ainda anuncia ({len(retirar)})", "",
+               "Não oferecer: já saíram do estoque.", ""]
+    linhas += [f"- {x.get('titulo') or x.get('url')} — {'vendida' if x.get('motivo') == 'venda' else 'devolvida'} em {_dia_br(x.get('data'))}"
+               for x in retirar] or ["Nenhuma."]
+
+    recentes = [s for s in estoque.get("saidas") or [] if hoje and not s.get("artefato") and _dias(s["saiu_em"], hoje) <= 30]
+    linhas += ["", f"## Saíram nos últimos 30 dias ({len(recentes)})", ""]
+    rotulo = {"venda": "vendida", "devolucao": "devolvida ao proprietário"}
+    linhas += [f"- {s['nome']} — {rotulo.get(s.get('motivo'), 'saiu do site, sem registro de venda ou devolução')} em {_dia_br(s['saiu_em'])}"
+               for s in sorted(recentes, key=lambda s: s["saiu_em"], reverse=True)] or ["Nenhuma."]
+
+    if procura:
+        linhas += ["", "## Procura por modelo (conversas de WhatsApp, só contagens)", "",
+                   "| Modelo | Leads | Perdidos por falta de estoque |", "|---|---|---|"]
+        linhas += [f"| {modelo} | {leads} | {perdidos} |" for modelo, leads, perdidos in procura]
+    return "\n".join(linhas) + "\n"

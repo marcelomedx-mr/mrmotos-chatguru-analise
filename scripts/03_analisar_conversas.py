@@ -19,6 +19,7 @@ from collections import defaultdict, Counter
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, BASE_DIR)
 import operacao_local
+import estoque_central
 INPUT_PATH = os.path.join(BASE_DIR, "dados", "conversas_processadas.json")
 OUTPUT_PATH = os.path.join(BASE_DIR, "dados", "analise_completa.json")
 DASHBOARD_DATA_PATH = os.path.join(BASE_DIR, "dashboard", "data.js")
@@ -1086,43 +1087,31 @@ TIPOS_MSG = {'chat': '', 'image': 'imagem', 'audio': 'áudio', 'video': 'vídeo'
              'sticker': 'figurinha', 'location': 'localização', 'vcard': 'contato', 'template': 'mensagem automática'}
 
 
-SAIDAS_DIAS = 180   # motos que saíram do site nesse período entram no painel (giro, o que vendeu rápido)
-
-
 def carregar_estoque():
-    """Estoque atual do site + histórico (00b_estoque.py): desde quando cada moto está no site, os preços
-    que ela já teve e as motos que saíram (faltaram em leituras de dois dias diferentes)."""
-    caminho = os.path.join(BASE_DIR, "dados", "estoque.json")
-    if not os.path.exists(caminho):
-        return None
-    with open(caminho, "r", encoding="utf-8") as f:
-        dados = json.load(f)
-    itens = dados.get("itens", [])
-    historico = {}
-    caminho_hist = os.path.join(BASE_DIR, "dados", "estoque_historico.json")
-    if os.path.exists(caminho_hist):
-        with open(caminho_hist, "r", encoding="utf-8") as f:
-            historico = json.load(f)
-    inicio, motos = historico.get("inicio"), historico.get("motos", {})
-    for it in itens:
-        h = motos.get(it["url"])
-        if h:
-            it["desde"] = h["primeira_vez"]
-            it["desde_inicio"] = h["primeira_vez"] == inicio   # já estava na 1ª leitura: idade real é maior
-            it["precos"] = h.get("precos", [])
-            it["km"] = h.get("km")
-            it["documentacao_ok"] = h.get("documentacao_ok")
-    lido = (dados.get("lido_em") or datetime.now().strftime("%Y-%m-%d"))[:10]
-    limite = (datetime.strptime(lido, "%Y-%m-%d") - timedelta(days=SAIDAS_DIAS)).strftime("%Y-%m-%d")
-    saidas = []
-    for url, h in motos.items():
-        saiu = h.get("ausente_desde") and h.get("ausente_ate") and h["ausente_ate"] > h["ausente_desde"]
-        if saiu and h["ausente_desde"] >= limite:
-            saidas.append({"url": url, "nome": h["nome"], "marca": h.get("marca"), "ano_modelo": h.get("ano_modelo"),
-                           "desde": h["primeira_vez"], "desde_inicio": h["primeira_vez"] == inicio,
-                           "saiu_em": h["ausente_desde"], "precos": h.get("precos", []), "km": h.get("km")})
-    return {"lido_em": dados.get("lido_em"), "fonte": dados.get("fonte"), "itens": itens,
-            "inicio_historico": inicio, "saidas": saidas}
+    """O estoque do painel, montado pela central (estoque_central.py): leitura do site (00b), histórico de
+    dias e preços, e o retrato do Dossiê gravado pelo 00c (disponíveis, saídas com motivo, dossiês aprovados,
+    motos sem anúncio). Sem o retrato, vale só o site, como antes."""
+    dados = os.path.join(BASE_DIR, "dados")
+    return estoque_central.montar(dados, estoque_central.ler_json(os.path.join(dados, "estoque_central.json")))
+
+
+def gravar_contexto_estoque(estoque, resultados):
+    """dados/contexto_estoque.md: o estoque de agora em texto, sem dados pessoais, para conversas com IA.
+    A procura por modelo entra só como contagem (leads e perdidos por falta de estoque)."""
+    leads, perdidos = Counter(), Counter()
+    for r in resultados:
+        interesse = r['interesse']
+        if not interesse.get('modelo'):
+            continue
+        modelo = ' '.join(filter(None, [interesse.get('marca'), interesse['modelo']]))
+        leads[modelo] += 1
+        perdidos[modelo] += r['gargalo']['codigo'] == 'SEM_ESTOQUE'
+    procura = [(m, n, perdidos[m]) for m, n in leads.most_common(30)]
+    caminho = os.path.join(BASE_DIR, "dados", "contexto_estoque.md")
+    with open(caminho + ".tmp", "w", encoding="utf-8") as f:
+        f.write(estoque_central.contexto_md(estoque, procura))
+    os.replace(caminho + ".tmp", caminho)
+    return caminho
 
 
 def gerar_mensagens_js(conversas):
@@ -1429,13 +1418,14 @@ def main():
                                                                 'objecao_ok', 'resposta_objecao', 'evidencia', 'mensagem')},
         })
     
+    estoque = carregar_estoque()
     dashboard_data = {
         'meta': output['meta'],
         # estatísticas agregadas ficam só em analise_completa.json: o painel recalcula tudo com os filtros
         # (exceção: o ranking de templates de retomada, calculado sobre a base toda)
         'templates_retomada': templates_retomada,
         # estoque do site (00b_estoque.py): o painel cruza com os leads
-        'estoque': carregar_estoque(),
+        'estoque': estoque,
         'conversas': dashboard_conversas,
     }
     
@@ -1451,6 +1441,12 @@ def main():
     print(f"   [OK] Arquivo salvo ({file_size_mb2:.1f} MB)")
 
     gerar_mensagens_js(conversas)
+
+    if estoque:
+        try:   # arquivo de apoio: falha aqui não pode derrubar o painel
+            print(f"   [OK] Contexto de estoque para IA: {gravar_contexto_estoque(estoque, resultados)}")
+        except Exception as e:
+            print(f"   ⚠️  Contexto de estoque não gravado ({e}).")
 
     # 7. Resumo Final
     print(f"\n{'=' * 60}")

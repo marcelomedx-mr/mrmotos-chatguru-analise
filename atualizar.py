@@ -5,7 +5,7 @@ atualizar.py — roda o pipeline completo e abre o painel.
     1. Coloque a exportação do ChatGuru (relatório de Mensagens, CSV) na pasta raw/
     2. Rode:  python atualizar.py   — em até 10 minutos após exportar (os links de áudio expiram)
 
-Etapas: 00a_juntar_exportacoes (enviadas + recebidas num arquivo só) → 00_audios (baixa e transcreve áudios) → 00b_estoque (estoque do site) → 01_preprocessar (junta CSVs e descarta repetidas) → 02_classificar_ia (só conversas
+Etapas: 00a_juntar_exportacoes (enviadas + recebidas num arquivo só) → 00_audios (baixa e transcreve áudios) → 00b_estoque (estoque do site) → 00c_dossie (retrato do estoque no Dossiê: site + RevendaMais) → 01_preprocessar (junta CSVs e descarta repetidas) → 02_classificar_ia (só conversas
 novas/alteradas vão para o Gemini) → 03_analisar_conversas (gera dashboard/data.js) → backup semanal.
 Se a IA falhar, o painel é gerado mesmo assim com as classificações que já existiam.
 
@@ -97,6 +97,17 @@ def gravar_etapas(etapas, avisos):
     os.replace(tmp, ETAPAS_PATH)
 
 
+def conferir_dossie(etapas, avisos):
+    """Retrato do estoque no sistema de Dossiê (site + RevendaMais). Sem ele nesta máquina, o painel segue só com o site."""
+    tinha = os.path.exists(os.path.join(BASE, "dados", "estoque_central.json"))
+    r = rodar(os.path.join(SCRIPTS, "00c_dossie.py"))
+    etapas["dossie"] = {0: "ok", 2: "ausente"}.get(r, "falhou")
+    if etapas["dossie"] == "falhou":
+        avisos.append("estoque do Dossiê não foi lido (usando a última leitura)")
+    elif etapas["dossie"] == "ausente" and tinha:   # sumiu de uma rodada para a outra: pasta movida ou renomeada
+        avisos.append("Dossiê não encontrado: estoque sem vendas, devoluções e dossiês aprovados")
+
+
 def so_estoque():
     """Confere o site e atualiza o painel sem mexer nas conversas. Usada pela vigia uma vez por dia,
     mesmo sem exportação nova do ChatGuru: o histórico de estoque (dias parado, saiu do site) perde
@@ -116,6 +127,7 @@ def so_estoque():
         etapas["estoque"] = "falhou"
         avisos.append("estoque do site não foi lido (usando o último)")
         print("\n⚠️  Leitura do estoque falhou; seguindo com o último estoque salvo.")
+    conferir_dossie(etapas, avisos)
 
     if rodar(os.path.join(SCRIPTS, "03_analisar_conversas.py")) != 0:
         etapas["painel"] = "falhou"
@@ -182,6 +194,7 @@ def main():
         etapas["estoque"] = "falhou"
         avisos.append("estoque do site não foi lido (usando o último)")
         print("\n⚠️  Leitura do estoque falhou; seguindo com o último estoque salvo.")
+    conferir_dossie(etapas, avisos)
 
     if rodar(os.path.join(SCRIPTS, "01_preprocessar.py")) != 0:
         etapas["preprocessar"] = "falhou"

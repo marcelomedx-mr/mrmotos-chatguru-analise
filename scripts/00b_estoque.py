@@ -29,6 +29,7 @@ import os
 import re
 import sys
 import time
+import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
@@ -38,7 +39,7 @@ HISTORICO_PATH = os.path.join(BASE_DIR, "dados", "estoque_historico.json")
 URL_LISTA = "https://mrmotos.com.br/produtos/"
 URL_PAGINA = "https://mrmotos.com.br/produtos/page/{n}/"
 MAX_PAGINAS = 30          # trava de segurança caso a paginação mude
-PAUSA_ENTRE_PAGINAS = 1   # segundos: leitura educada do próprio site
+PAUSA_ENTRE_PAGINAS = 3   # segundos: mais rápido que isso o site responde 429 (o mesmo intervalo do Dossiê)
 MINIMO_DO_ANTERIOR = 0.5  # leitura com menos da metade das motos da anterior é tratada como falha
 FUSO_BR = timezone(timedelta(hours=-3))   # o site grava em UTC; sem isso um anúncio de madrugada muda de dia
 
@@ -80,7 +81,7 @@ def ler_detalhe(url):
     """Página individual da moto (a listagem não traz isso): data real de publicação (JSON-LD do
     WordPress/Yoast, em UTC — convertida para o fuso do Brasil), km rodados e status da documentação.
     Devolve campos None quando a página não informa (não é erro: nem todo anúncio traz tudo)."""
-    pagina = baixar(url)
+    pagina = baixar(sem_cache(url, int(time.time())))
     publicado = None
     for bloco in RE_LDJSON.findall(pagina):
         m = RE_DATA_PUBLICACAO.search(bloco)
@@ -123,7 +124,8 @@ def atualizar_historico(historico, itens, hoje, buscar_detalhe=ler_detalhe, avis
             h = motos[url] = {"primeira_vez": hoje, "precos": []}
         h.update(nome=it["nome"], marca=it.get("marca"), ano_modelo=it.get("ano_modelo"), ultima_vez=hoje,
                  ausente_desde=None, ausente_ate=None)
-        if it.get("preco") is not None and (not h["precos"] or h["precos"][-1][1] != it["preco"]):
+        # preço vazio ou zero é falha de leitura do card, não um preço: não vira ponto do histórico
+        if it.get("preco") and (not h["precos"] or h["precos"][-1][1] != it["preco"]):
             h["precos"].append([hoje, it["preco"]])
         if h.get("data_publicacao_site") is None:   # ainda não conseguimos ler a página desta moto
             novas += 1
@@ -148,10 +150,24 @@ def atualizar_historico(historico, itens, hoje, buscar_detalhe=ler_detalhe, avis
     return historico
 
 
-def baixar(url):
+def sem_cache(url, marca):
+    """O site guarda cada página da listagem em cache num horário diferente: lida assim, a listagem vem
+    com buracos (motos somem ao mudar de página) e com anúncios já retirados. Um parâmetro inédito,
+    o mesmo para todas as páginas da leitura, faz o site montar a versão atual."""
+    return f"{url}{'&' if '?' in url else '?'}atualizado={marca}"
+
+
+def baixar(url, tentativas=3):
     req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (painel MR Motos)"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        return r.read().decode("utf-8", errors="replace")
+    for tentativa in range(tentativas):
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:   # sem cache o site monta a página na hora: demora mais
+                return r.read().decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or tentativa == tentativas - 1:
+                raise
+            espera = e.headers.get("Retry-After") or ""   # acessos demais: o site diz quanto esperar
+            time.sleep(min(int(espera) if espera.isdigit() else 60, 300) + 5)
 
 
 def preco_para_numero(txt):
@@ -190,12 +206,13 @@ def main():
     print("=" * 60)
     # Código de saída 1 em qualquer falha: o atualizar.py mostra o aviso no painel e segue com o último estoque
     try:
-        primeira = baixar(URL_LISTA)
+        retrato = int(time.time())   # o mesmo para todas as páginas: um retrato só do estoque
+        primeira = baixar(sem_cache(URL_LISTA, retrato))
         total_paginas = min(MAX_PAGINAS, max([1] + [int(n) for n in RE_PAGINAS.findall(primeira)]))
         itens = ler_cards(primeira)
         for n in range(2, total_paginas + 1):
             time.sleep(PAUSA_ENTRE_PAGINAS)
-            itens += ler_cards(baixar(URL_PAGINA.format(n=n)))
+            itens += ler_cards(baixar(sem_cache(URL_PAGINA.format(n=n), retrato)))
     except Exception as e:
         sys.exit(f"   ⚠️  Não foi possível ler o site ({e}). Mantendo o estoque anterior.")
 
