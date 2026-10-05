@@ -19,11 +19,12 @@ def test_fluxos_ux_no_navegador(base_pronta):
     assert r.returncode == 0, r.stdout + r.stderr
 
 
-def test_app_js_sem_erro_de_sintaxe():
+@pytest.mark.parametrize("arquivo", ["app.js", "estoque.js", "interface.js", "operacao.js"])
+def test_app_js_sem_erro_de_sintaxe(arquivo):
     node = shutil.which("node")
     if not node:
         pytest.skip("node não instalado")
-    r = subprocess.run([node, "--check", os.path.join(RAIZ, "dashboard", "app.js")], capture_output=True, text=True)
+    r = subprocess.run([node, "--check", os.path.join(RAIZ, "dashboard", arquivo)], capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
 
 

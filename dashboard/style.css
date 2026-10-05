@@ -1870,6 +1870,52 @@ button.funnel-stage:hover { background: var(--bg-card-hover); }
 .estoque-km { font-size: 0.72rem; color: var(--text-muted); }
 #tblEstoque a { color: var(--text-primary); text-decoration: none; }
 #tblEstoque a:hover { color: var(--accent-primary-light); text-decoration: underline; }
+.estoque-item .estoque-link { display: flex; flex-direction: column; gap: 0.3rem; color: inherit; text-decoration: none; }
+.estoque-item .estoque-acoes { padding-top: 0.2rem; }
+
+/* Aba Estoque: grade de cards com foto */
+.est-fonte { margin-bottom: 1rem; }
+.est-fonte.stale strong { color: var(--accent-warning-light); }
+.estoque-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 1rem; margin-bottom: 1rem; }
+.estoque-grade > .empty { grid-column: 1 / -1; }
+.estoque-card { display: flex; flex-direction: column; min-width: 0; background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); overflow: hidden; transition: border-color 0.2s ease; }
+.estoque-card:hover { border-color: var(--border-color); }
+.estoque-card[data-abrir] { cursor: pointer; }
+.estoque-anuncio { align-self: flex-start; font-size: 0.72rem; color: var(--text-muted); }
+.estoque-foto { display: block; aspect-ratio: 4 / 3; background: var(--bg-input); }
+.estoque-foto img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.estoque-sem-foto { display: flex; align-items: center; justify-content: center; height: 100%; padding: 0.5rem; color: var(--text-muted); font-size: 0.8rem; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; text-align: center; }
+.estoque-corpo { display: flex; flex: 1; flex-direction: column; gap: 0.35rem; min-width: 0; padding: 0.8rem; }
+.estoque-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.estoque-tags .tag-mini { margin-left: 0; }
+.tag-dossie { background: var(--accent-primary-glow); color: var(--accent-primary-light); }
+.tag-conferir { background: rgba(245, 158, 11, 0.15); color: var(--accent-warning-light); }
+.estoque-card .estoque-nome { margin: 0; font-size: 0.86rem; overflow-wrap: anywhere; }
+.estoque-card .estoque-nome a { color: var(--text-primary); text-decoration: none; }
+.estoque-card .estoque-nome a:hover { text-decoration: underline; }
+.estoque-detalhes { margin: 0; font-size: 0.74rem; color: var(--text-muted); }
+.estoque-card .estoque-preco { margin: 0; font-size: 1rem; }
+.estoque-reducao { margin-left: 0.35rem; font-size: 0.7rem; font-weight: 600; color: var(--accent-warning-light); white-space: nowrap; }
+.estoque-card .estoque-interessados { align-self: flex-start; margin: 0; font-size: 0.78rem; font-weight: 600; color: var(--accent-primary-light); text-align: left; }
+.estoque-sem-interesse, .estoque-dossie-estado { font-size: 0.72rem; color: var(--text-muted); }
+.estoque-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin-top: auto; padding-top: 0.45rem; }
+.estoque-acoes .btn-action { flex: 1 1 auto; justify-content: center; }
+.estoque-acoes .btn-action:disabled { opacity: 0.6; cursor: wait; }
+.at-dossie { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0.6rem 0; font-size: 0.8rem; color: var(--text-secondary); }
+.estoque-item.estoque-sem-anuncio { border-style: dashed; }
+.estoque-dossie-aviso { flex: 1 1 100%; font-size: 0.72rem; font-weight: 600; color: var(--accent-warning-light); }
+.arquivo-moto { display: inline-flex; align-items: center; gap: 0.5rem; }
+.arquivo-moto img { width: 44px; height: 33px; object-fit: cover; border-radius: 4px; }
+#tblRetirarSite a { color: var(--text-primary); }
+@media (max-width: 768px) {
+    .est-controls .filter-group { flex: 1 1 100%; }
+    .est-controls select, .est-controls input[type="text"] { width: 100%; min-width: 0; min-height: 44px; }
+    .estoque-acoes .btn-action, .estoque-interessados { min-height: 44px; }
+}
+@media (max-width: 480px) {
+    .estoque-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }
+    .estoque-corpo { padding: 0.6rem; }
+}
 
 /* Aviso de atualização automática (vigia da pasta raw/) */
 .header-update { margin-top: 0.3rem; font-size: 0.75rem; color: var(--accent-info-light); }

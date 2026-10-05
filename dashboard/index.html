@@ -61,6 +61,7 @@
     <!-- NAVIGATION TABS -->
     <label class="compact-nav">Ir para<select id="navegacaoCompacta">
         <option value="overview">Visão Geral</option><option value="opportunities">Minha fila / Oportunidades</option>
+        <option value="stock">Estoque disponível</option>
         <option value="sellers">Atendimento</option><option value="products">Motos</option>
         <option value="bottlenecks">Funil e Gargalos</option><option value="leads">Explorar Leads</option>
         <option value="history" id="mobileHistory" hidden>Histórico da IA</option>
@@ -71,6 +72,9 @@
         </button>
         <button class="nav-tab" data-tab="opportunities" id="tab-opportunities" role="tab">
             <span class="tab-icon">🔥</span> Oportunidades <span class="tab-count" id="tabCountOpp"></span>
+        </button>
+        <button class="nav-tab" data-tab="stock" id="tab-stock" role="tab">
+            <span class="tab-icon">📦</span> Estoque
         </button>
         <button class="nav-tab" data-tab="sellers" id="tab-sellers" role="tab">
             <span class="tab-icon">👥</span> Atendimento
@@ -150,6 +154,12 @@
                 <div class="table-wrapper"><table class="leads-table data-table" id="tblSafras"></table></div>
             </div>
 
+            <div class="chart-card full-width" id="cardVendasLoja" hidden>
+                <h3 class="chart-title">Vendas da loja (RevendaMais) × vendas confirmadas no painel</h3>
+                <p class="chart-help" id="vendasLojaInfo">—</p>
+                <div class="table-wrapper table-scroll"><table class="leads-table data-table" id="tblVendasLoja"></table></div>
+            </div>
+
             <div class="charts-grid-2">
                 <div class="chart-card">
                     <h3 class="chart-title">Quando os leads chegam</h3>
@@ -183,9 +193,10 @@
                         <option value="followups">Só follow-ups (vencidos e de hoje)</option>
                         <option value="todas">Todas as abertas</option>
                         <option value="chegou">🆕 Chegou a moto que procuravam (últimos 7 dias)</option>
+                        <option value="semanuncio">📦 Já está na loja, ainda sem anúncio — quem procurava</option>
                         <option value="estoque">🏍️ Perderam por falta — a moto está no estoque</option>
                         <option value="retomados">📝 Retomadas registradas</option>
-                        <option value="confirmar">✅ Vendas a confirmar (a IA indica venda)</option>
+                        <option value="confirmar">✅ Vendas a confirmar (a IA ou o RevendaMais indicam venda)</option>
                     </select>
                 </div>
                 <details class="queue-filter-details" id="queueFilters" open><summary>Prioridade e janela da fila</summary><div class="queue-filter-fields">
@@ -259,6 +270,79 @@
                 <h3 class="chart-title">Templates de retomada — qual texto traz mais resposta</h3>
                 <p class="chart-help">Mensagens automáticas enviadas depois de 20 h ou mais sem resposta do cliente, agrupadas pelo texto ({nome} e {moto} trocam de cliente para cliente). "Responderam" = o cliente escreveu antes da retomada seguinte. Base toda: esta tabela não segue os filtros do topo.</p>
                 <div class="table-wrapper"><table class="leads-table data-table" id="tblTemplates"></table></div>
+            </div>
+        </section>
+
+        <!-- TAB: ESTOQUE DISPONÍVEL (o que oferecer agora; a análise de procura e giro fica na aba Motos) -->
+        <section class="tab-content" id="content-stock">
+            <p class="chart-help est-fonte" id="estFonte" role="status">—</p>
+            <div class="kpi-grid kpi-grid-5" id="estKpis"></div>
+
+            <div class="filters-bar est-controls">
+                <div class="filter-group filter-search">
+                    <label for="estBusca">Buscar</label>
+                    <input type="text" id="estBusca" placeholder="Modelo, marca, cor...">
+                </div>
+                <div class="filter-group">
+                    <label for="estSituacao">Mostrar</label>
+                    <select id="estSituacao">
+                        <option value="todas" selected>Todas as disponíveis</option>
+                        <option value="interessados">Com clientes interessados</option>
+                        <option value="dossie">📄 Com dossiê aprovado</option>
+                        <option value="semdossie">📝 Para aprovar: com interessados e sem dossiê</option>
+                        <option value="chegaram">🆕 Chegaram nos últimos 7 dias</option>
+                        <option value="paradas">🧊 Paradas (45+ dias, pouca procura)</option>
+                        <option value="reduzidas">🏷️ Com preço reduzido</option>
+                        <option value="conferir">⚠️ A confirmar no site</option>
+                    </select>
+                </div>
+                <div class="filter-group">
+                    <label for="estMarca">Marca</label>
+                    <select id="estMarca"><option value="">Todas</option></select>
+                </div>
+                <div class="filter-group">
+                    <label for="estOrdem">Ordenar por</label>
+                    <select id="estOrdem">
+                        <option value="interessados" selected>Mais interessados</option>
+                        <option value="recentes">Chegaram por último</option>
+                        <option value="antigas">Mais tempo no site</option>
+                        <option value="menor">Menor preço</option>
+                        <option value="maior">Maior preço</option>
+                        <option value="nome">Nome</option>
+                    </select>
+                </div>
+            </div>
+            <div class="results-bar">
+                <span id="estCount">—</span>
+                <button type="button" class="btn-secondary" id="estLimpar" hidden>Limpar filtros</button>
+            </div>
+            <div class="estoque-grade" id="estGrade"></div>
+            <div class="pagination" id="estPaginacao"></div>
+
+            <div class="chart-card full-width">
+                <h3 class="chart-title">Em estoque, ainda sem anúncio no site</h3>
+                <p class="chart-help" id="estFaltamInfo">—</p>
+                <div class="table-wrapper"><table class="leads-table data-table" id="tblFaltamSite"></table></div>
+            </div>
+
+            <div class="chart-card full-width">
+                <h3 class="chart-title">Vendidas ou devolvidas que o site ainda anuncia</h3>
+                <p class="chart-help" id="estRetirarInfo">—</p>
+                <div class="table-wrapper"><table class="leads-table data-table" id="tblRetirarSite"></table></div>
+            </div>
+
+            <div class="chart-card full-width">
+                <div class="card-head">
+                    <h3 class="chart-title">Saíram do estoque — arquivo</h3>
+                    <div class="card-tools">
+                        <select id="estArquivoPeriodo" aria-label="Período do arquivo">
+                            <option value="30" selected>Últimos 30 dias</option>
+                            <option value="180">Últimos 180 dias</option>
+                        </select>
+                    </div>
+                </div>
+                <p class="chart-help" id="estArquivoInfo">—</p>
+                <div class="table-wrapper table-scroll"><table class="leads-table data-table" id="tblArquivo"></table></div>
             </div>
         </section>
 
@@ -416,7 +500,7 @@
                         </select>
                     </div>
                 </div>
-                <p class="chart-help">Quantas motos há no site, há quanto tempo, quantas saíram e em quanto tempo, e quantos leads procuram cada grupo. "Leads por moto" alto com giro rápido indica demanda maior que o estoque. O sinal é comparado com a média da loja; confira margem e preço de compra antes de decidir.</p>
+                <p class="chart-help">Quantas motos há no site, há quanto tempo, quantas saíram (sem contar devoluções) e em quanto tempo, e quantos leads procuram cada grupo. "Leads por moto" alto com giro rápido indica demanda maior que o estoque. O sinal é comparado com a média da loja; confira margem e preço de compra antes de decidir.</p>
                 <div class="table-wrapper"><table class="leads-table data-table" id="tblGiro"></table></div>
             </div>
 
@@ -924,6 +1008,7 @@
     <script src="operacao.js"></script>
     <script src="historico.js"></script>
     <script src="interface.js"></script>
+    <script src="estoque.js"></script>
     <script src="app.js"></script>
 </body>
 </html>

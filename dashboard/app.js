@@ -45,7 +45,7 @@ function virouODia() {
     DIA_DOS_CALCULOS = hojeISO();
     D.conversas.forEach(c => { c._diasParado = diasParadoDe(c); });
     aplicarVendas();   // _desfecho depende de _diasParado
-    ['overview', 'opportunities', 'sellers', 'products', 'bottlenecks', 'leads'].forEach(t => dirtyTabs.add(t));
+    ABAS_DADOS.forEach(t => dirtyTabs.add(t));
     renderHeader();
     renderTab(currentTab);
 }
@@ -57,6 +57,8 @@ let sortDir = 'desc';
 let drill = null;            // filtro vindo de clique em gráfico: { label, fn }
 let oppPage = 1;
 let currentTab = 'overview';
+// Abas que dependem dos dados e dos filtros do topo (o Histórico da IA tem ciclo próprio)
+const ABAS_DADOS = ['overview', 'opportunities', 'stock', 'sellers', 'products', 'bottlenecks', 'leads'];
 const dirtyTabs = new Set();
 const charts = {};
 
@@ -76,6 +78,7 @@ const naEquipe = v => !!v && v !== 'Sem vendedor' && (mostrarInativos || !deslig
 let modoServidor = false;
 let usuarioAtual = '';
 let vendedorAtual = '';   // login ligado a um vendedor (servidor.py --vincular): o painel abre na fila dele
+let escopoCarteira = false;   // login que só enxerga as próprias conversas: comparações com a loja toda não fazem sentido
 const AJUSTES_STORAGE_KEY = 'mrmotos.ajustesLeads';
 let ajustesLeads = lerLocal(AJUSTES_STORAGE_KEY);
 let ultimoUso = { meses: {}, nota: 'Consumo disponível com o servidor do painel.' };
@@ -215,6 +218,28 @@ function modeloKey(m) {
 }
 
 const MODELOS = {};  // chave → { nome, marca } mais frequentes
+// Do RevendaMais (pela central de estoque): motos que já estão na loja sem anúncio e as vendas lançadas.
+// Ficam aqui em cima porque aplicarVendas(), chamada logo abaixo, já as consulta (vazias até carregarEstoque()).
+const SEM_ANUNCIO = [];
+const VENDAS_RM = [];
+
+// Nomes do RevendaMais ("YAMAHA MT09 TRACER", "XTZ 250 LANDER") não seguem a escrita do site nem a do cliente
+// ("Lander 250"): a comparação é por pedaços, sem depender da ordem. "MT-09" e "MT09" viram {MT, 9}.
+const PEDACOS_IGNORADOS = new Set(['DE', 'DA', 'DO', 'E', 'COM', 'ABS', 'CBS', 'CC', 'FLEX']);
+const PEDACOS_DE_MARCA = new Set(['HARLEY', 'DAVIDSON', 'ROYAL', 'ENFIELD', 'HONDA', 'YAMAHA', 'BMW', 'TRIUMPH', 'KAWASAKI', 'SUZUKI',
+    'DUCATI', 'KTM', 'SHINERAY', 'ZONTES', 'BAJAJ', 'CFMOTO', 'DAFRA', 'HAOJUE']);
+function pedacosModelo(texto) {
+    const partes = (texto || '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').match(/[A-Z]+|\d+/g) || [];
+    return new Set(partes.map(p => /^\d+$/.test(p) ? String(Number(p)) : p).filter(p => !PEDACOS_IGNORADOS.has(p)));
+}
+
+// O modelo que o cliente pediu cabe inteiro no nome do veículo do RevendaMais? (e a marca não contradiz)
+function casaVeiculoRM(c, v) {
+    if (!c._mk || c._mk.length < 3 || !/[A-Z]/.test(c._mk)) return false;
+    if (v.marca && c.marca && c.marca !== 'N/I' && modeloKey(c.marca) !== v.marca) return false;
+    const pedido = c._pedacos || (c._pedacos = pedacosModelo(c.modelo));
+    return pedido.size > 0 && [...pedido].every(p => v._pedacos.has(p));
+}
 
 (function prepararConversas() {
     const nomes = {};
@@ -274,9 +299,11 @@ function aplicarVendas() {
         if (campos.gargalo_cod && !c._ajusteDesatualizado) c.gargalo_desc = BOTTLENECK_LABELS[c.gargalo_cod] || c.gargalo_cod;
         c._prioridadeManual = c._ajusteDesatualizado ? null : campos.prioridade;
         c._mk = modeloKey(c.modelo);
+        c._pedacos = null;   // o modelo pode ter sido corrigido pelo time
         c._proposta = STAGE_IDX[c.funil] >= STAGE_IDX.proposta;
         if (c._estoque) c._estoque = ESTOQUE.filter(it => c._mk.length >= 3 && /[A-Z]/.test(c._mk)
             && modeloKey(it.nome).includes(c._mk) && (c.marca === 'N/I' || !c.marca || modeloKey(c.marca) === modeloKey(it.marca)));
+        c._semAnuncio = SEM_ANUNCIO.filter(v => casaVeiculoRM(c, v));
         c._vendaStatus = statusVenda(c);
         c._venda = c._vendaStatus === 'confirmada' || c._vendaStatus === 'sugerida';
         c._fechado = c._vendaStatus === 'confirmada' || (c.funil === 'fechamento' && fechamentoConferido(c) && c._vendaStatus !== 'negada');
@@ -286,7 +313,46 @@ function aplicarVendas() {
         c._motivoPrioridade = prio.motivo;
         c._desfecho = desfecho(c);
     });
+    cruzarVendasRM();
 }
+
+// Vendas lançadas no RevendaMais × conversas. O alerta não diz quem comprou (nem deve): o cruzamento só aponta
+// quem PODE ter sido, para alguém conferir. Cada venda fica confirmada (há venda confirmada no painel do mesmo
+// modelo, perto da data), a conferir (até 3 conversas que chegaram a proposta e estavam vivas perto da venda) ou
+// sem conversa identificada. Os indicadores de venda continuam contando só o que o time confirmou.
+const VENDA_RM_DIAS_ANTES = 21, VENDA_RM_DIAS_DEPOIS = 7, VENDA_RM_FOLGA_DATA = 10;
+function cruzarVendasRM() {
+    D.conversas.forEach(c => { c._vendaRM = null; });
+    const usadas = new Set();   // uma venda confirmada no painel responde por uma venda do RevendaMais só
+    VENDAS_RM.forEach(v => {
+        v._confirmada = null;
+        v._candidatos = [];
+        const candidatos = [];
+        D.conversas.forEach(c => {
+            if (usadas.has(c.id) || c.tipo_negocio === 'venda_para_loja' || c.tipo_negocio === 'consignacao') return;
+            const venda = vendas[c.id];
+            if (venda && venda.status === 'confirmada') {
+                const motoVendida = pedacosModelo(venda.moto);
+                const mesmaMoto = casaVeiculoRM(c, v) || (v._modelo.size > 0 && [...v._modelo].every(p => motoVendida.has(p)));
+                if (!v._confirmada && mesmaMoto && venda.data && Math.abs(diasEntre(venda.data, v.data)) <= VENDA_RM_FOLGA_DATA) v._confirmada = c;
+                return;
+            }
+            if (venda || !c._proposta || !casaVeiculoRM(c, v)) return;
+            const ultima = (c.ultima_msg_iso || '').slice(0, 10);
+            if (!ultima) return;
+            const antes = diasEntre(ultima, v.data);   // > 0: a última mensagem foi antes da venda
+            if (antes > VENDA_RM_DIAS_ANTES || antes < -VENDA_RM_DIAS_DEPOIS) return;
+            candidatos.push({ c, pontos: STAGE_IDX[c.funil] * 100 - Math.abs(antes) });
+        });
+        if (v._confirmada) { usadas.add(v._confirmada.id); return; }
+        v._candidatos = candidatos.sort((a, b) => b.pontos - a.pontos).slice(0, 3).map(x => x.c);
+        v._candidatos.forEach(c => { if (!c._vendaRM) c._vendaRM = v; });
+    });
+}
+
+// Venda para alguém conferir: a IA leu fechamento na conversa, ou o RevendaMais lançou a venda de uma moto que o
+// cliente negociava perto da data
+const vendaAConferir = c => c._vendaStatus === 'sugerida' || (!c._vendaStatus && !!c._vendaRM);
 
 // ═══════════════════════════════════════════════
 // ESTOQUE DO SITE × LEADS
@@ -295,16 +361,43 @@ function aplicarVendas() {
 // Uma moto do estoque "casa" com um lead quando o modelo que o lead pediu aparece no nome dela
 // (ex.: lead "MT-07" × estoque "YAMAHA MT-07 ABS 2023/2023"), ou o contrário para nomes curtos
 // do site (estoque "CB600F" × lead "CB 600F Hornet"). Marca precisa bater quando conhecida.
-const ESTOQUE = (D.estoque && D.estoque.itens) || [];
-// Motos que saíram do site (histórico do 00b_estoque.py): base do giro e do "o que vende rápido"
-const SAIDAS = (D.estoque && D.estoque.saidas) || [];
+// As três listas são sempre os mesmos arrays, repostos no lugar por carregarEstoque(): o estoque pode
+// chegar de novo do servidor (/api/estoque) com o painel aberto, sem recarregar a página.
+const ESTOQUE = [];
+// Motos que saíram (histórico do site + vendas e devoluções do Dossiê): base do giro e do "o que vende rápido"
+const SAIDAS = [];
+// Giro: devolução não conta (a moto saiu sem ser vendida), nem anúncio-fantasma do começo do histórico
+const GIRO = [];
+const MOTIVO_SAIDA = { venda: '✅ Vendida', devolucao: '↩️ Devolvida' };
 const MARCAS_SITE = ['HARLEYDAVIDSON', 'ROYALENFIELD', 'HONDA', 'YAMAHA', 'BMW', 'TRIUMPH', 'KAWASAKI', 'SUZUKI', 'DUCATI', 'KTM', 'SHINERAY', 'ZONTES', 'BAJAJ', 'CFMOTO', 'DAFRA', 'HAOJUE'];
 // Dia da leitura do estoque: referência para "há quantos dias está no site"
-const DIA_ESTOQUE = ((D.estoque && D.estoque.lido_em) || D.meta.data_referencia_iso || '').slice(0, 10) || isoLocal(new Date());
+let DIA_ESTOQUE = '';
 const DIAS_PARADA = 45;   // no site há 45+ dias e no máximo 1 lead nos últimos 30: moto parada
 const DIAS_CHEGOU = 7;    // chegou ao site nos últimos 7 dias: avisar quem procurava
 
-(function cruzarEstoque() {
+function carregarEstoque() {
+    const est = D.estoque || {};
+    ESTOQUE.length = 0;
+    ESTOQUE.push(...(est.itens || []));
+    SAIDAS.length = 0;
+    SAIDAS.push(...(est.saidas || []));
+    GIRO.length = 0;
+    GIRO.push(...SAIDAS.filter(it => it.motivo !== 'devolucao' && !it.artefato));
+    const marcaRM = nome => { const n = (nome || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); return MARCAS_SITE.find(m => n.startsWith(m)) || ''; };
+    const veiculoRM = x => {
+        const pedacos = pedacosModelo(x.veiculo);
+        return { ...x, nome: [x.veiculo, x.ano].filter(Boolean).join(' '), marca: marcaRM(x.veiculo), _pedacos: pedacos,
+            _modelo: new Set([...pedacos].filter(p => !PEDACOS_DE_MARCA.has(p))) };
+    };
+    SEM_ANUNCIO.length = 0;
+    SEM_ANUNCIO.push(...(est.faltam_no_site || []).map(veiculoRM));
+    VENDAS_RM.length = 0;
+    VENDAS_RM.push(...(est.vendas_rm || []).map(veiculoRM));
+    DIA_ESTOQUE = (est.lido_em || D.meta.data_referencia_iso || '').slice(0, 10) || isoLocal(new Date());
+}
+carregarEstoque();
+
+function cruzarEstoque() {
     const norm = t => (t || '').toUpperCase().normalize('NFD').replace(/[^A-Z0-9]/g, '');
     const catPorChave = {};
     D.conversas.forEach(c => {
@@ -338,9 +431,56 @@ const DIAS_CHEGOU = 7;    // chegou ao site nos últimos 7 dias: avisar quem pro
     D.conversas.forEach(c => {
         if (c._diasParado != null && c._diasParado <= 30) c._estoque.forEach(it => { it._procura30 = (it._procura30 || 0) + 1; });
     });
-})();
+}
+cruzarEstoque();
 
 aplicarVendas(); // considera também as chegadas ao estoque no cálculo diário
+
+// Estoque novo vindo do servidor: repõe as listas, recruza com os leads e redesenha a aba aberta (a Explorar
+// Leads só ao voltar para ela, para não perder a página de quem está navegando, como nos registros do time)
+function aplicarEstoque(est) {
+    D.estoque = est;
+    carregarEstoque();
+    cruzarEstoque();
+    aplicarVendas();
+    ABAS_DADOS.forEach(t => dirtyTabs.add(t));
+    renderHeader();
+    if (currentTab !== 'leads') renderTab(currentTab);
+}
+
+// Com o servidor, o estoque vem ao vivo da central (sistema de Dossiê: site + RevendaMais). O que veio no
+// data.js fica de reserva: servidor antigo (ainda sem a rota), fora do ar ou painel aberto como arquivo.
+let estoqueAoVivo = false;      // /api/estoque já respondeu nesta sessão
+let estoqueFalhou = false;      // respondia e parou: a tela mantém a última leitura e oferece tentar de novo
+let assinaturaEstoque = '';
+let ultimaBuscaEstoque = 0;
+let intervaloEstoque = null;
+
+async function buscarEstoque(forcar = false) {
+    if (!location.protocol.startsWith('http') || (!forcar && Date.now() - ultimaBuscaEstoque < 30000)) return;
+    ultimaBuscaEstoque = Date.now();
+    if (!intervaloEstoque) intervaloEstoque = setInterval(() => { if (!document.hidden) buscarEstoque(); }, 5 * 60000);
+    const antes = `${estoqueAoVivo}|${estoqueFalhou}`;
+    try {
+        const r = await fetch('/api/estoque', { signal: AbortSignal.timeout(10000) });
+        if (r.status === 401) { definirConexao('expirada'); return; }
+        if (!r.ok) throw new Error(r.status);
+        const est = await r.json();
+        estoqueAoVivo = true;
+        estoqueFalhou = false;
+        // os carimbos de hora mudam a cada leitura: ficam fora da comparação para não redesenhar à toa
+        const assinatura = JSON.stringify({ ...est, gerado_em: 0, saidas_conferidas_em: 0 });
+        if (assinatura !== assinaturaEstoque && ((est.itens || []).length || !ESTOQUE.length)) {
+            assinaturaEstoque = assinatura;
+            aplicarEstoque(est);
+            return;
+        }
+    } catch (e) { estoqueFalhou = estoqueAoVivo; }
+    if (antes !== `${estoqueAoVivo}|${estoqueFalhou}`) {   // mudou só a situação da leitura (ao vivo, falhou): botões e aviso mudam
+        ABAS_DADOS.forEach(t => dirtyTabs.add(t));
+        if (currentTab !== 'leads') renderTab(currentTab);
+    }
+}
 
 // Dias no site: da 1ª leitura em que apareceu até hoje (ou até sair). desde_inicio = já estava quando o
 // histórico começou, então a idade real é maior ("≥")
@@ -366,29 +506,63 @@ function reducaoPreco(it) {
     return p0 && p && p < p0 ? p0 - p : 0;
 }
 
+// Tempo na loja: da entrada no estoque (RevendaMais), quando o Dossiê ligou a moto ao alerta, até hoje ou até
+// sair. Sem a entrada, vale o tempo de anúncio. É a base do giro: o anúncio pode ir ao ar dias depois da chegada.
+function diasNaLoja(it) {
+    return it.entrada_rm ? Math.max(0, diasEntre(it.entrada_rm, it.saiu_em || DIA_ESTOQUE)) : diasNoSite(it);
+}
+
+function tempoNaLojaTexto(it) {
+    if (!it.entrada_rm) return idadeTexto(it);
+    const d = diasNaLoja(it);
+    return `${d} ${d === 1 ? 'dia' : 'dias'}`;
+}
+
+// Dias entre a entrada no estoque e o anúncio ir ao ar (só quando as duas datas são reais)
+function diasAtePublicar(it) {
+    if (!it.entrada_rm || !it.desde || it.desde_inicio) return null;
+    const d = diasEntre(it.entrada_rm, it.desde);
+    return d >= 0 ? d : null;
+}
+
 const chegouAgora = it => !!it.desde && !it.desde_inicio && diasNoSite(it) <= DIAS_CHEGOU;
 const motoParada = it => (diasNoSite(it) ?? 0) >= DIAS_PARADA && (it._procura30 || 0) <= 1;
 
 // Cliente que pediu uma moto que acabou de chegar: ainda sem compra, sem desistência declarada e com
 // conversa nos últimos 120 dias (quem quer vender a moto dele para a loja não entra)
-const querChegou = c => !c._fechado && !c._venda && c.tipo_negocio !== 'venda_para_loja' && c.tipo_negocio !== 'consignacao'
+const podeAvisarChegada = c => !c._fechado && !c._venda && c.tipo_negocio !== 'venda_para_loja' && c.tipo_negocio !== 'consignacao'
     && c.gargalo_cod !== 'COMPROU_OUTRO_LUGAR' && c.gargalo_cod !== 'SEM_INTERESSE'
-    && c._diasParado != null && c._diasParado <= 120 && c._estoque.some(chegouAgora);
+    && c._diasParado != null && c._diasParado <= 120;
+const querChegou = c => podeAvisarChegada(c) && c._estoque.some(chegouAgora);
+// A moto já está na loja (entrada no RevendaMais) e só falta o anúncio: dá para avisar antes de ir para o site.
+// Só quando nenhuma unidade do modelo está anunciada; com unidade no site, o cliente já tem o que ver
+const esperaSemAnuncio = c => podeAvisarChegada(c) && !c._estoque.length && c._semAnuncio.length > 0;
 
 function primeiroNome(c) {
     return (c.nome || '').trim().split(/\s+/)[0] || '';
 }
 
 // Mensagem para copiar e colar no ChatGuru: a que a IA escreveu para a conversa; se a moto que o cliente
-// pediu chegou (ou voltou) ao estoque, junta a moto, o preço e o link do site
+// pediu chegou (ou voltou) ao estoque, junta a moto, o preço e o link do site. Com dossiê aprovado, apresenta o
+// PDF (km, preço e anúncio da versão aprovada); moto que já está na loja sem anúncio também vira aviso.
 function mensagemSugerida(c) {
     const it = c._estoque.find(chegouAgora) || (perdeuPorFaltaTemAgora(c) ? c._estoque[0] : null);
+    const nome = primeiroNome(c);
+    const oi = `Oi${nome ? ' ' + nome : ''}! `;
     if (it) {
         const verbo = chegouAgora(it) ? 'Chegou' : 'Temos';
+        if (dossieAprovado(it) && it.dossie.mensagem) {
+            const corpo = it.dossie.mensagem.split('\n').slice(1).join('\n');   // sem a saudação do Dossiê
+            return `${c.mensagem ? c.mensagem + '\n\n' : oi}${verbo} a ${it.nome}: segue o dossiê em PDF.\n${corpo}`;
+        }
         const linha = `${it.nome}${it.preco_texto ? ' por ' + it.preco_texto : ''}: ${it.url}`;
-        const nome = primeiroNome(c);
         return c.mensagem ? `${c.mensagem}\n\n${verbo} a ${linha}`
-            : `Oi${nome ? ' ' + nome : ''}! ${verbo} a ${linha}. Quer que eu te mande fotos e uma simulação?`;
+            : `${oi}${verbo} a ${linha}. Quer que eu te mande fotos e uma simulação?`;
+    }
+    if (esperaSemAnuncio(c)) {
+        const s = c._semAnuncio[0];
+        const chegou = `Chegou uma ${s.nome}${s.cor ? ', ' + s.cor.toLowerCase() : ''} aqui na loja. Ainda nem foi para o site: quer que eu te mande fotos e os detalhes?`;
+        return c.mensagem ? `${c.mensagem}\n\n${chegou}` : oi + chegou;
     }
     return c.mensagem || '';
 }
@@ -425,7 +599,11 @@ function alternativasEstoque(c) {
 const perdeuPorFaltaTemAgora = c => c.gargalo_cod === 'SEM_ESTOQUE' && c._estoque.length > 0 && !c._venda;
 
 function tagEstoque(c) {
-    if (!c._estoque.length) return '';
+    if (!c._estoque.length) {
+        if (!c._semAnuncio.length) return '';
+        const nomes = c._semAnuncio.slice(0, 3).map(s => s.nome).join('\n');
+        return `<span class="estoque-tag" title="${esc('Já está na loja, ainda sem anúncio no site:\n' + nomes)}">📦 na loja, sem anúncio</span>`;
+    }
     const lista = c._estoque.slice(0, 3).map(it => `${it.nome} — ${it.preco_texto}`).join('\n');
     return `<span class="estoque-tag" title="${esc('No estoque agora:\n' + lista)}">🏍️ em estoque${c._estoque.length > 1 ? ` (${c._estoque.length})` : ''}</span>`;
 }
@@ -570,7 +748,7 @@ function onGlobalChange() {
     try { localStorage.setItem(FILTROS_STORAGE_KEY, JSON.stringify(G)); } catch (e) {}
     syncGlobalInputs();
     oppPage = 1;
-    ['overview', 'opportunities', 'sellers', 'products', 'bottlenecks', 'leads'].forEach(t => dirtyTabs.add(t));
+    ABAS_DADOS.forEach(t => dirtyTabs.add(t));
     renderHeader();
     renderTab(currentTab);
 }
@@ -579,7 +757,7 @@ function onGlobalChange() {
 // ── Painéis recolhíveis: menos rolagem quando não se quer ver tudo ──
 // Vale para todas as abas com painéis (só o Explorar Leads, que é uma tabela única, fica de fora);
 // o estado fica neste navegador. Para tirar uma aba, remova o id daqui.
-const ABAS_RECOLHIVEIS = ['content-overview', 'content-opportunities', 'content-sellers', 'content-products', 'content-bottlenecks'];
+const ABAS_RECOLHIVEIS = ['content-overview', 'content-opportunities', 'content-stock', 'content-sellers', 'content-products', 'content-bottlenecks'];
 const PAINEIS_STORAGE_KEY = 'mrmotos.paineisRecolhidos';
 let paineisRecolhidos = lerLocal(PAINEIS_STORAGE_KEY);   // "aba:título" → true
 
@@ -656,7 +834,7 @@ document.addEventListener('DOMContentLoaded', () => {
             + (nIa < D.meta.total_conversas ? ', demais por regras' : '')
         : 'Classificação por regras de palavras-chave';
 
-    ['overview', 'opportunities', 'sellers', 'products', 'bottlenecks', 'leads'].forEach(t => dirtyTabs.add(t));
+    ABAS_DADOS.forEach(t => dirtyTabs.add(t));
     renderHeader();
     let aba = 'overview';
     try { aba = localStorage.getItem(ABA_STORAGE_KEY) || 'overview'; } catch (e) {}
@@ -698,6 +876,7 @@ function showTab(name) {
     document.getElementById('navegacaoCompacta').value = name;
     atualizarContextoFiltros();
     renderTab(name);
+    if (name === 'stock') buscarEstoque();   // quem abre o estoque quer o de agora
 }
 
 // Cada aba só é desenhada quando fica visível (Chart.js não mede canvas escondido)
@@ -709,6 +888,7 @@ function renderTab(name) {
     ({
         overview: renderOverview,
         opportunities: () => renderOpportunities(filaRows()),
+        stock: renderEstoqueAgora,
         sellers: renderSellers,
         products: renderProducts,
         bottlenecks: renderBottlenecks,
@@ -784,6 +964,7 @@ function renderDrillBar() {
 // ═══════════════════════════════════════════════
 
 function renderOverview(R) {
+    renderVendasLoja();
     const vendidos = R.filter(c => c._vendaStatus === 'confirmada');
     const confirmadas = vendidos.length;
     const sugeridas = R.filter(c => c._vendaStatus === 'sugerida').length;
@@ -912,10 +1093,10 @@ function renderInsights(R) {
     });
 
     // Lista de tarefas: vale para toda a base, como a fila
-    const aConfirmar = filaRows().filter(c => c._vendaStatus === 'sugerida');
+    const aConfirmar = filaRows().filter(vendaAConferir);
     if (aConfirmar.length) out.push({
         type: 'warning', title: '✅ Vendas para confirmar', metric: fmt(aConfirmar.length),
-        body: 'clientes que a IA indica que compraram, sem confirmação do time. Confirme na ficha (moto, valor e data) ou marque "não comprou": é o que torna os números de venda confiáveis.',
+        body: 'clientes que a IA indica que compraram, ou que negociavam uma moto cuja venda foi lançada no RevendaMais, sem confirmação do time. Confirme na ficha (moto, valor e data) ou marque "não comprou": é o que torna os números de venda confiáveis.',
         action: ['Abrir lista', () => { showTab('opportunities'); aplicarFiltroFila('confirmar'); }],
     });
 
@@ -962,6 +1143,16 @@ function renderInsights(R) {
             type: 'success', title: '🆕 Chegou moto que clientes procuravam', metric: fmt(chegouQuem.length),
             body: `cliente(s) pediram modelos que entraram no site nos últimos ${DIAS_CHEGOU} dias e ainda não compraram: ${top.map(([n, q]) => `${n} (${q})`).join(', ')}. Avise enquanto a moto está disponível.`,
             action: ['Ver quem avisar', () => { showTab('opportunities'); aplicarFiltroFila('chegou'); }],
+        });
+    }
+
+    const naLojaQuem = filaRows().filter(esperaSemAnuncio);
+    if (naLojaQuem.length) {
+        const top = contar(naLojaQuem, c => c._semAnuncio[0].nome).slice(0, 3);
+        out.push({
+            type: 'success', title: '📦 Já está na loja, falta o anúncio', metric: fmt(naLojaQuem.length),
+            body: `cliente(s) procuram motos que entraram no estoque e ainda não foram para o site: ${top.map(([n, q]) => `${n} (${q})`).join(', ')}. Dá para avisar já, e vale publicar primeiro as mais pedidas.`,
+            action: ['Ver quem avisar', () => { showTab('opportunities'); aplicarFiltroFila('semanuncio'); }],
         });
     }
 
@@ -1289,6 +1480,7 @@ async function sincronizar() {
         const quem = await eu.json();
         usuarioAtual = quem.usuario;
         vendedorAtual = quem.vendedor || '';
+        escopoCarteira = quem.escopo === 'carteira';
         document.getElementById('tab-history').hidden = !!vendedorAtual;
         document.getElementById('mobileHistory').hidden = !!vendedorAtual;
         document.getElementById('mobileHistory').disabled = !!vendedorAtual;
@@ -1297,6 +1489,7 @@ async function sincronizar() {
         if (!(await buscarRegistros())) { if (estadoConexao !== 'expirada') definirConexao('offline'); return; }
         modoServidor = true;
         definirConexao('compartilhado');
+        buscarEstoque(true);
         if (currentTab === 'history') renderHistorico();
         document.querySelector('.results-hint').textContent =
             `✔ registra o que aconteceu no contato (você: ${usuarioAtual}${vendedorAtual ? `, fila de ${shortName(vendedorAtual)}` : ''}); o time todo vê. O lead volta para a fila na data combinada ou quando o cliente escrever.`;
@@ -1316,7 +1509,7 @@ function abrirMinhaFila() {
     G.vendedor = vendedorAtual;
     try { localStorage.setItem(FILTROS_STORAGE_KEY, JSON.stringify(G)); } catch (e) {}
     syncGlobalInputs();
-    ['overview', 'opportunities', 'sellers', 'products', 'bottlenecks', 'leads'].forEach(t => dirtyTabs.add(t));
+    ABAS_DADOS.forEach(t => dirtyTabs.add(t));
     renderHeader();
     showTab('opportunities');
 }
@@ -1343,7 +1536,7 @@ async function buscarRegistros() {
 function aoMudarRegistros() {
     aplicarVendas();
     popularFiltroVendedor();
-    ['overview', 'opportunities', 'sellers', 'products', 'bottlenecks', 'leads'].forEach(t => dirtyTabs.add(t));
+    ABAS_DADOS.forEach(t => dirtyTabs.add(t));
     renderHeader();
     if (currentTab !== 'leads') renderTab(currentTab);
     const aberto = document.getElementById('leadModal').style.display === 'flex';
@@ -1446,6 +1639,7 @@ async function gravarVenda(c, dados) {
 }
 
 function sugestaoMoto(c) {
+    if (c._vendaRM && !c._vendaStatus) return c._vendaRM.nome;   // a moto cuja venda o RevendaMais lançou
     if (c._estoque.length === 1) return c._estoque[0].nome;
     return [c.marca, c.modelo, c.ano].filter(v => v && v !== 'N/I').join(' ');
 }
@@ -1472,7 +1666,7 @@ function camposVendaHTML(c, v = {}) {
         <label class="campo"><span>Valor (R$)</span>
             <input type="text" name="valor" inputmode="decimal" placeholder="ex.: 45.900" value="${v.valor != null ? esc(String(v.valor).replace('.', ',')) : ''}"></label>
         <label class="campo"><span>Data da venda</span>
-            <input type="date" name="data" required max="${hojeISO()}" value="${esc(v.data || hojeISO())}"></label>
+            <input type="date" name="data" required max="${hojeISO()}" value="${esc(v.data || (c._vendaRM && !c._vendaStatus && c._vendaRM.data) || hojeISO())}"></label>
         <label class="campo campo-largo"><span>Vendedor</span>
             <select name="vendedor">${opcoes.map(x => `<option value="${esc(x)}" ${x === vend ? 'selected' : ''}>${esc(shortName(x))}</option>`).join('')}</select></label>`;
 }
@@ -1648,7 +1842,7 @@ function renderVendaFicha(c, editando = false) {
     } else if (st === 'negada') {
         box.className = 'venda-box negada';
         box.innerHTML = `<div class="venda-titulo">✗ Não comprou</div>
-            <p class="venda-quem">A IA indicava venda; ${esc(v.por || '—')} marcou que não houve, em ${esc(formatDate(v.em))}.</p>
+            <p class="venda-quem">Havia indicação de venda; ${esc(v.por || '—')} marcou que não houve, em ${esc(formatDate(v.em))}.</p>
             <div class="form-acoes">
                 <button type="button" class="btn-secondary" data-venda="editar">Na verdade comprou</button>
                 <button type="button" class="btn-link" data-venda="desfazer">Desfazer</button>
@@ -1660,6 +1854,14 @@ function renderVendaFicha(c, editando = false) {
             <div class="form-acoes">
                 <button type="button" class="btn-export" data-venda="editar">✅ Confirmar venda</button>
                 <button type="button" class="btn-secondary" data-venda="negar">✗ Não comprou</button>
+            </div>`;
+    } else if (c._vendaRM) {
+        box.className = 'venda-box sugerida';
+        box.innerHTML = `<div class="venda-titulo">🧾 O RevendaMais lançou a venda de uma ${esc(c._vendaRM.nome)} em ${esc(formatDia(c._vendaRM.data))}</div>
+            <p>Este cliente negociava esse modelo perto da data. Se foi ele quem comprou, confirme com valor e vendedor; se não foi, marque para ele sair da lista.</p>
+            <div class="form-acoes">
+                <button type="button" class="btn-export" data-venda="editar">✅ Foi este cliente</button>
+                <button type="button" class="btn-secondary" data-venda="negar">✗ Não foi este cliente</button>
             </div>`;
     } else {
         box.className = 'venda-box';
@@ -1865,10 +2067,11 @@ function filtrarOportunidades(R, f = lerFiltrosFila()) {
     const casaBusca = c => !busca || `${c.nome} ${c.marca} ${c.modelo} ${c.proximo_passo} ${c.resumo}`.toLowerCase().includes(busca);
     // Listas especiais: ignoram prioridade e janela
     if (grupo === 'retomados') return R.filter(c => retomadaAtiva(c) && casaBusca(c));
-    if (grupo === 'confirmar') return R.filter(c => c._vendaStatus === 'sugerida' && casaBusca(c));
+    if (grupo === 'confirmar') return R.filter(c => vendaAConferir(c) && casaBusca(c));
     // Quem desistiu por falta da moto costuma ter prioridade baixa na IA ("nada a oferecer")
     if (grupo === 'estoque') return R.filter(c => perdeuPorFaltaTemAgora(c) && !(ocultar && isRetomado(c)) && casaBusca(c));
     if (grupo === 'chegou') return R.filter(c => querChegou(c) && !(ocultar && isRetomado(c)) && casaBusca(c));
+    if (grupo === 'semanuncio') return R.filter(c => esperaSemAnuncio(c) && !(ocultar && isRetomado(c)) && casaBusca(c));
     return R.filter(c => {
         if (c._fechado || (ocultar && isRetomado(c))) return false;
         const est = cadencia(c);
@@ -1908,7 +2111,7 @@ function renderOpportunities(R) {
             null, filtro('followups'), ativo('followups')),
         kpi('📝', fmt(registradas.length), 'Retomadas registradas', `${fmt(agendadas)} com retorno marcado • ${modoServidor ? 'time todo' : 'neste navegador'}`, 'kpi-success',
             null, filtro('retomados'), ativo('retomados')),
-        kpi('✅', fmt(conta('confirmar')), 'Vendas a confirmar', 'a IA indica venda e ninguém confirmou', 'kpi-warning',
+        kpi('✅', fmt(conta('confirmar')), 'Vendas a confirmar', 'a IA ou o RevendaMais indicam venda e ninguém confirmou', 'kpi-warning',
             null, filtro('confirmar'), ativo('confirmar')),
     ].join('');
     bindKpiActions('oppKpis');
@@ -1923,9 +2126,13 @@ function renderOpportunities(R) {
     document.getElementById('oppBody').innerHTML = slice.length ? slice.map(c => {
         const r = retomadaAtiva(c);
         const novo = f.grupo === 'chegou' && c._estoque.find(chegouAgora);
-        const est = f.grupo === 'confirmar' ? { estado: 'confirmar', texto: '🤔 A IA indica que comprou: confirme na ficha' }
+        const naLoja = f.grupo === 'semanuncio' && c._semAnuncio[0];
+        const est = f.grupo === 'confirmar' ? { estado: 'confirmar', texto: c._vendaStatus === 'sugerida' ? '🤔 A IA indica que comprou: confirme na ficha'
+                : `🧾 O RevendaMais lançou a venda de uma ${c._vendaRM.nome} em ${formatDia(c._vendaRM.data)}: foi este cliente? Confira na ficha` }
             : novo ? { estado: 'hoje', texto: `🆕 Chegou ${novo.nome}${novo.preco_texto ? ' — ' + novo.preco_texto : ''} (há ${diasNoSite(novo)} dia(s))` }
+            : naLoja ? { estado: 'hoje', texto: `📦 Chegou ${naLoja.nome}: na loja desde ${formatDia(naLoja.entrada)}, ainda sem anúncio` }
             : cadencia(c);
+        const comDossie = dossieDoLead(c);
         const veiculo = [c.marca !== 'N/I' ? c.marca : '', c.modelo !== 'N/I' ? c.modelo : '', c.ano !== 'N/I' ? c.ano : ''].filter(Boolean).join(' ') || 'Moto não identificada';
         const botao = r
             ? `<button type="button" class="opp-reg feito" data-reg="${esc(c.id)}" title="${esc(descricaoRetomada(r) + ' — clique para registrar de novo')}" aria-label="Registrar nova retomada de ${esc(c.nome)}">${RESULTADOS[r.resultado]?.icone || '✔'}</button>`
@@ -1951,6 +2158,7 @@ function renderOpportunities(R) {
                 <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir conversa no ChatGuru">💬</a>
                 <a class="btn-icon btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener" title="Abrir no WhatsApp">📱</a>
                 ${mensagemSugerida(c) ? `<button type="button" class="btn-icon" data-action="msg" data-id="${esc(c.id)}" title="${esc('Copiar mensagem sugerida:\n' + mensagemSugerida(c))}">✉️</button>` : ''}
+                ${comDossie ? `<a class="btn-icon" href="${esc(linkDossiePdf(comDossie))}" target="_blank" rel="noopener" title="${esc('Abrir o dossiê aprovado (PDF) da ' + comDossie.nome)}">📄</a>` : ''}
                 <button type="button" class="btn-view-lead" data-ficha="${esc(c.id)}">Ficha</button>
             </td>
         </tr>`;
@@ -2188,7 +2396,7 @@ async function onGerenciarChange(e) {
             salvarLocal(INATIVOS_STORAGE_KEY, vendedoresInativos);
         }
         popularFiltroVendedor();
-        ['overview', 'opportunities', 'sellers', 'products', 'bottlenecks', 'leads'].forEach(t => dirtyTabs.add(t));
+        ABAS_DADOS.forEach(t => dirtyTabs.add(t));
         renderTab(currentTab);
     } catch (err) {
         alert(`Não foi possível ${ativo ? 'religar' : 'desligar'} ${shortName(vendedor)}: ${err.message}.`);
@@ -2200,7 +2408,7 @@ async function onGerenciarChange(e) {
 function onMostrarInativos(e) {
     mostrarInativos = e.target.checked;
     try { localStorage.setItem(MOSTRAR_INATIVOS_STORAGE_KEY, mostrarInativos ? '1' : '0'); } catch (err) {}
-    ['overview', 'opportunities', 'sellers', 'products', 'bottlenecks', 'leads'].forEach(t => dirtyTabs.add(t));
+    ABAS_DADOS.forEach(t => dirtyTabs.add(t));
     renderTab(currentTab);
 }
 
@@ -2571,7 +2779,7 @@ function renderEstoque(R) {
     const linhas = ESTOQUE.map(it => {
         const leads = R.filter(c => c._estoque.includes(it));
         return {
-            it, nome: it.nome, preco: it.preco, ano: it.ano_modelo, dias: diasNoSite(it), reducao: reducaoPreco(it),
+            it, nome: it.nome, preco: it.preco, ano: it.ano_modelo, dias: diasNaLoja(it), reducao: reducaoPreco(it),
             km: it.km, procura30: it._procura30 || 0,
             perdidos: leads.filter(c => c.gargalo_cod === 'SEM_ESTOQUE' && !c._venda).length,
             abertos: leads.filter(aberto).length,
@@ -2590,8 +2798,8 @@ function renderEstoque(R) {
             + (motoParada(l.it) ? ' <span class="tag-mini tag-parada">🧊 parada</span>' : '') },
         { key: 'preco', label: 'Preço', num: true, html: l => `<div>${l.preco == null ? '—' : 'R$ ' + fmt(Math.round(l.preco))}</div>`
             + (l.reducao ? `<div class="cell-sub" title="${esc(historicoPrecos(l.it))}">▼ R$ ${fmt(Math.round(l.reducao))} desde que entrou</div>` : '') },
-        { key: 'dias', label: 'No site há', num: true, fmt: (v, l) => l ? idadeTexto(l.it) : v, bad: v => v != null && v >= DIAS_PARADA,
-          title: 'Dias desde que a moto apareceu no site (≥: não conseguimos ler a data real de publicação)' },
+        { key: 'dias', label: 'Na loja há', num: true, fmt: (v, l) => l ? tempoNaLojaTexto(l.it) : v, bad: v => v != null && v >= DIAS_PARADA,
+          title: 'Dias desde a entrada no estoque (RevendaMais). Sem essa data, desde que a moto apareceu no site (≥: não conseguimos ler a data real de publicação)' },
         { key: 'km', label: 'Km', num: true, fmt: v => v == null ? '—' : fmt(v) },
         { key: 'procura30', label: 'Leads (30 dias)', num: true, fmt: fmt, title: 'Leads que pediram este modelo e conversaram nos últimos 30 dias (qualquer período do filtro)' },
         { key: 'perdidos', label: 'Perderam por falta dela', num: true, fmt: fmt, good: v => v > 0, title: 'Leads cujo motivo de perda foi "sem estoque" para este modelo: agora dá para chamar de volta' },
@@ -2618,25 +2826,26 @@ function aplicarFiltroEstoque(valor) {
 
 // Cartões do alto da aba Motos: o estoque como gestão (idade, preço, chegadas, saídas)
 function renderRadarEstoque() {
-    const idades = ESTOQUE.map(diasNoSite).filter(x => x != null);
+    const idades = ESTOQUE.map(diasNaLoja).filter(x => x != null);
     const paradas = ESTOQUE.filter(motoParada);
     const reduzidas = ESTOQUE.filter(it => reducaoPreco(it) > 0);
     const chegaram = ESTOQUE.filter(chegouAgora);
     const interessados = filaRows().filter(querChegou);
-    const saidas30 = SAIDAS.filter(it => diasEntre(it.saiu_em, DIA_ESTOQUE) <= 30);
-    const tempoSaida = SAIDAS.map(diasNoSite).filter(x => x != null);
+    const saidas30 = SAIDAS.filter(it => !it.artefato && diasEntre(it.saiu_em, DIA_ESTOQUE) <= 30);
+    const tempoSaida = GIRO.map(diasNaLoja).filter(x => x != null);
+    const devolvidas30 = saidas30.filter(it => it.motivo === 'devolucao').length;
     const filtro = document.getElementById('estoqueFiltro').value;
     const semHistorico = !D.estoque.inicio_historico;
     document.getElementById('estoqueKpis').innerHTML = [
         kpi('🏍️', fmt(ESTOQUE.length), 'Motos no site', idades.length ? `idade mediana ${Math.round(median(idades))} dias` : 'idade: histórico começa na próxima leitura',
-            'kpi-primary', null, () => aplicarFiltroEstoque('todas'), filtro === 'todas'),
+            'kpi-primary', 'ver com fotos', () => showTab('stock')),
         kpi('🧊', fmt(paradas.length), `Paradas há ${DIAS_PARADA}+ dias`, 'no máximo 1 lead nos últimos 30 dias: rever preço, fotos ou anúncio',
             'kpi-danger', null, () => aplicarFiltroEstoque('paradas'), filtro === 'paradas'),
         kpi('🏷️', fmt(reduzidas.length), 'Com preço reduzido', reduzidas.length ? `redução média R$ ${fmt(Math.round(reduzidas.reduce((s, it) => s + reducaoPreco(it), 0) / reduzidas.length))}` : 'desde a entrada no site',
             'kpi-warning', null, () => aplicarFiltroEstoque('reduzidas'), filtro === 'reduzidas'),
         kpi('🆕', fmt(chegaram.length), `Chegaram (${DIAS_CHEGOU} dias)`, `${fmt(interessados.length)} cliente(s) procuravam — abrir na fila`,
             'kpi-success', null, () => { showTab('opportunities'); aplicarFiltroFila('chegou'); }),
-        kpi('💨', fmt(saidas30.length), 'Saíram do site (30 dias)', tempoSaida.length ? `ficaram ${Math.round(median(tempoSaida))} dias no site (mediana, ${SAIDAS.length} saídas)` : (semHistorico ? 'aparece com o histórico' : 'nenhuma saída ainda'),
+        kpi('💨', fmt(saidas30.length), 'Saíram do site (30 dias)', tempoSaida.length ? `${devolvidas30 ? `${devolvidas30} foram devolução • ` : ''}levaram ${Math.round(median(tempoSaida))} dias até sair (mediana, ${GIRO.length} saídas sem devolução)` : (semHistorico ? 'aparece com o histórico' : 'nenhuma saída ainda'),
             'kpi-cyan', null, () => { abrirPainelDe('tblSaidas'); document.getElementById('tblSaidas').scrollIntoView({ behavior: 'smooth', block: 'center' }); }),
     ].join('');
     bindKpiActions('estoqueKpis');
@@ -2645,16 +2854,23 @@ function renderRadarEstoque() {
 // Motos que saíram do site (≈ vendidas): quanto tempo ficaram, se o preço caiu e quanta procura tinham
 function renderSaidas(R) {
     const linhas = SAIDAS.map(it => ({
-        it, nome: it.nome, saiu: it.saiu_em, dias: diasNoSite(it), inicial: precoInicial(it), final: precoFinal(it),
+        it, nome: it.nome, saiu: it.saiu_em, dias: diasNaLoja(it), inicial: precoInicial(it), final: precoFinal(it),
+        motivo: it.artefato ? 'Anúncio antigo' : MOTIVO_SAIDA[it.motivo] || 'Sem registro',
         procura: R.filter(c => c._mk && it._chaves.includes(c._mk)).length,
     }));
-    document.getElementById('saidasInfo').textContent = SAIDAS.length
-        ? `${SAIDAS.length} moto(s) saíram do site nos últimos 180 dias. Sair do site não prova venda (pode ter sido retirada do anúncio), mas é o melhor sinal de giro que existe sem o sistema da loja.`
-        : 'Nenhuma saída registrada ainda: o histórico começa a contar a partir das próximas leituras do site.';
+    const conta = m => SAIDAS.filter(it => !it.artefato && (it.motivo || null) === m).length;
+    const antigos = SAIDAS.filter(it => it.artefato).length;
+    document.getElementById('saidasInfo').textContent = !SAIDAS.length
+        ? 'Nenhuma saída registrada ainda: o histórico começa a contar a partir das próximas leituras do site.'
+        : D.estoque.saidas_conferidas_em
+            ? `${SAIDAS.length} moto(s) saíram nos últimos 180 dias: ${conta('venda')} vendida(s), ${conta('devolucao')} devolvida(s) e ${conta(null)} sem registro (o anúncio saiu do site, sem venda nem devolução no sistema de Dossiê)${antigos ? `, mais ${antigos} anúncio(s) antigo(s) que já não existiam quando o histórico começou` : ''}. Motivo conferido em ${formatDate(D.estoque.saidas_conferidas_em)}. Devoluções e anúncios antigos não entram no giro.`
+            : `${SAIDAS.length} moto(s) saíram do site nos últimos 180 dias. Sair do site não prova venda (pode ter sido retirada do anúncio), mas é o melhor sinal de giro que existe sem o sistema da loja.`;
     renderDataTable('tblSaidas', [
         { key: 'nome', label: 'Moto' },
+        { key: 'motivo', label: 'Motivo', title: 'Venda ou devolução registrada no sistema de Dossiê (alertas do RevendaMais ou marcação da equipe). Anúncio antigo: só existia na listagem em cache do site quando o histórico começou' },
         { key: 'saiu', label: 'Saiu em', fmt: formatDia },
-        { key: 'dias', label: 'Ficou no site', num: true, fmt: (v, l) => l ? idadeTexto(l.it) : v, good: v => v != null && v <= 30 },
+        { key: 'dias', label: 'Tempo até sair', num: true, fmt: (v, l) => l ? tempoNaLojaTexto(l.it) : v, good: v => v != null && v <= 30,
+          title: 'Da entrada no estoque (RevendaMais) até a saída. Sem a data de entrada, desde que o anúncio apareceu no site' },
         { key: 'inicial', label: 'Preço ao entrar', num: true, fmt: v => v == null ? '—' : 'R$ ' + fmt(Math.round(v)) },
         { key: 'final', label: 'Último preço', num: true, fmt: v => v == null ? '—' : 'R$ ' + fmt(Math.round(v)) },
         { key: 'procura', label: 'Leads do modelo', num: true, fmt: fmt, title: 'Leads do período que pediram este modelo' },
@@ -2680,17 +2896,36 @@ function renderCaptacao() {
         && c.tipo_negocio !== 'consignacao' && c._diasParado != null && c._diasParado <= 90);
     const procuraDe = k => !k ? 0 : compradores.filter(c => c._mk === k
         || (k.length >= 4 && c._mk.length >= 4 && (c._mk.includes(k) || k.includes(c._mk)))).length;
+    // Unidades do modelo que a loja já tem: anunciadas no site ou já na loja aguardando anúncio
+    // A IA às vezes anota duas motos no mesmo campo ("MT-07 2024 / XJ6F 2014"): cada parte é conferida sozinha,
+    // por pedaços e sem o ano, e basta uma delas existir na loja
+    const naLojaDe = modelo => {
+        const unidades = new Set();
+        (modelo || '').split(/\s*(?:\/|,|;|\bou\b)\s*/i).forEach(parte => {
+            const pedido = [...pedacosModelo(parte)].filter(p => !/^(19|20)\d{2}$/.test(p));
+            if (pedido.join('').length < 3 || !pedido.some(p => /[A-Z]/.test(p))) return;
+            ESTOQUE.concat(SEM_ANUNCIO).forEach(it => {
+                const nome = it._pedacos || (it._pedacos = pedacosModelo(it.nome));
+                if (pedido.every(p => nome.has(p))) unidades.add(it);
+            });
+        });
+        return unidades.size;
+    };
     const linhas = filaRows().filter(c => !c._fechado && c._diasParado != null && c._diasParado <= 180 && motoOferecida(c)).map(c => {
         const m = motoOferecida(c);
+        const procura = procuraDe(modeloKey(m.modelo)), naLoja = naLojaDe(m.modelo);
         return {
             c, cliente: c.nome, moto: [m.marca, m.modelo, m.ano].filter(Boolean).join(' '), km: m.km ?? null,
-            pede: m.valor_pedido ?? null, negocio: NEGOCIO_CURTO[c.tipo_negocio] || '—', procura: procuraDe(modeloKey(m.modelo)),
+            pede: m.valor_pedido ?? null, negocio: NEGOCIO_CURTO[c.tipo_negocio] || '—', procura, naLoja,
+            sinal: procura > 0 && !naLoja ? '🟢 procura e nenhuma na loja' : procura > 0 ? `já temos ${naLoja}` : '',
+            ordem: procura > 0 && !naLoja ? 100000 + procura : procura,   // primeiro o que tem comprador e falta na loja
             dias: c._diasParado, vendedor: c.vendedor_principal,
         };
     });
     const comProcura = linhas.filter(l => l.procura > 0).length;
+    const faltando = linhas.filter(l => l.procura > 0 && !l.naLoja).length;
     document.getElementById('captacaoInfo').textContent = linhas.length
-        ? `${fmt(linhas.length)} moto(s) oferecidas por clientes com conversa nos últimos 180 dias; ${fmt(comProcura)} têm comprador procurando o mesmo modelo (conversas dos últimos 90 dias). Comece por elas: é compra com demanda garantida. Km e valor pedido vêm da análise da IA nova. Clique para abrir a ficha.`
+        ? `${fmt(linhas.length)} moto(s) oferecidas por clientes com conversa nos últimos 180 dias; ${fmt(comProcura)} têm comprador procurando o mesmo modelo (conversas dos últimos 90 dias) e, dessas, ${fmt(faltando)} são de modelos que a loja não tem hoje, nem no site nem aguardando anúncio. Comece por elas: é compra com demanda garantida e sem concorrer com o próprio estoque. Km e valor pedido vêm da análise da IA nova. Clique para abrir a ficha.`
         : 'Nenhum cliente ofereceu moto (vender, consignar ou troca) nos últimos 180 dias.';
     renderDataTable('tblCaptacao', [
         { key: 'cliente', label: 'Cliente' },
@@ -2699,9 +2934,11 @@ function renderCaptacao() {
         { key: 'km', label: 'Km', num: true, fmt: v => v == null ? '—' : fmt(v) },
         { key: 'pede', label: 'Pede', num: true, fmt: reais },
         { key: 'procura', label: 'Compradores procurando', num: true, fmt: fmt, good: v => v > 0, title: 'Leads comprando o mesmo modelo, sem compra, com conversa nos últimos 90 dias' },
+        { key: 'naLoja', label: 'Na loja agora', num: true, fmt: fmt, title: 'Unidades do mesmo modelo que a loja já tem: anunciadas no site ou já na loja aguardando anúncio' },
+        { key: 'ordem', label: 'Sinal', fmt: (v, l) => l ? l.sinal : '', title: 'Verde: há comprador procurando e a loja não tem nenhuma unidade do modelo' },
         { key: 'dias', label: 'Última conversa', num: true, fmt: v => v == null ? '—' : v <= 0 ? 'hoje' : `há ${v} dia(s)` },
         { key: 'vendedor', label: 'Vendedor', fmt: shortName },
-    ], linhas, { sort: 'procura', onRow: l => openLeadModal(l.c.id) });
+    ], linhas, { sort: 'ordem', onRow: l => openLeadModal(l.c.id) });
 }
 
 const FAIXAS_PRECO = [[0, 20000, 'até R$ 20 mil'], [20000, 35000, 'R$ 20–35 mil'], [35000, 50000, 'R$ 35–50 mil'],
@@ -2724,10 +2961,10 @@ function renderGiro(R) {
     const grupos = {};
     const novo = g => grupos[g] = grupos[g] || { grupo: g, noSite: [], saidas: [] };
     ESTOQUE.forEach(it => novo(grupoDe(it)).noSite.push(it));
-    SAIDAS.forEach(it => novo(grupoDe(it)).saidas.push(it));
+    GIRO.forEach(it => novo(grupoDe(it)).saidas.push(it));
     const linhas = Object.values(grupos).map(g => {
-        const idades = g.noSite.map(diasNoSite).filter(x => x != null);
-        const giro = g.saidas.map(diasNoSite).filter(x => x != null);
+        const idades = g.noSite.map(diasNaLoja).filter(x => x != null);
+        const giro = g.saidas.map(diasNaLoja).filter(x => x != null);
         const leads = R.filter(c => leadsDo(g.grupo, c)).length;
         return {
             grupo: g.grupo, noSite: g.noSite.length, idade: idades.length ? median(idades) : null,
@@ -2755,7 +2992,7 @@ function renderGiro(R) {
         { key: 'idade', label: 'Idade mediana', num: true, fmt: v => v == null ? '—' : Math.round(v) + ' dias' },
         { key: 'paradas', label: 'Paradas', num: true, fmt: fmt, bad: v => v > 0 },
         { key: 'saidas', label: 'Saíram (180 dias)', num: true, fmt: fmt },
-        { key: 'giro', label: 'Dias até sair (mediana)', num: true, fmt: v => v == null ? '—' : Math.round(v) + ' dias', title: 'Quanto tempo as motos que saíram ficaram no site' },
+        { key: 'giro', label: 'Dias até sair (mediana)', num: true, fmt: v => v == null ? '—' : Math.round(v) + ' dias', title: 'Da entrada no estoque (RevendaMais), quando conhecida, ou do anúncio no site, até a saída' },
         { key: 'leads', label: 'Leads no período', num: true, fmt: fmt },
         { key: 'porMoto', label: 'Leads por moto no site', num: true, fmt: v => v == null ? '—' : v.toFixed(1).replace('.', ','), title: 'Procura ÷ oferta: alto = demanda maior que o estoque' },
         { key: 'sinal', label: 'Sinal', title: 'Comparado com a média da loja. É um ponto de partida: confira margem e preço de compra antes de decidir.' },
@@ -3309,20 +3546,31 @@ function openLeadModal(leadId) {
 
 function renderEstoqueFicha(c) {
     const box = document.getElementById('mEstoqueBox');
-    const exatas = c._estoque, alternativas = alternativasEstoque(c);
+    const exatas = c._estoque, naLoja = exatas.length ? [] : c._semAnuncio, alternativas = alternativasEstoque(c);
     const itens = exatas.length ? exatas : alternativas;
-    box.hidden = !itens.length;
-    if (!itens.length) return;
+    box.hidden = !itens.length && !naLoja.length;
+    if (box.hidden) return;
     document.getElementById('mEstoqueTitulo').textContent = exatas.length
         ? `A moto que ${c.nome.split(' ')[0]} procurou está no estoque`
+        : naLoja.length ? `A moto que ${c.nome.split(' ')[0]} procurou já está na loja, ainda sem anúncio`
         : `Não temos a moto pedida — parecidas no estoque (${c.categoria})`;
-    document.getElementById('mEstoque').innerHTML = itens.map(it => `
-        <a class="estoque-item" href="${esc(it.url)}" target="_blank" rel="noopener">
-            ${it.imagem ? `<img src="${esc(it.imagem)}" alt="" loading="lazy">` : ''}
-            <span class="estoque-nome">${esc(it.nome)}</span>
-            <span class="estoque-preco">${esc(it.preco_texto)}</span>
-            ${it.km != null ? `<span class="estoque-km">${esc(fmt(it.km))} km</span>` : ''}
-        </a>`).join('');
+    // Entrou pelo RevendaMais e ainda não foi para o site: sem foto nem link, e a disponibilidade se confirma na loja
+    const semAnuncio = naLoja.map(s => `
+        <div class="estoque-item estoque-sem-anuncio">
+            <span class="estoque-nome">📦 ${esc(s.nome)}</span>
+            <span class="estoque-km">${esc([s.cor && s.cor.toLowerCase(), s.km != null && `${fmt(s.km)} km`, `na loja desde ${formatDia(s.entrada)}`].filter(Boolean).join(' • '))}</span>
+            <span class="estoque-dossie-estado">Confirme na loja antes de oferecer.</span>
+        </div>`).join('');
+    document.getElementById('mEstoque').innerHTML = semAnuncio + itens.map(it => `
+        <div class="estoque-item">
+            <a class="estoque-link" href="${esc(linkDoSite(it.url))}" target="_blank" rel="noopener">
+                ${fotoDoSite(it.imagem) ? `<img src="${esc(it.imagem)}" alt="" loading="lazy">` : ''}
+                <span class="estoque-nome">${esc(it.nome)}</span>
+                <span class="estoque-preco">${esc(it.preco_texto)}</span>
+                ${it.km != null ? `<span class="estoque-km">${esc(fmt(it.km))} km</span>` : ''}
+            </a>
+            ${acoesDossie(it)}
+        </div>`).join('');
 }
 
 // mensagens.js (~5 MB) só é baixado na primeira vez que alguém abre uma ficha
@@ -3615,7 +3863,7 @@ function alternarTema() {
     try { localStorage.setItem('mrmotos.tema', novo); } catch (e) {}
     atualizarBotaoTema();
     aplicarTemaGraficos();
-    ['overview', 'opportunities', 'sellers', 'products', 'bottlenecks', 'leads'].forEach(t => dirtyTabs.add(t));
+    ABAS_DADOS.forEach(t => dirtyTabs.add(t));
     renderTab(currentTab);
 }
 
@@ -3754,6 +4002,7 @@ function renderAtender() {
             <button type="button" class="btn-action" data-action="copy" data-id="${esc(c.id)}">📋 Telefone</button>
             <button type="button" class="btn-action" data-ficha="${esc(c.id)}">📄 Ficha</button>
         </div>
+        ${dossieNoAtendimento(c)}
         ${msg ? `<div class="mensagem-box">
             <div class="mensagem-head"><strong>💬 Mensagem sugerida</strong>
                 <button type="button" class="btn-action" data-at="copiar">📋 Copiar <kbd>C</kbd></button></div>

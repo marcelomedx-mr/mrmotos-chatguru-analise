@@ -91,6 +91,7 @@ function atualizarContextoFiltros() {
     const periodo = [G.de && formatDia(G.de), G.ate && formatDia(G.ate)].filter(Boolean).join(' a ');
     el.textContent = currentTab === 'history' ? 'Histórico: filtros pela data da operação; valores em reais são estimativas.'
         : currentTab === 'opportunities' ? 'Pendências de hoje • o período do primeiro contato não restringe esta fila.'
+        : currentTab === 'stock' ? `Estoque de agora • "interessados" conta os clientes do filtro (primeiro contato: ${periodo || 'toda a base'}).`
         : `Período do primeiro contato: ${periodo || 'toda a base'}${periodo ? ' • intervalo dos dados exportados' : ''}.`;
     if (currentTab !== 'history' && filtros.length) el.textContent += ' ' + filtros.join(' • ');
 }

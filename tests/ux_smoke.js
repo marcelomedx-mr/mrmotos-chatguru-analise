@@ -83,7 +83,7 @@ const {chromium} = require('playwright');
         for (const width of [320,390,768,1024,1440]) {
             await page.setViewportSize({width,height:900});
             await page.waitForTimeout(250);
-            for (const aba of ['overview','opportunities','sellers','products','bottlenecks','leads','history']) {
+            for (const aba of ['overview','opportunities','stock','sellers','products','bottlenecks','leads','history']) {
                 await page.evaluate(aba=>showTab(aba),aba);
                 await page.waitForTimeout(80);
                 const largura = await page.evaluate(()=>({largura:document.documentElement.scrollWidth,culpados:[...document.querySelectorAll('body *')].filter(e=>e.getClientRects().length && e.getBoundingClientRect().right>innerWidth+2 && !e.closest('.table-wrapper')).slice(0,8).map(e=>[e.tagName,e.id,e.className,Math.round(e.getBoundingClientRect().right)])}));
