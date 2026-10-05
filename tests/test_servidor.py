@@ -348,3 +348,152 @@ def test_conversa_sob_demanda(servidor, tmp_path, monkeypatch):
     assert pedir(porta, "GET", "/api/conversa/naoexiste", "ana")[2] == {"mensagens": []}
     assert pedir(porta, "GET", "/api/conversa/..%2Fdados", "ana")[0] == 400
     assert pedir(porta, "GET", "/api/conversa/abc123")[0] == 401   # sem login, nada
+
+
+# ───────────── estoque ao vivo e dossiê aprovado ─────────────
+
+@pytest.fixture
+def com_dossie(servidor, tmp_path, monkeypatch):
+    """Servidor apontando para um Dossiê de mentira e para uma pasta de dados só do teste."""
+    from test_estoque_central import criar_dossie
+    m, porta, dados = servidor
+    pasta = criar_dossie(tmp_path / "Dossiê do servidor")
+    monkeypatch.setenv("MRMOTOS_DOSSIE_DIR", str(pasta))
+    monkeypatch.setattr(m, "DADOS_DIR", str(dados))
+    monkeypatch.setattr(m, "_estoque", {"ate": 0.0, "dados": None, "bom": None})
+    return m, porta, dados, pasta
+
+
+def test_estoque_ao_vivo_exige_login_e_serve_gerente_e_vendedor(com_dossie):
+    from test_estoque_central import PLACAS, URL, item
+    m, porta, dados, _ = com_dossie
+    json.dump({"lido_em": "2026-10-03T07:00", "itens": [item("vendida-2019-2019"), item("so-no-site")]},
+              open(dados / "estoque.json", "w", encoding="utf-8"))
+    assert pedir(porta, "GET", "/api/estoque")[0] == 401
+    codigo, _, estoque = pedir(porta, "GET", "/api/estoque?t=1", "ana")
+    assert codigo == 200 and estoque["fontes"]["dossie"] == "ok"
+    urls = [it["url"] for it in estoque["itens"]]
+    assert URL("vendida-2019-2019") not in urls and URL("so-no-site") in urls and URL("rascunho-2022-2023") in urls
+    aprovada = next(it for it in estoque["itens"] if it["slug"] == "aprovada-2020-2020")
+    assert aprovada["dossie"]["estado"] == "aprovado" and "Segue o dossiê" in aprovada["dossie"]["mensagem"]
+    assert len(estoque["faltam_no_site"]) == 1 and [r["slug"] for r in estoque["retirar_do_site"]] == ["vendida-2019-2019"]
+    assert pedir(porta, "GET", "/api/estoque", "beto")[2]["itens"] == estoque["itens"]   # vendedor vê o mesmo estoque
+    bruto = json.dumps(estoque)
+    assert not any(p in bruto for p in PLACAS) and "RM-SEGREDO" not in bruto
+
+
+def test_estoque_ao_vivo_le_o_dossie_uma_vez_por_intervalo(com_dossie, monkeypatch):
+    m, porta, _, _ = com_dossie
+    leituras, original = [], m.estoque_central.retrato
+    monkeypatch.setattr(m.estoque_central, "retrato", lambda: leituras.append(1) or original())
+    for _ in range(3):
+        assert pedir(porta, "GET", "/api/estoque", "ana")[0] == 200
+    assert len(leituras) == 1
+    m._estoque["ate"] = 0.0   # passou o intervalo
+    pedir(porta, "GET", "/api/estoque", "ana")
+    assert len(leituras) == 2
+
+
+def test_estoque_sem_dossie_e_com_banco_ilegivel(com_dossie, monkeypatch, tmp_path):
+    import sqlite3
+    m, porta, _, _ = com_dossie
+    bom = pedir(porta, "GET", "/api/estoque", "ana")[2]
+    assert len(bom["itens"]) == 4
+    retrato = m.estoque_central.retrato
+
+    def falha():
+        raise sqlite3.OperationalError("database is locked")
+    monkeypatch.setattr(m.estoque_central, "retrato", falha)
+    m._estoque["ate"] = 0.0
+    codigo, _, velho = pedir(porta, "GET", "/api/estoque", "ana")
+    assert codigo == 200 and velho["fontes"]["dossie"] == "erro" and velho["itens"] == bom["itens"]   # repete a última leitura boa
+
+    monkeypatch.setattr(m.estoque_central, "retrato", retrato)   # banco legível de novo, mas agora sem Dossiê na máquina
+    monkeypatch.setenv("MRMOTOS_DOSSIE_DIR", str(tmp_path / "nao-existe"))
+    monkeypatch.setattr(m, "DADOS_DIR", str(tmp_path / "sem-dados"))
+    monkeypatch.setattr(m, "_estoque", {"ate": 0.0, "dados": None, "bom": None})
+    codigo, _, vazio = pedir(porta, "GET", "/api/estoque", "ana")
+    assert codigo == 200 and vazio["itens"] == [] and vazio["fontes"]["dossie"] == "ausente"
+
+
+def test_pdf_do_dossie_aprovado(com_dossie):
+    from test_estoque_central import PDF
+    m, porta, dados, pasta = com_dossie
+    assert pedir(porta, "GET", "/api/dossie/aprovada-2020-2020/pdf")[0] == 401
+    codigo, cab, corpo = pedir(porta, "GET", "/api/dossie/aprovada-2020-2020/pdf", "beto")
+    assert codigo == 200 and corpo == PDF and cab["Content-Type"] == "application/pdf"
+    assert cab["Content-Disposition"] == "attachment; filename=\"APROVADA.pdf\"; filename*=UTF-8''APROVADA.pdf"
+    assert cab["X-Frame-Options"] == "DENY" and cab["Cache-Control"] == "no-store" and "script-src 'self'" in cab["Content-Security-Policy"]
+    log = [json.loads(l) for l in (dados / "registros_log.jsonl").read_text(encoding="utf-8").splitlines()]
+    assert [(l["tipo"], l["id"], l["por"], l["depois"]) for l in log] == [("dossie_baixado", "aprovada-2020-2020", "beto", {"arquivo": "APROVADA.pdf"})]
+
+    assert pedir(porta, "GET", "/api/dossie/rascunho-2022-2023/pdf", "ana")[0] == 404     # sem dossiê aprovado
+    assert pedir(porta, "GET", "/api/dossie/revisar-2016-2016/pdf", "ana")[0] == 404      # aprovação caiu
+    assert pedir(porta, "GET", "/api/dossie/vendida-2019-2019/pdf", "ana")[0] == 404
+    assert pedir(porta, "GET", "/api/dossie/..%2Fdados%2Fdossie.db/pdf", "ana")[0] == 400
+    assert pedir(porta, "GET", "/api/dossie/aprovada-2020-2020", "ana")[0] == 404          # o endereço é só /pdf
+    assert pedir(porta, "GET", "/api/dossie/aprovada-2020-2020/pdf/extra", "ana")[0] == 404
+
+    (pasta / "saida" / "APROVADA.pdf").write_bytes(PDF + b"x")   # arquivo trocado depois da aprovação
+    codigo, _, erro = pedir(porta, "GET", "/api/dossie/aprovada-2020-2020/pdf", "ana")
+    assert codigo == 409 and "aprove" in erro["erro"]
+    assert len((dados / "registros_log.jsonl").read_text(encoding="utf-8").splitlines()) == 1   # recusa não conta como download
+
+
+def test_nome_do_pdf_com_acento_vai_inteiro_e_sem_quebrar_o_cabecalho(com_dossie):
+    import sqlite3
+    from test_estoque_central import PDF
+    _, porta, _, pasta = com_dossie
+    nome = "HONDA BIZ 125 EX 2025 - 10.382 km - R$ 18.900 édição.pdf"
+    (pasta / "saida" / nome).write_bytes(PDF)
+    con = sqlite3.connect(pasta / "dados" / "dossie.db")
+    con.execute("UPDATE motos SET pdf_aprovado = ? WHERE slug = 'aprovada-2020-2020'", (nome,))
+    con.commit()
+    con.close()
+    codigo, cab, corpo = pedir(porta, "GET", "/api/dossie/aprovada-2020-2020/pdf", "ana")
+    assert codigo == 200 and corpo == PDF
+    assert cab["Content-Disposition"].startswith('attachment; filename="HONDA BIZ 125 EX 2025 - 10.382 km - R_ 18.900 edicao.pdf"; filename*=UTF-8\'\'HONDA%20BIZ')
+    assert "%C3%A9di%C3%A7%C3%A3o.pdf" in cab["Content-Disposition"]
+
+
+def test_pdf_abre_no_navegador_e_recusa_com_frase_legivel(com_dossie):
+    from test_estoque_central import PDF
+    _, porta, _, _ = com_dossie
+    codigo, cab, corpo = pedir(porta, "GET", "/api/dossie/aprovada-2020-2020/pdf?abrir=1", "ana")
+    assert codigo == 200 and corpo == PDF and cab["Content-Disposition"].startswith('inline; filename="APROVADA.pdf"')
+    # o leitor de PDF do navegador não pode ser barrado pela política das páginas; o resto da proteção continua
+    assert "Content-Security-Policy" not in cab and cab["X-Frame-Options"] == "DENY" and cab["X-Content-Type-Options"] == "nosniff"
+    assert "Content-Security-Policy" in pedir(porta, "GET", "/api/eu", "ana")[1]   # e só o PDF fica sem ela
+    codigo, cab, corpo = pedir(porta, "GET", "/api/dossie/rascunho-2022-2023/pdf?abrir=1", "ana")
+    assert codigo == 404 and cab["Content-Type"] == "text/plain; charset=utf-8"
+    assert corpo.decode("utf-8") == "Esta moto não tem dossiê aprovado no momento."
+    assert pedir(porta, "GET", "/api/dossie/aprovada-2020-2020/pdf?abrir=1")[0] == 401
+
+
+def test_endereco_do_painel_do_dossie_so_para_quem_esta_neste_computador(com_dossie, monkeypatch):
+    m, porta, _, _ = com_dossie
+    monkeypatch.delenv("MRMOTOS_DOSSIE_URL", raising=False)
+    monkeypatch.setattr(m.dossie_motor, "painel_no_ar", lambda: True)
+
+    def painel(xff=None):
+        con = http.client.HTTPConnection("127.0.0.1", porta, timeout=10)
+        cab = {"Authorization": "Basic " + base64.b64encode(b"ana:senha-segura-123").decode()}
+        if xff:
+            cab["X-Forwarded-For"] = xff
+        con.request("GET", "/api/estoque", headers=cab)
+        return json.loads(con.getresponse().read())["painel_dossie"]
+
+    assert painel() == {"url": f"http://localhost:{m.dossie_motor.PORTA}", "no_ar": True}     # no próprio computador
+    assert painel("100.64.0.9")["url"] is None                                                # celular pelo Tailscale
+    assert painel("127.0.0.1, 100.64.0.9")["url"] is None                                     # cabeçalho forjado não engana
+    monkeypatch.setattr(m, "ips_deste_computador", lambda: {"127.0.0.1", "100.64.0.9"})
+    assert painel("100.64.0.9")["url"] is not None                                            # este PC, pelo endereço do Tailscale
+    monkeypatch.setenv("MRMOTOS_DOSSIE_URL", "https://loja.exemplo.ts.net:8443/")             # Dossiê publicado na rede
+    monkeypatch.setattr(m, "ips_deste_computador", lambda: {"127.0.0.1"})
+    assert painel("100.64.0.9") == {"url": "https://loja.exemplo.ts.net:8443", "no_ar": True}
+
+
+def test_status_mostra_a_situacao_do_dossie(servidor, monkeypatch):
+    m, porta, _ = servidor
+    monkeypatch.setattr(m.dossie_motor, "estado", lambda: {"situacao": "no_ar", "ultima_conferencia": "2026-10-05T11:00:00"})
+    assert pedir(porta, "GET", "/api/status", "ana")[2]["dossie"]["situacao"] == "no_ar"

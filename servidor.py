@@ -32,6 +32,13 @@ API usada pelo painel (POST só com Content-Type: application/json):
     POST /api/vendas      ← {"id", "status": "confirmada"|"negada"|null, "moto", "valor", "data", "vendedor", "obs"}
     GET  /api/metas       → {"AAAA-MM": {"loja": 20, "vendedores": {"nome": 8}}}
     GET  /api/conversa/ID → {"mensagens": [...]} só a conversa pedida (a ficha não baixa o mensagens.js inteiro)
+    GET  /api/estoque     → o estoque de agora (mesma forma do bloco "estoque" do data.js), lido ao vivo do sistema
+                            de Dossiê pela central (estoque_central.py); sem o Dossiê, só a última leitura do site
+    GET  /api/dossie/SLUG/pdf → o PDF do dossiê aprovado da moto, conferido na hora (aprovado, no site, íntegro);
+                            com ?abrir=1 abre no navegador em vez de baixar
+
+O servidor também mantém o sistema de Dossiê ligado e em dia (dossie_motor.py): liga o painel dele se estiver fora
+do ar e pede a conferência do site/RevendaMais e a rodada completa nos intervalos certos. /api/status mostra a situação.
     POST /api/metas       ← {"mes": "AAAA-MM", "loja": 20|null, "vendedores": {"nome": 8}}  (só login sem vendedor ligado)
     GET  /api/vendedores  → {"nome do vendedor": {"desde": "AAAA-MM-DD", "por", "em"}}  só os desligados
     POST /api/vendedores  ← {"vendedor": "nome", "ativo": true|false}  (só login sem vendedor ligado); a resposta
@@ -41,7 +48,8 @@ API usada pelo painel (POST só com Content-Type: application/json):
                                  veja --convidar-usuario). A senha antiga (se houver) continua valendo até aqui.
 
 Toda mudança em retomadas e vendas também vai para dados/registros_log.jsonl (quem, quando, antes e
-depois): o arquivo só cresce, serve de auditoria e para desfazer um engano à mão.
+depois): o arquivo só cresce, serve de auditoria e para desfazer um engano à mão. Cada dossiê baixado
+também fica registrado ali (quem e de qual moto).
 """
 
 import argparse
@@ -57,6 +65,7 @@ import os
 import re
 import secrets
 import socket
+import sqlite3
 import sys
 import threading
 import time
@@ -67,6 +76,8 @@ from urllib.parse import parse_qs, quote, urlparse
 import vigiar   # vigia da pasta raw/ (mesmo diretório)
 import operacao_local
 import historico_ia
+import estoque_central
+import dossie_motor
 from http.cookies import SimpleCookie
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -80,6 +91,8 @@ METAS_PATH = os.path.join(BASE, "dados", "metas.json")             # metas de ve
 VENDEDORES_INATIVOS_PATH = os.path.join(BASE, "dados", "vendedores_inativos.json")   # quem saiu da loja: some dos rankings
 RE_MES = re.compile(r"^\d{4}-\d{2}$")
 AJUSTES_PATH = os.path.join(BASE, 'dados', 'ajustes_leads.json')
+DADOS_DIR = os.path.join(BASE, "dados")   # leitura do site e histórico do estoque (a central junta com o Dossiê)
+ESTOQUE_SEGUNDOS = 45                     # por quanto tempo uma leitura do Dossiê serve a todos os painéis abertos
 _cookies = {}
 COOKIE_SEGUNDOS = 8 * 60 * 60
 LOG_MAX_BYTES = 5_000_000
@@ -341,6 +354,52 @@ def comprimido(caminho):
     return corpo
 
 
+_estoque = {"ate": 0.0, "dados": None, "bom": None}   # última resposta e última feita com o Dossiê legível
+_lock_estoque = threading.Lock()   # trava própria: ler o banco do Dossiê não pode segurar login nem gravações
+
+
+def estoque_ao_vivo():
+    """O estoque de agora: banco do Dossiê (somente leitura) + leitura do site e histórico daqui.
+
+    Uma leitura vale ESTOQUE_SEGUNDOS para todo mundo. Sem o Dossiê nesta máquina, responde só com o
+    site ("ausente"); se o banco não pôde ser lido, repete a última leitura boa marcada como "erro"."""
+    with _lock_estoque:
+        if _estoque["dados"] is not None and time.monotonic() < _estoque["ate"]:
+            return _estoque["dados"]
+        try:
+            central, erro = estoque_central.retrato(), False
+        except (sqlite3.Error, OSError):
+            central, erro = None, True
+        if erro and _estoque["bom"]:
+            dados = dict(_estoque["bom"], fontes=dict(_estoque["bom"]["fontes"], dossie="erro"))
+        else:
+            dados = estoque_central.montar(DADOS_DIR, central) or {
+                "lido_em": None, "itens": [], "saidas": [], "faltam_no_site": [], "retirar_do_site": [], "vendas_rm": [],
+                "cobertura_dossie": None, "gerado_em": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
+                "fontes": {"dossie": "ausente", "site_listado_em": None, "alertas_ate": None, "ultima_rodada_em": None, "site_painel_em": None}}
+            if erro:
+                dados["fontes"]["dossie"] = "erro"
+            elif central:
+                _estoque["bom"] = dados
+        _estoque.update(ate=time.monotonic() + ESTOQUE_SEGUNDOS, dados=dados)
+        return dados
+
+
+_ips_locais = {"ate": 0.0, "ips": set()}
+
+
+def ips_deste_computador():
+    """Endereços desta máquina (rede da loja, Tailscale...), para saber se quem pede está sentado nela."""
+    if time.monotonic() >= _ips_locais["ate"]:
+        ips = {"127.0.0.1", "::1"}
+        try:
+            ips.update(i[4][0] for i in socket.getaddrinfo(socket.gethostname(), None))
+        except OSError:
+            pass
+        _ips_locais.update(ate=time.monotonic() + 300, ips=ips)
+    return _ips_locais["ips"]
+
+
 def ip_bloqueado(ip):
     agora = time.time()
     with _lock:
@@ -363,7 +422,7 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' 
        "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; "
        "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 # Consultas que cada aba aberta faz a cada minuto: com resposta normal, não vão para o log
-CONSULTAS_ROTINA = ("/api/status", "/api/retomadas", "/api/vendas", "/api/eu", "/api/metas", "/api/vendedores")
+CONSULTAS_ROTINA = ("/api/status", "/api/retomadas", "/api/vendas", "/api/eu", "/api/metas", "/api/vendedores", "/api/estoque")
 
 
 class PainelHandler(http.server.SimpleHTTPRequestHandler):
@@ -401,7 +460,11 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         # Outro site não consegue embutir o painel (clique enganado) nem carregar data.js como script
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
-        self.send_header("Content-Security-Policy", CSP)
+        # O PDF aberto direto numa aba é mostrado pelo leitor do navegador, que a política das páginas do painel
+        # (object-src 'none') pode barrar; um PDF não é página: segue sem ela, com os demais cabeçalhos
+        if not getattr(self, "_pdf_em_aba", False):
+            self.send_header("Content-Security-Policy", CSP)
+        self._pdf_em_aba = False
         super().end_headers()
 
     def _checar_acesso(self):
@@ -504,9 +567,14 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             if not self._pode_lead(chat_id):
                 return self._json(403, {'erro': 'conversa fora da sua carteira'})
             return self._json(200, {"mensagens": conversa(chat_id)})
+        if caminho == "/api/estoque":
+            return self._json(200, dict(estoque_ao_vivo(), painel_dossie=self._painel_dossie()))
+        if caminho.startswith("/api/dossie/"):
+            return self._get_dossie(caminho)
         if self.path == "/api/status":
             # ultima_execucao: etapas e avisos da última rodada (também quando o atualizar.py foi rodado à mão)
-            return self._json(200, dict(vigiar.ler_status(), ultima_execucao=vigiar.ler_json(vigiar.ETAPAS_PATH), monitoramento=vigiar.monitoramento()))
+            return self._json(200, dict(vigiar.ler_status(), ultima_execucao=vigiar.ler_json(vigiar.ETAPAS_PATH), monitoramento=vigiar.monitoramento(),
+                                        dossie=dossie_motor.estado()))
         alvo = os.path.realpath(self.translate_path(self.path))
         if self._carteira():
             if alvo == os.path.realpath(os.path.join(DASHBOARD_DIR, 'mensagens.js')):
@@ -540,6 +608,62 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         if not convite_valido(usuarios, nome, token):
             return self._json(400, {"erro": "Link inválido ou já usado. Peça um novo convite."})
         return self._json(200, {"usuario": nome, "vendedor": usuarios[nome].get("vendedor")})
+
+    def _get_dossie(self, caminho):
+        """PDF do dossiê aprovado, para o vendedor anexar na conversa com o cliente. O endereço só leva o
+        identificador da moto: o arquivo é o que o banco do Dossiê aponta como aprovado, conferido agora
+        (aprovado, moto no site, mesmo conteúdo da aprovação) — os bytes enviados são os conferidos."""
+        partes = caminho.split("/")   # ['', 'api', 'dossie', <moto>, 'pdf']
+        if len(partes) != 5 or partes[4] != "pdf":
+            return self._json(404, {"erro": "Endereço inválido."})
+        # ?abrir=1: o PDF abre numa aba do navegador (de onde dá para ver, baixar ou compartilhar); sem isso, baixa
+        abrir = parse_qs(urlparse(self.path).query).get("abrir") == ["1"]
+        recusar = self._texto if abrir else lambda codigo, erro: self._json(codigo, {"erro": erro})
+        try:
+            nome, corpo = estoque_central.pdf_aprovado(partes[3])
+        except estoque_central.DossieIndisponivel as e:
+            return recusar({"invalido": 400, "alterado": 409}.get(e.codigo, 404), str(e))
+        except (sqlite3.Error, OSError):
+            return recusar(503, "Não foi possível ler o Dossiê agora. Tente de novo em instantes.")
+        with _lock:
+            auditar("dossie_baixado", partes[3], self.usuario, None, {"arquivo": nome})
+        # Cabeçalho HTTP é latin-1: nome simples para todo navegador, e o nome real em UTF-8 para os atuais
+        simples = unicodedata.normalize("NFKD", nome).encode("ascii", "ignore").decode()
+        simples = re.sub(r"[^A-Za-z0-9 ._()-]", "_", simples).strip() or "dossie.pdf"
+        self.send_response(200)
+        self.send_header("Content-Type", "application/pdf")
+        self.send_header("Content-Length", str(len(corpo)))
+        self._pdf_em_aba = abrir
+        self.send_header("Content-Disposition", f"{'inline' if abrir else 'attachment'}; filename=\"{simples}\"; filename*=UTF-8''{quote(nome)}")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(corpo)
+
+    def _texto(self, codigo, mensagem):
+        """Resposta para quem abriu o endereço direto numa aba: uma frase legível, não um JSON."""
+        corpo = mensagem.encode("utf-8")
+        self.send_response(codigo)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(corpo)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(corpo)
+
+    def _neste_computador(self):
+        """O pedido vem deste computador? Pelo Tailscale tudo chega de 127.0.0.1; aí vale o aparelho que ele
+        repassa (o último do X-Forwarded-For é o que o próprio Tailscale acrescentou)."""
+        ip = self.client_address[0]
+        if ip in ("127.0.0.1", "::1"):
+            repassado = (self.headers.get("X-Forwarded-For") or "").split(",")[-1].strip()
+            return not repassado or repassado in ips_deste_computador()
+        return ip in ips_deste_computador()
+
+    def _painel_dossie(self):
+        """Endereço do painel do Dossiê para os cards do estoque abrirem a moto lá. Ele só atende neste
+        computador: quem acessa de outro aparelho não recebe o endereço, a menos que MRMOTOS_DOSSIE_URL aponte
+        para onde o painel do Dossiê foi publicado na rede."""
+        url = os.environ.get("MRMOTOS_DOSSIE_URL") or (f"http://localhost:{dossie_motor.PORTA}" if self._neste_computador() else None)
+        return {"url": url.rstrip("/") if url else None, "no_ar": dossie_motor.painel_no_ar()}
 
     def _enviar_comprimido(self):
         """data.js e mensagens.js têm ~5 MB cada; comprimidos caem para ~1 MB (importa no celular)."""
@@ -965,6 +1089,10 @@ def main():
         # Processa sozinho as exportações salvas em raw/ (os links de áudio expiram em 10 min)
         threading.Thread(target=vigiar.vigiar, args=(parar_vigia,), kwargs={"avisar": lambda m: print(m, flush=True)},
                          daemon=True).start()
+        if dossie_motor.ATIVO:
+            # Mantém o sistema de Dossiê ligado e em dia: é dele que vem o estoque de agora
+            threading.Thread(target=dossie_motor.manter, args=(parar_vigia,), kwargs={"avisar": lambda m: print(m, flush=True)},
+                             daemon=True).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
