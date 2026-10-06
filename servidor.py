@@ -872,6 +872,10 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
 
     def _post_retomada(self, chat_id, req, agora):
         if not req.get("desfazer"):
+            operacao_id = req.get("operacao_id")
+            if operacao_id is not None and (not isinstance(operacao_id, str)
+                    or not re.fullmatch(r"[A-Za-z0-9_-]{16,80}", operacao_id)):
+                return self._json(400, {"erro": "identificador da operação inválido"})
             resultado = req.get("resultado")
             proximo = req.get("proximo_em") or None
             ultima = req.get("ultima_msg_iso") or None
@@ -885,6 +889,8 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
                 return self._json(400, {"erro": "data da última mensagem inválida"})
             registro = {"em": agora, "por": self.usuario, "resultado": resultado, "proximo_em": proximo,
                         "obs": texto(req.get("obs"), 300), "ultima_msg_iso": ultima}
+            if operacao_id is not None:
+                registro["operacao_id"] = operacao_id
         with _lock:
             dados = carregar(RETOMADAS_PATH, {})
             lista = dados.get(chat_id, [])
@@ -897,6 +903,16 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
                 lista = lista[:meus[-1]] + lista[meus[-1] + 1:]
                 auditar("retomada_apagada", chat_id, self.usuario, removido, None)
             else:
+                # Um reenvio após perda da resposta confirma o registro já salvo.
+                # A chave vale para este usuário/cliente enquanto o registro for mantido.
+                if operacao_id is not None:
+                    anterior = next((r for r in lista if r.get("por") == self.usuario
+                                     and r.get("operacao_id") == operacao_id), None)
+                    if anterior is not None:
+                        campos = ("resultado", "proximo_em", "obs", "ultima_msg_iso")
+                        if any(anterior.get(c) != registro.get(c) for c in campos):
+                            return self._json(409, {"erro": "esta operação já foi usada com outro conteúdo"})
+                        return self._json(200, {"ok": True, "registros": lista, "repetida": True})
                 lista = (lista + [registro])[-MAX_REGISTROS_POR_LEAD:]
                 auditar("retomada", chat_id, self.usuario, None, registro)
             if lista:

@@ -657,6 +657,7 @@ function abrirQuentes() {
 // ═══════════════════════════════════════════════
 
 const G = { de: '', ate: '', dias: '', vendedor: '', canal: '', negocio: '' };
+let intervaloGlobalValido = { de: '', ate: '', dias: '' };
 
 // semVendedor: ignora o filtro de vendedor (para comparar vendedores entre si, como no ranking)
 function baseRows(de = G.de, ate = G.ate, { semVendedor = false } = {}) {
@@ -702,6 +703,8 @@ function initGlobalFilters() {
 
     try { Object.assign(G, JSON.parse(localStorage.getItem(FILTROS_STORAGE_KEY) || '{}')); } catch (e) {}
     if (G.dias) aplicarPreset(G.dias, false);
+    if (G.de && G.ate && G.de > G.ate) Object.assign(G, intervaloGlobalValido);
+    intervaloGlobalValido = { de: G.de, ate: G.ate, dias: G.dias };
     syncGlobalInputs();
 
     document.querySelectorAll('.gf-preset').forEach(b => b.addEventListener('click', () => {
@@ -745,6 +748,13 @@ function syncGlobalInputs() {
 }
 
 function onGlobalChange() {
+    if (G.de && G.ate && G.de > G.ate) {
+        Object.assign(G, intervaloGlobalValido);
+        syncGlobalInputs();
+        mostrarAviso('A data inicial deve ser anterior ou igual à final. O último intervalo válido foi mantido.');
+        return;
+    }
+    intervaloGlobalValido = { de: G.de, ate: G.ate, dias: G.dias };
     try { localStorage.setItem(FILTROS_STORAGE_KEY, JSON.stringify(G)); } catch (e) {}
     syncGlobalInputs();
     oppPage = 1;
@@ -765,7 +775,7 @@ function recolherPainel(card, recolher, salvar = true) {
     card.classList.toggle('recolhido', recolher);
     card.querySelector('.card-toggle').setAttribute('aria-expanded', String(!recolher));
     if (recolher) paineisRecolhidos[card.dataset.painel] = true; else delete paineisRecolhidos[card.dataset.painel];
-    if (salvar) salvarLocal(PAINEIS_STORAGE_KEY, paineisRecolhidos);
+    if (salvar) salvarLocal(PAINEIS_STORAGE_KEY, paineisRecolhidos, false);
     // Gráfico criado com o painel fechado ficou com tamanho 0: para a animação inicial e mede de novo ao abrir
     if (!recolher) card.querySelectorAll('canvas').forEach(cv => { const g = Chart.getChart(cv); if (g) { g.stop(); g.resize(); } });
 }
@@ -801,7 +811,7 @@ function initPaineisRecolhiveis() {
             const b = e.target.closest('[data-paineis]');
             if (!b) return;
             cards.forEach(c => recolherPainel(c, b.dataset.paineis === 'recolher', false));
-            salvarLocal(PAINEIS_STORAGE_KEY, paineisRecolhidos);
+            salvarLocal(PAINEIS_STORAGE_KEY, paineisRecolhidos, false);
         });
         aba.insertBefore(barra, aba.querySelector('.chart-card, .charts-grid-2'));
     });
@@ -1394,8 +1404,14 @@ function lerLocal(chave, migrar) {
     } catch (e) { return {}; }
 }
 
-function salvarLocal(chave, valor) {
-    try { localStorage.setItem(chave, JSON.stringify(valor)); } catch (e) {}
+function salvarLocal(chave, valor, obrigatorio = true) {
+    try {
+        const texto = JSON.stringify(valor);
+        localStorage.setItem(chave, texto);
+        if (localStorage.getItem(chave) !== texto) throw new Error('Gravação não confirmada');
+    } catch (e) {
+        if (obrigatorio) throw new Error('Não foi possível guardar neste navegador. Confira o armazenamento; os campos continuam disponíveis.');
+    }
 }
 
 // Marcações "retomado" da versão anterior viram o 1º registro (sem data: saem da fila até o cliente escrever)
@@ -1596,46 +1612,83 @@ async function postJSON(url, corpo) {
     exigirGravacaoDisponivel();
     let r;
     try {
-        r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo) });
+        r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(20000) });
     } catch (e) {
         definirConexao('offline');
-        throw new Error('sem conexão com o servidor');
+        throw erroGravacaoIncerta();
     }
     let dados = {};
-    try { dados = await r.json(); } catch (e) {}
+    try { dados = await r.json(); } catch (e) { throw erroGravacaoIncerta(); }
     if (!r.ok) {
         if (r.status === 401) definirConexao('expirada');
+        if (r.status >= 500) throw erroGravacaoIncerta();
         throw new Error(r.status === 401 ? 'Sua sessão terminou. Entre novamente; nada foi salvo.' : dados.erro || `o servidor recusou (código ${r.status})`);
     }
     return dados;
+}
+
+function erroGravacaoIncerta() {
+    const erro = new Error('Não foi possível confirmar o salvamento. Os campos foram mantidos. Reconecte e confira o histórico antes de repetir a ação.');
+    erro.confirmacaoDesconhecida = true;
+    return erro;
+}
+
+// Chave conservada na aba enquanto a inclusão não recebe confirmação do servidor.
+const retomadasPendentes = new Map();
+function idOperacaoRetomada() {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 15) | 64; bytes[8] = (bytes[8] & 63) | 128;
+    const h = [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
+    return `${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20)}`;
 }
 
 // Grava primeiro e só então muda a tela: se o servidor recusar, nada fica marcado por engano
 async function gravarRetomada(c, dados) {
     exigirGravacaoDisponivel();
     if (modoServidor) {
-        const r = await postJSON('/api/retomadas', { id: c.id, ultima_msg_iso: c.ultima_msg_iso, ...dados });
-        if (r.registros.length) retomadas[c.id] = r.registros; else delete retomadas[c.id];
+        const corpo = { id: c.id, ultima_msg_iso: c.ultima_msg_iso, ...dados };
+        const chave = `${usuarioAtual}:${c.id}`;
+        const assinatura = JSON.stringify(corpo);
+        const pendente = retomadasPendentes.get(chave);
+        if (pendente && pendente.assinatura !== assinatura) throw new Error('Há uma retomada sem confirmação para este cliente. Confira o histórico ou repita o mesmo registro antes de enviar alterações. Os campos foram mantidos.');
+        if (!dados.desfazer) {
+            if (!pendente) retomadasPendentes.set(chave, { assinatura, operacao_id: idOperacaoRetomada() });
+            corpo.operacao_id = retomadasPendentes.get(chave).operacao_id;
+        }
+        try {
+            const r = await postJSON('/api/retomadas', corpo);
+            if (!Array.isArray(r.registros)) throw erroGravacaoIncerta();
+            if (r.registros.length) retomadas[c.id] = r.registros; else delete retomadas[c.id];
+            retomadasPendentes.delete(chave);
+        } catch (e) {
+            if (!e.confirmacaoDesconhecida) retomadasPendentes.delete(chave);
+            throw e;
+        }
         return;
     }
     const lista = [...(retomadas[c.id] || [])];
     if (dados.desfazer) lista.pop();   // sem servidor o navegador é de uma pessoa só: o último é dela
     else lista.push({ em: agoraLocal(), por: usuarioAtual || 'este navegador', resultado: dados.resultado,
         proximo_em: dados.proximo_em || null, obs: dados.obs || '', ultima_msg_iso: c.ultima_msg_iso });
-    if (lista.length) retomadas[c.id] = lista; else delete retomadas[c.id];
-    salvarLocal(RETOMADAS_STORAGE_KEY, retomadas);
+    const novos = { ...retomadas };
+    if (lista.length) novos[c.id] = lista; else delete novos[c.id];
+    salvarLocal(RETOMADAS_STORAGE_KEY, novos);
+    retomadas = novos;
 }
 
 async function gravarVenda(c, dados) {
     exigirGravacaoDisponivel();
     if (modoServidor) {
         const r = await postJSON('/api/vendas', { id: c.id, ...dados });
+        if (!Object.hasOwn(r, 'venda')) throw erroGravacaoIncerta();
         if (r.venda) vendas[c.id] = r.venda; else delete vendas[c.id];
         return;
     }
-    if (dados.status) vendas[c.id] = { ...dados, por: usuarioAtual || 'este navegador', em: agoraLocal() };
-    else delete vendas[c.id];
-    salvarLocal(VENDAS_STORAGE_KEY, vendas);
+    const novas = { ...vendas };
+    if (dados.status) novas[c.id] = { ...dados, por: usuarioAtual || 'este navegador', em: agoraLocal() };
+    else delete novas[c.id];
+    salvarLocal(VENDAS_STORAGE_KEY, novas);
+    vendas = novas;
 }
 
 function sugestaoMoto(c) {
@@ -1782,7 +1835,7 @@ async function salvarRetomada(e) {
         fecharRetomada();
         aoMudarRegistros();
     } catch (err) {
-        erroRetomada(`Não foi possível salvar: ${err.message}.` + (vendaSalva ? ' A venda foi confirmada; tente salvar a retomada de novo.' : ' Nada foi registrado.'));
+        erroRetomada(`${err.message}` + (vendaSalva ? ' A venda foi confirmada; confira o histórico da retomada antes de tentar novamente.' : ''));
         if (vendaSalva) aoMudarRegistros();
     } finally {
         botao.disabled = false;
@@ -2162,7 +2215,7 @@ function renderOpportunities(R) {
                 <button type="button" class="btn-view-lead" data-ficha="${esc(c.id)}">Ficha</button>
             </td>
         </tr>`;
-    }).join('') : '<tr><td colspan="8" class="empty">Nenhuma oportunidade com esses critérios. 🎉</td></tr>';
+    }).join('') : '<tr><td colspan="8" class="empty">Nenhum cliente com estes filtros. Amplie o grupo, a prioridade ou a janela para conferir outras pendências.</td></tr>';
 
     renderPager('oppPagination', oppPage, pages, p => { oppPage = p; renderOpportunities(filaRows()); });
 
@@ -2327,7 +2380,11 @@ function renderRankingNotas() {
         : '<tbody><tr><td class="empty">Sem dados no filtro atual.</td></tr></tbody>';
     document.getElementById('tblRanking').onclick = e => {
         const tr = e.target.closest('tr[data-vendedor]');
-        if (tr) drillTo(`atendimentos de ${shortName(tr.dataset.vendedor)}`, c => c.vendedor_principal === tr.dataset.vendedor);
+        if (tr) {
+            G.vendedor = tr.dataset.vendedor;
+            onGlobalChange();
+            drillTo(`atendimentos de ${shortName(G.vendedor)}`, c => c.vendedor_principal === tr.dataset.vendedor);
+        }
     };
     renderGerenciarVendedores();
 }
@@ -2390,10 +2447,11 @@ async function onGerenciarChange(e) {
                 aviso.hidden = false;
             }
         } else {
-            vendedoresInativos = { ...vendedoresInativos };
-            if (ativo) delete vendedoresInativos[vendedor];
-            else vendedoresInativos[vendedor] = { desde: hojeISO(), por: 'este navegador', em: agoraLocal() };
-            salvarLocal(INATIVOS_STORAGE_KEY, vendedoresInativos);
+            const novos = { ...vendedoresInativos };
+            if (ativo) delete novos[vendedor];
+            else novos[vendedor] = { desde: hojeISO(), por: 'este navegador', em: agoraLocal() };
+            salvarLocal(INATIVOS_STORAGE_KEY, novos);
+            vendedoresInativos = novos;
         }
         popularFiltroVendedor();
         ABAS_DADOS.forEach(t => dirtyTabs.add(t));
@@ -2492,7 +2550,11 @@ async function onMetasClick(e) {
     try {
         exigirGravacaoDisponivel();
         if (modoServidor) metas = (await postJSON('/api/metas', corpo)).metas;
-        else { metas = { ...metas, [corpo.mes]: { loja, vendedores, por: 'este navegador', em: agoraLocal() } }; salvarLocal(METAS_STORAGE_KEY, metas); }
+        else {
+            const novas = { ...metas, [corpo.mes]: { loja, vendedores, por: 'este navegador', em: agoraLocal() } };
+            salvarLocal(METAS_STORAGE_KEY, novas);
+            metas = novas;
+        }
         editandoMetas = false;
         renderMetas();
     } catch (err) {
@@ -3122,7 +3184,7 @@ function renderBottlenecks(R) {
     etapas.forEach((s, i) => {
         const n = chegou(s);
         const conv = i === 0 ? null : (anterior ? Math.round(n / anterior * 100) : 0);
-        html += `<button type="button" class="funnel-stage" data-stage="${s}" title="Clique para ver quem parou em ${FUNNEL_LABELS[s]}">
+        html += `<button type="button" class="funnel-stage" data-stage="${s}" title="Clique para ver quem chegou a ${FUNNEL_LABELS[s]} ou avançou além">
             <span class="funnel-stage-label">${FUNNEL_LABELS[s]}</span>
             <div class="funnel-track"><div class="funnel-stage-bar" style="width:calc((100% - 64px) * ${(n / total).toFixed(4)});background:${FUNNEL_COLORS[s]}"></div>
                 <span class="funnel-stage-value">${fmt(n)}</span></div>
@@ -3132,8 +3194,10 @@ function renderBottlenecks(R) {
     });
     const fv = document.getElementById('funnelVisual');
     fv.innerHTML = html;
-    fv.querySelectorAll('button.funnel-stage').forEach(b => b.addEventListener('click', () =>
-        drillTo(`leads parados em ${FUNNEL_LABELS[b.dataset.stage]}`, null, { filterFunnel: b.dataset.stage })));
+    fv.querySelectorAll('button.funnel-stage').forEach(b => b.addEventListener('click', () => {
+        const ids = new Set(R.filter(c => STAGE_IDX[c.funil] >= STAGE_IDX[b.dataset.stage]).map(c => c.id));
+        drillTo(`chegaram a ${FUNNEL_LABELS[b.dataset.stage]} ou avançaram além`, c => ids.has(c.id));
+    }));
 
     const perdas = R.filter(c => c.gargalo_cod !== 'VENDA_FECHADA');
     const motivos = contar(perdas, c => c.gargalo_cod);
@@ -3851,6 +3915,9 @@ function initFerramentas() {
     document.getElementById('atAnterior').addEventListener('click', () => atMover(-1));
     document.getElementById('atProximo').addEventListener('click', () => atMover(1));
     document.getElementById('atCorpo').addEventListener('click', onAtenderClick);
+    document.getElementById('atCorpo').addEventListener('input', e => {
+        if (e.target.id === 'atObs') guardarRascunhoAtender();
+    });
     document.getElementById('atCorpo').addEventListener('change', e => {
         if (e.target.id === 'atData' && e.target.value && atResultado) atRegistrar(atResultado, e.target.value);
     });
@@ -3930,16 +3997,32 @@ function abrirResultadoBusca(i) {
 
 // ── Modo atendimento: a fila atual, um cliente por vez, em coluna estreita (cabe ao lado do ChatGuru) ──
 let atLista = [], atIdx = 0, atResultado = null;
+const atRascunhos = new Map(), atSalvando = new Set();
+let atConcluidos = 0;
 const AT_TECLAS = Object.keys(RESULTADOS);   // 1 = tentativa, 2 = respondeu, ... (mesma ordem dos botões)
+
+function guardarRascunhoAtender() {
+    const c = atAtual(), campo = document.getElementById('atObs');
+    if (!c || !campo) return;
+    if (campo.value) atRascunhos.set(c.id, campo.value); else atRascunhos.delete(c.id);
+}
+
+function controlesAtender(salvando) {
+    document.getElementById('atCorpo').setAttribute('aria-busy', String(salvando));
+    document.querySelectorAll('#atCorpo [data-resultado],#atCorpo [data-dias],#atCorpo [data-at="pular"],#atData,#atObs,#atAnterior,#atProximo').forEach(el => { el.disabled = salvando; });
+}
 
 function atenderAberto() {
     return !document.getElementById('atender').hidden;
 }
 
 function abrirAtender() {
+    if (atSalvando.size) return mostrarAviso('Aguarde a confirmação do registro em andamento.');
+    if (atenderAberto()) guardarRascunhoAtender();
     if (currentTab !== 'opportunities') showTab('opportunities');   // usa os filtros que estão na fila
     atLista = ordenarFila(filtrarOportunidades(filaRows())).map(c => c.id);
     atIdx = 0;
+    atConcluidos = 0;
     document.getElementById('atender').hidden = false;
     document.body.style.overflow = 'hidden';
     renderAtender();
@@ -3947,6 +4030,8 @@ function abrirAtender() {
 }
 
 function fecharAtender() {
+    if (atSalvando.size) return mostrarAviso('Aguarde a confirmação do registro em andamento.');
+    guardarRascunhoAtender();
     document.getElementById('atender').hidden = true;
     fecharDialogo('atender');
     document.body.style.overflow = 'auto';
@@ -3959,15 +4044,18 @@ function atAtual() {
 }
 
 function atMover(passo) {
-    if (!atLista.length) return;
+    if (!atLista.length || atSalvando.has(atAtual()?.id)) return;
+    guardarRascunhoAtender();
     atIdx = (atIdx + passo + atLista.length) % atLista.length;
     renderAtender();
 }
 
 // Registro feito (aqui, na janela completa ou por outra pessoa): quem saiu da fila sai da lista
-function atSincronizar() {
+function atSincronizar(forcar = false) {
     const c = atAtual();
     if (!c || !(isRetomado(c) || c._fechado)) return;
+    const editando = atRascunhos.has(c.id) || atResultado || document.activeElement?.closest('#atObs,#atData') || retomadaAberta();
+    if (!forcar && (atSalvando.has(c.id) || editando)) return;
     atLista.splice(atIdx, 1);
     if (atIdx >= atLista.length) atIdx = 0;
     renderAtender();
@@ -3979,8 +4067,8 @@ function renderAtender() {
     document.getElementById('atPosicao').textContent = atLista.length ? `${atIdx + 1} de ${atLista.length}` : '';
     const c = atAtual();
     if (!c) {
-        corpo.innerHTML = `<div class="at-fim"><div class="at-fim-icone">🎉</div><h2 id="atNome">Fila concluída</h2>
-            <p>Ninguém mais nesta fila com os filtros atuais. Troque o grupo ou a prioridade na aba Oportunidades para ver mais.</p>
+        corpo.innerHTML = `<div class="at-fim"><h2 id="atNome">${atConcluidos ? 'Atendimentos desta fila registrados' : 'Nenhum cliente neste filtro'}</h2>
+            <p>${atConcluidos ? `${atConcluidos} contato(s) registrado(s) nesta sessão. ` : ''}Confira o grupo, a prioridade e a janela em Oportunidades para ver outras pendências.</p>
             <button type="button" class="btn-export" data-at="sair">Voltar ao painel</button></div>`;
         return;
     }
@@ -4024,11 +4112,12 @@ function renderAtender() {
                 <button type="button" class="btn-secondary" data-dias="7">Em 7 dias</button>
                 <input type="date" id="atData" min="${hojeISO()}" aria-label="Outra data">
             </div>
-            <input type="text" id="atObs" maxlength="300" placeholder="Observação (opcional): ex.: vai ver com a esposa">
+            <input type="text" id="atObs" maxlength="300" aria-label="Observação (opcional)" value="${esc(atRascunhos.get(c.id) || '')}" placeholder="Observação (opcional): ex.: vai ver com a esposa">
             <p class="form-erro" id="atErro" role="alert" hidden></p>
             ${r ? `<p class="at-ultimo-registro">Último registro: ${esc(descricaoRetomada(r))}</p>` : ''}
         </div>
         <button type="button" class="btn-link at-pular" data-at="pular">Pular por agora → <kbd>J</kbd></button>`;
+    controlesAtender(atSalvando.has(c.id));
     mensagensDe(c.id).then(todas => {
         if (atLista[atIdx] !== c.id) return;
         const msgs = todas.slice(-4);
@@ -4049,6 +4138,7 @@ function onAtenderClick(e) {
 }
 
 function atTecla(e) {
+    if (e.repeat) return;
     const c = atAtual();
     const k = e.key.toLowerCase();
     if (k === 'j' || e.key === 'ArrowRight') return atMover(1);
@@ -4065,7 +4155,8 @@ function atTecla(e) {
 async function atRegistrar(k, proximo) {
     const c = atAtual();
     const o = RESULTADOS[k];
-    if (!c || !o) return;
+    if (!c || !o || atSalvando.has(c.id)) return;
+    guardarRascunhoAtender();
     if (k === 'comprou') {
         abrirRetomada(c.id);
         const radio = document.querySelector('#rOpcoes input[value="comprou"]');
@@ -4082,15 +4173,26 @@ async function atRegistrar(k, proximo) {
     }
     const proximoEm = o.encerra ? null : (proximo || (o.prazo ? somarDias(hojeISO(), o.prazo) : null));
     const erro = document.getElementById('atErro');
-    document.querySelectorAll('.at-resultado').forEach(b => { b.disabled = true; });
+    atSalvando.add(c.id);
+    controlesAtender(true);
+    erro.hidden = false;
+    erro.textContent = 'Salvando registro…';
     try {
         await gravarRetomada(c, { resultado: k, proximo_em: proximoEm, obs: document.getElementById('atObs').value.trim() });
+        atRascunhos.delete(c.id);
+        document.getElementById('atObs').value = '';
+        atConcluidos++;
         mostrarAviso(`✔ ${c.nome}: ${o.label.toLowerCase()}${proximoEm ? ` • volta em ${formatDia(proximoEm)}` : ''}`);
         aoMudarRegistros();   // tira o cliente da lista e mostra o próximo (atSincronizar)
+        atSincronizar(true);
+        const titulo = document.getElementById('atNome');
+        titulo.tabIndex = -1; titulo.focus();
     } catch (err) {
-        erro.textContent = `Não foi possível salvar: ${err.message}. Nada foi registrado.`;
+        erro.textContent = err.message;
         erro.hidden = false;
-        document.querySelectorAll('.at-resultado').forEach(b => { b.disabled = false; });
+    } finally {
+        atSalvando.delete(c.id);
+        controlesAtender(false);
     }
 }
 
