@@ -63,6 +63,21 @@
 
     /* Font */
     --font: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+
+    /* Escala de tipo e de espaço: regras novas usam estes degraus; as antigas migram aos poucos */
+    --fs-xs: 0.75rem;    /* 12 px */
+    --fs-sm: 0.8125rem;  /* 13 px */
+    --fs-md: 0.875rem;   /* 14 px */
+    --fs-lg: 1rem;       /* 16 px */
+    --fs-xl: 1.25rem;    /* 20 px */
+    --fs-2xl: 1.5rem;    /* 24 px */
+    --fs-3xl: 1.75rem;   /* 28 px */
+    --sp-1: 0.25rem;
+    --sp-2: 0.5rem;
+    --sp-3: 0.75rem;
+    --sp-4: 1rem;
+    --sp-5: 1.5rem;
+    --sp-6: 2rem;
 }
 
 * {
@@ -199,7 +214,7 @@ body {
     font-size: 0.85rem;
     font-weight: 500;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
     white-space: nowrap;
     display: flex;
     align-items: center;
@@ -275,7 +290,7 @@ body {
     display: flex;
     align-items: center;
     gap: 1rem;
-    transition: all 0.25s ease;
+    transition: background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease, opacity 0.25s ease;
     position: relative;
     overflow: hidden;
 }
@@ -403,7 +418,7 @@ body {
     gap: 1rem;
     padding: 0.75rem 1.25rem;
     border-radius: var(--radius-md);
-    transition: all 0.3s ease;
+    transition: background-color 0.3s ease, border-color 0.3s ease, color 0.3s ease, box-shadow 0.3s ease, transform 0.3s ease, opacity 0.3s ease;
     cursor: default;
 }
 
@@ -469,7 +484,7 @@ body {
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-lg);
     padding: 1.5rem;
-    transition: all 0.25s ease;
+    transition: background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease, transform 0.25s ease, opacity 0.25s ease;
     position: relative;
 }
 
@@ -652,7 +667,7 @@ body {
     font-size: 0.8rem;
     font-weight: 600;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
 }
 
 .btn-export:hover {
@@ -802,7 +817,7 @@ body {
     font-family: var(--font);
     font-size: 0.8rem;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
 }
 
 .pagination button:hover {
@@ -841,7 +856,7 @@ body {
     color: #818cf8;
     border: 1px solid rgba(99, 102, 241, 0.3);
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
     white-space: nowrap;
 }
 
@@ -1250,7 +1265,7 @@ body {
     font-size: 0.8rem;
     font-weight: 500;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
 }
 
 .btn-secondary:hover {
@@ -1309,7 +1324,7 @@ body {
     line-height: 1;
     text-decoration: none;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
 }
 
 .cell-phone .btn-icon {
@@ -1351,7 +1366,7 @@ body {
     font-weight: 600;
     text-decoration: none;
     cursor: pointer;
-    transition: all 0.2s ease;
+    transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease, opacity 0.2s ease;
 }
 
 .btn-action:hover {
@@ -1943,7 +1958,7 @@ button.funnel-stage:hover { background: var(--bg-card-hover); }
 .btn-link { background: none; border: none; padding: 0; margin-left: 0.25rem; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
 
 /* Fila: registro de retomada, envio com falha, vendas a confirmar */
-.opp-reg { width: 2rem; height: 2rem; border-radius: 50%; border: 1px solid var(--border-color); background: var(--bg-input); color: var(--text-secondary); cursor: pointer; font-size: 0.9rem; line-height: 1; transition: all 0.2s ease; }
+.opp-reg { width: 2rem; height: 2rem; border-radius: 50%; border: 1px solid var(--border-color); background: var(--bg-input); color: var(--text-secondary); cursor: pointer; font-size: 0.9rem; line-height: 1; transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease, opacity 0.2s ease; }
 .opp-reg:hover, .opp-reg:focus-visible { border-color: var(--accent-success); color: var(--accent-success-light); outline: none; }
 .opp-reg.feito { border-color: rgba(16, 185, 129, 0.5); background: rgba(16, 185, 129, 0.12); }
 .cell-reg { white-space: normal; max-width: 300px; color: var(--accent-success-light); }
@@ -1958,7 +1973,7 @@ button.funnel-stage:hover { background: var(--bg-card-hover); }
 .retomada-form { gap: 1rem; }
 .retomada-opcoes { border: none; padding: 0; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
 .retomada-opcoes legend { font-size: 0.8rem; font-weight: 600; color: var(--text-secondary); margin-bottom: 0.5rem; padding: 0; }
-.retomada-opcao { display: flex; align-items: center; gap: 0.5rem; padding: 0.6rem 0.75rem; border: 1px solid var(--border-color); border-radius: var(--radius-sm); cursor: pointer; font-size: 0.82rem; transition: all 0.15s ease; }
+.retomada-opcao { display: flex; align-items: center; gap: 0.5rem; padding: 0.6rem 0.75rem; border: 1px solid var(--border-color); border-radius: var(--radius-sm); cursor: pointer; font-size: 0.82rem; transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease, opacity 0.15s ease; }
 .retomada-opcao:hover { border-color: var(--accent-primary-light); }
 .retomada-opcao:has(input:checked) { border-color: var(--accent-primary); background: var(--accent-primary-glow); }
 .retomada-opcao input { accent-color: var(--accent-primary); margin: 0; }
@@ -2420,3 +2435,71 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
     .card-tools input, .card-tools select, .table-sort, .card-toggle,
     .btn-tool, .btn-export, .btn-secondary { min-height: 44px; }
 }
+
+/* ═══════════════════════════════════════════════
+   APRIMORAMENTOS DE 05/10/2026 — hierarquia e base de acessibilidade.
+   Mesmas telas, blocos, nomes e ordem (APRIMORAMENTOS_PAINEL_ATUAL.md).
+   ═══════════════════════════════════════════════ */
+
+/* Indicadores: o número lidera; o ícone e a faixa colorida acompanham sem disputar */
+.kpi-value { font-weight: 700; }
+.kpi-card::before { height: 2px; opacity: 0.8; }
+@media (min-width: 769px) { .kpi-icon { font-size: var(--fs-2xl); } }
+
+/* Comparação de período por extenso (antes só no title das setas, inalcançável no toque) */
+.kpi-nota { margin: -0.75rem 0 1.25rem; font-size: var(--fs-xs); color: var(--text-muted); }
+.kpi-nota[hidden] { display: none; }
+
+/* Fila: os seis indicadores numa linha só a partir de 1280 px (a regra geral só faz isso em 1500 px),
+   com o ícone ao lado do número para o rótulo e a explicação usarem a largura toda do cartão */
+@media (min-width: 1280px) {
+    #oppKpis.kpi-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--sp-3); }
+    #oppKpis .kpi-card { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; align-content: start;
+        column-gap: var(--sp-2); row-gap: 0.15rem; padding: var(--sp-3); }
+    #oppKpis .kpi-details { display: contents; }
+    #oppKpis .kpi-icon { font-size: var(--fs-xl); }
+    #oppKpis .kpi-value { font-size: var(--fs-2xl); }
+    #oppKpis .kpi-label, #oppKpis .kpi-sub { grid-column: 1 / -1; overflow-wrap: anywhere; }
+    #oppKpis .kpi-sub { margin-top: 0; }
+}
+
+/* Menos altura antes do conteúdo, com os mesmos controles nas mesmas posições */
+@media (min-width: 769px) {
+    .operation-strip { padding-block: 0.35rem; }
+    .sticky-bar { margin-bottom: var(--sp-4); }
+    .sticky-bar .nav-tabs { padding-top: 0.4rem; }
+    .sticky-bar .global-filters { padding-top: 0.4rem; padding-bottom: 0.4rem; }
+    .filter-context { padding-top: 0.25rem; padding-bottom: 0.5rem; }
+    .queue-metrics { margin-bottom: var(--sp-3); }
+    .queue-metrics > summary { padding: 0.25rem 0; font-size: var(--fs-sm); }
+    .queue-metrics .kpi-grid { margin-top: var(--sp-2); margin-bottom: 0; }
+    .opp-controls.filters-bar { padding: var(--sp-3) var(--sp-4); margin-bottom: var(--sp-2); }
+    #content-opportunities .results-bar { padding: var(--sp-2) 0; }
+}
+
+/* Fila: o nome identifica a linha; telefone e metadados continuam secundários */
+.opp-table td[data-label="Cliente"] strong { font-size: var(--fs-md); }
+
+/* Insights: ordenados por urgência (app.js); o número fica neutro e a ação tem cara de botão */
+.section-nota { margin-left: var(--sp-2); font-size: var(--fs-sm); font-weight: 400; color: var(--text-muted); }
+.insight-card { border-left-width: 3px; }
+.insight-metric { margin: 0.35rem 0; font-weight: 700; color: var(--text-primary); }
+.insight-body { margin-bottom: var(--sp-3); }
+.insight-action { margin-top: auto; min-height: 32px; padding: 0.35rem 0.75rem; border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm); background: var(--bg-input); }
+.insight-action:hover, .insight-action:focus-visible { border-color: var(--accent-primary); background: var(--accent-primary-glow); text-decoration: none; }
+
+/* Botão Atender: mostra o tamanho da fila que ele abre */
+.btn-contagem { margin-left: 0.35rem; padding: 0 0.4rem; border-radius: 999px; background: rgba(0, 0, 0, 0.22);
+    font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.btn-contagem:empty { display: none; }
+
+/* Alvos de clique com pelo menos 24 px (WCAG 2.2, critério 2.5.8) */
+.cell-phone .btn-icon { min-width: 24px; height: 24px; }
+@media (pointer: fine) { .card-toggle { min-height: 24px; } }   /* no toque, a regra de 44 px mais acima continua valendo */
+.table-sort { min-width: 24px; }
+@media (max-width: 768px) {
+    .cell-phone .btn-icon { min-width: 44px; }
+    .insight-action { min-height: 44px; }
+}
+@media (pointer: coarse) { .insight-action { min-height: 44px; } }

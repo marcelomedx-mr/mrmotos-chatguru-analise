@@ -47,7 +47,8 @@ function renderEstadoAtualizacao(st) {
     const arquivos = st.arquivos || [];
     const etapas = Object.entries(ultima.etapas || {}).map(([nome, estado]) => `<li>${esc(nome)}: ${esc(estado)}</li>`).join('');
     document.getElementById('systemFiles').innerHTML = `<div class="system-files">${arquivos.length ? '<ul>' + arquivos.map(a=>`<li>${esc(a)}</li>`).join('') + '</ul>' : '<p>Nenhum arquivo registrado.</p>'}${etapas ? '<ul>' + etapas + '</ul>' : ''}<p>Consultar esta tela não chama a IA.</p></div>`;
-    document.getElementById('btnOperacao').textContent = avisos.length || falhou ? 'Atualizações • há pendências' : 'Atualizações e pendências';
+    const pendencias = avisos.length || (falhou ? 1 : 0);
+    document.getElementById('btnOperacao').textContent = pendencias ? `Atualizações • ${pendencias} ${pendencias === 1 ? 'pendência' : 'pendências'}` : 'Atualizações e pendências';
     return situacao;
 }
 function abrirDialogo(id, foco) {
@@ -116,9 +117,15 @@ function initInterface() {
     mobile.addEventListener('change', () => showTab(mobile.value));
     const mq = matchMedia('(max-width: 768px)');
     const indicadores = document.getElementById('queueMetrics');
-    indicadores.open = !mq.matches;
+    // Quem recolhe (ou abre) os indicadores da fila encontra do mesmo jeito na próxima vez; sem escolha, segue a largura da tela
+    const CHAVE_INDICADORES = 'mrmotos.filaIndicadores';
+    const escolhaIndicadores = () => { try { return localStorage.getItem(CHAVE_INDICADORES); } catch (e) { return null; } };
+    indicadores.open = escolhaIndicadores() ? escolhaIndicadores() === 'aberto' : !mq.matches;
+    indicadores.querySelector('summary').addEventListener('click', () => setTimeout(() => {
+        try { localStorage.setItem(CHAVE_INDICADORES, indicadores.open ? 'aberto' : 'fechado'); } catch (e) {}
+    }));
     document.getElementById('queueFilters').open = !mq.matches;
-    mq.addEventListener('change', e => { indicadores.open = !e.matches; document.getElementById('queueFilters').open = !e.matches; });
+    mq.addEventListener('change', e => { if (!escolhaIndicadores()) indicadores.open = !e.matches; document.getElementById('queueFilters').open = !e.matches; });
     document.addEventListener('keydown', e => {
         const ativo = document.getElementById(dialogosAtivos.at(-1));
         if (!ativo || e.key !== 'Tab') return;

@@ -7,10 +7,8 @@
     <meta name="description" content="Painel de vendas da MR Motos: atendimento, gargalos, motos com melhor saída e follow-up de oportunidades">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
     <script src="tema.js"></script>
-    <!-- Chart.js 4.4.4 (MIT) servido junto com o painel: funciona sem internet e sem script de terceiros -->
-    <script src="vendor/chart.umd.min.js"></script>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -29,8 +27,8 @@
             </div>
             <div class="header-tools">
                 <button type="button" class="btn-tool" id="btnBusca" title="Buscar cliente (Ctrl+K ou /)">🔍 <span>Buscar</span></button>
-                <button type="button" class="btn-tool btn-tool-destaque" id="btnAtender" title="Atender a fila, um cliente por vez">▶ <span>Atender</span></button>
-                <button type="button" class="btn-tool" id="btnTema" title="Alternar tema claro/escuro">🌓</button>
+                <button type="button" class="btn-tool btn-tool-destaque" id="btnAtender" title="Atender a fila, um cliente por vez">▶ <span>Atender</span><span class="btn-contagem" id="atenderContagem"></span></button>
+                <button type="button" class="btn-tool" id="btnTema" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro">🌓</button>
                 <button type="button" class="btn-tool" id="btnSair" hidden>Sair</button>
             </div>
             <div class="header-right">
@@ -138,8 +136,9 @@
         <!-- TAB: VISÃO GERAL -->
         <section class="tab-content active" id="content-overview">
             <div class="kpi-grid" id="kpiGrid"></div>
+            <p class="kpi-nota" id="kpiComparacao" hidden></p>
 
-            <h3 class="section-title">O que os dados estão dizendo</h3>
+            <h3 class="section-title">O que os dados estão dizendo <span class="section-nota">mais urgente primeiro</span></h3>
             <div class="insights-grid" id="insightsGrid"></div>
 
             <div class="chart-card full-width">
@@ -723,11 +722,11 @@
     <div class="atender" id="atender" hidden role="dialog" aria-modal="true" aria-labelledby="atNome">
         <div class="atender-painel">
             <div class="atender-topo">
-                <button type="button" class="btn-secondary" id="atAnterior" title="Anterior (K ou ←)">‹</button>
+                <button type="button" class="btn-secondary" id="atAnterior" title="Anterior (K ou ←)" aria-label="Cliente anterior">‹</button>
                 <span class="atender-posicao" id="atPosicao"></span>
-                <button type="button" class="btn-secondary" id="atProximo" title="Próximo (J ou →)">›</button>
+                <button type="button" class="btn-secondary" id="atProximo" title="Próximo (J ou →)" aria-label="Próximo cliente">›</button>
                 <span class="atender-titulo">Modo atendimento</span>
-                <button type="button" class="modal-close" id="atFechar" title="Sair (Esc)">&times;</button>
+                <button type="button" class="modal-close" id="atFechar" title="Sair (Esc)" aria-label="Sair do modo atendimento">&times;</button>
             </div>
             <div class="atender-corpo" id="atCorpo"></div>
         </div>
@@ -752,7 +751,7 @@
                     <h2 class="modal-lead-name" id="rTitulo">Registrar retomada</h2>
                     <div class="modal-lead-meta" id="rSub"></div>
                 </div>
-                <button class="modal-close" id="rFechar" type="button" title="Fechar (Esc)">&times;</button>
+                <button class="modal-close" id="rFechar" type="button" title="Fechar (Esc)" aria-label="Fechar o registro de retomada">&times;</button>
             </div>
             <form class="modal-body retomada-form" id="rForm" novalidate>
                 <fieldset class="retomada-opcoes" id="rOpcoes"></fieldset>
@@ -797,7 +796,7 @@
                         </div>
                     </div>
                 </div>
-                <button class="modal-close" id="btnCloseModal" title="Fechar (Esc)">&times;</button>
+                <button class="modal-close" id="btnCloseModal" type="button" title="Fechar (Esc)" aria-label="Fechar a ficha">&times;</button>
             </div>
 
             <div class="modal-body">
@@ -1004,6 +1003,9 @@
         </div>
     </div>
 
+    <!-- Chart.js 4.4.4 (MIT) servido junto com o painel: funciona sem internet e sem script de terceiros.
+         Fica no fim para o cabeçalho e as abas aparecerem antes de o arquivo chegar -->
+    <script src="vendor/chart.umd.min.js"></script>
     <script src="data.js"></script>
     <script src="operacao.js"></script>
     <script src="historico.js"></script>

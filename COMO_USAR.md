@@ -10,6 +10,7 @@ desempenho do time, fila de follow-up e inteligência de estoque.
   ou o histórico não chama a IA. Para recuperar links vencidos, exporte novamente o mesmo
   período no ChatGuru e salve os CSVs novos em `raw/` imediatamente; repetir o arquivo antigo
   não renova seus links. Transcrever novos áudios ou atualizar análises pode consumir tokens.
+  Quando há pendência, o próprio botão diz quantas são (por exemplo, **Atualizações • 2 pendências**).
 - A linha de conexão informa se os registros estão **compartilhados com o time**, apenas
   **neste navegador**, **sem conexão** ou com a **sessão encerrada**. Sem conexão no painel
   servido pelo servidor, as gravações ficam bloqueadas. Reconecte ou entre novamente antes
@@ -27,6 +28,11 @@ desempenho do time, fila de follow-up e inteligência de estoque.
   oferecem **Ver valores em texto**. Login e convite permitem conferir a senha digitada.
 - A ficha distingue **análise desatualizada** de **conteúdo incompleto**: uma análise atual
   pode não conter a fala de áudios sem transcrição. Confira essa indicação junto ao resumo.
+- Na Visão Geral, **O que os dados estão dizendo** traz primeiro o que pede ação (borda vermelha),
+  depois o que pede atenção (laranja) e por último o informativo (verde). Com 7, 30 ou 90 dias
+  escolhidos, uma linha abaixo dos indicadores diz com qual período as setas ▲▼ comparam.
+- Na fila, **Indicadores e resultados da fila** pode ser recolhido para sobrar mais espaço para os
+  clientes; o painel lembra a escolha neste navegador. Em tela larga os seis indicadores ficam numa linha.
 
 Recarregue o painel após a atualização dos arquivos de interface. A informação nova de
 saúde do vigia é carregada pelo servidor no próximo reinício normal. Até lá a central
@@ -88,6 +94,7 @@ coluna que cabe ao lado do ChatGuru: situação (esperando há quanto tempo, fol
   (amanhã, em 3 ou 7 dias, ou outra); "Comprou" abre a janela da venda. O cliente sai da lista e vem o próximo.
 - Atalhos: **J / →** próximo, **K / ←** anterior, **C** copia a mensagem, **O** abre a conversa no ChatGuru, **Esc** sai.
 - A lista segue os filtros da fila (grupo, prioridade, janela): ajuste na aba Oportunidades antes de entrar.
+  O número ao lado de **▶ Atender** é o tamanho dessa lista; a dica do botão diz por quem ela começa.
 - A mensagem sugerida não inventa preço nem condição. Se a moto que o cliente pediu chegou ao estoque, ela já vem
   com a moto, o preço e o link do site. Fora da janela de 24h, mande o template e, quando o cliente responder, a mensagem.
 

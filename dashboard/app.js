@@ -105,6 +105,8 @@ if (TEM_GRAFICOS) {
     // para posicionar a base das barras (sem ela a base vira NaN e as barras não aparecem)
     Chart.defaults.scale.grid.color = 'rgba(148,163,184,0.08)';
     Chart.defaults.maintainAspectRatio = false;
+    // Painel de trabalho: a cada filtro o número aparece na hora, sem a animação de entrada
+    Chart.defaults.animation = false;
 }
 
 // Cores dos gráficos acompanham o tema claro/escuro (tema.js escolhe antes de a página desenhar)
@@ -919,6 +921,7 @@ function renderHeader() {
     validade.hidden = !velhas;
     validade.textContent = velhas ? `⚠️ ${fmt(velhas)} análises aguardam atualização após mudanças nas conversas. Confira as mensagens nas fichas.` : '';
     atualizarContextoFiltros();
+    atualizarBotaoAtender();
 }
 
 function mkChart(id, config) {
@@ -1011,6 +1014,12 @@ function renderOverview(R) {
             'Abrir fila', abrirQuentes),
     ].join('');
     bindKpiActions('kpiGrid');
+    const nota = document.getElementById('kpiComparacao');
+    if (nota) {
+        const comparou = !!ant && !!document.querySelector('#kpiGrid .kpi-delta');
+        nota.hidden = !comparou;
+        nota.textContent = comparou ? `▲▼ comparam com ${ant.dias === 1 ? 'o dia anterior' : `os ${ant.dias} dias anteriores`} (${formatDia(ant.de)} a ${formatDia(ant.ate)}).` : '';
+    }
 
     renderInsights(R);
     renderWeekly(R);
@@ -1222,6 +1231,11 @@ function renderInsights(R) {
         type: 'success', title: '📣 Canal com mais propostas', metric: canais[0].canal,
         body: `${pct(canais[0].taxa * canais[0].n, canais[0].n)} dos leads chegam a proposta, contra ${pct(canais[canais.length - 1].taxa * canais[canais.length - 1].n, canais[canais.length - 1].n)} em ${canais[canais.length - 1].canal}. Proposta não é venda: confira a coluna Vendas na tabela de canais.`,
     });
+
+    // Mais urgente primeiro (crítico, atenção, informativo); dentro de cada grupo, a ordem de sempre
+    const URGENCIA = { critical: 0, warning: 1, success: 2 };
+    out.forEach((ins, i) => { ins.ordem = i; });
+    out.sort((a, b) => (URGENCIA[a.type] ?? 3) - (URGENCIA[b.type] ?? 3) || a.ordem - b.ordem);
 
     grid.innerHTML = out.map((ins, i) => `
         <div class="insight-card ${ins.type}">
@@ -2170,6 +2184,7 @@ function renderOpportunities(R) {
     bindKpiActions('oppKpis');
 
     const lista = ordenarFila(filtrarOportunidades(R, f));
+    atualizarBotaoAtender(lista);   // é a mesma lista que o botão Atender abre
 
     document.getElementById('oppCount').textContent = `${fmt(lista.length)} oportunidade(s)`;
     const pages = Math.max(1, Math.ceil(lista.length / OPP_PAGE_SIZE));
@@ -2196,7 +2211,7 @@ function renderOpportunities(R) {
             <td data-label="Cliente">
                 <div><strong>${esc(c.nome)}</strong></div>
                 <div class="cell-phone"><span>${esc(c.telefone)}</span>
-                    <button class="btn-icon" data-action="copy" data-id="${esc(c.id)}" title="Copiar telefone">📋</button></div>
+                    <button type="button" class="btn-icon" data-action="copy" data-id="${esc(c.id)}" title="Copiar telefone" aria-label="Copiar o telefone de ${esc(c.nome)}">📋</button></div>
             </td>
             <td data-label="Moto / etapa"><div><strong>${esc(veiculo)}</strong></div>
                 <span class="badge badge-funnel-${c.funil}">${FUNNEL_LABELS[c.funil]}</span>${tagEstoque(c)}</td>
@@ -2208,10 +2223,10 @@ function renderOpportunities(R) {
             <td data-label="Vendedor">${esc(shortName(c.vendedor_principal))}${desligado(c.vendedor_principal) ? ' <span class="tag-mini tag-parada" title="Vendedor desligado: lead para outro vendedor assumir">desligado</span>' : ''}</td>
             <td class="cell-next" data-label="Próximo passo">${esc(c.proximo_passo || '—')}</td>
             <td class="cell-actions">
-                <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir conversa no ChatGuru">💬</a>
-                <a class="btn-icon btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener" title="Abrir no WhatsApp">📱</a>
-                ${mensagemSugerida(c) ? `<button type="button" class="btn-icon" data-action="msg" data-id="${esc(c.id)}" title="${esc('Copiar mensagem sugerida:\n' + mensagemSugerida(c))}">✉️</button>` : ''}
-                ${comDossie ? `<a class="btn-icon" href="${esc(linkDossiePdf(comDossie))}" target="_blank" rel="noopener" title="${esc('Abrir o dossiê aprovado (PDF) da ' + comDossie.nome)}">📄</a>` : ''}
+                <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir conversa no ChatGuru" aria-label="Abrir a conversa de ${esc(c.nome)} no ChatGuru">💬</a>
+                <a class="btn-icon btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener" title="Abrir no WhatsApp" aria-label="Abrir ${esc(c.nome)} no WhatsApp">📱</a>
+                ${mensagemSugerida(c) ? `<button type="button" class="btn-icon" data-action="msg" data-id="${esc(c.id)}" title="${esc('Copiar mensagem sugerida:\n' + mensagemSugerida(c))}" aria-label="Copiar a mensagem sugerida para ${esc(c.nome)}">✉️</button>` : ''}
+                ${comDossie ? `<a class="btn-icon" href="${esc(linkDossiePdf(comDossie))}" target="_blank" rel="noopener" title="${esc('Abrir o dossiê aprovado (PDF) da ' + comDossie.nome)}" aria-label="${esc('Abrir o dossiê aprovado (PDF) da ' + comDossie.nome)}">📄</a>` : ''}
                 <button type="button" class="btn-view-lead" data-ficha="${esc(c.id)}">Ficha</button>
             </td>
         </tr>`;
@@ -2956,23 +2971,26 @@ function motoOferecida(c) {
 function renderCaptacao() {
     const compradores = D.conversas.filter(c => c._mk && !c._fechado && !c._venda && c.tipo_negocio !== 'venda_para_loja'
         && c.tipo_negocio !== 'consignacao' && c._diasParado != null && c._diasParado <= 90);
-    const procuraDe = k => !k ? 0 : compradores.filter(c => c._mk === k
-        || (k.length >= 4 && c._mk.length >= 4 && (c._mk.includes(k) || k.includes(c._mk)))).length;
+    // Vários clientes oferecem o mesmo modelo: cada modelo é contado uma vez só por desenho da tabela
+    const lembrar = fn => { const feitos = new Map(); return k => { if (!feitos.has(k)) feitos.set(k, fn(k)); return feitos.get(k); }; };
+    const procuraDe = lembrar(k => !k ? 0 : compradores.filter(c => c._mk === k
+        || (k.length >= 4 && c._mk.length >= 4 && (c._mk.includes(k) || k.includes(c._mk)))).length);
     // Unidades do modelo que a loja já tem: anunciadas no site ou já na loja aguardando anúncio
     // A IA às vezes anota duas motos no mesmo campo ("MT-07 2024 / XJ6F 2014"): cada parte é conferida sozinha,
     // por pedaços e sem o ano, e basta uma delas existir na loja
-    const naLojaDe = modelo => {
+    const unidadesDaLoja = ESTOQUE.concat(SEM_ANUNCIO);
+    const naLojaDe = lembrar(modelo => {
         const unidades = new Set();
         (modelo || '').split(/\s*(?:\/|,|;|\bou\b)\s*/i).forEach(parte => {
             const pedido = [...pedacosModelo(parte)].filter(p => !/^(19|20)\d{2}$/.test(p));
             if (pedido.join('').length < 3 || !pedido.some(p => /[A-Z]/.test(p))) return;
-            ESTOQUE.concat(SEM_ANUNCIO).forEach(it => {
+            unidadesDaLoja.forEach(it => {
                 const nome = it._pedacos || (it._pedacos = pedacosModelo(it.nome));
                 if (pedido.every(p => nome.has(p))) unidades.add(it);
             });
         });
         return unidades.size;
-    };
+    });
     const linhas = filaRows().filter(c => !c._fechado && c._diasParado != null && c._diasParado <= 180 && motoOferecida(c)).map(c => {
         const m = motoOferecida(c);
         const procura = procuraDe(modeloKey(m.modelo)), naLoja = naLojaDe(m.modelo);
@@ -3502,7 +3520,7 @@ function renderTable() {
                 <div><strong>${esc(c.nome)}</strong></div>
                 <div class="cell-phone">
                     <span>${esc(c.telefone)}</span>
-                    <button class="btn-icon" data-action="copy" data-id="${esc(c.id)}" title="Copiar telefone">📋</button>
+                    <button type="button" class="btn-icon" data-action="copy" data-id="${esc(c.id)}" title="Copiar telefone" aria-label="Copiar o telefone de ${esc(c.nome)}">📋</button>
                 </div>
                 ${retomar}${aguardando}${tagEstoque(c)}
             </td>
@@ -3515,8 +3533,8 @@ function renderTable() {
             <td>${esc(shortName(c.vendedor_principal))}</td>
             <td>${esc(c.canal)}</td>
             <td class="cell-actions">
-                <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir conversa no ChatGuru">💬</a>
-                <a class="btn-icon btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener" title="Abrir no WhatsApp">📱</a>
+                <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir conversa no ChatGuru" aria-label="Abrir a conversa de ${esc(c.nome)} no ChatGuru">💬</a>
+                <a class="btn-icon btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener" title="Abrir no WhatsApp" aria-label="Abrir ${esc(c.nome)} no WhatsApp">📱</a>
                 <button type="button" class="btn-view-lead" data-ficha="${esc(c.id)}">Ficha</button>
             </td>
         </tr>`;
@@ -3910,6 +3928,7 @@ function initFerramentas() {
         }
     });
     document.getElementById('btnAtender').addEventListener('click', abrirAtender);
+    ['mouseenter', 'focus'].forEach(ev => document.getElementById('btnAtender').addEventListener(ev, () => dicaDoAtender()));
     document.getElementById('btnAtenderFila').addEventListener('click', abrirAtender);
     document.getElementById('atFechar').addEventListener('click', fecharAtender);
     document.getElementById('atAnterior').addEventListener('click', () => atMover(-1));
@@ -4016,11 +4035,37 @@ function atenderAberto() {
     return !document.getElementById('atender').hidden;
 }
 
+// A lista que o Modo atendimento percorre: a fila com os filtros que estão na aba Oportunidades
+function filaDoAtender() {
+    return ordenarFila(filtrarOportunidades(filaRows()));
+}
+
+// O número no botão é o tamanho dessa mesma lista. Fora da aba Oportunidades basta contar (sem ordenar),
+// para a troca de filtro do topo continuar rápida
+function atualizarBotaoAtender(lista = null) {
+    const botao = document.getElementById('btnAtender');
+    const contagem = document.getElementById('atenderContagem');
+    if (!botao || !contagem) return;
+    const total = lista ? lista.length : filtrarOportunidades(filaRows()).length;
+    contagem.textContent = total ? fmt(total) : '';
+    botao.setAttribute('aria-label', total ? `Atender a fila: ${fmt(total)} cliente(s)` : 'Atender a fila: nenhum cliente com os filtros atuais');
+    if (lista) dicaDoAtender(lista);
+    else botao.title = 'Atender a fila, um cliente por vez';   // por quem começa: calculado quando o mouse ou o foco chega
+}
+
+// A dica diz por quem a fila começa e por quê (exige a fila ordenada)
+function dicaDoAtender(lista = filaDoAtender()) {
+    const primeiro = lista[0];
+    const motivo = primeiro ? (cadencia(primeiro).texto || '').replace(/^[^\p{L}\p{N}]+/u, '') : '';
+    document.getElementById('btnAtender').title = !primeiro ? 'Atender a fila: nenhum cliente com os filtros atuais da fila'
+        : `Atender a fila, um cliente por vez: ${fmt(lista.length)} cliente(s) com os filtros da fila. Começa por ${primeiro.nome}${motivo ? ` (${motivo})` : ''}`;
+}
+
 function abrirAtender() {
     if (atSalvando.size) return mostrarAviso('Aguarde a confirmação do registro em andamento.');
     if (atenderAberto()) guardarRascunhoAtender();
     if (currentTab !== 'opportunities') showTab('opportunities');   // usa os filtros que estão na fila
-    atLista = ordenarFila(filtrarOportunidades(filaRows())).map(c => c.id);
+    atLista = filaDoAtender().map(c => c.id);
     atIdx = 0;
     atConcluidos = 0;
     document.getElementById('atender').hidden = false;
