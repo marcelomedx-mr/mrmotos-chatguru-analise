@@ -68,12 +68,15 @@ document.addEventListener('submit', async event => {
         exigirGravacaoDisponivel();
         if (modoServidor) {
             const r = await postJSON('/api/ajustes', { id: cid, campos, obs: form.elements.obs.value });
+            if (!Object.hasOwn(r, 'ajuste')) throw erroGravacaoIncerta();
             if (r.ajuste) ajustesLeads[cid] = r.ajuste; else delete ajustesLeads[cid];
         } else {
             const c = D.conversas.find(c => c.id === cid);
-            if (Object.keys(campos).length) ajustesLeads[cid] = { campos, obs: form.elements.obs.value, por: 'este navegador', em: agoraLocal(), total_msgs: c.total_msgs, ultima_msg_iso: c.ultima_msg_iso };
-            else delete ajustesLeads[cid];
-            salvarLocal(AJUSTES_STORAGE_KEY, ajustesLeads);
+            const novos = { ...ajustesLeads };
+            if (Object.keys(campos).length) novos[cid] = { campos, obs: form.elements.obs.value, por: 'este navegador', em: agoraLocal(), total_msgs: c.total_msgs, ultima_msg_iso: c.ultima_msg_iso };
+            else delete novos[cid];
+            salvarLocal(AJUSTES_STORAGE_KEY, novos);
+            ajustesLeads = novos;
         }
         aoMudarRegistros(); openLeadModal(cid);
         document.querySelector('#mAjustes details').open = true;

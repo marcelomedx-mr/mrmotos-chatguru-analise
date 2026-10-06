@@ -110,6 +110,42 @@ const {chromium} = require('playwright');
             assert.equal(await page.evaluate(()=>atResultado),null);
             assert.equal(await page.evaluate(()=>atConcluidos),1);
         });
+        await caso('Janela completa bloqueia segundo envio e fechamento durante gravação',async page=>{
+            await atender(page);
+            await page.locator('[data-resultado="comprou"]').click();
+            await page.locator('#rVendaCampos [name="moto"]').fill('Outra moto de teste');
+            let pedidos=0,liberar;
+            const aguardando=new Promise(r=>liberar=r);
+            await page.route('**/api/vendas',async route=>{
+                if(route.request().method()!=='POST') return route.continue();
+                pedidos++; await aguardando; return route.abort();
+            });
+            try {
+                await page.locator('#rSalvar').click();
+                await page.evaluate(()=>{salvarRetomada({preventDefault(){}});});
+                await page.evaluate(()=>fecharRetomada());
+                assert(await page.locator('#retomadaModal').isVisible());
+                assert.equal(pedidos,1);
+                assert(await page.locator('#rObs').isDisabled());
+            } finally {liberar();await page.waitForTimeout(100);}
+        });
+        await caso('Sessão vencida após confirmar venda explica gravação parcial e mantém campos',async page=>{
+            await atender(page);
+            const id=await page.evaluate(()=>atAtual().id);
+            await page.locator('#atObs').fill('Compra com retomada ainda pendente');
+            await page.locator('[data-resultado="comprou"]').click();
+            await page.locator('#rVendaCampos [name="moto"]').fill('Moto com venda confirmada');
+            await page.route('**/api/retomadas',route=>route.request().method()==='POST'
+                ? route.fulfill({status:401,contentType:'application/json',body:JSON.stringify({erro:'sessão encerrada'})})
+                : route.continue());
+            await page.locator('#rSalvar').click();
+            await page.waitForFunction(()=>document.getElementById('rErro').textContent.includes('A venda foi confirmada'));
+            assert(await page.locator('#retomadaModal').isVisible());
+            assert.equal(await page.locator('#rObs').inputValue(),'Compra com retomada ainda pendente');
+            assert.doesNotMatch(await page.locator('#rErro').textContent(),/nada foi salvo|nada foi registrado/i);
+            assert.equal((await (await fetch(url+'api/vendas')).json())[id].moto,'Moto com venda confirmada');
+            assert.equal(await page.evaluate(()=>estadoConexao),'expirada');
+        });
         await caso('Falha de armazenamento local não altera registro em memória',async page=>{
             const resultado=await page.evaluate(async()=>{
                 modoServidor=false; definirConexao('local');

@@ -93,6 +93,11 @@ coluna que cabe ao lado do ChatGuru: situação (esperando há quanto tempo, fol
 - Registre o que aconteceu com **um clique** (ou as teclas **1 a 7**). "Chamar depois" e "visita" pedem só a data
   (amanhã, em 3 ou 7 dias, ou outra); "Comprou" abre a janela da venda. O cliente sai da lista e vem o próximo.
 - Atalhos: **J / →** próximo, **K / ←** anterior, **C** copia a mensagem, **O** abre a conversa no ChatGuru, **Esc** sai.
+- A observação permanece ao pular um cliente e voltar, ou fechar e reabrir Atender na mesma aba. Recarregar ou
+  fechar a página descarta esses rascunhos temporários.
+- Durante **Salvando…**, aguarde a confirmação: novos envios e a troca de cliente ficam bloqueados. Se aparecer
+  **Não foi possível confirmar o salvamento**, reconecte e confira os registros do cliente na ficha. Os campos
+  permanecem preenchidos; uma confirmação perdida pode corresponder a um contato que o servidor já salvou.
 - A lista segue os filtros da fila (grupo, prioridade, janela): ajuste na aba Oportunidades antes de entrar.
   O número ao lado de **▶ Atender** é o tamanho dessa lista; a dica do botão diz por quem ela começa.
 - A mensagem sugerida não inventa preço nem condição. Se a moto que o cliente pediu chegou ao estoque, ela já vem

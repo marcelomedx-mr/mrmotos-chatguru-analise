@@ -863,8 +863,8 @@ function renderFrescor() {
     if (!D.meta.data_referencia_iso) return;
     const horas = (Date.now() - REF) / 3600000;
     const quando = horas < 1 ? 'há menos de 1 h' : horas < 48 ? `há ${Math.round(horas)} h` : `há ${Math.round(horas / 24)} dias`;
-    el.textContent = `Última mensagem nos dados: ${formatDate(D.meta.data_referencia_iso)} (${quando})`
-        + (horas > 24 ? ' — exporte do ChatGuru e salve os dois arquivos em raw/ (o painel se atualiza sozinho)' : '');
+    el.textContent = `Dados até ${formatDate(D.meta.data_referencia_iso)} (${quando})`
+        + (horas > 24 ? ' — exporte mensagens e contatos do ChatGuru para raw/. Atualização automática.' : '');
     el.classList.toggle('stale', horas > 24);
 }
 
@@ -1633,10 +1633,11 @@ async function postJSON(url, corpo) {
     }
     let dados = {};
     try { dados = await r.json(); } catch (e) { throw erroGravacaoIncerta(); }
+    if (!dados || typeof dados !== 'object' || Array.isArray(dados)) throw erroGravacaoIncerta();
     if (!r.ok) {
         if (r.status === 401) definirConexao('expirada');
         if (r.status >= 500) throw erroGravacaoIncerta();
-        throw new Error(r.status === 401 ? 'Sua sessão terminou. Entre novamente; nada foi salvo.' : dados.erro || `o servidor recusou (código ${r.status})`);
+        throw new Error(r.status === 401 ? 'Sua sessão terminou. Entre novamente; este envio foi recusado.' : dados.erro || `o servidor recusou (código ${r.status})`);
     }
     return dados;
 }
@@ -1663,7 +1664,14 @@ async function gravarRetomada(c, dados) {
         const corpo = { id: c.id, ultima_msg_iso: c.ultima_msg_iso, ...dados };
         const chave = `${usuarioAtual}:${c.id}`;
         const assinatura = JSON.stringify(corpo);
-        const pendente = retomadasPendentes.get(chave);
+        let pendente = retomadasPendentes.get(chave);
+        if (pendente && (retomadas[c.id] || []).some(r => r.por === usuarioAtual && r.operacao_id === pendente.operacao_id)) {
+            retomadasPendentes.delete(chave);
+            // O histórico confirmou a inclusão cuja resposta se perdeu. Repetir
+            // os mesmos campos apenas confirma; uma edição é uma nova intenção.
+            if (pendente.assinatura === assinatura) return;
+            pendente = null;
+        }
         if (pendente && pendente.assinatura !== assinatura) throw new Error('Há uma retomada sem confirmação para este cliente. Confira o histórico ou repita o mesmo registro antes de enviar alterações. Os campos foram mantidos.');
         if (!dados.desfazer) {
             if (!pendente) retomadasPendentes.set(chave, { assinatura, operacao_id: idOperacaoRetomada() });
@@ -1765,9 +1773,10 @@ function historicoHTML(c, limite = 0) {
 }
 
 // ── Janela "Registrar retomada" ──
-let retomadaLeadId = null;
+let retomadaLeadId = null, retomadaSalvando = false;
 
 function abrirRetomada(id) {
+    if (retomadaSalvando) return mostrarAviso('Aguarde a confirmação do registro em andamento.');
     const c = D.conversas.find(x => x.id === id);
     if (!c) return;
     retomadaLeadId = id;
@@ -1791,6 +1800,7 @@ function abrirRetomada(id) {
 }
 
 function fecharRetomada() {
+    if (retomadaSalvando) return mostrarAviso('Aguarde a confirmação do registro em andamento.');
     document.getElementById('retomadaModal').style.display = 'none';
     fecharDialogo('retomadaModal');
     retomadaLeadId = null;
@@ -1823,8 +1833,23 @@ function erroRetomada(msg) {
     el.hidden = false;
 }
 
+function bloquearGravacaoRetomada() {
+    retomadaSalvando = true;
+    const form = document.getElementById('rForm');
+    const controles = [...document.querySelectorAll('#retomadaModal input,#retomadaModal select,#retomadaModal button')]
+        .map(el => [el, el.disabled]);
+    controles.forEach(([el]) => { el.disabled = true; });
+    form.setAttribute('aria-busy', 'true');
+    return () => {
+        retomadaSalvando = false;
+        controles.forEach(([el, disabled]) => { el.disabled = disabled; });
+        form.setAttribute('aria-busy', 'false');
+    };
+}
+
 async function salvarRetomada(e) {
     e.preventDefault();
+    if (retomadaSalvando) return;
     const c = D.conversas.find(x => x.id === retomadaLeadId);
     const k = document.querySelector('#rOpcoes input:checked')?.value;
     if (!c || !RESULTADOS[k]) return erroRetomada('Escolha o que aconteceu.');
@@ -1836,8 +1861,9 @@ async function salvarRetomada(e) {
         venda = lerCamposVenda(document.getElementById('rVendaCampos'));
         if (venda.erro) return erroRetomada(venda.erro);
     }
+    const obs = document.getElementById('rObs').value.trim();
+    const liberar = bloquearGravacaoRetomada();
     const botao = document.getElementById('rSalvar');
-    botao.disabled = true;
     botao.textContent = 'Salvando…';
     let vendaSalva = false;
     try {
@@ -1845,28 +1871,42 @@ async function salvarRetomada(e) {
             await gravarVenda(c, { status: 'confirmada', ...venda });
             vendaSalva = true;
         }
-        await gravarRetomada(c, { resultado: k, proximo_em: proximo, obs: document.getElementById('rObs').value.trim() });
+        await gravarRetomada(c, { resultado: k, proximo_em: proximo, obs });
+        const naFila = atenderAberto() && atAtual()?.id === c.id;
+        if (naFila) {
+            atRascunhos.delete(c.id);
+            document.getElementById('atObs').value = '';
+            atResultado = null;
+            atConcluidos++;
+        }
+        liberar();
         fecharRetomada();
         aoMudarRegistros();
+        if (naFila && atAtual()?.id === c.id) atSincronizar(true);
     } catch (err) {
         erroRetomada(`${err.message}` + (vendaSalva ? ' A venda foi confirmada; confira o histórico da retomada antes de tentar novamente.' : ''));
         if (vendaSalva) aoMudarRegistros();
     } finally {
-        botao.disabled = false;
+        liberar();
         botao.textContent = 'Salvar';
     }
 }
 
 async function desfazerRetomada() {
+    if (retomadaSalvando) return;
     const c = D.conversas.find(x => x.id === retomadaLeadId);
     const ult = c && meuUltimoRegistro(c);
     if (!ult || !confirm(`Apagar o seu último registro deste cliente?\n\n${descricaoRetomada(ult)}`)) return;
+    const liberar = bloquearGravacaoRetomada();
     try {
         await gravarRetomada(c, { desfazer: true });
+        liberar();
         fecharRetomada();
         aoMudarRegistros();
     } catch (err) {
         erroRetomada(`Não foi possível apagar: ${err.message}.`);
+    } finally {
+        liberar();
     }
 }
 
@@ -2454,6 +2494,8 @@ async function onGerenciarChange(e) {
         exigirGravacaoDisponivel();
         if (modoServidor) {
             const r = await postJSON('/api/vendedores', { vendedor, ativo });
+            if (!r.inativos || typeof r.inativos !== 'object' || Array.isArray(r.inativos)
+                || !Array.isArray(r.logins_ligados)) throw erroGravacaoIncerta();
             vendedoresInativos = r.inativos;
             assinaturaRegistros = '';   // a próxima consulta ao servidor não estranha a lista nova
             if (r.logins_ligados.length) {
@@ -2564,7 +2606,11 @@ async function onMetasClick(e) {
     b.disabled = true;
     try {
         exigirGravacaoDisponivel();
-        if (modoServidor) metas = (await postJSON('/api/metas', corpo)).metas;
+        if (modoServidor) {
+            const r = await postJSON('/api/metas', corpo);
+            if (!r.metas || typeof r.metas !== 'object' || Array.isArray(r.metas)) throw erroGravacaoIncerta();
+            metas = r.metas;
+        }
         else {
             const novas = { ...metas, [corpo.mes]: { loja, vendedores, por: 'este navegador', em: agoraLocal() } };
             salvarLocal(METAS_STORAGE_KEY, novas);
@@ -4229,7 +4275,7 @@ async function atRegistrar(k, proximo) {
         atConcluidos++;
         mostrarAviso(`✔ ${c.nome}: ${o.label.toLowerCase()}${proximoEm ? ` • volta em ${formatDia(proximoEm)}` : ''}`);
         aoMudarRegistros();   // tira o cliente da lista e mostra o próximo (atSincronizar)
-        atSincronizar(true);
+        if (atAtual()?.id === c.id) atSincronizar(true);
         const titulo = document.getElementById('atNome');
         titulo.tabIndex = -1; titulo.focus();
     } catch (err) {

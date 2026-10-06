@@ -384,6 +384,9 @@ body {
     height: 300px;
 }
 
+/* O canvas permanece dentro do cartão enquanto o gráfico recalcula sua largura. */
+.chart-container canvas { max-width: 100%; }
+
 .chart-container-tall {
     height: 400px;
 }
@@ -2434,6 +2437,8 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
     .filter-group input:not([type="checkbox"]), .filter-group select,
     .card-tools input, .card-tools select, .table-sort, .card-toggle,
     .btn-tool, .btn-export, .btn-secondary { min-height: 44px; }
+    .opp-reg { min-width: 44px; min-height: 44px; }
+    .chart-text summary, #queueFilters summary { min-height: 44px; }
 }
 
 /* ═══════════════════════════════════════════════
