@@ -504,3 +504,46 @@ def test_status_mostra_a_situacao_do_dossie(servidor, monkeypatch):
     m, porta, _ = servidor
     monkeypatch.setattr(m.dossie_motor, "estado", lambda: {"situacao": "no_ar", "ultima_conferencia": "2026-10-05T11:00:00"})
     assert pedir(porta, "GET", "/api/status", "ana")[2]["dossie"]["situacao"] == "no_ar"
+
+
+def test_codigo_do_painel_revalida_e_dados_seguem_sem_cache(servidor):
+    m, porta, _ = servidor
+
+    def pedir_com(caminho, cabecalhos, usuario=None):
+        con = http.client.HTTPConnection("127.0.0.1", porta, timeout=10)
+        if usuario:
+            cabecalhos = dict(cabecalhos, Authorization="Basic " + base64.b64encode(f"{usuario}:senha-segura-123".encode()).decode())
+        con.request("GET", caminho, headers=cabecalhos)
+        r = con.getresponse()
+        return r.status, dict(r.getheaders()), r.read()
+
+    # Código do painel não tem dado pessoal: o navegador guarda a cópia, mas confere com o servidor a cada uso
+    status, cab, corpo = pedir_com("/style.css", {})
+    assert status == 200 and corpo and cab["Cache-Control"] == "no-cache, private"
+    marca = cab["ETag"]
+    assert marca.startswith('W/"') and "script-src 'self'" in cab["Content-Security-Policy"]
+    status, cab304, corpo = pedir_com("/style.css", {"If-None-Match": marca})
+    assert status == 304 and corpo == b"" and cab304["ETag"] == marca and cab304["Cache-Control"] == "no-cache, private"
+    # A mesma marca vale para a cópia comprimida
+    status, cab, corpo = pedir_com("/style.css", {"Accept-Encoding": "gzip"})
+    assert status == 200 and cab["Content-Encoding"] == "gzip" and cab["ETag"] == marca and corpo[:2] == b"\x1f\x8b"
+    # Arquivo alterado: marca nova, conteúdo novo
+    with open(os.path.join(m.DASHBOARD_DIR, "style.css"), "a", encoding="utf-8") as f:
+        f.write("\n/* mudou */\n")
+    status, cab, corpo = pedir_com("/style.css", {"If-None-Match": marca})
+    assert status == 200 and cab["ETag"] != marca and corpo.rstrip().endswith(b"/* mudou */")
+
+    # A conferência não dispensa o login: sem sessão, o script do painel não é confirmado nem entregue
+    status, cab, _ = pedir_com("/app.js", {})
+    assert status == 303 and cab["Cache-Control"] == "no-store" and "ETag" not in cab
+    status, cab, _ = pedir_com("/app.js", {}, "ana")
+    assert status == 200 and cab["Cache-Control"] == "no-cache, private"
+    assert pedir_com("/app.js", {"If-None-Match": cab["ETag"]})[0] == 303
+    assert pedir_com("/app.js", {"If-None-Match": cab["ETag"]}, "ana")[0] == 304
+
+    # Dados dos clientes e respostas da API continuam sem cache nenhum, mesmo quando o navegador manda uma marca
+    with open(os.path.join(m.DASHBOARD_DIR, "data.js"), "w", encoding="utf-8") as f:
+        f.write('const DASHBOARD_DATA = {"conversas": []};')
+    for caminho in ("/data.js", "/api/eu"):
+        status, cab, _ = pedir_com(caminho, {"If-None-Match": marca, "Accept-Encoding": "gzip"}, "ana")
+        assert status == 200 and cab["Cache-Control"] == "no-store" and "ETag" not in cab, caminho

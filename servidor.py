@@ -338,6 +338,32 @@ def conversa(chat_id):
         return _cache_mensagens["dados"].get(chat_id, [])
 
 
+# Código do painel (página, estilo, scripts, fonte) não tem dado pessoal: o navegador pode guardar a cópia, desde
+# que confira com o servidor a cada uso e só baixe de novo quando o arquivo mudar. Os dados dos clientes
+# (data.js, mensagens.js) e todas as respostas da API continuam sem cache nenhum.
+EXTENSOES_DE_CODIGO = (".html", ".css", ".js", ".woff2")
+ARQUIVOS_DE_DADOS = ("data.js", "mensagens.js")
+
+
+def etag_codigo(caminho):
+    """Marca de versão de um arquivo de código do painel; None para dados, pastas vazias e o que estiver fora dele."""
+    real = os.path.realpath(caminho)
+    if os.path.isdir(real):
+        real = os.path.join(real, "index.html")
+    painel = os.path.realpath(DASHBOARD_DIR)
+    try:
+        dentro = os.path.normcase(os.path.commonpath([real, painel])) == os.path.normcase(painel)
+    except ValueError:      # discos diferentes
+        dentro = False
+    if not dentro or not real.endswith(EXTENSOES_DE_CODIGO) or os.path.basename(real) in ARQUIVOS_DE_DADOS:
+        return None
+    try:
+        st = os.stat(real)
+    except OSError:
+        return None
+    return f'W/"{st.st_mtime_ns:x}-{st.st_size:x}"'
+
+
 _cache_gzip = {}   # caminho → (mtime, bytes comprimidos); o atualizar.py troca o arquivo e o mtime muda
 
 
@@ -453,7 +479,13 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         return ip
 
     def end_headers(self):
-        self.send_header("Cache-Control", "no-store")          # dados pessoais: nada em cache
+        etag, self._etag = getattr(self, "_etag", None), None
+        if etag:                                               # código do painel: guarda, mas confere a cada uso
+            self.send_header("Cache-Control", "no-cache, private")
+            self.send_header("ETag", etag)
+            self.send_header("Vary", "Accept-Encoding")
+        else:
+            self.send_header("Cache-Control", "no-store")      # dados pessoais: nada em cache
         self.send_header("X-Robots-Tag", "noindex, nofollow")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
@@ -519,7 +551,7 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         if caminho == "/api/primeiro-acesso":
             return self._get_primeiro_acesso()
         if caminho in ("/primeiro-acesso.html", "/primeiro-acesso.js", '/login.html', '/login.js', '/style.css', '/tema.js'):
-            return super().do_GET()   # a página de criar a própria senha é pública: quem chega aqui ainda não tem login
+            return self._estatico()   # a página de criar a própria senha é pública: quem chega aqui ainda não tem login
         if not self._checar_acesso():
             return
         if self.path == "/api/eu":
@@ -592,6 +624,17 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
                 self.end_headers()
                 if self.command != 'HEAD':
                     self.wfile.write(corpo)
+                return
+        return self._estatico()
+
+    def _estatico(self):
+        """Arquivo da pasta do painel. Código sem dado pessoal responde 304 quando o navegador já tem a versão atual."""
+        etag = etag_codigo(self.translate_path(self.path))
+        if etag:
+            self._etag = etag
+            if etag in [e.strip() for e in self.headers.get("If-None-Match", "").split(",")]:
+                self.send_response(304)
+                self.end_headers()
                 return
         if "gzip" in self.headers.get("Accept-Encoding", "") and self._enviar_comprimido():
             return
