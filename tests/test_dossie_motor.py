@@ -108,6 +108,36 @@ def test_painel_com_senha_usa_a_linha_de_comando(motor, monkeypatch):
     assert motor.feito[-1] == ("revendamais",) and len(motor.feito) == 3
 
 
+def test_painel_com_senha_respeita_a_rodada_recente_lida_do_banco(motor, monkeypatch):
+    responde(motor, monkeypatch, "com_senha")
+    monkeypatch.setattr(motor, "_ultima_rodada", lambda pasta: iso(1800))   # rodou há meia hora (pelo painel dele, à mão...)
+    agenda = {}
+    motor.passo("pasta", agenda, lambda _: None, agora=AGORA, hora=HORA_COMERCIAL)
+    assert motor.feito == [("revendamais",)]   # só a conferência leve
+    motor.passo("pasta", agenda, lambda _: None, agora=AGORA + motor.RODADA_A_CADA - 1800 - 60, hora=HORA_COMERCIAL)
+    assert ("rodar", "--limite", "20") not in motor.feito
+    monkeypatch.setattr(motor, "_ultima_rodada", lambda pasta: iso(1800))   # ninguém rodou de novo: venceu
+    motor.passo("pasta", agenda, lambda _: None, agora=AGORA + motor.RODADA_A_CADA - 1800 + 60, hora=HORA_COMERCIAL)
+    assert motor.feito[-2:] == [("rodar", "--limite", "20"), ("videos",)]
+
+
+def test_endereco_publicado_no_tailscale_e_descoberto_sozinho(motor, monkeypatch):
+    serve = {"Web": {
+        "loja.exemplo.ts.net:443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:8080"}}},        # o painel de atendimento
+        f"loja.exemplo.ts.net:8443": {"Handlers": {"/": {"Proxy": f"http://127.0.0.1:{motor.PORTA}"}}}}}
+    monkeypatch.setattr(motor, "ler_serve", lambda: serve)
+    motor._publicado["ate"] = 0.0
+    assert motor.url_publicada() == "https://loja.exemplo.ts.net:8443"
+    monkeypatch.setattr(motor, "ler_serve", lambda: (_ for _ in ()).throw(AssertionError("consultou de novo antes da hora")))
+    assert motor.url_publicada() == "https://loja.exemplo.ts.net:8443"   # uma consulta vale por alguns minutos
+
+    for outro in ({}, {"Web": {"loja.exemplo.ts.net:443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:8080"}}}}},
+                  {"Web": {"endereco estranho": {"Handlers": {"/": {"Proxy": f"http://127.0.0.1:{motor.PORTA}"}}}}}):
+        monkeypatch.setattr(motor, "ler_serve", lambda outro=outro: outro)
+        motor._publicado["ate"] = 0.0
+        assert motor.url_publicada() is None   # só o painel de atendimento publicado, nada publicado, ou nome inválido
+
+
 def test_sem_dossie_na_maquina_o_motor_nao_faz_nada(motor, monkeypatch, tmp_path):
     monkeypatch.setenv("MRMOTOS_DOSSIE_DIR", str(tmp_path / "nao-existe"))
     motor.manter(threading.Event(), avisar=lambda _: None)   # volta na hora, sem laço

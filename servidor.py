@@ -659,10 +659,11 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         return ip in ips_deste_computador()
 
     def _painel_dossie(self):
-        """Endereço do painel do Dossiê para os cards do estoque abrirem a moto lá. Ele só atende neste
-        computador: quem acessa de outro aparelho não recebe o endereço, a menos que MRMOTOS_DOSSIE_URL aponte
-        para onde o painel do Dossiê foi publicado na rede."""
-        url = os.environ.get("MRMOTOS_DOSSIE_URL") or (f"http://localhost:{dossie_motor.PORTA}" if self._neste_computador() else None)
+        """Endereço do painel do Dossiê para os cards do estoque abrirem a moto lá. Neste computador é o
+        endereço local; para os outros aparelhos, o que foi publicado na rede do Tailscale (descoberto sozinho)
+        ou o da variável MRMOTOS_DOSSIE_URL. Sem publicação, quem está em outro aparelho não recebe endereço."""
+        url = os.environ.get("MRMOTOS_DOSSIE_URL") or (f"http://localhost:{dossie_motor.PORTA}" if self._neste_computador()
+                                                       else dossie_motor.url_publicada())
         return {"url": url.rstrip("/") if url else None, "no_ar": dossie_motor.painel_no_ar()}
 
     def _enviar_comprimido(self):

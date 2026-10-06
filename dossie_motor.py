@@ -16,13 +16,19 @@ Fora do horário (HORA_INICIO a HORA_FIM) só mantém o painel no ar.
 Se o painel do Dossiê tiver senha (PAINEL_SENHA), os pedidos por HTTP são recusados; aí a conferência e a
 rodada são chamadas pela linha de comando do Dossiê, que não depende da senha.
 
+Acesso de outros aparelhos: quando o painel do Dossiê é publicado na rede do Tailscale
+(`tailscale serve --bg --https=8443 http://127.0.0.1:8765`), o endereço é descoberto sozinho (url_publicada)
+e os cards do estoque passam a abrir o Dossiê de qualquer aparelho da rede.
+
 Desligar: variável MRMOTOS_DOSSIE_MOTOR=0 (ou servidor.py --sem-vigia). Porta do painel do Dossiê:
 MRMOTOS_DOSSIE_PORTA (padrão 8765). Pasta: MRMOTOS_DOSSIE_DIR (a mesma da central de estoque).
 """
 
 import json
 import os
+import re
 import socket
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -45,10 +51,12 @@ HORA_INICIO, HORA_FIM = 7, 21  # fora disso, só mantém o painel no ar
 ESPERA_PARA_LIGAR = 5 * 60     # mandou ligar e não subiu: só tenta de novo depois disso
 ESPERA_RODADA = 15 * 60        # pediu a rodada: dá esse tempo para ela aparecer na fila antes de pedir outra
 SONDA_VALE = 45                # s: por quanto tempo uma resposta de "está no ar?" serve (sem o motor rodando)
+PUBLICADO_VALE = 5 * 60        # s entre uma consulta e outra ao Tailscale sobre o endereço publicado
 
 _lock = threading.Lock()
 _estado = {"situacao": "desligado", "em": None, "ultima_conferencia": None, "ultima_rodada": None, "aviso": None}
 _sonda = {"ate": 0.0, "no_ar": False}
+_publicado = {"ate": 0.0, "url": None}
 
 AVISOS = {
     "ausente": "Sistema de Dossiê não encontrado neste computador.",
@@ -110,6 +118,46 @@ def painel_no_ar():
     with _lock:
         _sonda.update(ate=time.monotonic() + SONDA_VALE, no_ar=no_ar)
     return no_ar
+
+
+def _tailscale():
+    padrao = r"C:\Program Files\Tailscale\tailscale.exe"
+    return padrao if os.path.exists(padrao) else "tailscale"
+
+
+def ler_serve():
+    """Configuração do `tailscale serve` deste computador (somente consulta). {} se não houver Tailscale."""
+    try:
+        r = subprocess.run([_tailscale(), "serve", "status", "--json"], capture_output=True, text=True, encoding="utf-8",
+                           errors="replace", stdin=subprocess.DEVNULL, timeout=10, creationflags=_sem_janela())
+        return json.loads(r.stdout or "{}") if r.returncode == 0 else {}
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return {}
+
+
+def url_publicada():
+    """Endereço do painel do Dossiê para outros aparelhos: o que o Tailscale publica apontando para a porta dele
+    neste computador (https://<este-pc>.<rede>.ts.net:8443, por exemplo). None se não foi publicado."""
+    with _lock:
+        if time.monotonic() < _publicado["ate"]:
+            return _publicado["url"]
+    url = None
+    for endereco, cfg in ((ler_serve() or {}).get("Web") or {}).items():
+        alvo = (((cfg or {}).get("Handlers") or {}).get("/") or {}).get("Proxy") or ""
+        if re.fullmatch(rf"https?://(127\.0\.0\.1|localhost):{PORTA}/?", alvo) and re.fullmatch(r"[a-z0-9.-]+\.ts\.net(:\d+)?", endereco):
+            nome, _, porta = endereco.partition(":")
+            url = f"https://{nome}" + ("" if porta in ("", "443") else f":{porta}")
+    with _lock:
+        _publicado.update(ate=time.monotonic() + PUBLICADO_VALE, url=url)
+    return url
+
+
+def _ultima_rodada(pasta):
+    """Início da última rodada, lido do banco do Dossiê (somente leitura): com senha o painel dele não responde."""
+    try:
+        return ((estoque_central.retrato(pasta) or {}).get("fontes") or {}).get("ultima_rodada_inicio")
+    except (sqlite3.Error, OSError):
+        return None
 
 
 def _python():
@@ -176,7 +224,11 @@ def passo(pasta, agenda, avisar=print, agora=None, hora=None):
     if not HORA_INICIO <= hora < HORA_FIM:
         return
 
-    if situacao == "com_senha":   # sem acesso aos botões: linha de comando, com relógio próprio
+    if situacao == "com_senha":   # sem acesso aos botões: linha de comando; a última rodada vem do banco
+        if agora >= agenda.get("rodada", 0):
+            desde = _segundos_desde(_ultima_rodada(pasta), agora)
+            if desde < RODADA_A_CADA:   # rodada recente (à mão, pelo painel dele...): confere de novo quando vencer
+                agenda["rodada"] = agora + RODADA_A_CADA - max(desde, 0)
         if agora >= agenda.get("rodada", 0):
             agenda["rodada"], agenda["conferir"] = agora + RODADA_A_CADA, agora + CONFERIR_A_CADA
             avisar(f"[dossiê] {datetime.now():%H:%M:%S} rodada completa (linha de comando)")

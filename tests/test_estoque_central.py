@@ -111,7 +111,8 @@ def test_retrato_separa_disponiveis_saidas_e_o_que_falta_no_site(central, dossie
         {"veiculo": "HONDA VENDIDA", "ano": "2019/2019", "data": "2026-09-28", "url": URL("vendida-2019-2019")},
         {"veiculo": "KAWASAKI JA VENDIDA", "ano": "2021", "data": "2026-09-20", "url": None}]
     assert r["saidas"][URL("vendida-2019-2019")]["entrada_rm"] is None and "entrada_rm" in r["saidas"][URL("devolvida-2018-2018")]
-    assert r["fontes"] == {"dossie": "ok", "site_listado_em": T2, "alertas_ate": "2026-09-30", "ultima_rodada_em": "2026-10-03T15:12:00"}
+    assert r["fontes"] == {"dossie": "ok", "site_listado_em": T2, "alertas_ate": "2026-09-30", "ultima_rodada_em": "2026-10-03T15:12:00",
+                           "ultima_rodada_inicio": T2}
     assert r["cobertura_dossie"] == {"aprovados": 1, "disponiveis": 4}
 
 

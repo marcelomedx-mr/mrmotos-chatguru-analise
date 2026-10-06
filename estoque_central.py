@@ -133,7 +133,7 @@ def retrato(dossie_dir=None):
         motos = _ler(con, "motos", CAMPOS_MOTO)
         tem_no_site = "no_site" in {c[1] for c in con.execute("PRAGMA table_info(motos)")}
         alertas = sorted(_ler(con, "alertas_rm", CAMPOS_ALERTA), key=_ordem)
-        rodadas = _ler(con, "execucoes", ("fim",))
+        rodadas = _ler(con, "execucoes", ("inicio", "fim"))
     finally:
         con.close()
 
@@ -217,7 +217,8 @@ def retrato(dossie_dir=None):
         "gerado_em": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
         "fontes": {"dossie": "ok", "site_listado_em": listado,
                    "alertas_ate": max((a["data"] for a in alertas if a["data"]), default=None),
-                   "ultima_rodada_em": max((r["fim"] for r in rodadas if r["fim"]), default=None)},
+                   "ultima_rodada_em": max((r["fim"] for r in rodadas if r["fim"]), default=None),
+                   "ultima_rodada_inicio": max((r["inicio"] for r in rodadas if r["inicio"]), default=None)},
         "motos": disponiveis,
         "faltam_no_site": faltam,
         "retirar_do_site": retirar,

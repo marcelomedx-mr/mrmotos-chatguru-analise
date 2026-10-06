@@ -193,10 +193,16 @@ painel do Dossiê está fora do ar. **Rota nova no servidor exige reiniciar a ta
   estão interessados (clique para ver quem). Cartões: **disponíveis**, **com dossiê aprovado**, **em estoque sem anúncio**
   (entrou pelo RevendaMais e falta publicar: dá para oferecer, confirmando na loja), **vendidas ainda anunciadas** (pedir
   a retirada do anúncio) e **saíram em 30 dias**. Cada número abre a lista que conta. O arquivo de saídas fica no fim.
-- **Card clicável:** no computador da loja, clicar no card (foto, nome ou área livre) abre a moto no **painel do Dossiê**,
-  para revisar e aprovar; "ver anúncio no site" continua no card. O painel do Dossiê só atende neste computador: em
-  outros aparelhos o card abre o anúncio. Se ele for publicado na rede (com senha), informe o endereço na variável
-  `MRMOTOS_DOSSIE_URL` e os cards passam a abrir o Dossiê de qualquer aparelho.
+- **Card clicável:** clicar no card (foto, nome ou área livre) abre a moto no **painel do Dossiê**, para revisar e
+  aprovar; "ver anúncio no site" continua no card. No computador da loja abre o endereço local; nos outros aparelhos, o
+  endereço publicado no Tailscale (abaixo). Sem publicação, fora do computador da loja o card abre o anúncio.
+- **Dossiê pelo Tailscale:** o painel do Dossiê está publicado na mesma rede do painel de atendimento, em outra porta:
+  `https://<este-pc>.<rede>.ts.net:8443` (o painel de atendimento continua no endereço de sempre, sem a porta). Foi
+  criado com `tailscale serve --bg --https=8443 http://127.0.0.1:8765`; para desfazer, `tailscale serve --https=8443 off`.
+  O servidor descobre esse endereço sozinho (consulta o `tailscale serve` a cada 5 minutos); a variável
+  `MRMOTOS_DOSSIE_URL` só é necessária para apontar outro endereço. **O Dossiê está sem senha:** qualquer aparelho que
+  alcança este computador pelo Tailscale pode abrir e alterar os dossiês. Para exigir senha, grave `PAINEL_SENHA=...`
+  no `.env` do Dossiê e reinicie o painel dele; o servidor daqui passa a comandar o Dossiê pela linha de comando.
 - **Botão do dossiê:** no card da moto, na ficha do lead, na fila e no "Atender esta fila", **Abrir dossiê** abre o PDF
   aprovado numa aba (dali dá para baixar ou compartilhar na conversa) e **Copiar mensagem** copia o mesmo texto do
   "Preparar envio" do Dossiê. Moto sem aprovação mostra "Dossiê em revisão"; se o

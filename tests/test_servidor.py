@@ -474,6 +474,8 @@ def test_endereco_do_painel_do_dossie_so_para_quem_esta_neste_computador(com_dos
     m, porta, _, _ = com_dossie
     monkeypatch.delenv("MRMOTOS_DOSSIE_URL", raising=False)
     monkeypatch.setattr(m.dossie_motor, "painel_no_ar", lambda: True)
+    publicado = [None]   # o que o Tailscale publica (nada, por enquanto)
+    monkeypatch.setattr(m.dossie_motor, "url_publicada", lambda: publicado[0])
 
     def painel(xff=None):
         con = http.client.HTTPConnection("127.0.0.1", porta, timeout=10)
@@ -488,7 +490,12 @@ def test_endereco_do_painel_do_dossie_so_para_quem_esta_neste_computador(com_dos
     assert painel("127.0.0.1, 100.64.0.9")["url"] is None                                     # cabeçalho forjado não engana
     monkeypatch.setattr(m, "ips_deste_computador", lambda: {"127.0.0.1", "100.64.0.9"})
     assert painel("100.64.0.9")["url"] is not None                                            # este PC, pelo endereço do Tailscale
-    monkeypatch.setenv("MRMOTOS_DOSSIE_URL", "https://loja.exemplo.ts.net:8443/")             # Dossiê publicado na rede
+    monkeypatch.setattr(m, "ips_deste_computador", lambda: {"127.0.0.1"})
+    publicado[0] = "https://loja.exemplo.ts.net:8443"                                         # publicado pelo Tailscale
+    assert painel("100.64.0.9") == {"url": "https://loja.exemplo.ts.net:8443", "no_ar": True}
+    assert painel()["url"] == f"http://localhost:{m.dossie_motor.PORTA}"                      # neste computador segue local
+    publicado[0] = None
+    monkeypatch.setenv("MRMOTOS_DOSSIE_URL", "https://loja.exemplo.ts.net:8443/")             # ou informado à mão
     monkeypatch.setattr(m, "ips_deste_computador", lambda: {"127.0.0.1"})
     assert painel("100.64.0.9") == {"url": "https://loja.exemplo.ts.net:8443", "no_ar": True}
 
