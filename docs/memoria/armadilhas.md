@@ -53,6 +53,9 @@ foi descoberta.
   8766, dados reais, sem senha, sem vigia), aberto por `localhost` ou `127.0.0.1`: com outro nome
   ele responde 403. O antigo preview "dashboard" (http.server na 8765, sem senha, em todas as
   interfaces) saiu do `.claude/launch.json` em 2026-10-16.
+- **2026-10-16 · Mascaramento novo de dado pessoal vai em `anonimizar_payload`** (`operacao_local.py`,
+  só no envio ao Gemini), não no `mascarar_dados_pessoais` do 02: o texto do 02 forma o hash do cache,
+  e mudá-lo reclassifica as conversas afetadas (IA paga).
 - **2026-10-16 · Arquivo novo em `dashboard/` precisa entrar em `ARQUIVOS_DO_PAINEL`** (`servidor.py`),
   senão o login de carteira recebe 404 nele. O teste confere a lista com o que está no git.
 - **2026-10-16 · Tudo o que é salvo em `dashboard/` fica acessível em produção** para quem tem login,

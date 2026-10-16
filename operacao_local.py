@@ -72,6 +72,12 @@ def anonimizar_payload(texto):
     texto = re.sub(r'(?i)\b[a-z]{3}-?\d[a-z]\d{2}\b', '[placa]', texto)
     texto = re.sub(r'(?i)\b[a-z]{3}-\d{4}\b', '[placa]', texto)
     texto = re.sub(r'(?i)(\bplaca\b\W{0,4}(?:[ée]\W{0,3})?)[a-z]{3}\s?\d{4}\b', r'\1[placa]', texto)
+    # Celular com o 9 separado ("(62) 9 9999-1234", "+55 62 9 9999 1234") e o formato do ChatGuru, 55 + DDD
+    # sem espaço ("5562999991234"): o 02 não pega. Fica aqui, e não no 02, porque lá mudaria o hash do cache
+    # e reclassificaria as conversas (IA paga)
+    texto = re.sub(r'(?<![\w.,])(?:\+?55[\s.-]?)?(?:\(?\d{2}\)?[\s.-]?)?9[\s.-]\d{4}[\s.-]?\d{4}(?![.,]?\d)',
+                   '[telefone]', texto)
+    texto = re.sub(r'(?<![\w+])\+?55\d{2}9?\d{8}(?!\d)', '[telefone]', texto)
     # Celular sem DDD (o mascaramento do 02 só pega número com DDD)
     texto = re.sub(r'(?<![\d.,])\b9\d{4}[-\s]?\d{4}\b(?![.,]?\d)', '[telefone]', texto)
     return texto

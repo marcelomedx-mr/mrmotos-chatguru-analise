@@ -508,15 +508,50 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' 
 CONSULTAS_ROTINA = ("/api/status", "/api/retomadas", "/api/vendas", "/api/eu", "/api/metas", "/api/vendedores", "/api/estoque")
 
 
+class ServidorPainel(http.server.ThreadingHTTPServer):
+    """Uma thread por conexão, com teto: além do limite, a conexão nova é fechada na hora. Junto com o prazo
+    do PainelHandler para o pedido chegar, impede que alguém abra conexões sem mandar nada e prenda todas
+    as threads (slowloris), derrubando o painel, a vigia e o Dossiê que rodam no mesmo processo."""
+    MAX_CONEXOES = 200
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._vagas = threading.BoundedSemaphore(self.MAX_CONEXOES)
+
+    def process_request(self, request, client_address):
+        if not self._vagas.acquire(blocking=False):
+            return self.shutdown_request(request)
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._vagas.release()
+            raise
+
+    def process_request_thread(self, request, client_address):
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._vagas.release()
+
+
 class PainelHandler(http.server.SimpleHTTPRequestHandler):
     sem_senha = False
+    # Prazo para cada pedido chegar (linha e cabeçalhos), também entre pedidos na mesma conexão. Folgado de
+    # propósito: conexão parada quem fecha primeiro é o navegador ou o Tailscale (90 s), sem cortar um POST no meio
+    timeout = 120
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=DASHBOARD_DIR, **kwargs)
 
+    def handle_one_request(self):
+        self.connection.settimeout(self.timeout)
+        super().handle_one_request()
+
     def parse_request(self):
         if not super().parse_request():
             return False
+        # O prazo vale para o pedido chegar; a resposta (data.js comprimido tem ~2 MB) pode demorar num celular lento
+        self.connection.settimeout(None)
         if self.sem_senha and not RE_HOST_LOCAL.fullmatch((self.headers.get("Host") or "").strip()):
             self.send_error(403, "Sem senha, o painel só atende pelo endereço local (localhost).")
             return False
@@ -538,7 +573,8 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         (Tailscale-User-Login) que o Tailscale repassa, para uma pessoa errando a senha não bloquear o
         time todo. Esses cabeçalhos só valem em conexões locais: de fora, ninguém consegue forjá-los."""
         ip = self.client_address[0]
-        if ip in ("127.0.0.1", "::1"):
+        # Pedido malformado ou que estourou o prazo é registrado antes de existir self.headers
+        if ip in ("127.0.0.1", "::1") and getattr(self, "headers", None) is not None:
             # O último endereço é o que o próprio Tailscale acrescentou; os anteriores vêm do cliente
             aparelho = (self.headers.get("X-Forwarded-For") or "").split(",")[-1].strip()
             conta = (self.headers.get("Tailscale-User-Login") or "").strip()
@@ -1212,7 +1248,7 @@ def main():
     migrar_retomados()
 
     host = "127.0.0.1" if args.so_local else "0.0.0.0"
-    srv = http.server.ThreadingHTTPServer((host, args.porta), PainelHandler)
+    srv = ServidorPainel((host, args.porta), PainelHandler)
     print(f"Painel no ar (Ctrl+C para parar). Usuários: {', '.join(usuarios) or ('— (sem senha)' if args.sem_senha else 'nenhum ainda')}")
     print(f"  Neste computador: http://localhost:{args.porta}")
     if not args.so_local:

@@ -286,6 +286,66 @@ def test_sem_senha_so_atende_endereco_local(servidor, monkeypatch):
     assert com_host('POST', '/api/metas', f'localhost:{porta}', {'mes': '2026-09', 'loja': 20})[0] == 200
 
 
+def test_conexao_que_nao_manda_o_pedido_cai_pelo_prazo(servidor, monkeypatch):
+    """Auditoria de 2026-10-16: sem prazo, quem abria a conexão e não mandava nada prendia uma thread para sempre."""
+    import socket
+    m, porta, _ = servidor
+    monkeypatch.setattr(m.PainelHandler, 'timeout', 0.5)
+    with socket.create_connection(('127.0.0.1', porta), timeout=5) as s:
+        s.sendall(b'GET /login.html HTTP/1.1\r\nHost: localhost\r\n')   # cabeçalhos pela metade
+        try:
+            assert s.recv(1024) == b''        # o servidor desiste e fecha, em vez de esperar para sempre
+        except ConnectionResetError:
+            pass
+    # Pedido malformado recebe 400 (antes, o registro no log quebrava e a conexão caía sem resposta)
+    with socket.create_connection(('127.0.0.1', porta), timeout=5) as s:
+        s.sendall(b'LIXO\r\n\r\n')
+        assert s.recv(64).split(b' ')[1] == b'400'
+    # Pedido normal continua funcionando, inclusive o segundo na mesma conexão
+    con = http.client.HTTPConnection('127.0.0.1', porta, timeout=5)
+    for _ in range(2):
+        con.request('GET', '/login.html')
+        r = con.getresponse()
+        assert r.status == 200 and r.read()
+
+
+def test_teto_de_conexoes_simultaneas(projeto, monkeypatch):
+    """Além do teto, a conexão nova é fechada na hora; quando as paradas caem, o painel volta a atender."""
+    import socket
+    import time
+    sys.path.insert(0, projeto)
+    m = carregar(os.path.join(projeto, 'servidor.py'), 'servidor_teto')
+    sys.path.remove(projeto)
+    monkeypatch.setattr(m.ServidorPainel, 'MAX_CONEXOES', 2)
+    srv = m.ServidorPainel(('127.0.0.1', 0), m.PainelHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    porta = srv.server_address[1]
+    try:
+        paradas = [socket.create_connection(('127.0.0.1', porta), timeout=5) for _ in range(2)]
+        time.sleep(0.3)
+        with socket.create_connection(('127.0.0.1', porta), timeout=5) as s:
+            try:
+                s.sendall(b'GET /login.html HTTP/1.1\r\nHost: localhost\r\n\r\n')
+                assert s.recv(1024) == b''
+            except (ConnectionResetError, ConnectionAbortedError):
+                pass
+        for p in paradas:
+            p.close()
+        for _ in range(50):
+            try:
+                con = http.client.HTTPConnection('127.0.0.1', porta, timeout=5)
+                con.request('GET', '/login.html')
+                if con.getresponse().status == 200:
+                    break
+            except (ConnectionError, http.client.RemoteDisconnected):
+                time.sleep(0.1)
+        else:
+            raise AssertionError('o painel não voltou a atender depois que as conexões paradas caíram')
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
 def test_transferencia_manual_prevalece_na_carteira(servidor, tmp_path, monkeypatch):
     m, porta, _ = servidor
     dash = tmp_path / 'dash'; dash.mkdir()

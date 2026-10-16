@@ -52,6 +52,21 @@ def test_anonimiza_placa_e_celular_sem_ddd_sem_apagar_modelo(projeto):
         assert preservado in r
 
 
+def test_anonimiza_celular_com_9_separado_e_com_55_sem_espaco(projeto):
+    """Auditoria de 2026-10-16: esses formatos passavam pelo 02 e por aqui e chegavam ao Gemini. A correção fica
+    só no envio: o texto que gera o hash do cache não muda, então nenhuma conversa é reclassificada."""
+    m = modulo(projeto)
+    telefones = ('(62) 9 9999-1234', '+55 62 9 9999 1234', '62 9 9999 1234', '55 (62) 9 8888-1234', '62 9.9999.1234',
+                 '9 9999-1234', '5562999991234', '+5562999991234', '556233334444')
+    for tel in telefones:
+        r = m.anonimizar_payload(f'LEAD: me chama no {tel} depois das 18h\n')
+        assert '1234' not in r and '4444' not in r, (tel, r)
+        assert '[telefone]' in r and 'depois das 18h' in r, (tel, r)
+    texto = ('LEAD: troco minha CBR1000 e uma GSX1300 na XRE 300 2022, 15.000 km, R$ 25.900, entrada 9.000\n'
+             'LEAD: parcelas de 1.290 em 48x, 9 meses de uso, DDD 62\n')
+    assert m.anonimizar_payload(texto) == texto
+
+
 def test_consumo_inclui_invalidas_e_nao_duplica_evento(projeto, monkeypatch):
     m = modulo(projeto)
     m.registrar_uso('classificacao', 'm', {'entrada': 100, 'saida': 10}, 'invalida', evento='lote-a-c1')
