@@ -227,6 +227,7 @@ const MODELOS = {};  // chave → { nome, marca } mais frequentes
 // Ficam aqui em cima porque aplicarVendas(), chamada logo abaixo, já as consulta (vazias até carregarEstoque()).
 const SEM_ANUNCIO = [];
 const VENDAS_RM = [];
+const DEVOLUCOES_RM = [];   // devoluções lançadas no RevendaMais (só modelo, ano e dia), para o gráfico semanal
 
 // Nomes do RevendaMais ("YAMAHA MT09 TRACER", "XTZ 250 LANDER") não seguem a escrita do site nem a do cliente
 // ("Lander 250"): a comparação é por pedaços, sem depender da ordem. "MT-09" e "MT09" viram {MT, 9}.
@@ -317,6 +318,7 @@ function aplicarVendas() {
         c._desfecho = desfecho(c);
     });
     cruzarVendasRM();
+    cruzarDevolucoesRM();
 }
 
 // Vendas lançadas no RevendaMais × conversas. O alerta não diz quem comprou (nem deve): o cruzamento só aponta
@@ -350,6 +352,24 @@ function cruzarVendasRM() {
         if (v._confirmada) { usadas.add(v._confirmada.id); return; }
         v._candidatos = candidatos.sort((a, b) => b.pontos - a.pontos).slice(0, 3).map(x => x.c);
         v._candidatos.forEach(c => { if (!c._vendaRM) c._vendaRM = v; });
+    });
+}
+
+// Devoluções lançadas no RevendaMais × conversas: aponta leads que negociavam ou procuravam o modelo
+// nos 45 dias anteriores à devolução (oportunidades perdidas ou leads para avisar quando entrar outra unidade).
+function cruzarDevolucoesRM() {
+    DEVOLUCOES_RM.forEach(dev => {
+        dev._candidatos = [];
+        const candidatos = [];
+        D.conversas.forEach(c => {
+            if (c.tipo_negocio === 'venda_para_loja' || c.tipo_negocio === 'consignacao') return;
+            if (!casaVeiculoRM(c, dev)) return;
+            const ultima = (c.ultima_msg_iso || c.primeira_msg_iso || '').slice(0, 10);
+            if (!ultima) return;
+            const diff = diasEntre(ultima, dev.data);
+            if (diff >= -7 && diff <= 45) candidatos.push({ c, diff });
+        });
+        dev._candidatos = candidatos.sort((a, b) => Math.abs(a.diff) - Math.abs(b.diff)).map(x => x.c);
     });
 }
 
@@ -396,6 +416,8 @@ function carregarEstoque() {
     SEM_ANUNCIO.push(...(est.faltam_no_site || []).map(veiculoRM));
     VENDAS_RM.length = 0;
     VENDAS_RM.push(...(est.vendas_rm || []).map(veiculoRM));
+    DEVOLUCOES_RM.length = 0;
+    DEVOLUCOES_RM.push(...(est.devolucoes_rm || []).map(veiculoRM));
     DIA_ESTOQUE = (est.lido_em || D.meta.data_referencia_iso || '').slice(0, 10) || isoLocal(new Date());
 }
 carregarEstoque();
@@ -877,7 +899,7 @@ function initTabs() {
 }
 
 function showTab(name) {
-    if (name === 'history' && vendedorAtual) name = 'overview';
+    if (name === 'history' && !gerenteNoPainel()) name = 'overview';
     currentTab = name;
     document.querySelector('.sticky-bar').classList.toggle('history-active', name === 'history');
     document.querySelectorAll('.nav-tab').forEach(t => {
@@ -997,12 +1019,16 @@ function renderOverview(R) {
     const taxaProp = rows => rows.length ? rows.filter(c => c._proposta).length / rows.length : null;
     const medT1R = rows => { const t = rows.map(c => c.tempo_1a_resposta).filter(x => x != null && x >= 0); return t.length ? median(t) : null; };
 
+    const vendasRMPeriodo = !escopoCarteira ? VENDAS_RM.filter(v => (!G.de || v.data >= G.de) && (!G.ate || v.data <= G.ate)) : [];
+    const cobTexto = vendasRMPeriodo.length ? ` • ${fmt(confirmadas)} de ${fmt(vendasRMPeriodo.length)} vendas da loja (${pct(confirmadas, vendasRMPeriodo.length)} no WhatsApp)` : '';
+
     document.getElementById('kpiGrid').innerHTML = [
         kpi('💬', fmt(R.length) + delta(R.length, A && A.length, {}, ant), 'Leads no período', `${fmt(Math.round(R.length / nDias))} por dia com atividade`, 'kpi-primary',
             'Explorar todos', () => drillTo('todos os leads do filtro', null)),
         kpi('✅', fmt(confirmadas) + delta(confirmadas, A && A.filter(c => c._vendaStatus === 'confirmada').length, {}, ant), 'Vendas confirmadas',
             `${fmt(sugeridas)} indicações da IA aguardam conferência`
-                + (compradores.length ? ` • ${pct(confirmadas, compradores.length)} dos compradores` : ''), 'kpi-success',
+                + (compradores.length && !vendasRMPeriodo.length ? ` • ${pct(confirmadas, compradores.length)} dos compradores` : '')
+                + cobTexto, 'kpi-success',
             'Ver confirmadas', () => drillTo('vendas confirmadas pelo time', c => c._vendaStatus === 'confirmada')),
         kpi('📄', pct(R.filter(c => c._proposta).length, R.length) + delta(taxaProp(R), A && taxaProp(A), { pontos: true, fmtAnt: pctN }, ant), 'Chegaram a proposta',
             `${fmt(R.filter(c => c._proposta).length)} leads receberam valor/condição`, 'kpi-warning',
@@ -1210,6 +1236,19 @@ function renderInsights(R) {
         action: ['Ver na aba Motos', () => showTab('products')],
     });
 
+    const devComInteressados = !escopoCarteira ? DEVOLUCOES_RM.filter(d => (d._candidatos || []).length > 0) : [];
+    if (devComInteressados.length) {
+        const totalLeads = devComInteressados.reduce((s, d) => s + d._candidatos.length, 0);
+        out.push({
+            type: 'warning', title: '↩️ Motos devolvidas tinham clientes procurando', metric: `${fmt(devComInteressados.length)} moto(s)`,
+            body: `motos consignadas voltaram ao proprietário sem venda, mas somaram ${fmt(totalLeads)} lead(s) interessados no WhatsApp. Confira a lista para recalibrar a pedida com os proprietários ou atender esses clientes com opções similares.`,
+            action: ['Ver movimentação da loja', () => {
+                const loja = document.getElementById('cardVendasLoja');
+                if (loja && !loja.hidden) loja.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }],
+        });
+    }
+
     const fin = R.filter(c => c.fin_tentou);
     const finRep = fin.filter(c => c.fin_aprovado === false);
     if (fin.length >= 5) out.push({
@@ -1268,25 +1307,50 @@ function renderWeekly(R) {
     const emAndamento = s => new Date(s + 'T12:00:00').getTime() + 6 * 86400000 > new Date(ultimaDia + 'T12:00:00').getTime();
     const por = s => R.filter(c => c._semana === s);
     const cor = (base, s) => emAndamento(s) ? base.replace(/[\d.]+\)$/, '0.25)') : base;
+    const tracejado = { borderDash: ctx => emAndamento(semanas[ctx.p1DataIndex]) ? [6, 4] : undefined };
+    // RevendaMais: o que a loja de fato lançou, pela semana da operação (não do 1º contato). Não depende da
+    // análise da IA nem dos filtros de leads; quem só vê a própria carteira não tem a loja toda para comparar.
+    const comRM = !escopoCarteira && (VENDAS_RM.length > 0 || DEVOLUCOES_RM.length > 0);
+    const porSemanaRM = lista => {
+        const n = {};
+        lista.forEach(v => { const s = inicioSemana(v.data); n[s] = (n[s] || 0) + 1; });
+        return semanas.map(s => n[s] || 0);
+    };
+    const datasets = [
+        { type: 'bar', label: 'Leads', data: semanas.map(s => por(s).length), backgroundColor: semanas.map(s => cor('rgba(99,102,241,0.55)', s)), borderRadius: 4, order: 3 },
+        { type: 'bar', label: 'Chegaram a proposta', data: semanas.map(s => por(s).filter(c => c._proposta).length), backgroundColor: semanas.map(s => cor('rgba(245,158,11,0.75)', s)), borderRadius: 4, order: 2 },
+        { type: 'line', label: 'Vendas confirmadas', data: semanas.map(s => por(s).filter(c => c._vendaStatus === 'confirmada').length), borderColor: '#10b981', backgroundColor: '#10b981', yAxisID: 'y2', tension: 0.15, order: 1,
+          segment: tracejado },
+    ];
+    if (comRM) datasets.push(
+        { type: 'line', label: 'Vendas reais (RevendaMais)', _rm: true, data: porSemanaRM(VENDAS_RM), borderColor: '#22d3ee', backgroundColor: '#22d3ee',
+          yAxisID: 'y2', tension: 0.15, order: 0, borderWidth: 2.5, pointStyle: 'rectRot', pointRadius: 5, segment: tracejado },
+        { type: 'line', label: 'Devoluções (RevendaMais)', _rm: true, data: porSemanaRM(DEVOLUCOES_RM), borderColor: '#f43f5e', backgroundColor: '#f43f5e',
+          yAxisID: 'y2', tension: 0.15, order: 0, borderWidth: 2, pointStyle: 'triangle', pointRadius: 5, segment: tracejado },
+    );
+    const ajuda = document.getElementById('chartWeeklyHelp');
+    if (ajuda) ajuda.textContent = 'Barras e "Vendas confirmadas": semana do 1º contato (semanas com menos de 5 leads no início foram omitidas). '
+        + (comRM ? 'Linhas do RevendaMais: vendas e devoluções realmente lançadas pela loja, pela semana da operação, da loja toda e sem depender da IA nem dos filtros. ' : '')
+        + 'Semana marcada com * ainda está em andamento. Clique numa barra para ver os leads daquela semana.';
     mkChart('chartWeekly', {
         data: {
             labels: semanas.map(s => formatDia(s).slice(0, 5) + (emAndamento(s) ? '*' : '')),
-            datasets: [
-                { type: 'bar', label: 'Leads', data: semanas.map(s => por(s).length), backgroundColor: semanas.map(s => cor('rgba(99,102,241,0.55)', s)), borderRadius: 4, order: 3 },
-                { type: 'bar', label: 'Chegaram a proposta', data: semanas.map(s => por(s).filter(c => c._proposta).length), backgroundColor: semanas.map(s => cor('rgba(245,158,11,0.75)', s)), borderRadius: 4, order: 2 },
-                { type: 'line', label: 'Vendas confirmadas', data: semanas.map(s => por(s).filter(c => c._vendaStatus === 'confirmada').length), borderColor: '#10b981', backgroundColor: '#10b981', yAxisID: 'y2', tension: 0.15, order: 1,
-                  segment: { borderDash: ctx => emAndamento(semanas[ctx.p1DataIndex]) ? [6, 4] : undefined } },
-            ],
+            datasets,
         },
         options: {
             responsive: true,
             interaction: { mode: 'index', intersect: false },
-            plugins: { legend: { position: 'top' }, tooltip: { callbacks: { title: items => 'Semana de ' + formatDia(semanas[items[0].dataIndex]) + (emAndamento(semanas[items[0].dataIndex]) ? ' (em andamento)' : '') } } },
+            plugins: { legend: { position: 'top', labels: { usePointStyle: true } }, tooltip: { callbacks: { title: items => 'Semana de ' + formatDia(semanas[items[0].dataIndex]) + (emAndamento(semanas[items[0].dataIndex]) ? ' (em andamento)' : '') } } },
             scales: {
                 y: { beginAtZero: true, title: { display: true, text: 'Leads' } },
-                y2: { beginAtZero: true, position: 'right', grid: { display: false }, title: { display: true, text: 'Vendas' }, ticks: { precision: 0 } },
+                y2: { beginAtZero: true, position: 'right', grid: { display: false }, title: { display: true, text: comRM ? 'Vendas / devoluções' : 'Vendas' }, ticks: { precision: 0 } },
             },
-            ...onChartClick(i => drillTo(`semana de ${formatDia(semanas[i])}`, c => c._semana === semanas[i])),
+            ...onChartClick((i, ds) => {
+                // Linha do RevendaMais não tem leads por trás: leva à lista de vendas da loja logo abaixo
+                const loja = document.getElementById('cardVendasLoja');
+                if (datasets[ds]?._rm && loja && !loja.hidden) return loja.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                drillTo(`semana de ${formatDia(semanas[i])}`, c => c._semana === semanas[i]);
+            }),
         },
     });
 }
@@ -1529,9 +1593,17 @@ async function sincronizar() {
         if (currentTab === 'history') renderHistorico();
         document.querySelector('.results-hint').textContent =
             `✔ registra o que aconteceu no contato (você: ${usuarioAtual}${vendedorAtual ? `, fila de ${shortName(vendedorAtual)}` : ''}); o time todo vê. O lead volta para a fila na data combinada ou quando o cliente escrever.`;
-        if (vendedorAtual) abrirMinhaFila();
+        // Gerente ligado a um vendedor abre o painel da loja toda, não a própria fila
+        if (vendedorAtual && !gerenteNoPainel()) abrirMinhaFila();
+        else if (vendedorAtual && G.vendedor === vendedorAtual) {
+            G.vendedor = '';
+            try { localStorage.setItem(FILTROS_STORAGE_KEY, JSON.stringify(G)); } catch (e) {}
+            syncGlobalInputs();
+            ABAS_DADOS.forEach(t => dirtyTabs.add(t));
+            renderHeader();
+        }
         acompanharAtualizacao();
-        if (!vendedorAtual) {
+        if (gerenteNoPainel()) {
             const uso = await fetch('/api/uso-tokens');
             if (uso.ok) { ultimoUso = await uso.json(); renderConsumo(ultimoUso); }
         }
@@ -2541,7 +2613,7 @@ function onMostrarInativos(e) {
 // Oculto por enquanto: troque para true para o cartão voltar (dados e API de metas seguem funcionando)
 const MOSTRAR_METAS = false;
 let editandoMetas = false;
-const podeEditarMetas = () => !modoServidor || !vendedorAtual;   // login ligado a vendedor só vê
+const podeEditarMetas = () => !modoServidor || gerenteNoPainel();   // vendedor comum só vê
 
 function mesAtual() {
     return hojeISO().slice(0, 7);
@@ -2862,11 +2934,24 @@ function renderPraticas(R, vendedores) {
 // MOTOS
 // ═══════════════════════════════════════════════
 
+function modeloDeRM(v) {
+    if (!v) return null;
+    const pedacos = v._pedacos || pedacosModelo(v.veiculo);
+    for (const [k, mod] of Object.entries(MODELOS)) {
+        if (k.length < 3 || !/[A-Z]/.test(k)) continue;
+        if (v.marca && mod.marca && modeloKey(mod.marca) !== v.marca) continue;
+        const partesK = pedacosModelo(k);
+        if (partesK.size > 0 && [...partesK].every(p => pedacos.has(p))) return k;
+    }
+    return null;
+}
+
 function agruparModelos(R) {
     const g = {};
+    const novo = k => ({ key: k, leads: 0, proposta: 0, vendas: 0, estoque: 0, finRep: 0, abertos: 0, cats: {}, vendasRM: 0, devolucoesRM: 0 });
     R.forEach(c => {
         if (!c._mk) return;
-        const m = g[c._mk] = g[c._mk] || { key: c._mk, leads: 0, proposta: 0, vendas: 0, estoque: 0, finRep: 0, abertos: 0, cats: {} };
+        const m = g[c._mk] = g[c._mk] || novo(c._mk);
         m.leads++;
         if (c._proposta) m.proposta++;
         if (c._vendaStatus === 'confirmada') m.vendas++;
@@ -2875,12 +2960,21 @@ function agruparModelos(R) {
         if (c._desfecho === 'aberto') m.abertos++;
         m.cats[c.categoria] = (m.cats[c.categoria] || 0) + 1;
     });
+    if (!escopoCarteira) {
+        const filtraData = item => (!G.de || item.data >= G.de) && (!G.ate || item.data <= G.ate);
+        const contar = (lista, campo) => lista.filter(filtraData).forEach(v => {
+            const k = v._mk || (v._mk = modeloDeRM(v));
+            if (k) (g[k] = g[k] || novo(k))[campo]++;
+        });
+        contar(VENDAS_RM, 'vendasRM');
+        contar(DEVOLUCOES_RM, 'devolucoesRM');
+    }
     return Object.values(g).map(m => ({
         ...m,
         nome: nomeModelo(m.key, false),
         marca: MODELOS[m.key]?.marca || '—',
         categoria: Object.entries(m.cats).filter(([k]) => k !== 'Não identificada').sort((a, b) => b[1] - a[1])[0]?.[0] || '—',
-        taxa: m.proposta / m.leads,
+        taxa: m.leads ? m.proposta / m.leads : 0,
     }));
 }
 
@@ -3225,19 +3319,27 @@ function renderProducts(R) {
 function renderModelTable(R) {
     const busca = document.getElementById('modelBusca').value.toLowerCase().trim();
     const min = Number(document.getElementById('modelMin').value);
-    const linhas = agruparModelos(R).filter(m => m.leads >= min
+    const linhas = agruparModelos(R).filter(m => (m.leads >= min || m.vendasRM > 0)
         && (!busca || `${m.nome} ${m.marca} ${m.categoria}`.toLowerCase().includes(busca)));
-    renderDataTable('tblModelos', [
+    const comRM = !escopoCarteira && (VENDAS_RM.length > 0 || DEVOLUCOES_RM.length > 0);
+    const cols = [
         { key: 'nome', label: 'Modelo' },
         { key: 'marca', label: 'Marca' },
         { key: 'categoria', label: 'Categoria' },
         { key: 'leads', label: 'Leads', num: true, fmt: fmt },
-        { key: 'taxa', label: 'Chegou a proposta', num: true, html: r => pctComN(r.taxa, r.leads), good: v => v >= 0.5, title: '% dos leads do modelo que receberam valor/condição ou foram além (entre parênteses, quantos leads)' },
-        { key: 'vendas', label: 'Vendas', num: true, fmt: fmt, good: v => v > 0 },
+        { key: 'taxa', label: 'Chegou a proposta', num: true, html: r => r.leads ? pctComN(r.taxa, r.leads) : '<span class="cell-sub">—</span>', good: v => v >= 0.5, title: '% dos leads do modelo que receberam valor/condição ou foram além (entre parênteses, quantos leads)' },
+        { key: 'vendas', label: 'Vendas (WhatsApp)', num: true, fmt: fmt, good: v => v > 0, title: 'Vendas confirmadas originadas no WhatsApp' },
+    ];
+    if (comRM) cols.push(
+        { key: 'vendasRM', label: 'Vendas loja (RM)', num: true, fmt: fmt, good: v => v > 0, title: 'Total de vendas reais lançadas no RevendaMais no período' },
+        { key: 'devolucoesRM', label: 'Devoluções (RM)', num: true, fmt: fmt, bad: v => v > 0, title: 'Devoluções ao proprietário lançadas no RevendaMais no período' },
+    );
+    cols.push(
         { key: 'estoque', label: 'Perdidos sem estoque', num: true, fmt: fmt, bad: v => v >= 3 },
         { key: 'finRep', label: 'Crédito reprovado', num: true, fmt: fmt },
         { key: 'abertos', label: 'Em aberto (alta/média)', num: true, fmt: fmt, title: 'Leads com prioridade alta/média e atividade nos últimos 30 dias' },
-    ], linhas, { sort: 'leads', onRow: m => drillTo(`modelo ${nomeModelo(m.key)}`, c => c._mk === m.key) });
+    );
+    renderDataTable('tblModelos', cols, linhas, { sort: 'leads', onRow: m => drillTo(`modelo ${nomeModelo(m.key)}`, c => c._mk === m.key) });
 }
 
 
@@ -4394,7 +4496,7 @@ function shortName(name) {
         .replace('Consultor de Vendas - ', '')
         .replace(' - Consultora de Vendas MR Motos', '')
         .replace(' Vendedor', '')
-        .replace('Marcelo - Análise de Chats por IA', 'Marcelo (IA)')
+        .replace('Marcelo - Análise de Chats por IA', 'Marcelo')
         .trim();
 }
 

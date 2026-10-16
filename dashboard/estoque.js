@@ -338,16 +338,35 @@ function renderRetirarDoSite() {
     ], linhas, { sort: 'data' });
 }
 
+function interessadosDeSaida(s) {
+    if (!s) return [];
+    return (D.conversas || []).filter(c => {
+        if (c.tipo_negocio === 'venda_para_loja' || c.tipo_negocio === 'consignacao') return false;
+        const casa = (s._chaves && s._chaves.length)
+            ? s._chaves.includes(c._mk)
+            : casaVeiculoRM(c, { veiculo: s.nome, marca: s.marca, _pedacos: pedacosModelo(s.nome) });
+        if (!casa) return false;
+        if (s.desde && c._dia && c._dia < s.desde) return false;
+        if (s.saiu_em && c._dia && c._dia > somarDias(s.saiu_em, 7)) return false;
+        return true;
+    });
+}
+
 // Arquivo: venda e devolução do RevendaMais tiram a moto do estoque sozinhas e ela passa a morar aqui
 function renderArquivoEstoque() {
     const saidas = saidasDoArquivo(estArquivoDias);
     const conta = m => saidas.filter(s => (s.motivo || null) === m).length;
-    const linhas = saidas.map(s => ({
-        s, moto: s.nome, motivo: MOTIVO_SAIDA[s.motivo] || 'Sem registro', saiu: s.saiu_em, dias: diasNaLoja(s), final: precoFinal(s),
-    }));
+    const linhas = saidas.map(s => {
+        const interessados = interessadosDeSaida(s);
+        return {
+            s, moto: s.nome, motivo: MOTIVO_SAIDA[s.motivo] || 'Sem registro', saiu: s.saiu_em,
+            dias: diasNaLoja(s), final: precoFinal(s), interessados,
+        };
+    });
     document.getElementById('estArquivoInfo').textContent = !saidas.length ? `Nenhuma saída nos últimos ${estArquivoDias} dias.`
         : `${saidas.length} moto(s) saíram nos últimos ${estArquivoDias} dias: ${conta('venda')} vendida(s), ${conta('devolucao')} devolvida(s) e ${conta(null)} sem registro (o anúncio saiu do site sem venda nem devolução lançada). `
-            + ((D.estoque || {}).saidas_conferidas_em ? 'Venda e devolução lançadas no RevendaMais tiram a moto do estoque sozinhas.' : 'Sem o sistema de Dossiê, saída é o anúncio que deixou o site.');
+            + ((D.estoque || {}).saidas_conferidas_em ? 'Venda e devolução lançadas no RevendaMais tiram a moto do estoque sozinhas.' : 'Sem o sistema de Dossiê, saída é o anúncio que deixou o site.')
+            + ' Clique numa linha para ver os clientes que procuravam a moto.';
     renderDataTable('tblArquivo', [
         { key: 'moto', label: 'Moto', html: l => `<span class="arquivo-moto">${fotoDoSite(l.s.imagem) ? `<img src="${esc(l.s.imagem)}" alt="" loading="lazy">` : ''}${esc(l.moto)}</span>` },
         { key: 'motivo', label: 'Motivo' },
@@ -355,41 +374,80 @@ function renderArquivoEstoque() {
         { key: 'dias', label: 'Tempo até sair', num: true, fmt: (v, l) => l ? tempoNaLojaTexto(l.s) : v,
           title: 'Da entrada no estoque (RevendaMais) até a saída. Sem a data de entrada, desde que o anúncio apareceu no site' },
         { key: 'final', label: 'Último preço', num: true, fmt: v => v == null ? '—' : 'R$ ' + fmt(Math.round(v)) },
-    ], linhas, { sort: 'saiu' });
+        { key: 'interessados', label: 'Leads no WhatsApp', num: true,
+          html: l => l.interessados.length ? `<span class="cell-highlight">${fmt(l.interessados.length)} lead(s)</span>` : '<span class="cell-sub">—</span>',
+          title: 'Clientes que procuraram por este modelo enquanto esteve em estoque' },
+    ], linhas, {
+        sort: 'saiu',
+        onRow: l => {
+            if (l.interessados && l.interessados.length) {
+                drillTo(`leads que procuravam a ${l.moto} (${(l.s.motivo === 'venda' ? 'vendida' : l.s.motivo === 'devolucao' ? 'devolvida' : 'saiu')} em ${formatDia(l.saiu)})`, c => l.interessados.includes(c));
+            }
+        },
+    });
 }
 
 
-// ── Visão Geral: vendas da loja (RevendaMais) × vendas confirmadas no painel ──
-// Mostra quanto da venda da loja passa pelas conversas acompanhadas. O RevendaMais não informa o comprador:
-// o cruzamento (cruzarVendasRM, no app.js) é por modelo e data, e só vira venda do painel quando alguém confirma.
+// ── Visão Geral: movimentação da loja (RevendaMais) × vendas e leads do painel ──
+// Mostra quanto da venda da loja passa pelas conversas acompanhadas e quais motos devolvidas tinham procura.
 function renderVendasLoja() {
     const card = document.getElementById('cardVendasLoja');
-    card.hidden = !VENDAS_RM.length || escopoCarteira;   // quem só vê a própria carteira não tem a loja toda para comparar
+    const totalRM = VENDAS_RM.length + DEVOLUCOES_RM.length;
+    card.hidden = !totalRM || escopoCarteira;   // quem só vê a própria carteira não tem a loja toda para comparar
     if (card.hidden) return;
-    const desde = VENDAS_RM.reduce((m, v) => v.data < m ? v.data : m, VENDAS_RM[0].data);
-    const linhas = VENDAS_RM.map(v => {
+    const datas = [...VENDAS_RM, ...DEVOLUCOES_RM].map(x => x.data).filter(Boolean);
+    const desde = datas.length ? datas.reduce((m, d) => d < m ? d : m, datas[0]) : '';
+    const linhasVendas = VENDAS_RM.map(v => {
         const c = v._confirmada;
         const vendedor = c && ((vendas[c.id] || {}).vendedor || c.vendedor_principal);
         return {
+            tipo: 'venda',
+            tipoLabel: '✅ Venda',
             v, moto: v.nome, data: v.data,
             situacao: c ? `✅ Confirmada no painel${vendedor ? ' — ' + shortName(vendedor) : ''}`
-                : v._candidatos.length ? `🔎 ${v._candidatos.length} possível(is) comprador(es): conferir` : 'Sem conversa identificada',
+                : v._candidatos.length ? `🔎 ${v._candidatos.length} possível(is) comprador(es): conferir` : 'Sem conversa identificada (balcão)',
         };
     });
+    const linhasDevolucoes = DEVOLUCOES_RM.map(d => {
+        const nc = (d._candidatos || []).length;
+        return {
+            tipo: 'devolucao',
+            tipoLabel: '↩️ Devolução',
+            v: d, moto: d.nome, data: d.data,
+            situacao: nc ? `↩️ Devolvida ao proprietário • 🔎 ${nc} lead(s) procuravam no WhatsApp` : '↩️ Devolvida ao proprietário (sem procura identificada)',
+        };
+    });
+    const linhas = [...linhasVendas, ...linhasDevolucoes].sort((a, b) => (b.data || '').localeCompare(a.data || ''));
     const confirmadas = VENDAS_RM.filter(v => v._confirmada).length;
     const aConferir = VENDAS_RM.filter(v => !v._confirmada && v._candidatos.length).length;
-    const noPainel = Object.values(vendas).filter(x => x.status === 'confirmada' && x.data >= desde).length;
-    document.getElementById('vendasLojaInfo').textContent = `${VENDAS_RM.length} venda(s) lançadas no RevendaMais desde ${formatDia(desde)}: `
-        + `${confirmadas} com a venda confirmada no painel, ${aConferir} com possível comprador para conferir e ${VENDAS_RM.length - confirmadas - aConferir} sem conversa identificada `
-        + `(venda de balcão, indicação ou conversa fora do WhatsApp acompanhado). No mesmo período o painel tem ${noPainel} venda(s) confirmada(s). `
-        + 'O RevendaMais não informa o comprador: o cruzamento é por modelo e data, e só conta como venda do painel depois de alguém confirmar na ficha. Clique numa linha para abrir a conversa ou os possíveis compradores.';
+    const balcao = VENDAS_RM.length - confirmadas - aConferir;
+    const cob = VENDAS_RM.length ? Math.round(confirmadas / VENDAS_RM.length * 100) : 0;
+    const devComLeads = DEVOLUCOES_RM.filter(d => (d._candidatos || []).length).length;
+
+    let texto = `${VENDAS_RM.length} venda(s) e ${DEVOLUCOES_RM.length} devolução(ões) lançadas no RevendaMais desde ${formatDia(desde)}: `
+        + `${confirmadas} com a venda confirmada no painel (${cob}% de cobertura digital), ${aConferir} com possível comprador para conferir e ${balcao} sem conversa identificada (balcão ou outro canal). `;
+    if (DEVOLUCOES_RM.length) {
+        texto += `Das ${DEVOLUCOES_RM.length} moto(s) devolvidas, ${devComLeads} tinham cliente(s) procurando no WhatsApp antes da devolução. `;
+    }
+    texto += 'O RevendaMais não informa o comprador: o cruzamento é por modelo e data, e só conta como venda do painel depois de alguém confirmar na ficha. Clique numa linha para abrir a conversa, os possíveis compradores ou os interessados.';
+    document.getElementById('vendasLojaInfo').textContent = texto;
+
     renderDataTable('tblVendasLoja', [
-        { key: 'moto', label: 'Moto vendida' },
-        { key: 'data', label: 'Dia da venda', fmt: formatDia },
-        { key: 'situacao', label: 'No painel' },
+        { key: 'tipoLabel', label: 'Operação' },
+        { key: 'moto', label: 'Veículo' },
+        { key: 'data', label: 'Data', fmt: formatDia },
+        { key: 'situacao', label: 'Situação no painel' },
     ], linhas, {
         sort: 'data',
-        onRow: l => l.v._confirmada ? openLeadModal(l.v._confirmada.id)
-            : l.v._candidatos.length && drillTo(`possíveis compradores da ${l.v.nome} vendida em ${formatDia(l.v.data)}`, c => l.v._candidatos.includes(c)),
+        onRow: l => {
+            if (l.tipo === 'venda') {
+                if (l.v._confirmada) return openLeadModal(l.v._confirmada.id);
+                if (l.v._candidatos.length) return drillTo(`possíveis compradores da ${l.v.nome} vendida em ${formatDia(l.v.data)}`, c => l.v._candidatos.includes(c));
+            } else if (l.tipo === 'devolucao') {
+                if (l.v._candidatos && l.v._candidatos.length) {
+                    return drillTo(`leads que procuravam a ${l.v.nome} devolvida em ${formatDia(l.v.data)}`, c => l.v._candidatos.includes(c));
+                }
+            }
+        },
     });
 }

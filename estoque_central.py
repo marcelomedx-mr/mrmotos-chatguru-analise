@@ -207,10 +207,15 @@ def retrato(dossie_dir=None):
     retirar.sort(key=lambda r: r["data"], reverse=True)
     # Todas as vendas lançadas no RevendaMais, inclusive as de motos que o Dossiê não chegou a cadastrar: é o total
     # de vendas da loja, para comparar com as vendas confirmadas no painel. Só modelo, ano e dia.
-    vendas = [{"veiculo": a["veiculo"], "ano": a["ano"], "data": a["data"],
-               "url": por_slug[a["slug"]]["url"] if a["estado"] == "aplicado" and a["slug"] in por_slug else None}
-              for a in alertas if a["tipo"] == "venda" and a["estado"] != "ignorado" and a["veiculo"] and a["data"]]
-    vendas.sort(key=lambda v: v["data"], reverse=True)
+    def lancamentos(tipo):
+        lista = [{"veiculo": a["veiculo"], "ano": a["ano"], "data": a["data"],
+                  "url": por_slug[a["slug"]]["url"] if a["estado"] == "aplicado" and a["slug"] in por_slug else None}
+                 for a in alertas if a["tipo"] == tipo and a["estado"] != "ignorado" and a["veiculo"] and a["data"]]
+        lista.sort(key=lambda v: v["data"], reverse=True)
+        return lista
+    vendas = lancamentos("venda")
+    # Devoluções lançadas no RevendaMais (moto consignada que voltou ao dono): mesma forma das vendas
+    devolucoes = lancamentos("devolucao")
 
     return {
         "versao": VERSAO,
@@ -224,6 +229,7 @@ def retrato(dossie_dir=None):
         "retirar_do_site": retirar,
         "saidas": saidas,
         "vendas_rm": vendas,
+        "devolucoes_rm": devolucoes,
         "fora_do_site": fora_do_site,
         "cobertura_dossie": {"aprovados": sum(1 for d in disponiveis if d["dossie"]["estado"] == "aprovado"),
                              "disponiveis": len(disponiveis)},
@@ -394,6 +400,7 @@ def montar(dados_dir, central=None):
         "faltam_no_site": central.get("faltam_no_site") or [],
         "retirar_do_site": retirar,
         "vendas_rm": [v for v in central.get("vendas_rm") or [] if v["data"] >= limite],
+        "devolucoes_rm": [v for v in central.get("devolucoes_rm") or [] if v["data"] >= limite],
         "cobertura_dossie": {"aprovados": sum(1 for it in itens if (it.get("dossie") or {}).get("estado") == "aprovado"),
                              "disponiveis": len(itens)} if central else None,
     }

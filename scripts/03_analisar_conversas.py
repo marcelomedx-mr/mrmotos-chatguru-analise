@@ -815,7 +815,7 @@ def extract_main_interest(conv):
 # HORA DE PICO
 # ──────────────────────────────────────────────
 
-CONTAS_SISTEMA = ('Análise de Chats por IA',)
+CONTAS_SISTEMA = ()
 
 
 def vendedores_reais(conv):

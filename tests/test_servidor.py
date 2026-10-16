@@ -81,6 +81,9 @@ def test_gerente_ligado_a_vendedor_continua_gerente(servidor):
     m.salvar(m.USUARIOS_PATH, usuarios)
     assert pedir(porta, "GET", "/api/eu", "beto")[2]["gerente"] is True
     assert pedir(porta, "GET", "/api/uso-tokens", "beto")[0] == 200
+    # Metas e vendedores ativos também são do gerente, mesmo ligado a um vendedor
+    assert pedir(porta, "POST", "/api/metas", "beto", {"mes": "2026-09", "loja": 20})[0] == 200
+    assert pedir(porta, "POST", "/api/vendedores", "beto", {"vendedor": "Bruna Costa", "ativo": False})[0] == 200
 
 
 def test_data_js_e_lido_uma_vez_e_relido_quando_muda(servidor, tmp_path, monkeypatch):

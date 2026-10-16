@@ -142,8 +142,8 @@
             <div class="insights-grid" id="insightsGrid"></div>
 
             <div class="chart-card full-width">
-                <h3 class="chart-title">Evolução semanal — leads, propostas e vendas confirmadas</h3>
-                <p class="chart-help">Semana do 1º contato (semanas com menos de 5 leads no início foram omitidas). Semana marcada com * ainda está em andamento. Clique numa barra para ver os leads daquela semana.</p>
+                <h3 class="chart-title">Evolução semanal — leads, propostas, vendas confirmadas e vendas reais (RevendaMais)</h3>
+                <p class="chart-help" id="chartWeeklyHelp">Semana do 1º contato (semanas com menos de 5 leads no início foram omitidas). Semana marcada com * ainda está em andamento. Clique numa barra para ver os leads daquela semana.</p>
                 <div class="chart-container"><canvas id="chartWeekly"></canvas></div>
             </div>
 
@@ -154,7 +154,7 @@
             </div>
 
             <div class="chart-card full-width" id="cardVendasLoja" hidden>
-                <h3 class="chart-title">Vendas da loja (RevendaMais) × vendas confirmadas no painel</h3>
+                <h3 class="chart-title">Movimentação da loja (RevendaMais: vendas e devoluções) × conversas do painel</h3>
                 <p class="chart-help" id="vendasLojaInfo">—</p>
                 <div class="table-wrapper table-scroll"><table class="leads-table data-table" id="tblVendasLoja"></table></div>
             </div>

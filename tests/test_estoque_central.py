@@ -42,6 +42,7 @@ ALERTAS = [
     (4, "RM-SEGREDO-4", "entrada", "2026-09-01", "KAWASAKI JA VENDIDA", "2021", None, PLACAS[3], None, None, "pendente"),
     (5, "RM-SEGREDO-4", "venda", "2026-09-20", "KAWASAKI JA VENDIDA", "2021", None, PLACAS[3], None, None, "pendente"),
     (6, "RM-SEGREDO-5", "entrada", "2026-09-05", "ENTRADA DISPENSADA", "2020", None, PLACAS[3], None, None, "ignorado"),
+    (7, "RM-SEGREDO-6", "devolucao", "2026-09-25", "SUZUKI DEVOLVIDA RM", "2018", None, PLACAS[2], None, None, "pendente"),
 ]
 
 
@@ -110,6 +111,8 @@ def test_retrato_separa_disponiveis_saidas_e_o_que_falta_no_site(central, dossie
     assert r["vendas_rm"] == [
         {"veiculo": "HONDA VENDIDA", "ano": "2019/2019", "data": "2026-09-28", "url": URL("vendida-2019-2019")},
         {"veiculo": "KAWASAKI JA VENDIDA", "ano": "2021", "data": "2026-09-20", "url": None}]
+    # devoluções do RevendaMais, na mesma forma (alimentam a linha de devoluções do gráfico semanal)
+    assert r["devolucoes_rm"] == [{"veiculo": "SUZUKI DEVOLVIDA RM", "ano": "2018", "data": "2026-09-25", "url": None}]
     assert r["saidas"][URL("vendida-2019-2019")]["entrada_rm"] is None and "entrada_rm" in r["saidas"][URL("devolvida-2018-2018")]
     assert r["fontes"] == {"dossie": "ok", "site_listado_em": T2, "alertas_ate": "2026-09-30", "ultima_rodada_em": "2026-10-03T15:12:00",
                            "ultima_rodada_inicio": T2}
@@ -175,6 +178,7 @@ def test_estoque_une_site_e_dossie(central, dossie, tmp_path):
     assert [r["slug"] for r in e["retirar_do_site"]] == ["vendida-2019-2019"] and len(e["faltam_no_site"]) == 1
     assert e["cobertura_dossie"] == {"aprovados": 1, "disponiveis": 5}
     assert [v["veiculo"] for v in e["vendas_rm"]] == ["HONDA VENDIDA", "KAWASAKI JA VENDIDA"] and "entrada_rm" in saidas["vendida-2019-2019"]
+    assert [v["veiculo"] for v in e["devolucoes_rm"]] == ["SUZUKI DEVOLVIDA RM"]
 
 
 def test_leitura_do_site_mais_nova_manda_no_preco_e_no_que_ainda_esta_anunciado(central, dossie, tmp_path):
@@ -194,7 +198,7 @@ def test_sem_dossie_o_estoque_segue_so_com_o_site(central, tmp_path, monkeypatch
     assert central.montar(gravar(tmp_path / "vazio"), None) is None
     e = central.montar(gravar(tmp_path / "dados", {"lido_em": "2026-10-04T07:00", "itens": [item("so-no-site")]}, {}), None)
     assert [it["origem"] for it in e["itens"]] == ["site"] and e["fontes"]["dossie"] == "ausente"
-    assert e["faltam_no_site"] == [] and e["retirar_do_site"] == [] and e["vendas_rm"] == [] and e["cobertura_dossie"] is None
+    assert e["faltam_no_site"] == [] and e["retirar_do_site"] == [] and e["vendas_rm"] == [] and e["devolucoes_rm"] == [] and e["cobertura_dossie"] is None
 
 
 def test_pdf_so_sai_aprovado_integro_e_da_raiz_de_saida(central, dossie):

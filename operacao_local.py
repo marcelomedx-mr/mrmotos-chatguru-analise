@@ -25,8 +25,7 @@ def papeis_atendimento(conv):
     """Autor da primeira resposta e último atendimento humano entregue, não volume."""
     humanos = [m for m in conv.get('mensagens', []) if not m.get('is_lead')
                and m.get('tipo') != 'template' and m.get('status') != 'Erro'
-               and m.get('autor') and m['autor'] not in ('N/D', 'LEAD')
-               and 'análise de chats por ia' not in m['autor'].casefold()]
+               and m.get('autor') and m['autor'] not in ('N/D', 'LEAD')]
     primeira_lead = next((m.get('criado_em') for m in conv.get('mensagens', []) if m.get('is_lead')), None)
     primeira = next((m for m in humanos if primeira_lead is None or
                      _data(m.get('criado_em')) >= _data(primeira_lead)), None)

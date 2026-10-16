@@ -457,7 +457,7 @@ def estoque_ao_vivo():
             dados = dict(_estoque["bom"], fontes=dict(_estoque["bom"]["fontes"], dossie="erro"))
         else:
             dados = estoque_central.montar(DADOS_DIR, central) or {
-                "lido_em": None, "itens": [], "saidas": [], "faltam_no_site": [], "retirar_do_site": [], "vendas_rm": [],
+                "lido_em": None, "itens": [], "saidas": [], "faltam_no_site": [], "retirar_do_site": [], "vendas_rm": [], "devolucoes_rm": [],
                 "cobertura_dossie": None, "gerado_em": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
                 "fontes": {"dossie": "ausente", "site_listado_em": None, "alertas_ate": None, "ultima_rodada_em": None, "site_painel_em": None}}
             if erro:
@@ -1076,9 +1076,9 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         self._json(200, {"ok": True, "registros": lista})
 
     def _post_metas(self, req):
-        # Meta é decisão de gestão: login ligado a um vendedor só vê
-        if usuarios_atuais().get(self.usuario, {}).get("vendedor"):
-            return self._json(403, {"erro": "só o gerente (login sem vendedor ligado) define metas"})
+        # Meta é decisão de gestão: vendedor comum só vê
+        if not self._eh_gerente():
+            return self._json(403, {"erro": "só o gerente define metas"})
         mes, loja, vendedores = str(req.get("mes", "")), req.get("loja"), req.get("vendedores") or {}
         inteiro = lambda v, maximo: v is None or (isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= maximo)
         if (not RE_MES.match(mes) or not inteiro(loja, 100_000) or not isinstance(vendedores, dict) or len(vendedores) > 50
@@ -1095,9 +1095,9 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
 
     def _post_vendedores(self, req):
         """Liga/desliga um vendedor (quem saiu da loja deixa de aparecer nos rankings e no placar; as
-        conversas dele continuam nos números da loja). Decisão de gestão: só o login sem vendedor ligado."""
-        if usuarios_atuais().get(self.usuario, {}).get("vendedor"):
-            return self._json(403, {"erro": "só o gerente (login sem vendedor ligado) liga e desliga vendedores"})
+        conversas dele continuam nos números da loja). Decisão de gestão: só o gerente."""
+        if not self._eh_gerente():
+            return self._json(403, {"erro": "só o gerente liga e desliga vendedores"})
         vendedor, ativo = req.get("vendedor"), req.get("ativo")
         if not isinstance(vendedor, str) or not 0 < len(vendedor.strip()) <= 80 or not isinstance(ativo, bool):
             return self._json(400, {"erro": "vendedor inválido"})

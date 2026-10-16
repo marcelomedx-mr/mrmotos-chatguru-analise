@@ -16,12 +16,22 @@ def test_papeis_ignoram_templates_erros_e_volume(projeto):
     msgs = [msg('LEAD', '01-10-2026 09:00:00'), msg('Ana', '01-10-2026 09:01:00'),
             msg('Ana', '01-10-2026 09:02:00'), msg('Bia', '01-10-2026 09:03:00')]
     msgs += [dict(msg('Ana', '01-10-2026 09:04:00'), tipo='template'),
-             dict(msg('Ana', '01-10-2026 09:05:00'), status='Erro'),
-             msg('Marcelo - Análise de Chats por IA', '01-10-2026 09:06:00')]
+             dict(msg('Ana', '01-10-2026 09:05:00'), status='Erro')]
     r = m.papeis_atendimento({'mensagens': msgs})
     assert r['primeiro_responsavel'] == 'Ana'
     assert r['responsavel_inferido'] == 'Bia'
     assert [x['vendedor'] for x in r['historico_responsaveis']] == ['Ana', 'Bia']
+
+
+def test_marcelo_reconhecido_como_atendente(projeto):
+    m = modulo(projeto)
+    def msg(autor, data, **kw):
+        return dict(autor=autor, criado_em=data, tipo='chat', is_lead=autor == 'LEAD', status='Enviada', **kw)
+    msgs = [msg('LEAD', '01-10-2026 09:00:00'), msg('Marcelo - Análise de Chats por IA', '01-10-2026 09:01:00')]
+    r = m.papeis_atendimento({'mensagens': msgs})
+    assert r['primeiro_responsavel'] == 'Marcelo - Análise de Chats por IA'
+    assert r['responsavel_inferido'] == 'Marcelo - Análise de Chats por IA'
+    assert [x['vendedor'] for x in r['historico_responsaveis']] == ['Marcelo - Análise de Chats por IA']
 
 
 def test_validade_compara_mesmo_hash_sem_chamada(projeto):

@@ -48,6 +48,14 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
 - **2026-09-23 · Login pode ser ligado a um vendedor do ChatGuru**; o painel abre na fila dele.
   Com escopo "carteira", ele só vê as próprias conversas, e o ranking de templates de retomada fica
   vazio para ele (testado em `tests/test_servidor.py`).
+- **2026-10-16 · Vendas e devoluções lançadas no RevendaMais são série própria nos gráficos** (semanal,
+  tabela de modelos, movimentação da loja): pela data da operação, sem depender da IA nem dos filtros
+  de leads, e escondidas para o login de carteira. O RevendaMais não diz o comprador: o cruzamento com
+  as conversas é por modelo e data e só aponta candidatos.
+- **2026-10-16 · Gerente ligado a vendedor define metas e liga/desliga vendedores** (`_eh_gerente` no
+  servidor, `gerenteNoPainel()` no painel) e abre o painel da loja toda, não a própria fila.
+- **2026-10-16 · A conta "Marcelo - Análise de Chats por IA" conta como atendente** (primeira resposta,
+  responsável e ranking); antes era tratada como conta de sistema e ignorada.
 - **2026-10-16 · Login de carteira só baixa a lista fechada `ARQUIVOS_DO_PAINEL`** (`servidor.py`), não
   qualquer arquivo da pasta; `.tmp` e caminhos com `:` não saem para ninguém, e as cópias temporárias
   de `data.js`/`mensagens.js` são gravadas em `dados/`. `--sem-senha` só atende Host local. Origem:
