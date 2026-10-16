@@ -97,7 +97,7 @@ _cookies = {}
 COOKIE_SEGUNDOS = 8 * 60 * 60
 LOG_MAX_BYTES = 5_000_000
 
-RESULTADOS = {"tentativa", "respondeu", "retorno", "proposta", "visita", "perdido", "comprou"}
+RESULTADOS = {"tentativa", "respondeu", "retorno", "proposta", "visita", "perdido", "comprou", "fin_negado"}
 MAX_REGISTROS_POR_LEAD = 100
 RE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 RE_DIA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -585,15 +585,15 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             return
         if self.path == "/api/eu":
             vendedor = usuarios_atuais().get(self.usuario, {}).get("vendedor")
-            return self._json(200, {"usuario": self.usuario, "vendedor": vendedor, 'escopo': 'carteira' if self._carteira() else 'equipe'})
+            return self._json(200, {"usuario": self.usuario, "vendedor": vendedor, "gerente": self._eh_gerente(), 'escopo': 'carteira' if self._carteira() else 'equipe'})
         if caminho == '/api/ajustes':
             return self._json(200, self._filtrar_registros(carregar(AJUSTES_PATH, {})))
         if caminho == '/api/uso-tokens':
-            if usuarios_atuais().get(self.usuario, {}).get('vendedor'):
+            if not self._eh_gerente():
                 return self._json(403, {'erro': 'somente o gerente consulta o consumo'})
             return self._json(200, operacao_local.resumo_uso())
         if caminho == '/api/historico-ia':
-            if usuarios_atuais().get(self.usuario, {}).get('vendedor'):
+            if not self._eh_gerente():
                 return self._json(403, {'erro': 'Somente o gerente consulta o histórico da IA.'})
             params = parse_qs(urlparse(self.path).query, keep_blank_values=True)
             if any(len(v) != 1 for v in params.values()):
@@ -764,6 +764,12 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         u = usuarios_atuais().get(self.usuario, {})
         return bool(u.get('vendedor') and u.get('escopo') == 'carteira')
 
+    def _eh_gerente(self, u=None):
+        """Gerente: login sem vendedor ligado, marcado como gerente, ou o do dono, mesmo ligado a um vendedor."""
+        if u is None:
+            u = usuarios_atuais().get(self.usuario, {})
+        return self.usuario == 'marcelo' or bool(u.get('gerente')) or not u.get('vendedor')
+
     def _dados_painel(self):
         return dados_painel()
 
@@ -871,7 +877,9 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
 
     def _post_ajustes(self, cid, req, agora):
         campos = req.get('campos')
-        vendedor_login = usuarios_atuais().get(self.usuario, {}).get('vendedor')
+        u = usuarios_atuais().get(self.usuario, {})
+        vendedor_login = u.get('vendedor')
+        eh_gerente = self._eh_gerente(u)
         conversa_atual = next((c for c in self._dados_painel().get('conversas', []) if c['id'] == cid), {})
         enums = {'funil': {'sem_atendimento', 'primeiro_contato', 'sondagem', 'simulacao', 'proposta', 'negociacao', 'fechamento'},
                  'prioridade': {'alta', 'media', 'baixa', 'nenhuma'},
@@ -884,7 +892,7 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         for k, v in campos.items():
             if not isinstance(v, str) or not v.strip() or len(v) > 100 or (k in enums and v not in enums[k]):
                 return self._json(400, {'erro': 'valor de correção inválido'})
-        if 'responsavel' in campos and vendedor_login:
+        if 'responsavel' in campos and vendedor_login and not eh_gerente:
             return self._json(403, {'erro': 'somente o gerente transfere a carteira'})
         if 'responsavel' in campos:
             conhecidos = {v for c in self._dados_painel().get('conversas', []) for v in c.get('vendedores', [])}
@@ -894,7 +902,7 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             ajustes = carregar(AJUSTES_PATH, {})
             antes = ajustes.get(cid)
             # Vendedor pode corrigir análise, mas não apagar uma transferência definida pelo gerente.
-            if vendedor_login and (antes or {}).get('campos', {}).get('responsavel'):
+            if vendedor_login and not eh_gerente and (antes or {}).get('campos', {}).get('responsavel'):
                 campos['responsavel'] = antes['campos']['responsavel']
             depois = {'campos': campos, 'por': self.usuario, 'em': agora,
                       'obs': texto(req.get('obs'), 300), 'total_msgs': conversa_atual.get('total_msgs'),

@@ -28,13 +28,13 @@ function opcoesHistorico() {
 }
 
 function renderHistorico() {
-    if (historicoIniciado || !modoServidor || vendedorAtual) return;
+    if (historicoIniciado || !modoServidor || !gerenteNoPainel()) return;
     historicoIniciado = true;
     carregarHistorico();
 }
 
 async function atualizarConsumoHistorico() {
-    if (!modoServidor || vendedorAtual) return;
+    if (!modoServidor || !gerenteNoPainel()) return;
     try {
         const resposta = await fetch('/api/uso-tokens');
         if (!resposta.ok) throw new Error('Consumo indisponível');
@@ -44,7 +44,7 @@ async function atualizarConsumoHistorico() {
 }
 
 async function carregarHistorico() {
-    if (!modoServidor || vendedorAtual) return;
+    if (!modoServidor || !gerenteNoPainel()) return;
     historicoPedido?.abort();
     const pedido = new AbortController();
     historicoPedido = pedido;

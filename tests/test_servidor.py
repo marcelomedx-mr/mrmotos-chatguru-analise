@@ -71,6 +71,18 @@ def test_token_do_convite_nao_vai_para_o_log(servidor, monkeypatch):
     assert "SEGREDO-DO-CONVITE" not in log.getvalue()
 
 
+def test_gerente_ligado_a_vendedor_continua_gerente(servidor):
+    m, porta, _ = servidor
+    assert pedir(porta, "GET", "/api/eu", "ana")[2]["gerente"] is True        # sem vendedor ligado
+    assert pedir(porta, "GET", "/api/eu", "beto")[2]["gerente"] is False      # vendedor comum
+    assert pedir(porta, "GET", "/api/uso-tokens", "beto")[0] == 403
+    usuarios = m.carregar(m.USUARIOS_PATH, {})
+    usuarios["beto"]["gerente"] = True                                       # gerente que também atende
+    m.salvar(m.USUARIOS_PATH, usuarios)
+    assert pedir(porta, "GET", "/api/eu", "beto")[2]["gerente"] is True
+    assert pedir(porta, "GET", "/api/uso-tokens", "beto")[0] == 200
+
+
 def test_data_js_e_lido_uma_vez_e_relido_quando_muda(servidor, tmp_path, monkeypatch):
     m, _, _ = servidor
     dash = tmp_path / 'dash_cache'
@@ -256,6 +268,15 @@ def test_retomada_com_data_invalida_e_recusada(servidor):
     _, porta, _ = servidor
     assert pedir(porta, "POST", "/api/retomadas", "ana", {"id": "c1", "resultado": "retorno", "proximo_em": "amanhã"})[0] == 400
     assert pedir(porta, "POST", "/api/retomadas", "ana", {"id": "../x", "resultado": "tentativa"})[0] == 400
+
+
+def test_retomada_financiamento_negado_com_e_sem_data(servidor):
+    _, porta, _ = servidor
+    assert pedir(porta, "POST", "/api/retomadas", "ana", {"id": "c1", "resultado": "fin_negado"})[0] == 200
+    status, _, r = pedir(porta, "POST", "/api/retomadas", "ana", {"id": "c1", "resultado": "fin_negado", "proximo_em": "2026-10-20", "obs": "tentar outro banco"})
+    assert status == 200
+    assert [x["resultado"] for x in r["registros"]] == ["fin_negado", "fin_negado"]
+    assert r["registros"][-1]["proximo_em"] == "2026-10-20"
 
 
 def test_metas_so_o_gerente_define(servidor):

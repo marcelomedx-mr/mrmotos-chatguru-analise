@@ -2455,10 +2455,10 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
 .kpi-nota { margin: -0.75rem 0 1.25rem; font-size: var(--fs-xs); color: var(--text-muted); }
 .kpi-nota[hidden] { display: none; }
 
-/* Fila: os seis indicadores numa linha só a partir de 1280 px (a regra geral só faz isso em 1500 px),
+/* Fila: os sete indicadores numa linha só a partir de 1280 px (a regra geral só faz isso em 1500 px),
    com o ícone ao lado do número para o rótulo e a explicação usarem a largura toda do cartão */
 @media (min-width: 1280px) {
-    #oppKpis.kpi-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--sp-3); }
+    #oppKpis.kpi-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); gap: var(--sp-3); }
     #oppKpis .kpi-card { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; align-content: start;
         column-gap: var(--sp-2); row-gap: 0.15rem; padding: var(--sp-3); }
     #oppKpis .kpi-details { display: contents; }

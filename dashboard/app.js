@@ -78,6 +78,9 @@ const naEquipe = v => !!v && v !== 'Sem vendedor' && (mostrarInativos || !deslig
 let modoServidor = false;
 let usuarioAtual = '';
 let vendedorAtual = '';   // login ligado a um vendedor (servidor.py --vincular): o painel abre na fila dele
+let ehGerenteAtual = false;   // mesma regra do servidor (_eh_gerente): um gerente pode estar ligado a um vendedor
+// Telas só do gerente: quem não tem vendedor ligado (ou é gerente mesmo ligado a um)
+const gerenteNoPainel = () => !vendedorAtual || ehGerenteAtual;
 let escopoCarteira = false;   // login que só enxerga as próprias conversas: comparações com a loja toda não fazem sentido
 const AJUSTES_STORAGE_KEY = 'mrmotos.ajustesLeads';
 let ajustesLeads = lerLocal(AJUSTES_STORAGE_KEY);
@@ -596,6 +599,7 @@ function alternativasEstoque(c) {
         .sort((a, b) => a.custo - b.custo).slice(0, 3).map(x => x.it);
 }
 
+const finReprovado = c => c.gargalo_cod === 'FIN_REPROVADO' && !c._fechado;
 const perdeuPorFaltaTemAgora = c => c.gargalo_cod === 'SEM_ESTOQUE' && c._estoque.length > 0 && !c._venda;
 
 function tagEstoque(c) {
@@ -1404,6 +1408,9 @@ const RESULTADOS = {
     retorno: { icone: '📅', label: 'Pediu para chamar depois', data: 'Chamar de novo em' },
     perdido: { icone: '✋', label: 'Sem interesse / comprou em outro lugar', encerra: true },
     comprou: { icone: '✅', label: 'Comprou com a gente', encerra: true },
+    // Não encerra: o cliente pode tentar de novo (outro banco, mais entrada, avalista). Sem data, sai da
+    // fila até ele escrever; com data, volta nela. Fica por último para não mexer nas teclas 1–7 do Atender.
+    fin_negado: { icone: '🚫', label: 'Financiamento negado' },
 };
 
 const VENDEDORES = [...new Set(D.conversas.flatMap(c => [c.vendedor_principal, ...(c.vendedores || [])]))].filter(v => v && v !== 'Sem vendedor').sort();
@@ -1509,10 +1516,11 @@ async function sincronizar() {
         usuarioAtual = quem.usuario;
         vendedorAtual = quem.vendedor || '';
         escopoCarteira = quem.escopo === 'carteira';
-        document.getElementById('tab-history').hidden = !!vendedorAtual;
-        document.getElementById('mobileHistory').hidden = !!vendedorAtual;
-        document.getElementById('mobileHistory').disabled = !!vendedorAtual;
-        if (vendedorAtual && currentTab === 'history') showTab('overview');
+        ehGerenteAtual = quem.gerente === true;   // o servidor responde com a regra dele (_eh_gerente)
+        document.getElementById('tab-history').hidden = !gerenteNoPainel();
+        document.getElementById('mobileHistory').hidden = !gerenteNoPainel();
+        document.getElementById('mobileHistory').disabled = !gerenteNoPainel();
+        if (!gerenteNoPainel() && currentTab === 'history') showTab('overview');
         document.getElementById('btnSair').hidden = quem.usuario === 'local';
         if (!(await buscarRegistros())) { if (estadoConexao !== 'expirada') definirConexao('offline'); return; }
         modoServidor = true;
@@ -2177,6 +2185,8 @@ function filtrarOportunidades(R, f = lerFiltrosFila()) {
     if (grupo === 'estoque') return R.filter(c => perdeuPorFaltaTemAgora(c) && !(ocultar && isRetomado(c)) && casaBusca(c));
     if (grupo === 'chegou') return R.filter(c => querChegou(c) && !(ocultar && isRetomado(c)) && casaBusca(c));
     if (grupo === 'semanuncio') return R.filter(c => esperaSemAnuncio(c) && !(ocultar && isRetomado(c)) && casaBusca(c));
+    // Crédito negado tem lista própria (ignora prioridade e janela, como "perderam por falta") e sai de "Aguardando"
+    if (grupo === 'finreprovado') return R.filter(c => finReprovado(c) && !(ocultar && isRetomado(c)) && casaBusca(c));
     return R.filter(c => {
         if (c._fechado || (ocultar && isRetomado(c))) return false;
         const est = cadencia(c);
@@ -2185,7 +2195,7 @@ function filtrarOportunidades(R, f = lerFiltrosFila()) {
         if (!est.retorno && janela && diasPendente(est) > Number(janela)) return false;
         if (grupo === 'hoje' && !['falhou', 'responder', 'vencido', 'hoje'].includes(est.estado)) return false;
         if (grupo === 'followups' && !['vencido', 'hoje'].includes(est.estado)) return false;
-        if (grupo === 'aguardando' && c.ultimo_autor !== 'lead') return false;
+        if (grupo === 'aguardando' && (c.ultimo_autor !== 'lead' || finReprovado(c))) return false;
         if (grupo === 'esfriando' && c.ultimo_autor !== 'vendedor') return false;
         return casaBusca(c);
     });
@@ -2212,6 +2222,8 @@ function renderOpportunities(R) {
             null, filtro('aguardando', 'media'), ativo('aguardando', 'media')),
         kpi('🧊', fmt(conta('esfriando', ['alta'])), 'Esfriando — alta', 'vendedor falou por último e o cliente sumiu', 'kpi-cyan',
             null, filtro('esfriando', 'alta'), ativo('esfriando', 'alta')),
+        kpi('🚫', fmt(conta('finreprovado')), 'Financiamento reprovado', 'gargalo "Financ. Reprovado" • qualquer prioridade', 'kpi-danger',
+            null, filtro('finreprovado'), ativo('finreprovado')),
         kpi('🔁', fmt(conta('followups')), 'Follow-ups para hoje', `cadência D+1 a D+21 e retornos combinados • prioridade ${f.prios.map(p => PRIORITY_LABELS[p].toLowerCase()).join('/')}`, 'kpi-accent',
             null, filtro('followups'), ativo('followups')),
         kpi('📝', fmt(registradas.length), 'Retomadas registradas', `${fmt(agendadas)} com retorno marcado • ${modoServidor ? 'time todo' : 'neste navegador'}`, 'kpi-success',

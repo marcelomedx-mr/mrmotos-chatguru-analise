@@ -48,14 +48,14 @@ function renderAjustesFicha(c) {
         <label>Prioridade de referência<select name="prioridade">${opcoes(PRIORITY_LABELS, 'prioridade')}</select></label>
         <label>Modelo procurado<input name="modelo" maxlength="100" value="${esc(campos.modelo || '')}" placeholder="Usar análise original"></label>
         <label>Marca<input name="marca" maxlength="100" value="${esc(campos.marca || '')}" placeholder="Usar análise original"></label>
-        ${!vendedorAtual ? `<label>Responsável atual<select name="responsavel">${opcoes(Object.fromEntries(['Sem vendedor', ...vendedores].map(v => [v, v])), 'responsavel')}</select></label>` : ''}
+        ${gerenteNoPainel() ? `<label>Responsável atual<select name="responsavel">${opcoes(Object.fromEntries(['Sem vendedor', ...vendedores].map(v => [v, v])), 'responsavel')}</select></label>` : ''}
         <label>Motivo<input name="obs" maxlength="300" value="${esc(atual?.obs || '')}"></label>
         <button class="btn btn-primary" type="submit">Salvar conferência</button><p id="ajusteAviso" role="status"></p></form></details>`;
 }
 
 function renderConsumo(uso) {
     const box = document.getElementById('consumoLocal');
-    if (!box || vendedorAtual) return;
+    if (!box || !gerenteNoPainel()) return;
     const mes = hojeISO().slice(0, 7), atual = uso.meses?.[mes] || {};
     const conferir = D.conversas.filter(c => c._corrigido && !c._ajusteDesatualizado);
     let diferentes = 0, campos = 0;
