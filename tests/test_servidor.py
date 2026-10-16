@@ -60,6 +60,42 @@ def test_sem_senha_nao_entra(servidor):
     assert pedir(porta, "GET", "/api/eu")[0] == 401
 
 
+def test_token_do_convite_nao_vai_para_o_log(servidor, monkeypatch):
+    import io
+    _, porta, _ = servidor
+    log = io.StringIO()
+    monkeypatch.setattr(sys, "stderr", log)
+    pedir(porta, "GET", "/primeiro-acesso.html?usuario=novo&token=SEGREDO-DO-CONVITE")
+    pedir(porta, "GET", "/api/primeiro-acesso?usuario=novo&token=SEGREDO-DO-CONVITE")
+    assert "token=***" in log.getvalue()
+    assert "SEGREDO-DO-CONVITE" not in log.getvalue()
+
+
+def test_data_js_e_lido_uma_vez_e_relido_quando_muda(servidor, tmp_path, monkeypatch):
+    m, _, _ = servidor
+    dash = tmp_path / 'dash_cache'
+    dash.mkdir()
+    monkeypatch.setattr(m, 'DASHBOARD_DIR', str(dash))
+    arq = dash / 'data.js'
+    arq.write_text('const DASHBOARD_DATA = {"conversas": [{"id": "a1"}]};', encoding='utf-8')
+    primeiro = m.dados_painel()
+    primeiro['conversas'] = []                      # filtrar a cópia não estraga o que está guardado
+    marca = os.stat(arq).st_mtime_ns
+    arq.write_text('const DASHBOARD_DATA = {"conversas": [{"id": "b2"}]};', encoding='utf-8')
+    os.utime(arq, ns=(marca, marca))                # mesmo tamanho e mesma data: vale a cópia guardada
+    assert [c['id'] for c in m.dados_painel()['conversas']] == ['a1']
+    os.utime(arq, ns=(marca + 10**9, marca + 10**9))   # o atualizar.py trocou o arquivo
+    assert [c['id'] for c in m.dados_painel()['conversas']] == ['b2']
+
+
+def test_bloqueio_por_aparelho_usa_o_endereco_acrescentado_pelo_tailscale(servidor):
+    m, _, _ = servidor
+    h = m.PainelHandler.__new__(m.PainelHandler)
+    h.client_address = ("127.0.0.1", 50000)
+    h.headers = {"X-Forwarded-For": "1.2.3.4, 100.64.0.7"}   # o primeiro vem do cliente e é forjável
+    assert h.origem() == "tailscale:100.64.0.7"
+
+
 def test_status_informa_monitoramento_atual_sem_depender_da_ultima_rodada(servidor, monkeypatch):
     m, porta, _ = servidor
     monkeypatch.setattr(m.vigiar, 'monitoramento', lambda: {'estado': 'parado', 'em': None})

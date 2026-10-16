@@ -320,6 +320,31 @@ def texto(valor, limite):
 
 
 _cache_mensagens = {"mtime": None, "dados": {}}
+_cache_painel = {"assinatura": None, "dados": {"conversas": []}}
+# Trava própria: ler ~10 MB do disco não pode segurar o login e as gravações, que usam a _lock
+_lock_arquivos = threading.Lock()
+
+
+def dados_painel():
+    """O dashboard/data.js já interpretado, relido só quando o atualizar.py troca o arquivo. Antes era lido
+    e interpretado a cada pedido de quem só vê a própria carteira (~12 MB por consulta).
+    Devolve uma cópia rasa: quem filtra troca chaves do dicionário sem mexer no que está guardado."""
+    caminho = os.path.join(DASHBOARD_DIR, "data.js")
+    try:
+        st = os.stat(caminho)
+    except OSError:
+        return {"conversas": []}
+    assinatura = (caminho, st.st_mtime_ns, st.st_size)
+    with _lock_arquivos:
+        if _cache_painel["assinatura"] != assinatura:
+            try:
+                with open(caminho, encoding="utf-8") as f:
+                    txt = f.read()
+                dados = json.loads(txt[txt.index("{"):txt.rstrip().rstrip(";").rindex("}") + 1])
+            except (OSError, ValueError):
+                return {"conversas": []}
+            _cache_painel.update(assinatura=assinatura, dados=dados)
+        return dict(_cache_painel["dados"])
 
 
 def conversa(chat_id):
@@ -329,7 +354,7 @@ def conversa(chat_id):
         mtime = os.path.getmtime(caminho)
     except OSError:
         return []
-    with _lock:
+    with _lock_arquivos:
         if _cache_mensagens["mtime"] != mtime:
             with open(caminho, "r", encoding="utf-8") as f:
                 texto = f.read()
@@ -343,6 +368,7 @@ def conversa(chat_id):
 # (data.js, mensagens.js) e todas as respostas da API continuam sem cache nenhum.
 EXTENSOES_DE_CODIGO = (".html", ".css", ".js", ".woff2")
 ARQUIVOS_DE_DADOS = ("data.js", "mensagens.js")
+RE_SEGREDO_NA_URL = re.compile(r'(?i)\b(token|senha)=[^&\s"]+')   # mascarado no servidor.log
 
 
 def etag_codigo(caminho):
@@ -463,7 +489,9 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         super().log_request(code, size)
 
     def log_message(self, fmt, *args):
-        sys.stderr.write(f"[{datetime.now():%d/%m %H:%M:%S}] {self.origem()} {getattr(self, 'usuario', '-')} {fmt % args}\n")
+        # O link de convite leva o token na URL: quem lesse o servidor.log poderia usar um convite ainda válido
+        linha = RE_SEGREDO_NA_URL.sub(r'\1=***', fmt % args)
+        sys.stderr.write(f"[{datetime.now():%d/%m %H:%M:%S}] {self.origem()} {getattr(self, 'usuario', '-')} {linha}\n")
 
     def origem(self):
         """Quem está acessando, para contar senhas erradas. Pelo Tailscale (tailscale serve), todo acesso
@@ -472,7 +500,8 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         time todo. Esses cabeçalhos só valem em conexões locais: de fora, ninguém consegue forjá-los."""
         ip = self.client_address[0]
         if ip in ("127.0.0.1", "::1"):
-            aparelho = (self.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
+            # O último endereço é o que o próprio Tailscale acrescentou; os anteriores vêm do cliente
+            aparelho = (self.headers.get("X-Forwarded-For") or "").split(",")[-1].strip()
             conta = (self.headers.get("Tailscale-User-Login") or "").strip()
             if aparelho or conta:
                 return f"tailscale:{aparelho or conta}"
@@ -736,13 +765,7 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         return bool(u.get('vendedor') and u.get('escopo') == 'carteira')
 
     def _dados_painel(self):
-        path = os.path.join(DASHBOARD_DIR, 'data.js')
-        try:
-            with open(path, encoding='utf-8') as f:
-                txt = f.read()
-            return json.loads(txt[txt.index('{'):txt.rstrip().rstrip(';').rindex('}') + 1])
-        except (OSError, ValueError):
-            return {'conversas': []}
+        return dados_painel()
 
     def _ids_carteira(self, dados=None):
         u = usuarios_atuais().get(self.usuario, {})
