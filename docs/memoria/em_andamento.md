@@ -8,13 +8,11 @@ Formato: `- AAAA-MM-DD · agente · arquivos · o que falta`
 
 ## Agora
 
-- 2026-10-16 · (anotado pelo Claude, a confirmar) · Há alterações não commitadas em `dashboard/`,
-  `servidor.py`, `estoque_central.py`, `operacao_local.py`, `scripts/03_analisar_conversas.py` e
-  `tests/`. Não são do Claude; provavelmente são do Codex. Quem for o dono, substitua esta linha
-  pela sua.
-- 2026-10-16 · Claude, a pedido do dono · Os arquivos novos do Codex (páginas de teste da UX v2,
-  `visoes.js`, `filtros-ativos.js`, `proveniencia.js` e seus testes) foram para `_obsoletos/`,
-  no mesmo caminho relativo. Para retomar esse trabalho, mova-os de volta (`_obsoletos/LEIA-ME.md`).
+Nada em andamento.
+
+O teste de nova interface feito pelo Codex (UX v2) foi descartado pelo dono em 2026-10-16. As
+alterações em arquivos existentes estão em `_obsoletos/codex-descartado/` (um patch) e os arquivos
+novos em `_obsoletos/dashboard/` e `_obsoletos/tests/`. Não retomar sem o dono pedir.
 
 ## Pendências para decidir (dono)
 
