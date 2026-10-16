@@ -67,6 +67,13 @@ def anonimizar_payload(texto):
     texto = re.sub(r'(?i)\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b', '[e-mail]', texto)
     # Endereço explicitamente identificado; preserva cidade/DDD e critérios de compra.
     texto = re.sub(r'(?im)\b(?:rua|avenida|av\.|alameda|travessa)\s+[^\n,;]{3,100}(?:,?\s*\d{1,6})?', '[endereço]', texto)
+    # Placa Mercosul (ABC1D23) sempre; a antiga (ABC1234) só com hífen ou depois de "placa", porque
+    # sem isso casaria com modelos como CBR1000 e GSX1300, que a classificação precisa ver.
+    texto = re.sub(r'(?i)\b[a-z]{3}-?\d[a-z]\d{2}\b', '[placa]', texto)
+    texto = re.sub(r'(?i)\b[a-z]{3}-\d{4}\b', '[placa]', texto)
+    texto = re.sub(r'(?i)(\bplaca\b\W{0,4}(?:[ée]\W{0,3})?)[a-z]{3}\s?\d{4}\b', r'\1[placa]', texto)
+    # Celular sem DDD (o mascaramento do 02 só pega número com DDD)
+    texto = re.sub(r'(?<![\d.,])\b9\d{4}[-\s]?\d{4}\b(?![.,]?\d)', '[telefone]', texto)
     return texto
 
 

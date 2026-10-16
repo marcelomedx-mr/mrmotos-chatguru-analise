@@ -39,6 +39,19 @@ def test_anonimiza_nome_email_endereco_preserva_contexto(projeto):
     assert 'MT-07' in r and '5000' in r and '62' in r
 
 
+def test_anonimiza_placa_e_celular_sem_ddd_sem_apagar_modelo(projeto):
+    m = modulo(projeto)
+    texto = ('LEAD: minha placa é abc1234, a da esposa RTX-2B45 e a outra QWE-9876\n'
+             'LEAD: me liga no 98765-4321 ou 987654321\n'
+             'LEAD: troco minha CBR1000 e uma GSX1300 na XRE300 2022, 15.000 km, R$ 25.900\n')
+    r = m.anonimizar_payload(texto)
+    for dado in ('abc1234', 'RTX-2B45', 'QWE-9876', '98765-4321', '987654321'):
+        assert dado not in r
+    assert r.count('[placa]') == 3 and r.count('[telefone]') == 2
+    for preservado in ('CBR1000', 'GSX1300', 'XRE300', '2022', '15.000', '25.900'):
+        assert preservado in r
+
+
 def test_consumo_inclui_invalidas_e_nao_duplica_evento(projeto, monkeypatch):
     m = modulo(projeto)
     m.registrar_uso('classificacao', 'm', {'entrada': 100, 'saida': 10}, 'invalida', evento='lote-a-c1')
