@@ -36,6 +36,15 @@ def test_prioridade_local():
     assert r.returncode == 0, r.stdout + r.stderr
 
 
+def test_regras_de_venda():
+    node = shutil.which('node')
+    if not node:
+        pytest.skip('node não instalado')
+    r = subprocess.run([node, os.path.join(RAIZ, 'tests', 'regras_venda.js'), os.path.join(RAIZ, 'dashboard', 'operacao.js')],
+                       capture_output=True, text=True, encoding='utf-8')
+    assert r.returncode == 0, r.stdout + r.stderr
+
+
 def test_login_e_correcao_no_navegador(base_pronta, tmp_path):
     import json
     import sys

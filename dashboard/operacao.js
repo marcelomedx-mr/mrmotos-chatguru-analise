@@ -1,4 +1,18 @@
 /* Regras locais: não alteram o cache nem chamam IA. */
+
+// Regra de venda (decisão do dono, docs/memoria/decisoes.md): indicador só conta o que o time confirmou.
+// A IA apenas sugere, e só em compra ou troca; consignação e venda para a loja nunca viram venda.
+function negocioDeCompra(tipo) {
+    return !tipo || tipo === 'compra' || tipo === 'troca';
+}
+
+// registro: o que o time gravou para a conversa (confirmada/negada), se houver.
+// fechamentoConferido: função, só avaliada quando não há registro.
+function statusVendaLocal(c, registro, fechamentoConferido) {
+    if (registro) return registro.status;
+    return c.funil === 'fechamento' && negocioDeCompra(c.tipo_negocio) && fechamentoConferido() ? 'sugerida' : '';
+}
+
 function prioridadeLocal(c, r, hoje) {
     const ativa = r && (!r.ultima_msg_iso || r.ultima_msg_iso >= (c.ultima_msg_iso || ''));
     if (c._fechado || (ativa && ['comprou', 'perdido'].includes(r.resultado))) return { valor: 'nenhuma', motivo: 'Atendimento encerrado' };

@@ -271,9 +271,7 @@ function casaVeiculoRM(c, v) {
 
 // Venda: confirmada pelo time, ou indicada pela IA (fechamento de compra/troca) e ainda não conferida
 function statusVenda(c) {
-    const v = vendas[c.id];
-    if (v) return v.status;   // 'confirmada' | 'negada'
-    return c.funil === 'fechamento' && fechamentoConferido(c) && (!c.tipo_negocio || c.tipo_negocio === 'compra' || c.tipo_negocio === 'troca') ? 'sugerida' : '';
+    return statusVendaLocal(c, vendas[c.id], () => fechamentoConferido(c));   // 'confirmada' | 'negada' | 'sugerida' | ''
 }
 
 function fechamentoConferido(c) {
