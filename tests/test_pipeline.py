@@ -113,6 +113,42 @@ def test_painel_gerado_com_base_sintetica(base_pronta):
     assert os.path.getsize(os.path.join(base_pronta, "dashboard", "mensagens.js")) > 1000
 
 
+def test_painel_nao_deixa_copia_temporaria_na_pasta_servida(base_pronta):
+    """A cópia temporária de data.js/mensagens.js tem os dados de todos os vendedores: nunca fica em dashboard/."""
+    assert glob.glob(os.path.join(base_pronta, "dashboard", "*.tmp")) == []
+    assert glob.glob(os.path.join(base_pronta, "dados", "*.js.tmp")) == []
+
+
+def test_gravacao_do_painel_com_falha_nao_deixa_temporario(projeto, monkeypatch):
+    analise = carregar(os.path.join(projeto, "scripts", "03_analisar_conversas.py"), "analise_tmp")
+    destino = os.path.join(projeto, "dashboard", "data.js")
+    pastas = (os.path.join(projeto, "dashboard"), os.path.join(projeto, "dados"))
+    vistos = []
+    abrir = open
+
+    def abrir_e_anotar(caminho, *a, **k):
+        vistos.append(os.path.dirname(os.path.abspath(caminho)))
+        return abrir(caminho, *a, **k)
+
+    monkeypatch.setattr(analise, "open", abrir_e_anotar, raising=False)
+    analise.gravar_js_do_painel(destino, "// teste\n", "const DASHBOARD_DATA", {"conversas": [1]})
+    assert open(destino, encoding="utf-8").read().endswith('const DASHBOARD_DATA = {"conversas":[1]};\n')
+    assert vistos and os.path.join(projeto, "dashboard") not in vistos   # o temporário nasce fora da pasta servida
+
+    def falha(*a, **k):
+        raise OSError("disco cheio")
+
+    monkeypatch.setattr(analise.json, "dump", falha)
+    try:
+        analise.gravar_js_do_painel(destino, "// teste\n", "const DASHBOARD_DATA", {"conversas": [2]})
+    except OSError:
+        pass
+    else:
+        raise AssertionError("a falha devia subir")
+    assert open(destino, encoding="utf-8").read().endswith('{"conversas":[1]};\n')   # o anterior continua inteiro
+    assert [a for p in pastas if os.path.isdir(p) for a in os.listdir(p) if a.endswith(".tmp")] == []
+
+
 def test_rodada_limpa_nao_deixa_nada_em_raw(base_pronta):
     assert glob.glob(os.path.join(base_pronta, "raw", "*.csv")) == []
     assert glob.glob(os.path.join(base_pronta, "csv_processados", "*.csv"))

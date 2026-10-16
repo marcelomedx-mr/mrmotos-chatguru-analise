@@ -49,9 +49,12 @@ foi descoberta.
 
 ## Painel e portas
 
-- **A porta 8765 é do painel do Dossiê.** A configuração "dashboard" do `.claude/launch.json` também
-  usa 8765 e colide com ele; para testar o painel, use `painel-servidor-teste` (porta 8766, dados
-  reais, sem senha, sem vigia).
+- **A porta 8765 é do painel do Dossiê.** Para testar o painel, use `painel-servidor-teste` (porta
+  8766, dados reais, sem senha, sem vigia), aberto por `localhost` ou `127.0.0.1`: com outro nome
+  ele responde 403. O antigo preview "dashboard" (http.server na 8765, sem senha, em todas as
+  interfaces) saiu do `.claude/launch.json` em 2026-10-16.
+- **2026-10-16 · Arquivo novo em `dashboard/` precisa entrar em `ARQUIVOS_DO_PAINEL`** (`servidor.py`),
+  senão o login de carteira recebe 404 nele. O teste confere a lista com o que está no git.
 - **2026-10-16 · Tudo o que é salvo em `dashboard/` fica acessível em produção** para quem tem login,
   inclusive páginas de teste e protótipos. Rascunho de interface fica fora dessa pasta, ou é apagado
   ao terminar.

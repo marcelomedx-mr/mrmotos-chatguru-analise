@@ -48,6 +48,10 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
 - **2026-09-23 · Login pode ser ligado a um vendedor do ChatGuru**; o painel abre na fila dele.
   Com escopo "carteira", ele só vê as próprias conversas, e o ranking de templates de retomada fica
   vazio para ele (testado em `tests/test_servidor.py`).
+- **2026-10-16 · Login de carteira só baixa a lista fechada `ARQUIVOS_DO_PAINEL`** (`servidor.py`), não
+  qualquer arquivo da pasta; `.tmp` e caminhos com `:` não saem para ninguém, e as cópias temporárias
+  de `data.js`/`mensagens.js` são gravadas em `dados/`. `--sem-senha` só atende Host local. Origem:
+  auditoria de segurança de 2026-10-16 (pistas 1 a 3).
 - **2026-10-15 · Gerente continua gerente mesmo ligado a um vendedor.** Regra única no servidor
   (`_eh_gerente`): login sem vendedor ligado, marcado como `gerente`, ou o do dono (`marcelo`). O
   painel recebe isso em `/api/eu` e usa `gerenteNoPainel()` para mostrar o campo "Responsável atual",

@@ -8,7 +8,9 @@ Formato: `- AAAA-MM-DD · agente · arquivos · o que falta`
 
 ## Agora
 
-Nada em andamento.
+- 2026-10-16 · Claude · `servidor.py` · correção das pistas 1 a 3 da auditoria de segurança já
+  commitada; a produção (8080) só passa a usá-la depois que o dono reiniciar o servidor. Apagar esta
+  linha depois do reinício.
 
 O teste de nova interface (UX v2, páginas `*_teste` e `preview_ux_v2`) foi descartado pelo dono em
 2026-10-16 e está em `_obsoletos/dashboard/` e `_obsoletos/tests/`. Não retomar sem o dono pedir.

@@ -197,6 +197,95 @@ def test_carteira_filtra_dados_conversas_registros_e_post(servidor, tmp_path, mo
     assert b'Segredo A' in pedir(porta, 'GET', '/data.js', 'ana')[2]
 
 
+def test_carteira_nao_recebe_copia_temporaria_nem_fluxo_alternativo(servidor, tmp_path, monkeypatch):
+    """Auditoria de 2026-10-16: o filtro da carteira só reconhecia os nomes exatos data.js e mensagens.js.
+    Uma cópia temporária largada na pasta (data.js.tmp) ou o fluxo do NTFS (data.js::$DATA) saíam inteiros."""
+    m, porta, dados = servidor
+    dash = tmp_path / 'dashboard'
+    dash.mkdir()
+    monkeypatch.setattr(m, 'DASHBOARD_DIR', str(dash))
+    conteudo = 'const DASHBOARD_DATA = ' + json.dumps({'meta': {}, 'conversas': [
+        {'id': 'meu', 'vendedor_principal': 'Beto Vendedor', 'nome': 'Cliente B'},
+        {'id': 'outro', 'vendedor_principal': 'Ana', 'nome': 'Segredo A'}]}) + ';'
+    for nome in ('data.js', 'data.js.tmp'):
+        (dash / nome).write_text(conteudo, encoding='utf-8')
+    for nome in ('mensagens.js', 'mensagens.js.tmp'):
+        (dash / nome).write_text('window.MENSAGENS = {"outro": "Segredo A"};', encoding='utf-8')
+    (dash / 'index.html').write_text('<!doctype html>painel', encoding='utf-8')
+    usuarios = m.carregar(m.USUARIOS_PATH, {})
+    usuarios['beto']['escopo'] = 'carteira'
+    m.salvar(m.USUARIOS_PATH, usuarios)
+    for url in ('/data.js.tmp', '/mensagens.js.tmp', '/data.js::$DATA', '/data.js%3A%3A%24DATA', '/mensagens.js::$DATA',
+                '/DATA.JS', '/data.js.', '/data.js%20', '/data.js.TMP'):
+        for metodo in ('GET', 'HEAD'):
+            status, _, body = pedir(porta, metodo, url, 'beto')
+            assert b'Segredo A' not in (body or b''), (metodo, url)
+            assert status in (200, 403, 404), (metodo, url)
+    # O painel em si continua abrindo para a carteira
+    assert pedir(porta, 'GET', '/', 'beto')[0] == 200
+    assert pedir(porta, 'GET', '/index.html', 'beto')[0] == 200
+    # Arquivo que não é do painel não sai para a carteira, mesmo com extensão de código
+    (dash / 'rascunho.js').write_text('// teste', encoding='utf-8')
+    assert pedir(porta, 'GET', '/rascunho.js', 'beto')[0] == 404
+    # Ninguém recebe cópia temporária nem fluxo alternativo, nem o gerente
+    for url in ('/data.js.tmp', '/data.js::$DATA'):
+        assert pedir(porta, 'GET', url, 'ana')[0] == 404, url
+
+
+def test_lista_de_arquivos_da_carteira_cobre_o_painel(servidor):
+    """Todo arquivo do painel versionado no git está na lista que a carteira pode baixar; dados nunca."""
+    import subprocess
+    m = servidor[0]
+    raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    try:
+        saida = subprocess.run(['git', 'ls-files', 'dashboard'], cwd=raiz, capture_output=True, text=True, check=True).stdout
+    except (OSError, subprocess.CalledProcessError):
+        pytest.skip('git indisponível')
+    versionados = {linha[len('dashboard/'):] for linha in saida.splitlines() if linha}
+    assert versionados and versionados <= m.ARQUIVOS_DO_PAINEL, versionados - m.ARQUIVOS_DO_PAINEL
+    assert not set(m.ARQUIVOS_DE_DADOS) & m.ARQUIVOS_DO_PAINEL
+
+
+def test_sem_senha_so_atende_endereco_local(servidor, monkeypatch):
+    """--sem-senha: com Host de outro nome (DNS rebinding), a página de um site qualquer leria e gravaria
+    os dados como gerente. Só localhost, 127.0.0.1 e [::1] passam."""
+    m, porta, dados = servidor
+    monkeypatch.setattr(m.PainelHandler, 'sem_senha', True)
+
+    def com_host(metodo, caminho, host, corpo=None):
+        con = http.client.HTTPConnection('127.0.0.1', porta, timeout=10)
+        cab = {'Host': host} if host is not None else {}
+        if corpo is not None:
+            cab['Content-Type'] = 'application/json'
+            corpo = json.dumps(corpo).encode()
+        con.putrequest(metodo, caminho, skip_host=True)
+        for k, v in cab.items():
+            con.putheader(k, v)
+        if corpo is not None:
+            con.putheader('Content-Length', str(len(corpo)))
+        con.endheaders(corpo)
+        r = con.getresponse()
+        return r.status, r.read()
+
+    for host in (f'localhost:{porta}', f'127.0.0.1:{porta}', f'[::1]:{porta}', 'localhost', 'LOCALHOST:' + str(porta)):
+        assert com_host('GET', '/api/eu', host)[0] == 200, host
+    for host in (f'rebind.test:{porta}', 'evil.com', f'127.0.0.1.nip.io:{porta}', f'localhost.evil.com:{porta}',
+                 f'127.0.0.2:{porta}', '', None, f'localhost:{porta}@evil.com'):
+        for metodo, caminho in (('GET', '/api/eu'), ('GET', '/api/vendas'), ('GET', '/index.html'), ('HEAD', '/api/eu')):
+            status, body = com_host(metodo, caminho, host)
+            assert 400 <= status < 500, (host, metodo, caminho, status)
+            assert b'"usuario"' not in body
+        # POST recusado: o servidor responde 403 sem ler o corpo; no Windows a conexão às vezes cai antes
+        # da resposta chegar. Em qualquer caso, nada pode ter sido gravado.
+        try:
+            status = com_host('POST', '/api/metas', host, {'mes': '2026-09', 'loja': 20})[0]
+            assert 400 <= status < 500, (host, status)
+        except ConnectionError:
+            pass
+        assert not (dados / 'metas.json').exists(), host
+    assert com_host('POST', '/api/metas', f'localhost:{porta}', {'mes': '2026-09', 'loja': 20})[0] == 200
+
+
 def test_transferencia_manual_prevalece_na_carteira(servidor, tmp_path, monkeypatch):
     m, porta, _ = servidor
     dash = tmp_path / 'dash'; dash.mkdir()

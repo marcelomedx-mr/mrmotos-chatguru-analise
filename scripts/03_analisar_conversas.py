@@ -1114,6 +1114,25 @@ def gravar_contexto_estoque(estoque, resultados):
     return caminho
 
 
+def gravar_js_do_painel(destino, cabecalho, variavel, dados):
+    """Grava ao lado e troca de uma vez: o servidor nunca entrega um arquivo pela metade. A cópia temporária
+    (com os dados de todos os vendedores) fica em dados/, no mesmo disco, e não na pasta servida pelo painel,
+    onde um login de carteira poderia baixá-la; se a gravação falhar, ela é apagada."""
+    pasta = os.path.join(BASE_DIR, "dados")
+    os.makedirs(pasta, exist_ok=True)
+    tmp = os.path.join(pasta, os.path.basename(destino) + ".tmp")
+    try:
+        with open(tmp, 'w', encoding='utf-8') as f:
+            f.write(cabecalho)
+            f.write(variavel + " = ")
+            json.dump(dados, f, ensure_ascii=False, separators=(',', ':'))
+            f.write(";\n")
+        os.replace(tmp, destino)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
 def gerar_mensagens_js(conversas):
     """dashboard/mensagens.js: a conversa de cada lead para a ficha, carregado só quando uma ficha é aberta.
     Mesmo mascaramento das instruções da IA (CPF, datas completas, telefones); áudios com transcrição."""
@@ -1134,12 +1153,8 @@ def gerar_mensagens_js(conversas):
                            ia.mascarar_dados_pessoais(texto), 1 if transcricao else 0, 1 if m.get('status') == 'Erro' else 0])
         saida[conv['chat_id']] = linhas
 
-    with open(MENSAGENS_JS_PATH + '.tmp', 'w', encoding='utf-8') as f:
-        f.write("// Gerado por 03_analisar_conversas.py — conversas com dados pessoais mascarados\n")
-        f.write("window.MENSAGENS = ")
-        json.dump(saida, f, ensure_ascii=False, separators=(',', ':'))
-        f.write(";\n")
-    os.replace(MENSAGENS_JS_PATH + '.tmp', MENSAGENS_JS_PATH)
+    gravar_js_do_painel(MENSAGENS_JS_PATH, "// Gerado por 03_analisar_conversas.py — conversas com dados pessoais mascarados\n",
+                        "window.MENSAGENS", saida)
     print(f"   [OK] Conversas para a ficha: {MENSAGENS_JS_PATH} ({os.path.getsize(MENSAGENS_JS_PATH) / 1e6:.1f} MB)")
 
 
@@ -1429,13 +1444,8 @@ def main():
         'conversas': dashboard_conversas,
     }
     
-    # Grava ao lado e troca de uma vez: o servidor nunca entrega um arquivo pela metade
-    with open(DASHBOARD_DATA_PATH + '.tmp', 'w', encoding='utf-8') as f:
-        f.write("// Dados gerados automaticamente - " + datetime.now().strftime("%d/%m/%Y %H:%M:%S") + "\n")
-        f.write("const DASHBOARD_DATA = ")
-        json.dump(dashboard_data, f, ensure_ascii=False, separators=(',', ':'))
-        f.write(";\n")
-    os.replace(DASHBOARD_DATA_PATH + '.tmp', DASHBOARD_DATA_PATH)
+    gravar_js_do_painel(DASHBOARD_DATA_PATH, "// Dados gerados automaticamente - " + datetime.now().strftime("%d/%m/%Y %H:%M:%S") + "\n",
+                        "const DASHBOARD_DATA", dashboard_data)
     
     file_size_mb2 = os.path.getsize(DASHBOARD_DATA_PATH) / (1024 * 1024)
     print(f"   [OK] Arquivo salvo ({file_size_mb2:.1f} MB)")

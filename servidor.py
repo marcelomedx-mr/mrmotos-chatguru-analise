@@ -71,7 +71,7 @@ import threading
 import time
 import unicodedata
 from datetime import datetime, timedelta
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 import vigiar   # vigia da pasta raw/ (mesmo diretório)
 import operacao_local
@@ -368,6 +368,16 @@ def conversa(chat_id):
 # (data.js, mensagens.js) e todas as respostas da API continuam sem cache nenhum.
 EXTENSOES_DE_CODIGO = (".html", ".css", ".js", ".woff2")
 ARQUIVOS_DE_DADOS = ("data.js", "mensagens.js")
+# O que um login de carteira pode baixar da pasta do painel: lista fechada, para não sair uma cópia temporária
+# (data.js.tmp), um fluxo do NTFS (data.js::$DATA) ou um rascunho esquecido na pasta. Arquivo novo do painel
+# entra aqui (o teste confere com o que está no git). data.js sai filtrado; mensagens.js, nunca.
+ARQUIVOS_DO_PAINEL = frozenset({
+    "index.html", "style.css", "tema.js", "interface.js", "app.js", "estoque.js", "historico.js", "operacao.js",
+    "login.html", "login.js", "primeiro-acesso.html", "primeiro-acesso.js", "vendor/chart.umd.min.js",
+})
+# --sem-senha: só pelo endereço local. Outro nome apontado para 127.0.0.1 (DNS rebinding) deixaria a página
+# de qualquer site ler e gravar os dados como gerente
+RE_HOST_LOCAL = re.compile(r'(?i)(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?')
 RE_SEGREDO_NA_URL = re.compile(r'(?i)\b(token|senha)=[^&\s"]+')   # mascarado no servidor.log
 
 
@@ -388,6 +398,27 @@ def etag_codigo(caminho):
     except OSError:
         return None
     return f'W/"{st.st_mtime_ns:x}-{st.st_size:x}"'
+
+
+def arquivo_do_painel(caminho):
+    """Nome do arquivo pedido relativo à pasta do painel, com '/' ('index.html' para a raiz); None se estiver fora."""
+    real = os.path.realpath(caminho)
+    painel = os.path.realpath(DASHBOARD_DIR)
+    if os.path.normcase(real) == os.path.normcase(painel):
+        return "index.html"
+    try:
+        relativo = os.path.relpath(real, painel)
+    except ValueError:      # discos diferentes
+        return None
+    if relativo == os.pardir or relativo.startswith(os.pardir + os.sep):
+        return None
+    return os.path.normcase(relativo).replace(os.sep, "/")
+
+
+def caminho_suspeito(caminho):
+    """':' (fluxo do NTFS, como data.js::$DATA) ou cópia temporária (.tmp): ninguém recebe."""
+    nome = unquote(caminho).rstrip(". ").lower()
+    return ":" in nome or nome.endswith(".tmp")
 
 
 _cache_gzip = {}   # caminho → (mtime, bytes comprimidos); o atualizar.py troca o arquivo e o mtime muda
@@ -482,6 +513,14 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=DASHBOARD_DIR, **kwargs)
+
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        if self.sem_senha and not RE_HOST_LOCAL.fullmatch((self.headers.get("Host") or "").strip()):
+            self.send_error(403, "Sem senha, o painel só atende pelo endereço local (localhost).")
+            return False
+        return True
 
     def log_request(self, code="-", size="-"):
         if self.command == "GET" and self.path.split("?")[0] in CONSULTAS_ROTINA and str(code).startswith(("2", "3")):
@@ -636,11 +675,15 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             # ultima_execucao: etapas e avisos da última rodada (também quando o atualizar.py foi rodado à mão)
             return self._json(200, dict(vigiar.ler_status(), ultima_execucao=vigiar.ler_json(vigiar.ETAPAS_PATH), monitoramento=vigiar.monitoramento(),
                                         dossie=dossie_motor.estado()))
-        alvo = os.path.realpath(self.translate_path(self.path))
+        if caminho_suspeito(caminho):
+            return self.send_error(404)
         if self._carteira():
-            if alvo == os.path.realpath(os.path.join(DASHBOARD_DIR, 'mensagens.js')):
+            nome = arquivo_do_painel(self.translate_path(self.path))
+            if nome == 'mensagens.js':
                 return self._json(403, {'erro': 'use a ficha da conversa'})
-            if alvo == os.path.realpath(os.path.join(DASHBOARD_DIR, 'data.js')):
+            if nome not in ARQUIVOS_DO_PAINEL and nome != 'data.js':
+                return self.send_error(404)
+            if nome == 'data.js':
                 dados = self._dados_painel()
                 permitidos = self._ids_carteira(dados)
                 dados['conversas'] = [c for c in dados.get('conversas', []) if c['id'] in permitidos]
