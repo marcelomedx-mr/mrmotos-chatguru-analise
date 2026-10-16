@@ -40,6 +40,11 @@ LOG_MAX_BYTES = 5_000_000   # atualizacao.log passa para .1 ao chegar nisso
 TRAVA_VIGIA = os.path.join(BASE, "dados", ".vigia.lock")
 HORA_ESTOQUE_DIARIO = 7   # confere o site 1x por dia a partir desse horário, mesmo sem exportação nova
 HISTORICO_ESTOQUE_PATH = os.path.join(BASE, "dados", "estoque_historico.json")
+# Rede, site ou API travados não podem prender a vigia para sempre (em_andamento ficaria True e
+# nenhuma exportação nova seria processada). Folgado: lotes grandes da IA rodam em segundo plano.
+LIMITE_ATUALIZACAO = 60 * 60   # s
+LIMITE_TAREFA_CURTA = 15 * 60  # s: estoque diário e download de áudios
+EXPIROU = -9                   # código gravado no log quando a vigia encerra um processo travado
 
 _spec = importlib.util.spec_from_file_location("juntar", os.path.join(BASE, "scripts", "00a_juntar_exportacoes.py"))
 _juntar = importlib.util.module_from_spec(_spec)
@@ -129,6 +134,25 @@ def csvs_prontos():
     return prontos
 
 
+def executar(args, limite, **kwargs):
+    """subprocess.run com tempo limite. Ao estourar, encerra o processo E os que ele abriu (o
+    atualizar.py chama os scripts em subprocessos; matar só o pai deixaria um script órfão gravando
+    em dados/ enquanto a próxima rodada começa) e devolve o código EXPIROU com a saída parcial."""
+    proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                            text=True, encoding="utf-8", errors="replace", **kwargs)
+    try:
+        saida, erros = proc.communicate(timeout=limite)
+    except subprocess.TimeoutExpired:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True,
+                           creationflags=subprocess.CREATE_NO_WINDOW)
+        proc.kill()
+        saida, erros = proc.communicate()
+        erros = (erros or "") + f"\n[vigia] encerrado: passou de {limite // 60} min sem terminar\n"
+        return subprocess.CompletedProcess(args, EXPIROU, saida or "", erros)
+    return subprocess.CompletedProcess(args, proc.returncode, saida, erros)
+
+
 def registrar_log(titulo, proc):
     os.makedirs(os.path.dirname(LOG_PATH), exist_ok=True)
     if os.path.exists(LOG_PATH) and os.path.getsize(LOG_PATH) > LOG_MAX_BYTES:
@@ -153,8 +177,8 @@ def rodar_atualizacao(arquivos, avisar=print, avisos_entrada=None):
         avisar(f"[vigia] {datetime.now():%H:%M:%S} processando {', '.join(nomes) or 'só o histórico'}...")
         env = dict(os.environ, PYTHONIOENCODING="utf-8", MRMOTOS_ARQUIVOS_RAW=json.dumps(nomes),
                    MRMOTOS_AVISOS_ENTRADA=json.dumps(avisos_entrada or []))
-        proc = subprocess.run([sys.executable, os.path.join(BASE, "atualizar.py"), "--sem-abrir"], cwd=BASE, env=env,
-                              capture_output=True, text=True, encoding="utf-8", errors="replace")
+        proc = executar([sys.executable, os.path.join(BASE, "atualizar.py"), "--sem-abrir"], LIMITE_ATUALIZACAO,
+                        cwd=BASE, env=env)
         if proc.returncode == _atualizar.OCUPADO:
             gravar_status(em_andamento=False, aguardando_outra=True)
             avisar(f"[vigia] {datetime.now():%H:%M:%S} outra atualização está rodando (terminal?); tento de novo em seguida")
@@ -163,6 +187,8 @@ def rodar_atualizacao(arquivos, avisar=print, avisos_entrada=None):
         ok = proc.returncode == 0 and not any(os.path.exists(a) for a in arquivos)
         # Última linha útil: da saída normal (avisos de bibliotecas vão para a de erros); se não houver, da de erros
         ultima_linha = next((l for texto in (proc.stdout, proc.stderr) for l in reversed(texto.strip().splitlines()) if l.strip()), "")
+        if proc.returncode == EXPIROU:
+            ultima_linha = f"Interrompida pela vigia: passou de {LIMITE_ATUALIZACAO // 60} min sem terminar"
         etapas = ler_json(ETAPAS_PATH)
         avisos = etapas.get("avisos", []) if etapas.get("concluido_em", "") >= iniciado_em else []
         gravar_status(em_andamento=False, aguardando_outra=False, concluido_em=datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), ok=ok,
@@ -194,8 +220,8 @@ def checar_estoque_diario(avisar=print):
     if time.monotonic() - _ultima_checagem_estoque < ESPERA_NOVA_CHECAGEM and _ultima_checagem_estoque:
         return
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
-    proc = subprocess.run([sys.executable, os.path.join(BASE, "atualizar.py"), "--so-estoque"], cwd=BASE, env=env,
-                          capture_output=True, text=True, encoding="utf-8", errors="replace")
+    proc = executar([sys.executable, os.path.join(BASE, "atualizar.py"), "--so-estoque"], LIMITE_TAREFA_CURTA,
+                    cwd=BASE, env=env)
     if proc.returncode == _atualizar.OCUPADO:
         return   # uma atualização normal está rodando; tenta de novo no próximo laço
     _ultima_checagem_estoque = time.monotonic()
@@ -211,9 +237,8 @@ def capturar_audios(arquivos, avisar=print, motivo="atualização em andamento")
     nomes = [os.path.basename(a) for a in arquivos]
     avisar(f"[vigia] {datetime.now():%H:%M:%S} {motivo}: baixando já os áudios de {', '.join(nomes)}")
     env = dict(os.environ, PYTHONIOENCODING="utf-8", MRMOTOS_ARQUIVOS_RAW=json.dumps(nomes))
-    proc = subprocess.run([sys.executable, os.path.join(BASE, "scripts", "00_audios.py"), "--so-baixar"],
-                          cwd=os.path.join(BASE, "scripts"), env=env,
-                          capture_output=True, text=True, encoding="utf-8", errors="replace")
+    proc = executar([sys.executable, os.path.join(BASE, "scripts", "00_audios.py"), "--so-baixar"],
+                    LIMITE_TAREFA_CURTA, cwd=os.path.join(BASE, "scripts"), env=env)
     registrar_log("áudios de " + ", ".join(nomes), proc)
 
 

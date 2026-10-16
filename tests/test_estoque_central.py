@@ -310,7 +310,7 @@ def test_vigia_nao_repete_a_checagem_do_estoque_quando_o_site_falha(projeto, mon
     monkeypatch.setattr(m, "HORA_ESTOQUE_DIARIO", 0)
     monkeypatch.setattr(m, "estoque_conferido_hoje", lambda: False)    # o site não respondeu: o histórico não foi gravado
     monkeypatch.setattr(m, "registrar_log", lambda *a, **k: None)
-    monkeypatch.setattr(m.subprocess, "run", lambda *a, **k: rodadas.append(1) or Falhou())
+    monkeypatch.setattr(m, "executar", lambda *a, **k: rodadas.append(1) or Falhou())
     monkeypatch.setattr(m.time, "monotonic", lambda: relogio[0])
     for _ in range(5):                     # o laço da vigia volta aqui a cada poucos segundos
         m.checar_estoque_diario(avisar=lambda _: None)
