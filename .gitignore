@@ -23,6 +23,8 @@ __pycache__/
 
 # Scripts de inspeção antigos do início do projeto (não fazem parte do pipeline)
 scratch/
+# Tudo que saiu da pasta por não ser usado (contém cópias de dados pessoais)
+_obsoletos/
 
 # Configuração local do Claude Code (a launch.json do preview é versionada)
 .claude/settings.local.json

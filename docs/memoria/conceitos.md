@@ -39,7 +39,8 @@ Vocabulário do negócio e onde cada termo aparece no código.
 - **Carteira**: as conversas de um vendedor. Um login com escopo "carteira" só vê as dele.
 - **Tempo de primeira resposta**: corrido (`tempo_primeira_resposta_min`) ou só em horário de
   atendimento (`tempo_primeira_resposta_util_min`).
-- **Proveniência**: de onde vem cada número do painel e quão recente ele é (`dashboard/proveniencia.js`).
+- **Proveniência**: de onde vem cada número do painel e quão recente ele é. O módulo em construção
+  (`proveniencia.js`) foi para `_obsoletos/dashboard/` em 2026-10-16, antes de entrar no painel.
 
 ## Operação
 
