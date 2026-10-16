@@ -33,7 +33,10 @@ Fluxo: `raw/` → `scripts/00a` (junta enviadas + recebidas) → `00_audios` (tr
 5. **Dois agentes trabalham nesta mesma pasta.** Antes de `git add`, rode `git status` e `git diff`
    e confira que cada trecho é seu. Nunca commite, reverta ou "conserte" o trabalho em aberto de
    outro agente; avise o dono quando houver sobreposição.
-6. **Git:** commit e push só quando o dono pedir.
+6. **Git:** commit e push só quando o dono pedir. Mas não deixe um pedido concluído sem commit:
+   ao terminar, ofereça o commit ou anote o trabalho em `docs/memoria/em_andamento.md`, e registre
+   as decisões novas em `docs/memoria/decisoes.md`. Nunca descarte alterações sem saber de quem são
+   (veja "Trabalho sem commit" nas armadilhas) e sem guardar um patch antes.
 7. **Segredos:** a senha do backup (`MRMOTOS_BACKUP_SENHA`) e a chave do Gemini (`GEMINI_API_KEY`)
    são definidas pelo dono. Nunca as defina, escolha ou imprima.
 

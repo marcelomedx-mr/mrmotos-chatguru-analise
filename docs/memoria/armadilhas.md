@@ -64,6 +64,24 @@ foi descoberta.
   tenta de novo nas próximas leituras.
 - **2026-09-24 · A data de publicação do site vem em UTC.** Converta para o horário de Brasília (UTC-3).
 
+## Trabalho sem commit
+
+- **2026-10-16 · Trabalho sem commit some.** Os ajustes de 14 e 15/10 (Financiamento negado,
+  filtros da fila, regra de gerente) ficaram só na pasta, sem commit e sem registro aqui. Um agente os
+  atribuiu ao Codex por suposição e descartou tudo junto com um teste que o dono não quis. Foram
+  recuperados de um patch guardado antes do descarte e do registro da sessão. Ao concluir um pedido,
+  faça o commit (ou anote em `em_andamento.md`) e registre aqui as decisões novas.
+- **Antes de descartar alterações, descubra de quem são.** Os registros das sessões ficam em
+  `~/.claude/projects/D---MR-Motos-AI-ChatGuru-Analise/*.jsonl`; os pedidos do dono e as edições
+  feitas aparecem lá. Na dúvida, pergunte, e guarde um patch (`git diff > arquivo.patch`) fora do git
+  antes de qualquer `git restore`.
+- **Um pedido pode depender de código mais antigo que também não tinha commit.** Em 15/10, o campo
+  "Responsável atual" usava uma regra de gerente no servidor que nunca tinha sido commitada.
+  Restaurar só a edição mais recente não basta: confira o que ela pressupõe.
+- **Mudança em Python só vale depois de reiniciar o servidor.** Em 14/10 o servidor estava ligado
+  desde antes do botão "Financiamento negado"; a tela mostrava o botão, mas o servidor recusava o
+  registro. Depois de mexer em Python, peça ao dono para reiniciar.
+
 ## Revisões feitas por IA
 
 - **2026-10-16 · Revisões automáticas erram números de linha, inflam a gravidade e trazem achados

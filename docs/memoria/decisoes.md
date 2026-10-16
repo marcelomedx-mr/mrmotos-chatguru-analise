@@ -32,6 +32,14 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   não esconder lead quente antigo.
 - **Mesmo segundo: a mensagem do cliente vem antes da do vendedor** ao juntar enviadas e recebidas
   (`00a_juntar_exportacoes.py`). Pedido do dono.
+- **2026-10-14 · "🚫 Financiamento negado" é um resultado de retomada que não encerra o atendimento.**
+  O cliente ainda pode tentar outro banco, dar mais entrada ou usar avalista. Sem data, o lead sai da
+  fila até escrever de novo; com "próximo contato", volta nesse dia. Fica por último na lista para não
+  mudar as teclas 1–7 do Atender (`fin_negado` em `RESULTADOS`, no `app.js` e no `servidor.py`).
+- **2026-10-14 · Financiamento reprovado tem botão próprio na fila.** Os leads com gargalo Financ.
+  Reprovado saem de todo o grupo "Aguardando resposta" (alta e média), para cada lead aparecer em um
+  botão só, e ganham o botão "🚫 Financiamento reprovado", com qualquer prioridade e qualquer tempo
+  parado. As visões "O que fazer hoje" e "Todas as abertas" continuam mostrando esses leads.
 
 ## Acesso e equipe
 
@@ -40,6 +48,13 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
 - **2026-09-23 · Login pode ser ligado a um vendedor do ChatGuru**; o painel abre na fila dele.
   Com escopo "carteira", ele só vê as próprias conversas, e o ranking de templates de retomada fica
   vazio para ele (testado em `tests/test_servidor.py`).
+- **2026-10-15 · Gerente continua gerente mesmo ligado a um vendedor.** Regra única no servidor
+  (`_eh_gerente`): login sem vendedor ligado, marcado como `gerente`, ou o do dono (`marcelo`). O
+  painel recebe isso em `/api/eu` e usa `gerenteNoPainel()` para mostrar o campo "Responsável atual",
+  o consumo do time e o Histórico da IA.
+- **O responsável por uma conversa é o autor da última mensagem humana enviada**
+  (`responsavel_inferido`, `operacao_local.py`). Quando alguém assume sem mandar mensagem, o gerente
+  corrige pelo campo "Responsável atual" da ficha.
 - **2026-10-05 · O painel do Dossiê fica sem senha na tailnet.** Escolha consciente do dono, sabendo
   que a rede é compartilhada com outras duas pessoas. Não propor senha; no máximo descrever o risco.
 
@@ -50,6 +65,13 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   como complemento e histórico.
 - **2026-10-05 · O Dossiê é mantido ligado pelo `dossie_motor.py`, dentro do servidor do painel.**
   As tarefas agendadas do próprio Dossiê não são instaladas (fariam o trabalho em dobro).
+
+## Avaliado e não adotado
+
+- **2026-10-14 · API CredPro (simulação de financiamento em vários bancos) não entra no painel por
+  enquanto.** Exige CPF do cliente e as credenciais da loja em cada banco, e o painel não guarda CPF.
+  No máximo um piloto pequeno no ambiente de testes. Alternativa preferida: um pré-simulador de parcela
+  próprio (tabela Price com taxas definidas pela loja), sem CPF nem terceiros.
 
 ## Backup
 

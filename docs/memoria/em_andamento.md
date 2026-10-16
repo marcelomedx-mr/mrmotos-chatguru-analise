@@ -10,9 +10,14 @@ Formato: `- AAAA-MM-DD · agente · arquivos · o que falta`
 
 Nada em andamento.
 
-O teste de nova interface feito pelo Codex (UX v2) foi descartado pelo dono em 2026-10-16. As
-alterações em arquivos existentes estão em `_obsoletos/codex-descartado/` (um patch) e os arquivos
-novos em `_obsoletos/dashboard/` e `_obsoletos/tests/`. Não retomar sem o dono pedir.
+O teste de nova interface (UX v2, páginas `*_teste` e `preview_ux_v2`) foi descartado pelo dono em
+2026-10-16 e está em `_obsoletos/dashboard/` e `_obsoletos/tests/`. Não retomar sem o dono pedir.
+
+O patch `_obsoletos/codex-descartado/alteracoes-codex-2026-10-16.patch` tinha, misturados, os ajustes
+de 14 e 15/10 do dono (já restaurados em 2026-10-16) e alterações mais antigas sem commit que **não**
+foram restauradas: movimentação do RevendaMais × vendas e devoluções na Visão Geral (`estoque.js`,
+`estoque_central.py` e parte do `app.js`), regras de metas e vendedores para gerente, abertura da fila
+do gerente, e pequenos ajustes em `operacao_local.py` e no `03`. Ficam guardadas até o dono decidir.
 
 ## Pendências para decidir (dono)
 
