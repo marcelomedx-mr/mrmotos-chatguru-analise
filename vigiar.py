@@ -21,6 +21,7 @@ import glob
 import importlib.util
 import json
 import os
+import signal
 import subprocess
 import sys
 import threading
@@ -138,6 +139,8 @@ def executar(args, limite, **kwargs):
     """subprocess.run com tempo limite. Ao estourar, encerra o processo E os que ele abriu (o
     atualizar.py chama os scripts em subprocessos; matar só o pai deixaria um script órfão gravando
     em dados/ enquanto a próxima rodada começa) e devolve o código EXPIROU com a saída parcial."""
+    if os.name != "nt":
+        kwargs.setdefault("start_new_session", True)   # grupo próprio: dá para encerrar os filhos juntos
     proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             text=True, encoding="utf-8", errors="replace", **kwargs)
     try:
@@ -146,6 +149,11 @@ def executar(args, limite, **kwargs):
         if os.name == "nt":
             subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True,
                            creationflags=subprocess.CREATE_NO_WINDOW)
+        else:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except OSError:
+                pass
         proc.kill()
         saida, erros = proc.communicate()
         erros = (erros or "") + f"\n[vigia] encerrado: passou de {limite // 60} min sem terminar\n"
