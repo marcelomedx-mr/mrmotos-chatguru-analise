@@ -1,0 +1,71 @@
+# Armadilhas
+
+O que já quebrou, enganou ou custou caro, e como evitar. Uma entrada por armadilha, com a data em que
+foi descoberta.
+
+## ChatGuru e exportações
+
+- **2026-09-22 · Os links de mídia da exportação expiram 10 minutos depois de gerada.** Áudio que não
+  foi baixado na hora só volta com nova exportação do mesmo período; reprocessar o CSV antigo não
+  renova os links. Por isso `atualizar.py` roda `00_audios.py` primeiro.
+- **2026-09-22 · Álbuns de fotos no mesmo segundo só diferem pelo link.** A deduplicação compara o link
+  sem a assinatura e só remove repetições entre arquivos diferentes, nunca dentro do mesmo arquivo.
+- **2026-09-22 · O ChatGuru exporta enviadas e recebidas em dois arquivos.** O vigia espera até 3
+  minutos pela metade que falta. Duas exportações de "recebidas" sem a de "enviadas" não se juntam:
+  isso não é bug.
+
+## Gemini
+
+- **2026-09-22 · A Batch API ignora `response_json_schema`.** Use `response_schema` via
+  `types.Schema.from_json_schema`.
+- **2026-09-22 · A cota real de tokens em lote é bem menor que a documentada.** O script corta o lote
+  pela metade a cada 429.
+- **2026-09-23 · Um lote pode ficar horas na fila.** Por isso o dia a dia usa chamadas diretas.
+- **2026-09-24 · Créditos esgotados devolvem 402 e não adianta repetir.** Antes, o 402 era repetido 5
+  vezes por item: a rodada levava de 30 a 53 minutos e atrapalhava a junção das exportações, o que
+  parecia outro defeito. Hoje falha na hora. Toda lista de "erros que não se repetem" deve incluir o 402.
+
+## Windows e processo
+
+- **2026-09-23 · Sob `pythonw` (tarefa agendada) não há console.** Subprocessos precisam receber
+  stdout/stderr explicitamente, ou morrem calados no primeiro `print`.
+- **Console cp1252.** Emoji ou caractere fora do cp1252 num `print` quebra quando a saída vai para o
+  console; use `PYTHONIOENCODING=utf-8` ou `reconfigure`.
+- **2026-10-04 · Arquivo aberto trava.** Manter o banco ou os arquivos do Dossiê abertos atrapalha o
+  Dossiê; leia rápido e feche. `os.replace` pode falhar com `PermissionError` se outro processo estiver
+  lendo o destino.
+- **2026-10-05 · Reiniciar o servidor de produção desloga todos** (as sessões ficam na memória).
+  Procedimento, só com autorização do dono: `python iniciar_com_windows.py --parar`, esperar a porta
+  8080 liberar, `Start-ScheduledTask -TaskName 'MR Motos - Painel'`.
+
+## Testes
+
+- **2026-10-05 · Rode `python -m pytest tests -q --capture=no`.** Sem `tests`, o pytest coleta um
+  script da raiz que imprime e sai; sem `--capture=no`, morre com "I/O operation on closed file".
+- **2026-10-04 · `MRMOTOS_SEM_IA=1` ligado durante o pytest faz falhar os testes que simulam a IA.**
+  Use a variável só em execuções reais.
+- **2026-10-16 · Nesta máquina falham 6 testes por ambiente**: 5 de navegador (falta o pacote
+  `playwright` do Node) e 1 de console cp1252. Qualquer falha além dessas é de verdade.
+
+## Painel e portas
+
+- **A porta 8765 é do painel do Dossiê.** A configuração "dashboard" do `.claude/launch.json` também
+  usa 8765 e colide com ele; para testar o painel, use `painel-servidor-teste` (porta 8766, dados
+  reais, sem senha, sem vigia).
+- **2026-10-16 · Tudo o que é salvo em `dashboard/` fica acessível em produção** para quem tem login,
+  inclusive páginas de teste e protótipos. Rascunho de interface fica fora dessa pasta, ou é apagado
+  ao terminar.
+
+## Estoque
+
+- **2026-10-04 · A listagem do site passa por cache (LiteSpeed).** O `00b_estoque.py` força a
+  renovação; sem isso, apareciam menos anúncios.
+- **2026-09-24 · Alguns links da listagem dão 404 no próprio site.** Não é defeito do scraper; ele
+  tenta de novo nas próximas leituras.
+- **2026-09-24 · A data de publicação do site vem em UTC.** Converta para o horário de Brasília (UTC-3).
+
+## Revisões feitas por IA
+
+- **2026-10-16 · Revisões automáticas erram números de linha, inflam a gravidade e trazem achados
+  falsos.** Numa revisão de 8 agentes, um achado era falso (formato de data do Dossiê) e vários
+  números de linha apontavam para outro trecho. Confira cada achado no código antes de corrigir.
