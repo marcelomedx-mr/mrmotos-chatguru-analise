@@ -28,6 +28,14 @@ assert.equal(status(fechou('outro')), '');
 assert.equal(status({ funil: 'negociacao', tipo_negocio: 'compra' }), '');
 assert.equal(status(fechou('compra'), null, false), '');
 
+// Compra lançada no RevendaMais com o telefone da conversa confirma a venda sozinha, em qualquer etapa;
+// a decisão do time continua valendo, e quem já tinha comprado antes de escrever (pós-venda) não conta
+const comprou = (pos_venda = false) => ({ funil: 'sondagem', tipo_negocio: 'compra', compra_rm: { data: '2026-10-14', pos_venda } });
+assert.equal(status(comprou()), 'confirmada');
+assert.equal(status(comprou(), null, false), 'confirmada');
+assert.equal(status(comprou(), { status: 'negada' }), 'negada');
+assert.equal(status(comprou(true)), '');
+
 assert.equal(contexto.negocioDeCompra('compra') && contexto.negocioDeCompra('troca'), true);
 assert.equal(contexto.negocioDeCompra('consignacao') || contexto.negocioDeCompra('venda_para_loja'), false);
 console.log('Regras de venda: confirmação do time, sugestão só em compra/troca, consignação fora.');

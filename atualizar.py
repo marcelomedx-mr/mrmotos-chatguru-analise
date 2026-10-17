@@ -5,7 +5,7 @@ atualizar.py — roda o pipeline completo e abre o painel.
     1. Coloque a exportação do ChatGuru (relatório de Mensagens, CSV) na pasta raw/
     2. Rode:  python atualizar.py   — em até 10 minutos após exportar (os links de áudio expiram)
 
-Etapas: 00a_juntar_exportacoes (enviadas + recebidas num arquivo só) → 00_audios (baixa e transcreve áudios) → 00b_estoque (estoque do site) → 00c_dossie (retrato do estoque no Dossiê: site + RevendaMais) → 01_preprocessar (junta CSVs e descarta repetidas) → 02_classificar_ia (só conversas
+Etapas: 00a_juntar_exportacoes (enviadas + recebidas num arquivo só) → 00_audios (baixa e transcreve áudios) → 00b_estoque (estoque do site) → 00c_dossie (retrato do estoque no Dossiê: site + RevendaMais) → 00d_vendas_rm (vendas do RevendaMais lidas do Gmail) → 01_preprocessar (junta CSVs e descarta repetidas) → 02_classificar_ia (só conversas
 novas/alteradas vão para o Gemini) → 03_analisar_conversas (gera dashboard/data.js) → backup semanal.
 Se a IA falhar, o painel é gerado mesmo assim com as classificações que já existiam.
 
@@ -108,6 +108,15 @@ def conferir_dossie(etapas, avisos):
         avisos.append("Dossiê não encontrado: estoque sem vendas, devoluções e dossiês aprovados")
 
 
+def conferir_vendas_rm(etapas, avisos):
+    """Vendas do RevendaMais lidas do Gmail (comprador reconhecido pelo telefone). Sem o Gmail configurado,
+    o painel segue como antes; com falha na leitura, usa a última."""
+    r = rodar(os.path.join(SCRIPTS, "00d_vendas_rm.py"))
+    etapas["vendas_rm"] = {0: "ok", 2: "ausente"}.get(r, "falhou")
+    if etapas["vendas_rm"] == "falhou":
+        avisos.append("vendas do RevendaMais não foram lidas do Gmail (usando a última leitura)")
+
+
 def so_estoque():
     """Confere o site e atualiza o painel sem mexer nas conversas. Usada pela vigia uma vez por dia,
     mesmo sem exportação nova do ChatGuru: o histórico de estoque (dias parado, saiu do site) perde
@@ -128,6 +137,7 @@ def so_estoque():
         avisos.append("estoque do site não foi lido (usando o último)")
         print("\n⚠️  Leitura do estoque falhou; seguindo com o último estoque salvo.")
     conferir_dossie(etapas, avisos)
+    conferir_vendas_rm(etapas, avisos)
 
     if rodar(os.path.join(SCRIPTS, "03_analisar_conversas.py")) != 0:
         etapas["painel"] = "falhou"
@@ -195,6 +205,7 @@ def main():
         avisos.append("estoque do site não foi lido (usando o último)")
         print("\n⚠️  Leitura do estoque falhou; seguindo com o último estoque salvo.")
     conferir_dossie(etapas, avisos)
+    conferir_vendas_rm(etapas, avisos)
 
     if rodar(os.path.join(SCRIPTS, "01_preprocessar.py")) != 0:
         etapas["preprocessar"] = "falhou"

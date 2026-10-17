@@ -20,6 +20,7 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, BASE_DIR)
 import operacao_local
 import estoque_central
+import vendas_rm
 INPUT_PATH = os.path.join(BASE_DIR, "dados", "conversas_processadas.json")
 OUTPUT_PATH = os.path.join(BASE_DIR, "dados", "analise_completa.json")
 DASHBOARD_DATA_PATH = os.path.join(BASE_DIR, "dashboard", "data.js")
@@ -1114,6 +1115,21 @@ def gravar_contexto_estoque(estoque, resultados):
     return caminho
 
 
+def compras_revendamais(resultados):
+    """{chat_id: compra} das conversas cujo telefone é o de um comprador no RevendaMais (00d_vendas_rm.py).
+    Sem a leitura do Gmail, nenhuma."""
+    vendas = (vendas_rm.ler_arquivo() or {}).get("vendas") or []
+    if not vendas:
+        return {}
+    chave = vendas_rm.chave()
+    compras = vendas_rm.cruzar(((r['chat_id'], vendas_rm.impressao(r['phone'], chave),
+                                 (r['metricas'].get('primeira_mensagem_iso') or '')[:10]) for r in resultados), vendas)
+    pelo_whatsapp = sum(1 for c in compras.values() if not c['pos_venda'])
+    print(f"   [OK] RevendaMais: {pelo_whatsapp} venda(s) com o telefone de uma conversa"
+          f" e {len(compras) - pelo_whatsapp} conversa(s) de quem já tinha comprado, de {len(vendas)} venda(s) lidas")
+    return compras
+
+
 def gravar_js_do_painel(destino, cabecalho, variavel, dados):
     """Grava ao lado e troca de uma vez: o servidor nunca entrega um arquivo pela metade. A cópia temporária
     (com os dados de todos os vendedores) fica em dados/, no mesmo disco, e não na pasta servida pelo painel,
@@ -1376,9 +1392,11 @@ def main():
     templates_retomada = ranking_templates(
         (texto, resp, nome_de.get(cid), modelo_de.get(cid)) for cid, sin in sinais.items() for texto, resp in sin.pop('_retomadas'))
 
+    compras = compras_revendamais(resultados)
     dashboard_conversas = []
     for r in resultados:
         dashboard_conversas.append({
+            **({'compra_rm': compras[r['chat_id']]} if r['chat_id'] in compras else {}),
             'validade_ia': r['validade_ia'],
             **{k: r[k] for k in ('primeiro_responsavel', 'responsavel_inferido', 'historico_responsaveis')},
             **sinais.get(r['chat_id'], {}),

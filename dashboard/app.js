@@ -278,6 +278,16 @@ function statusVenda(c) {
     return statusVendaLocal(c, vendas[c.id], () => fechamentoConferido(c));   // 'confirmada' | 'negada' | 'sugerida' | ''
 }
 
+// Venda confirmada de uma conversa: a registrada pelo time ou, sem registro, a que o RevendaMais lançou para o
+// mesmo telefone. Nessa, o vendedor que conta é o da conversa (o nome no RevendaMais é outro cadastro).
+function vendaConfirmada(c) {
+    const v = vendas[c.id];
+    if (v) return v.status === 'confirmada' ? v : null;
+    const rm = c.compra_rm;
+    return rm && !rm.pos_venda ? { status: 'confirmada', moto: [rm.veiculo, rm.ano].filter(Boolean).join(' '), data: rm.data,
+        vendedor: null, vendedorRM: rm.vendedor, origem: 'revendamais' } : null;
+}
+
 function fechamentoConferido(c) {
     return c.validade_ia?.estado !== 'desatualizada' || (!!ajustesLeads[c.id]?.campos.funil && !c._ajusteDesatualizado);
 }
@@ -335,14 +345,14 @@ function cruzarVendasRM() {
         const candidatos = [];
         D.conversas.forEach(c => {
             if (usadas.has(c.id) || c.tipo_negocio === 'venda_para_loja' || c.tipo_negocio === 'consignacao') return;
-            const venda = vendas[c.id];
-            if (venda && venda.status === 'confirmada') {
+            const venda = vendaConfirmada(c);
+            if (venda) {
                 const motoVendida = pedacosModelo(venda.moto);
                 const mesmaMoto = casaVeiculoRM(c, v) || (v._modelo.size > 0 && [...v._modelo].every(p => motoVendida.has(p)));
                 if (!v._confirmada && mesmaMoto && venda.data && Math.abs(diasEntre(venda.data, v.data)) <= VENDA_RM_FOLGA_DATA) v._confirmada = c;
                 return;
             }
-            if (venda || !c._proposta || !casaVeiculoRM(c, v)) return;
+            if (vendas[c.id] || !c._proposta || !casaVeiculoRM(c, v)) return;
             const ultima = (c.ultima_msg_iso || '').slice(0, 10);
             if (!ultima) return;
             const antes = diasEntre(ultima, v.data);   // > 0: a última mensagem foi antes da venda
@@ -1355,11 +1365,9 @@ function renderWeekly(R) {
     });
 }
 
-// Data da venda: somente a data registrada na confirmação pelo time.
+// Data da venda: a registrada na confirmação pelo time, ou a do RevendaMais quando o telefone do comprador é o da conversa.
 function dataDaVenda(c) {
-    const v = vendas[c.id];
-    if (v && v.status === 'confirmada') return v.data;
-    return null;
+    return vendaConfirmada(c)?.data || null;
 }
 
 // Safras: compradores de cada semana e quantos compraram em até 14/30 dias. Janela ainda aberta = em maturação
@@ -2015,7 +2023,17 @@ function renderVendaFicha(c, editando = false) {
         box.querySelector('input[name="valor"]').focus();
         return;
     }
-    if (st === 'confirmada') {
+    if (st === 'confirmada' && !v && c.compra_rm) {
+        const rm = c.compra_rm;
+        box.className = 'venda-box confirmada';
+        box.innerHTML = `<div class="venda-titulo">✅ Venda lançada no RevendaMais</div>
+            <p>${esc([rm.veiculo, rm.ano].filter(Boolean).join(' '))} • ${esc(formatDia(rm.data))}${rm.vendedor ? ` • ${esc(rm.vendedor)}` : ''}</p>
+            <p class="venda-quem">Reconhecida pelo telefone do comprador, que é o desta conversa. Valor e pagamento ficam no RevendaMais.</p>
+            <div class="form-acoes">
+                <button type="button" class="btn-secondary" data-venda="editar">Registrar valor</button>
+                <button type="button" class="btn-link" data-venda="negar">Não foi venda deste atendimento</button>
+            </div>`;
+    } else if (st === 'confirmada') {
         box.className = 'venda-box confirmada';
         box.innerHTML = `<div class="venda-titulo">✅ Venda confirmada</div>
             <p>${esc(v.moto)}${v.valor != null ? ` • <strong>${esc(fmtReais(v.valor))}</strong>` : ''} • ${esc(formatDia(v.data))}${v.vendedor ? ` • ${esc(shortName(v.vendedor))}` : ''}</p>
@@ -2049,8 +2067,10 @@ function renderVendaFicha(c, editando = false) {
                 <button type="button" class="btn-secondary" data-venda="negar">✗ Não foi este cliente</button>
             </div>`;
     } else {
+        const antes = c.compra_rm && c.compra_rm.pos_venda
+            ? `<p class="venda-quem">🧾 Este telefone já tinha comprado uma ${esc(c.compra_rm.veiculo || 'moto')} em ${esc(formatDia(c.compra_rm.data))} (RevendaMais), antes desta conversa.</p>` : '';
         box.className = 'venda-box';
-        box.innerHTML = `<div class="venda-titulo">💰 Venda</div>
+        box.innerHTML = `<div class="venda-titulo">💰 Venda</div>${antes}
             <div class="venda-linha"><span>Fechou negócio com este cliente?</span>
                 <button type="button" class="btn-action" data-venda="editar">✅ Confirmar venda</button></div>`;
     }
@@ -2405,8 +2425,8 @@ function renderResultadoRetomadas(R) {
             if (c.ult_msg_cliente_iso && c.ult_msg_cliente_iso > r.em) p.responderam.add(c.id);
             if (r.resultado === 'proposta' || r.resultado === 'visita') p.avancos++;
             if (r.resultado === 'perdido') p.perdidos++;
-            const v = vendas[c.id];
-            if (v && v.status === 'confirmada' && v.data >= (r.em || '').slice(0, 10)) p.vendas.add(c.id);
+            const v = vendaConfirmada(c);
+            if (v && v.data >= (r.em || '').slice(0, 10)) p.vendas.add(c.id);
         });
     }));
     const linha = p => ({ quem: p.quem, registros: p.registros, clientes: p.clientes.size,
@@ -2623,8 +2643,8 @@ function mesAtual() {
 function vendasDoMes(mes) {
     const out = [];
     D.conversas.forEach(c => {
-        const v = vendas[c.id];
-        if (v && v.status === 'confirmada') {
+        const v = vendaConfirmada(c);
+        if (v) {
             if ((v.data || '').startsWith(mes)) out.push({ vendedor: v.vendedor || c.vendedor_principal, confirmada: true });
         } else if (c._vendaStatus === 'sugerida' && (c.ultima_msg_iso || '').startsWith(mes)) {
             out.push({ vendedor: c.vendedor_principal, confirmada: false });

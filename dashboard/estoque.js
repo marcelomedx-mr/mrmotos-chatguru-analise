@@ -404,7 +404,8 @@ function renderVendasLoja() {
             tipo: 'venda',
             tipoLabel: '✅ Venda',
             v, moto: v.nome, data: v.data,
-            situacao: c ? `✅ Confirmada no painel${vendedor ? ' — ' + shortName(vendedor) : ''}`
+            situacao: c ? (!vendas[c.id] && c.compra_rm ? `📱 Comprador falou no WhatsApp (mesmo telefone)${vendedor ? ' — ' + shortName(vendedor) : ''}`
+                : `✅ Confirmada no painel${vendedor ? ' — ' + shortName(vendedor) : ''}`)
                 : v._candidatos.length ? `🔎 ${v._candidatos.length} possível(is) comprador(es): conferir` : 'Sem conversa identificada (balcão)',
         };
     });

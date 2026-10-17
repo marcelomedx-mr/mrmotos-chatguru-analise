@@ -1,0 +1,213 @@
+# -*- coding: utf-8 -*-
+"""Vendas lançadas no RevendaMais, lidas dos alertas por e-mail, para ligar o comprador à conversa do WhatsApp.
+
+O RevendaMais manda um e-mail a cada venda ("Venda - #<número> <veículo> - <placa>"), com vendedor, veículo,
+valores e os dados do comprador. Daqui ficam só o dia, o vendedor, o veículo, o ano e uma impressão digital
+do telefone do comprador (HMAC com uma chave local, em dados/): o bastante para reconhecer a mesma pessoa
+numa conversa do ChatGuru, sem guardar o número. Nome, e-mail, telefone em claro, placa, valores e formas de
+pagamento são descartados na leitura.
+
+A leitura é direto no Gmail (IMAP, só leitura: não marca como lido nem apaga), com a conta e a senha de app
+definidas pelo dono nas variáveis MRMOTOS_GMAIL_USUARIO e MRMOTOS_GMAIL_SENHA_APP.
+
+Nada daqui vai para a IA: o cruzamento acontece no 03, depois da classificação.
+"""
+import email
+import email.policy
+import hashlib
+import hmac
+import html
+import imaplib
+import json
+import os
+import re
+import secrets
+import sys
+from datetime import date, datetime, timedelta
+
+BASE = os.path.dirname(os.path.abspath(__file__))
+DADOS = os.path.join(BASE, "dados")
+VENDAS_PATH = os.path.join(DADOS, "vendas_rm.json")
+CHAVE_PATH = os.path.join(DADOS, "chave_telefones.bin")
+
+REMETENTE = "info@revendamais.com.br"
+ASSUNTO_VENDA = re.compile(r"^\s*Venda\s*-\s*#(\d+)\b", re.I)
+MESES = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+PRIMEIRA_LEITURA_DIAS = 120   # sem leitura anterior: os alertas dos últimos meses
+FOLGA_RELEITURA_DIAS = 10     # depois: desde a última venda conhecida, com folga para alerta atrasado ou corrigido
+# Conversa que começou mais de 3 dias depois da compra é atendimento pós-venda, não a venda feita pelo WhatsApp
+FOLGA_PRIMEIRO_CONTATO_DIAS = 3
+VENDEDORES_GENERICOS = {"", "mr motos"}
+
+
+# ---------------------------------------------------------------- telefone
+
+def normalizar_telefone(texto):
+    """DDD + 8 últimos dígitos: '(62) 99563-1234', '5562995631234' e '556295631234' (WhatsApp antigo, sem o 9)
+    viram o mesmo '6295631234'. Número que não tem cara de telefone brasileiro com DDD vira None."""
+    digitos = re.sub(r"\D", "", str(texto or ""))
+    if len(digitos) in (12, 13) and digitos.startswith("55"):
+        digitos = digitos[2:]
+    if len(digitos) == 11 and digitos[2] == "9":
+        digitos = digitos[:2] + digitos[3:]
+    if len(digitos) != 10 or digitos[0] == "0":
+        return None
+    return digitos
+
+
+def chave(caminho=None):
+    """Chave local da impressão digital. Criada uma vez; sem ela, a impressão não revela o número."""
+    caminho = caminho or CHAVE_PATH
+    try:
+        with open(caminho, "rb") as f:
+            dados = f.read()
+        if len(dados) >= 32:
+            return dados
+    except OSError:
+        pass
+    os.makedirs(os.path.dirname(caminho), exist_ok=True)
+    dados = secrets.token_bytes(32)
+    with open(caminho, "wb") as f:
+        f.write(dados)
+    return dados
+
+
+def impressao(telefone, chave_bytes):
+    numero = normalizar_telefone(telefone)
+    if not numero:
+        return None
+    return hmac.new(chave_bytes, numero.encode("ascii"), hashlib.sha256).hexdigest()[:24]
+
+
+# ---------------------------------------------------------------- leitura do e-mail
+
+def texto_plano(corpo):
+    """Corpo do e-mail (HTML, Markdown ou texto) numa linha só, sem marcação."""
+    texto = re.sub(r"<[^>]+>", " ", corpo or "")
+    texto = html.unescape(texto)
+    return re.sub(r"\s+", " ", re.sub(r"[*#`\\]", " ", texto)).strip()
+
+
+def _campo(texto, padrao):
+    m = re.search(padrao, texto, re.I)
+    return m.group(1).strip() if m else ""
+
+
+def ler_venda(assunto, corpo, chave_bytes):
+    """Alerta de venda → {rm_id, data, vendedor, veiculo, ano, tel}. Outro tipo de alerta → None."""
+    m = ASSUNTO_VENDA.match(assunto or "")
+    if not m:
+        return None
+    texto = texto_plano(corpo)
+    dia = _campo(texto, r"Data de Venda:\s*(\d{2}/\d{2}/\d{4})")
+    try:
+        data = datetime.strptime(dia, "%d/%m/%Y").date().isoformat()
+    except ValueError:
+        return None
+    vendedor = _campo(texto, r"Vendedor:\s*(.*?)\s*-\s*Ve[ií]culo:")
+    cliente = texto.split("Cliente", 1)[1] if "Cliente" in texto else ""
+    telefone = _campo(cliente, r"Telefone:\s*([+\d()\s.-]*)")
+    return {
+        "rm_id": m.group(1),
+        "data": data,
+        "vendedor": None if vendedor.casefold() in VENDEDORES_GENERICOS else vendedor,
+        "veiculo": _campo(texto, r"Ve[ií]culo:\s*(.+?)\s*-\s*Ano:") or None,
+        "ano": _campo(texto, r"\bAno:\s*(\d{4}(?:/\d{4})?)") or None,
+        "tel": impressao(telefone, chave_bytes),
+    }
+
+
+def credenciais():
+    """Conta e senha de app do Gmail. O setx grava no registro do usuário, que terminais antigos não enxergam."""
+    nomes = ("MRMOTOS_GMAIL_USUARIO", "MRMOTOS_GMAIL_SENHA_APP")
+    valores = [os.environ.get(n) for n in nomes]
+    if not all(valores) and sys.platform == "win32":
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
+                valores = [v or winreg.QueryValueEx(k, n)[0] for v, n in zip(valores, nomes)]
+        except OSError:
+            pass
+    return tuple(valores) if all(valores) else None
+
+
+def _pasta_todos(caixa):
+    """Os alertas costumam ser arquivados por filtro: a busca é em "Todos os e-mails", não na entrada."""
+    _, linhas = caixa.list()
+    for linha in linhas or []:
+        texto = linha.decode("utf-8", "replace")
+        if "\\All" in texto:
+            return '"' + texto.rsplit(' "/" ', 1)[-1].strip().strip('"') + '"'
+    return "INBOX"
+
+
+def buscar(usuario, senha, desde, chave_bytes, conectar=None):
+    """Alertas de venda recebidos desde o dia `desde`, já reduzidos ao que fica guardado."""
+    caixa = (conectar or (lambda: imaplib.IMAP4_SSL("imap.gmail.com", timeout=60)))()
+    vendas = []
+    try:
+        caixa.login(usuario, senha.replace(" ", ""))
+        caixa.select(_pasta_todos(caixa), readonly=True)
+        _, achados = caixa.search(None, "FROM", f'"{REMETENTE}"', "SUBJECT", '"Venda"',
+                                  "SINCE", f"{desde.day:02d}-{MESES[desde.month - 1]}-{desde.year}")
+        for numero in (achados[0] or b"").split():
+            _, partes = caixa.fetch(numero, "(BODY.PEEK[])")
+            mensagem = email.message_from_bytes(partes[0][1], policy=email.policy.default)
+            corpo = mensagem.get_body(preferencelist=("plain", "html"))
+            venda = ler_venda(str(mensagem["subject"] or ""), corpo.get_content() if corpo else "", chave_bytes)
+            if venda:
+                vendas.append(venda)
+    finally:
+        try:
+            caixa.logout()
+        except Exception:  # noqa: BLE001 - a conexão já pode ter caído
+            pass
+    return vendas
+
+
+def mesclar(antigas, novas):
+    """Uma venda por (número no RevendaMais, dia): a leitura mais nova vale (o alerta pode ter sido corrigido)."""
+    por_chave = {(v["rm_id"], v["data"]): v for v in antigas}
+    por_chave.update({(v["rm_id"], v["data"]): v for v in novas})
+    return sorted(por_chave.values(), key=lambda v: (v["data"], v["rm_id"]))
+
+
+def ler_arquivo(caminho=None):
+    try:
+        with open(caminho or VENDAS_PATH, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def inicio_da_leitura(anteriores, hoje=None):
+    hoje = hoje or date.today()
+    if not anteriores:
+        return hoje - timedelta(days=PRIMEIRA_LEITURA_DIAS)
+    ultima = date.fromisoformat(max(v["data"] for v in anteriores))
+    return min(ultima, hoje) - timedelta(days=FOLGA_RELEITURA_DIAS)
+
+
+# ---------------------------------------------------------------- cruzamento com as conversas
+
+def cruzar(conversas, vendas):
+    """{chat_id: compra} para cada conversa cujo telefone é o de um comprador.
+
+    `conversas`: (chat_id, impressão do telefone, dia do 1º contato AAAA-MM-DD). Vale a 1ª compra a partir de
+    3 dias antes do 1º contato (venda feita pelo WhatsApp). Sem ela, mas com compra anterior, a conversa é de
+    quem já comprou e voltou a escrever (pos_venda): não conta como venda do WhatsApp."""
+    por_tel = {}
+    for v in vendas:
+        if v.get("tel"):
+            por_tel.setdefault(v["tel"], []).append(v)
+    resultado = {}
+    for chat_id, tel, primeiro_dia in conversas:
+        compras = sorted(por_tel.get(tel) or [], key=lambda v: v["data"])
+        if not tel or not compras:
+            continue
+        limite = (date.fromisoformat(primeiro_dia) - timedelta(days=FOLGA_PRIMEIRO_CONTATO_DIAS)).isoformat() if primeiro_dia else ""
+        depois = [v for v in compras if v["data"] >= limite]
+        venda, pos_venda = (depois[0], False) if depois else (compras[-1], True)
+        resultado[chat_id] = {"data": venda["data"], "vendedor": venda.get("vendedor"), "veiculo": venda.get("veiculo"),
+                              "ano": venda.get("ano"), "pos_venda": pos_venda}
+    return resultado

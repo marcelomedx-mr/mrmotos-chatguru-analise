@@ -1,6 +1,7 @@
 /* Regras locais: não alteram o cache nem chamam IA. */
 
-// Regra de venda (decisão do dono, docs/memoria/decisoes.md): indicador só conta o que o time confirmou.
+// Regra de venda (decisão do dono, docs/memoria/decisoes.md): indicador só conta o que o time confirmou
+// ou o que o RevendaMais lançou para o telefone da conversa.
 // A IA apenas sugere, e só em compra ou troca; consignação e venda para a loja nunca viram venda.
 function negocioDeCompra(tipo) {
     return !tipo || tipo === 'compra' || tipo === 'troca';
@@ -10,6 +11,9 @@ function negocioDeCompra(tipo) {
 // fechamentoConferido: função, só avaliada quando não há registro.
 function statusVendaLocal(c, registro, fechamentoConferido) {
     if (registro) return registro.status;
+    // O RevendaMais lançou a venda para o telefone desta conversa: é venda feita pelo WhatsApp, sem precisar
+    // conferir. Quem já tinha comprado antes de escrever (pós-venda) não conta.
+    if (c.compra_rm && !c.compra_rm.pos_venda) return 'confirmada';
     return c.funil === 'fechamento' && negocioDeCompra(c.tipo_negocio) && fechamentoConferido() ? 'sugerida' : '';
 }
 

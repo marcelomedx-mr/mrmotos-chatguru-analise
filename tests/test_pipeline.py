@@ -113,6 +113,19 @@ def test_painel_gerado_com_base_sintetica(base_pronta):
     assert os.path.getsize(os.path.join(base_pronta, "dashboard", "mensagens.js")) > 1000
 
 
+def test_comprador_do_revendamais_reconhecido_pelo_telefone(base_pronta):
+    """A 1ª conversa sintética comprou depois do 1º contato (venda pelo WhatsApp); a 2ª já tinha comprado antes
+    de escrever (pós-venda). O telefone não vai para a compra, e só essas duas conversas ganham compra_rm."""
+    texto = open(os.path.join(base_pronta, "dashboard", "data.js"), encoding="utf-8").read()
+    dados = json.loads(texto[texto.index("{"):texto.rstrip().rstrip(";").rindex("}") + 1])
+    convs = sintetico.gerar_conversas(160)
+    compras = {c["id"]: c["compra_rm"] for c in dados["conversas"] if "compra_rm" in c}
+    assert set(compras) == {convs[0].id, convs[1].id}
+    assert compras[convs[0].id]["pos_venda"] is False and compras[convs[0].id]["veiculo"] == "HONDA CB 500F"
+    assert compras[convs[1].id]["pos_venda"] is True
+    assert set(compras[convs[0].id]) == {"data", "vendedor", "veiculo", "ano", "pos_venda"}
+
+
 def test_painel_nao_deixa_copia_temporaria_na_pasta_servida(base_pronta):
     """A cópia temporária de data.js/mensagens.js tem os dados de todos os vendedores: nunca fica em dashboard/."""
     assert glob.glob(os.path.join(base_pronta, "dashboard", "*.tmp")) == []

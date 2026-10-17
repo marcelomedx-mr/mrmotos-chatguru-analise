@@ -147,7 +147,18 @@ O número de vendas vem da IA lendo as conversas, e pode errar. Para ele ficar c
 - **Conversão por safra** (Visão geral): compradores de cada semana que compraram em até 14 e 30 dias. Semanas
   recentes aparecem "em maturação": ainda não deu tempo de fechar.
 - **Metas do mês** (aba Atendimento): meta da loja e de cada vendedor, vendas do mês e o ritmo projetado para o fim do
-  mês. Só o gerente (login **sem** vendedor ligado) define as metas.
+  mês. Só o gerente define as metas (login sem vendedor ligado, ou marcado como gerente).
+- **Venda reconhecida pelo telefone (RevendaMais):** quando o RevendaMais lança uma venda e o telefone do comprador é o
+  de uma conversa, a venda conta como confirmada sozinha e a ficha mostra "Venda lançada no RevendaMais". Se o cliente
+  começou a conversa mais de 3 dias depois da compra, a ficha só avisa que ele já tinha comprado (pós-venda) e não conta
+  como venda do WhatsApp. "Não foi venda deste atendimento" na ficha desfaz o reconhecimento.
+
+**Ligar a leitura do RevendaMais (uma vez):** a etapa `00d_vendas_rm.py` lê do Gmail os alertas "Venda - #..." de
+`info@revendamais.com.br` (só leitura). Crie uma senha de app na conta Google (Segurança → Senhas de app) e grave, num
+terminal: `setx MRMOTOS_GMAIL_USUARIO "conta@gmail.com"` e `setx MRMOTOS_GMAIL_SENHA_APP "a senha de app"`; depois
+reinicie a tarefa "MR Motos - Painel". Sem isso a etapa aparece como "ausente" e o painel segue como antes. Do e-mail
+ficam só o dia, o vendedor, o veículo, o ano e uma impressão digital do telefone (`dados/vendas_rm.json`, com a chave em
+`dados/chave_telefones.bin`): nome, e-mail, telefone, placa e valores são descartados, e nada disso vai para a IA.
 
 Toda mudança em venda, retomada ou meta também fica em `dados/registros_log.jsonl` (quem, quando, antes e depois).
 
@@ -349,7 +360,7 @@ continua livre para ver o time todo.
 | `csv_processados/` | Histórico de todas as exportações já incorporadas (`originais/`: as metades enviadas/recebidas antes de juntar) |
 | `dados/` | Conversas processadas, classificações da IA, áudios, transcrições, estoque e registros do time. **Dados pessoais — não compartilhar** |
 | `dashboard/` | O painel (`index.html`). `data.js` e `mensagens.js` são gerados pelo `atualizar.py`; `vendor/` tem o Chart.js |
-| `scripts/` | `00a_juntar_exportacoes` → `00_audios` → `00b_estoque` → `00c_dossie` → `01_preprocessar` → `02_classificar_ia` → `03_analisar_conversas` |
+| `scripts/` | `00a_juntar_exportacoes` → `00_audios` → `00b_estoque` → `00c_dossie` → `00d_vendas_rm` → `01_preprocessar` → `02_classificar_ia` → `03_analisar_conversas` |
 | `tests/` | Testes automáticos com uma base inventada (nenhum dado real) |
 | (raiz) | `atualizar.py` (roda tudo), `servidor.py` (painel remoto + vigia), `iniciar_com_windows.py`, `vigiar.py` (vigia sem servidor), `backup.py` |
 

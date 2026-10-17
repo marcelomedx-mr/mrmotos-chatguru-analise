@@ -1,0 +1,176 @@
+# -*- coding: utf-8 -*-
+"""Vendas do RevendaMais lidas do Gmail: o que fica guardado, o telefone como impressão digital e o cruzamento
+com as conversas. Todos os nomes, números e valores daqui são inventados."""
+
+import json
+import os
+import sys
+from datetime import date
+from email.message import EmailMessage
+
+import pytest
+
+from conftest import carregar
+
+CORPO_VENDA = """*## : : : ALERTA Revenda Mais : : : Venda*
+
+### *Resumo da operação: Venda*
+* - Data de Venda:* 14/10/2026
+* - Vendedor:* FULANA DE TAL VENDEDORA
+* - Veículo:* HONDA CB 500 X
+* - Ano:* 2023/2023
+* - Placa/Chassi:* ABC1D23
+* - Preço fipe:* 0,00
+* - Dias de Estoque:* 12 dias
+* - Valor da Venda:* R$ 11.111,00
+* - Usuário:* FULANA
+* - KM de entrada:* 1234 Km
+
+### *Cliente*
+* - Nome:* Cliente Inventado Da Silva
+* - Telefone:* {telefone}
+* - Email:* inventado@exemplo.com
+
+### *Valores da Venda*
+* - Valor entrada *: R$ 9.999,00
+* - Margem de Lucro *: R$ 1.112,00 = 0,00% sobre o valor de venda
+
+### *Formas de pagamento*
+Dinheiro : 11.111,00
+*Data:* 14/10/2026
+*Descrição:* ENTREGUE AO GERENTE INVENTADO
+"""
+
+
+def corpo(telefone="(62) 99876-5432"):
+    return CORPO_VENDA.replace("{telefone}", telefone)
+
+
+@pytest.fixture
+def vr(projeto, tmp_path, monkeypatch):
+    m = carregar(os.path.join(projeto, "vendas_rm.py"), "vendas_rm_teste")
+    monkeypatch.setattr(m, "VENDAS_PATH", str(tmp_path / "dados" / "vendas_rm.json"))
+    monkeypatch.setattr(m, "CHAVE_PATH", str(tmp_path / "dados" / "chave_telefones.bin"))
+    return m
+
+
+def test_telefone_vira_ddd_e_oito_digitos(vr):
+    mesmo = {vr.normalizar_telefone(t) for t in ("(62) 99876-5432", "62 9 9876-5432", "+55 62 99876-5432",
+                                                 "5562998765432", "556298765432", "6298765432")}
+    assert mesmo == {"6298765432"}
+    assert vr.normalizar_telefone("(62) 3333-4444") == "6233334444"   # fixo
+    for invalido in ("", None, "99876-5432", "123", "0800 123 4567"):
+        assert vr.normalizar_telefone(invalido) is None, invalido
+
+
+def test_impressao_e_estavel_e_nao_revela_o_numero(vr):
+    chave = vr.chave()
+    assert vr.chave() == chave and len(chave) == 32   # criada uma vez e reaproveitada
+    a, b = vr.impressao("(62) 99876-5432", chave), vr.impressao("556298765432", chave)
+    assert a == b and "98765432" not in a
+    assert vr.impressao("(62) 99876-5432", b"x" * 32) != a   # outra chave, outra impressão
+    assert vr.impressao("", chave) is None
+
+
+def test_venda_guarda_so_o_necessario(vr):
+    chave = vr.chave()
+    v = vr.ler_venda("Venda - #1234567 HONDA CB 500 X - ABC1D23", corpo(), chave)
+    assert v == {"rm_id": "1234567", "data": "2026-10-14", "vendedor": "FULANA DE TAL VENDEDORA",
+                 "veiculo": "HONDA CB 500 X", "ano": "2023/2023", "tel": vr.impressao("62998765432", chave)}
+    texto = json.dumps(v, ensure_ascii=False)
+    for dado in ("Inventado", "inventado@", "98765432", "ABC1D23", "11.111", "9.999", "GERENTE"):
+        assert dado not in texto, dado
+
+
+def test_venda_sem_telefone_ou_vendedor_generico_e_outros_alertas(vr):
+    chave = vr.chave()
+    v = vr.ler_venda("Venda - #1 HONDA CB 500 X - abc1d23", corpo("").replace("FULANA DE TAL VENDEDORA", "MR Motos"), chave)
+    assert v["tel"] is None and v["vendedor"] is None
+    html = "<p>" + corpo().replace("\n", "<br>") + "</p>"
+    assert vr.ler_venda("Venda - #2 HONDA - x", html, chave)["tel"] == vr.impressao("62998765432", chave)
+    for assunto in ("Entrada de estoque - #3 HONDA - x", "Devolução - #4 BMW - x",
+                    "Novo lead no CRM do Revenda Mais - [Aniversário de Compra] vendedor: X - 16/10/2026"):
+        assert vr.ler_venda(assunto, corpo(), chave) is None
+
+
+def test_mesclar_e_inicio_da_leitura(vr):
+    antigas = [{"rm_id": "1", "data": "2026-09-01", "tel": None}, {"rm_id": "2", "data": "2026-09-10", "tel": "a"}]
+    novas = [{"rm_id": "2", "data": "2026-09-10", "tel": "b"}, {"rm_id": "3", "data": "2026-09-12", "tel": None}]
+    r = vr.mesclar(antigas, novas)
+    assert [(v["rm_id"], v["tel"]) for v in r] == [("1", None), ("2", "b"), ("3", None)]
+    assert vr.inicio_da_leitura([], date(2026, 10, 16)) == date(2026, 6, 18)
+    assert vr.inicio_da_leitura(r, date(2026, 10, 16)) == date(2026, 9, 2)
+
+
+def test_cruzamento_pelo_telefone(vr):
+    vendas = [{"data": "2026-10-14", "tel": "t1", "vendedor": "V", "veiculo": "HONDA CB 500 X", "ano": "2023"},
+              {"data": "2026-11-20", "tel": "t1", "vendedor": "W", "veiculo": "OUTRA", "ano": "2024"},
+              {"data": "2026-08-01", "tel": "t2", "vendedor": "V", "veiculo": "XRE", "ano": "2020"},
+              {"data": "2026-10-01", "tel": None, "vendedor": "V", "veiculo": "SEM TEL", "ano": "2020"}]
+    r = vr.cruzar([("comprou", "t1", "2026-10-01"), ("posvenda", "t2", "2026-09-20"),
+                   ("na_folga", "t1", "2026-10-16"), ("outro", "t9", "2026-10-01"), ("sem_tel", None, "2026-10-01")], vendas)
+    assert r["comprou"] == {"data": "2026-10-14", "vendedor": "V", "veiculo": "HONDA CB 500 X", "ano": "2023", "pos_venda": False}
+    assert r["posvenda"]["pos_venda"] is True and r["posvenda"]["veiculo"] == "XRE"
+    assert r["na_folga"]["data"] == "2026-10-14" and r["na_folga"]["pos_venda"] is False   # comprou 2 dias antes de escrever
+    assert "outro" not in r and "sem_tel" not in r
+
+
+class CaixaFalsa:
+    def __init__(self, mensagens, falhar=False):
+        self.mensagens, self.falhar, self.buscas, self.saiu = mensagens, falhar, [], False
+
+    def login(self, usuario, senha):
+        if self.falhar:
+            raise OSError("sem rede")
+
+    def list(self):
+        return "OK", [b'(\\HasNoChildren \\All) "/" "[Gmail]/Todos os e-mails"']
+
+    def select(self, pasta, readonly=False):
+        assert readonly and pasta == '"[Gmail]/Todos os e-mails"'
+        return "OK", [b"1"]
+
+    def search(self, charset, *criterios):
+        self.buscas.append(criterios)
+        return "OK", [" ".join(str(i + 1) for i in range(len(self.mensagens))).encode()]
+
+    def fetch(self, numero, partes):
+        assert "PEEK" in partes   # não marca como lido
+        return "OK", [(b"", self.mensagens[int(numero) - 1])]
+
+    def logout(self):
+        self.saiu = True
+
+
+def mensagem(assunto, texto):
+    msg = EmailMessage()
+    msg["From"], msg["Subject"] = "info@revendamais.com.br", assunto
+    msg.set_content(texto)
+    return msg.as_bytes()
+
+
+def test_script_le_o_gmail_e_grava_sem_dado_pessoal(projeto, tmp_path, monkeypatch):
+    sys.path.insert(0, projeto)
+    script = carregar(os.path.join(projeto, "scripts", "00d_vendas_rm.py"), "vendas_rm_00d")
+    sys.path.remove(projeto)
+    vr = script.vendas_rm
+    monkeypatch.setattr(vr, "VENDAS_PATH", str(tmp_path / "dados" / "vendas_rm.json"))
+    monkeypatch.setattr(vr, "CHAVE_PATH", str(tmp_path / "dados" / "chave_telefones.bin"))
+
+    monkeypatch.setattr(vr, "credenciais", lambda: None)
+    assert script.main() == script.AUSENTE and not os.path.exists(vr.VENDAS_PATH)
+
+    monkeypatch.setattr(vr, "credenciais", lambda: ("loja@exemplo.com", "abcd efgh ijkl mnop"))
+    caixa = CaixaFalsa([mensagem("Venda - #7 HONDA CB 500 X - ABC1D23", corpo()),
+                        mensagem("Entrada de estoque - #8 YAMAHA - x", corpo())])
+    assert script.main(conectar=lambda: caixa) == 0 and caixa.saiu
+    assert caixa.buscas and caixa.buscas[0][:2] == ("FROM", '"info@revendamais.com.br"')
+    salvo = open(vr.VENDAS_PATH, encoding="utf-8").read()
+    dados = json.loads(salvo)
+    assert [v["rm_id"] for v in dados["vendas"]] == ["7"] and dados["vendas"][0]["tel"]
+    for dado in ("Inventado", "inventado@", "98765432", "ABC1D23", "11.111"):
+        assert dado not in salvo, dado
+
+    # Falha na leitura: mantém o que já tinha
+    assert script.main(conectar=lambda: CaixaFalsa([], falhar=True)) == 1
+    assert open(vr.VENDAS_PATH, encoding="utf-8").read() == salvo

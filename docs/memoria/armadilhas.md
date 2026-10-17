@@ -53,6 +53,8 @@ foi descoberta.
   8766, dados reais, sem senha, sem vigia), aberto por `localhost` ou `127.0.0.1`: com outro nome
   ele responde 403. O antigo preview "dashboard" (http.server na 8765, sem senha, em todas as
   interfaces) saiu do `.claude/launch.json` em 2026-10-16.
+- **2026-10-16 · Busca em `dashboard/*.js` pega também `data.js` e `mensagens.js`** (dados pessoais).
+  Nomeie os arquivos de código (`app.js`, `estoque.js`...) ou exclua os dois da busca.
 - **2026-10-16 · Mascaramento novo de dado pessoal vai em `anonimizar_payload`** (`operacao_local.py`,
   só no envio ao Gemini), não no `mascarar_dados_pessoais` do 02: o texto do 02 forma o hash do cache,
   e mudá-lo reclassifica as conversas afetadas (IA paga).

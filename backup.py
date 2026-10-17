@@ -51,6 +51,8 @@ INCLUIR = [
     os.path.join("dados", "estoque.json"),
     os.path.join("dados", "estoque_historico.json"),   # dias em estoque e preços: não dá para reconstruir
     os.path.join("dados", "registros_log.jsonl"),       # auditoria de vendas, retomadas e metas
+    os.path.join("dados", "vendas_rm.json"),            # vendas do RevendaMais (o Gmail só é relido nos últimos meses)
+    os.path.join("dados", "chave_telefones.bin"),       # sem ela, as impressões de telefone acima não servem mais
     os.path.join("dados", "metas.json"),
     os.path.join("dados", "vendedores_inativos.json"),
     os.path.join('dados', 'ajustes_leads.json'),

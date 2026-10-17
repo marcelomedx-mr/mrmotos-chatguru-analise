@@ -387,10 +387,40 @@ def rodar(base, script, *args):
                           env=env, capture_output=True, text=True, encoding='utf-8', errors='replace')
 
 
+def gravar_vendas_rm(destino, convs):
+    """dados/vendas_rm.json como o 00d gravaria: a 1ª conversa comprou 5 dias depois do 1º contato (venda pelo
+    WhatsApp, telefone escrito com máscara); a 2ª tinha comprado 40 dias antes de escrever (pós-venda, telefone
+    no formato antigo, sem o 9); mais uma venda de quem não tem conversa e uma sem telefone (balcão)."""
+    spec = importlib.util.spec_from_file_location('vendas_rm_sintetico', os.path.join(destino, 'vendas_rm.py'))
+    vr = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(vr)
+    chave = vr.chave(os.path.join(destino, 'dados', 'chave_telefones.bin'))
+    # Sem chamar linhas(): ela sorteia o recuo e mudaria a base. O recuo só antecipa o 1º contato em poucos dias
+    primeiro = lambda c: min(datetime.strptime(m['Criado em'], '%d-%m-%Y %H:%M:%S') for m in c.msgs).date()
+    a, b = convs[0], convs[1]
+    tel_a = f"({a.telefone[2:4]}) {a.telefone[4:9]}-{a.telefone[9:]}"
+    tel_b = '55' + b.telefone[2:4] + b.telefone[5:]
+    vendas = [
+        {'rm_id': '900001', 'data': (primeiro(a) + timedelta(days=5)).isoformat(), 'vendedor': 'VENDEDOR SINTETICO',
+         'veiculo': 'HONDA CB 500F', 'ano': '2022/2022', 'tel': vr.impressao(tel_a, chave)},
+        {'rm_id': '900002', 'data': (primeiro(b) - timedelta(days=40)).isoformat(), 'vendedor': 'VENDEDOR SINTETICO',
+         'veiculo': 'YAMAHA MT 07', 'ano': '2021/2021', 'tel': vr.impressao(tel_b, chave)},
+        {'rm_id': '900003', 'data': (REF - timedelta(days=3)).date().isoformat(), 'vendedor': None,
+         'veiculo': 'KAWASAKI Z900', 'ano': '2020/2020', 'tel': vr.impressao('(62) 90000-0000', chave)},
+        {'rm_id': '900004', 'data': (REF - timedelta(days=2)).date().isoformat(), 'vendedor': 'VENDEDOR SINTETICO',
+         'veiculo': 'HONDA XRE 300', 'ano': '2023/2023', 'tel': None},
+    ]
+    with open(os.path.join(destino, 'dados', 'vendas_rm.json'), 'w', encoding='utf-8') as f:
+        json.dump({'lido_em': REF.strftime('%Y-%m-%dT%H:%M:%S'), 'vendas': vendas}, f, ensure_ascii=False)
+    return a.id, b.id
+
+
 def montar_base(destino, n=160, com_ia=True):
     """Pipeline completo sobre a base inventada: juntar → pré-processar → IA simulada → painel."""
     copiar_projeto(destino)
-    gravar_exportacao(gerar_conversas(n), os.path.join(destino, 'raw'))
+    convs = gerar_conversas(n)
+    gravar_exportacao(convs, os.path.join(destino, 'raw'))
+    gravar_vendas_rm(destino, convs)
     gravar_estoque(os.path.join(destino, 'dados', 'estoque.json'))
     gravar_central(os.path.join(destino, 'dados', 'estoque_central.json'))
     for script in ('00a_juntar_exportacoes.py', '01_preprocessar.py'):
