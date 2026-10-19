@@ -465,8 +465,17 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 });
 
+// Modo atendimento: anda pela fila sem dar a volta (da primeira não salta para a última).
+// Devolve o novo índice, ou null quando não há para onde ir.
+function indiceVizinho(idx, passo, total) {
+    if (!total) return null;
+    const novo = idx + passo;
+    return novo < 0 || novo >= total ? null : novo;
+}
+
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
+        indiceVizinho,
         negocioDeCompra,
         statusVendaLocal,
         prioridadeLocal,

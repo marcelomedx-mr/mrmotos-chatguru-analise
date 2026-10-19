@@ -609,19 +609,11 @@ function mensagemSugerida(c) {
 const reais = v => v == null ? '—' : 'R$ ' + fmt(Math.round(v));
 
 // Ficha: o que a IA v3 extraiu da conversa (o que o cliente pode pagar, a moto dele, objeção, financeira)
-function detalhesV3(c) {
-    const itens = [];
+// Raio-X do cliente em blocos (motivo, pagamento, troca, roteiro, objeção). Usado na ficha e no Modo atendimento,
+// sempre dentro de um <div>: nada de <dl> em volta (a grade de rótulo/valor espremia os blocos em 34 px).
+function detalhesV3(c, { comMotivo = true } = {}) {
     const cr = c.criterios || {};
-    const pagar = [cr.orcamento_max && `até ${reais(cr.orcamento_max)}`, cr.entrada && `entrada ${reais(cr.entrada)}`,
-        cr.parcela_max && `parcela até ${reais(cr.parcela_max)}`, cr.ano_minimo && `ano ${cr.ano_minimo} ou mais novo`].filter(Boolean);
-    if (pagar.length) itens.push(['Pode pagar', pagar.join(' • ')]);
     const m = c.moto_cliente;
-    if (m) itens.push([c.tipo_negocio === 'troca' ? 'Moto na troca' : 'Moto do cliente', [[m.marca, m.modelo, m.ano].filter(Boolean).join(' '),
-        m.km && `${fmt(m.km)} km`, m.valor_pedido && `pede ${reais(m.valor_pedido)}`, m.valor_oferecido_loja && `loja ofereceu ${reais(m.valor_oferecido_loja)}`]
-        .filter(Boolean).join(' • ')]);
-    if (c.objecao) itens.push(['Objeção', `${OBJECAO_LABELS[c.objecao] || c.objecao} — ${c.objecao_ok ? 'contornada ' : 'não contornada'}`
-        + (c.resposta_objecao ? ` • resposta: “${c.resposta_objecao}”` : '')]);
-    if (c.financeira) itens.push(['Financeira', c.financeira]);
 
     // Bloco 1: Por que precisa de você agora (.retainr-why-box)
     const motivoTexto = c._motivoPrioridade || c.gargalo_desc || cadencia(c).texto || 'Aguardando atendimento da equipe';
@@ -631,7 +623,7 @@ function detalhesV3(c) {
 
     // Bloco 2: Cards visuais estruturados (.raiox-cards-grid com .raiox-card)
     let cardsRaioX = '';
-    const temPagar = cr.orcamento_max || cr.entrada || cr.parcela_max || cr.forma_pagto || c.financeira;
+    const temPagar = cr.orcamento_max || cr.entrada || cr.parcela_max || cr.ano_minimo || cr.forma_pagto || c.financeira;
     const cardPagar = temPagar ? `
         <div class="raiox-card">
             <div class="raiox-card-title">
@@ -641,6 +633,7 @@ function detalhesV3(c) {
                 ${cr.orcamento_max ? `<div>Orçamento máx: <strong>${reais(cr.orcamento_max)}</strong></div>` : ''}
                 ${cr.entrada ? `<div>Entrada disponível: <strong>${reais(cr.entrada)}</strong></div>` : ''}
                 ${cr.parcela_max ? `<div>Parcela máxima: <strong>${reais(cr.parcela_max)}/mês</strong></div>` : ''}
+                ${cr.ano_minimo ? `<div>Ano mínimo: <strong>${esc(cr.ano_minimo)}</strong></div>` : ''}
                 ${cr.forma_pagto ? `<div>Forma de pagamento: <strong>${esc(cr.forma_pagto)}</strong></div>` : ''}
                 ${c.financeira ? `<div>Financeira / Banco: <strong>${esc(c.financeira)}</strong></div>` : ''}
             </div>
@@ -708,8 +701,7 @@ function detalhesV3(c) {
         </div>`;
     }
 
-    const dts = itens.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
-    return `${whyBox}${cardsRaioX}${roteiroHtml}${battlecardHtml}${dts}`;
+    return `${comMotivo ? whyBox : ''}${cardsRaioX}${roteiroHtml}${battlecardHtml}`;
 }
 
 function calcularPrice(pv, n, taxa = 0.0199) {
@@ -2968,7 +2960,7 @@ const RESULTADOS = {
     proposta: { icone: 'file-text', label: 'Proposta enviada', prazo: 2 },
     visita: { icone: 'moto', label: 'Visita ou test ride agendado', data: 'Data da visita' },
     retorno: { icone: 'calendar', label: 'Pediu para chamar depois', data: 'Chamar de novo em' },
-    perdido: { icone: '', label: 'Sem interesse / comprou em outro lugar', encerra: true },
+    perdido: { icone: 'x-circle', label: 'Sem interesse / comprou em outro lugar', encerra: true },
     comprou: { icone: 'check-circle', label: 'Comprou com a gente', encerra: true },
     // Não encerra: o cliente pode tentar de novo (outro banco, mais entrada, avalista). Sem data, sai da
     // fila até ele escrever; com data, volta nela. Fica por último para não mexer nas teclas 1–7 do Atender.
@@ -6597,6 +6589,17 @@ function guardarRascunhoAtender() {
 function controlesAtender(salvando) {
     document.getElementById('atCorpo').setAttribute('aria-busy', String(salvando));
     document.querySelectorAll('#atCorpo [data-resultado],#atCorpo [data-dias],#atCorpo [data-at="pular"],#atData,#atObs,#atAnterior,#atProximo').forEach(el => { el.disabled = salvando; });
+    if (!salvando) navegacaoAtender();
+}
+
+// Posição, barra de progresso e setas: na primeira não há anterior, na última não há próximo
+function navegacaoAtender() {
+    const total = atLista.length;
+    document.getElementById('atPosicao').textContent = total ? `${fmt(atIdx + 1)} de ${fmt(total)}` : '';
+    document.getElementById('atProgresso').style.width = total ? `${((atIdx + 1) / total) * 100}%` : '0';
+    document.getElementById('atFeitos').textContent = atConcluidos ? `${fmt(atConcluidos)} registrado(s)` : '';
+    document.getElementById('atAnterior').disabled = indiceVizinho(atIdx, -1, total) === null;
+    document.getElementById('atProximo').disabled = indiceVizinho(atIdx, 1, total) === null;
 }
 
 function atenderAberto() {
@@ -6658,8 +6661,10 @@ function atAtual() {
 
 function atMover(passo) {
     if (!atLista.length || atSalvando.has(atAtual()?.id)) return;
+    const novo = indiceVizinho(atIdx, passo, atLista.length);
+    if (novo === null) return;
     guardarRascunhoAtender();
-    atIdx = (atIdx + passo + atLista.length) % atLista.length;
+    atIdx = novo;
     renderAtender();
 }
 
@@ -6677,9 +6682,10 @@ function atSincronizar(forcar = false) {
 function renderAtender() {
     atResultado = null;
     const corpo = document.getElementById('atCorpo');
-    document.getElementById('atPosicao').textContent = atLista.length ? `${atIdx + 1} de ${atLista.length}` : '';
+    document.getElementById('atender').scrollTop = 0;   // cada cliente começa do topo
     const c = atAtual();
     if (!c) {
+        navegacaoAtender();
         corpo.innerHTML = `<div class="at-fim"><h2 id="atNome">${atConcluidos ? 'Atendimentos desta fila registrados' : 'Nenhum cliente neste filtro'}</h2>
             <p>${atConcluidos ? `${atConcluidos} contato(s) registrado(s) nesta sessão. ` : ''}Confira o grupo, a prioridade e a janela em Oportunidades para ver outras pendências.</p>
             <button type="button" class="btn-export" data-at="sair">Voltar ao painel</button></div>`;
@@ -6690,55 +6696,74 @@ function renderAtender() {
     const msg = mensagemSugerida(c);
     const r = ultimaRetomada(c);
     const precoPadrao = (c._estoque?.[0] && c._estoque[0].preco) || (c.criterios && c.criterios.orcamento_max) || (c.modelo && c.modelo !== 'N/I' ? 25000 : null);
+    const raioX = detalhesV3(c, { comMotivo: false });
+    const dossie = dossieNoAtendimento(c);
+    const ultimo = atIdx === atLista.length - 1;
+    // Mesmo esqueleto para todo cliente: coluna do cliente (sempre na mesma ordem) e registro fixo ao lado
     corpo.innerHTML = `
-        <div class="at-situacao cadencia-${esc(est.estado)}">${esc(est.texto)}</div>
-        <div class="at-cabeca">
-            <span class="badge badge-prio-${esc(c.prioridade)}">${esc(PRIORITY_LABELS[c.prioridade] || '—')}</span>
-            <h2 id="atNome">${esc(c.nome)}</h2>
-            <div class="at-sub">${esc(c.telefone)} • ${esc(shortName(c.vendedor_principal))}${c.cidade_lead ? ' • ' + esc(c.cidade_lead) : ''}</div>
+        <div class="at-principal">
+            <section class="at-cartao at-cliente">
+                <div class="at-situacao cadencia-${esc(est.estado)}">${esc(est.texto)}</div>
+                <div class="at-cabeca">
+                    <h2 id="atNome">${esc(c.nome)}</h2>
+                    <span class="badge badge-prio-${esc(c.prioridade)}">${esc(PRIORITY_LABELS[c.prioridade] || '—')}</span>
+                </div>
+                <div class="at-sub">${esc(c.telefone)} • ${esc(shortName(c.vendedor_principal))}${c.cidade_lead ? ' • ' + esc(c.cidade_lead) : ''}</div>
+                <div class="at-moto">${ic('moto')} <strong>${esc(moto)}</strong> <span class="badge badge-funnel-${esc(c.funil)}">${esc(FUNNEL_LABELS[c.funil] || c.funil)}</span> ${tagEstoque(c)}</div>
+                <div class="at-acoes">
+                    <a class="btn-action btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener">${ic('message')} ChatGuru <kbd>O</kbd></a>
+                    <a class="btn-action btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener">${ic('phone')} WhatsApp</a>
+                    <button type="button" class="btn-action" data-action="copy" data-id="${esc(c.id)}">${ic('clipboard')} Telefone</button>
+                    <button type="button" class="btn-action" data-ficha="${esc(c.id)}">${ic('file-text')} Ficha</button>
+                </div>
+            </section>
+            ${msg ? `<section class="at-cartao mensagem-box">
+                <div class="mensagem-head"><h3 class="at-secao-titulo">${ic('message')} Mensagem sugerida</h3>
+                    <button type="button" class="btn-action" data-at="copiar">${ic('clipboard')} Copiar <kbd>C</kbd></button></div>
+                <p class="mensagem-texto">${esc(msg)}</p>
+                ${c.ult_msg_cliente_iso ? `<p class="mensagem-nota">${esc(janela24h(c))}</p>` : ''}
+            </section>` : ''}
+            <section class="at-cartao">
+                <h3 class="at-secao-titulo">${ic('file-text')} Resumo da conversa</h3>
+                <p class="at-bloco">${esc(c.resumo || '—')}</p>
+                <p class="at-bloco"><strong>Próximo passo:</strong> ${esc(c.proximo_passo || '—')}</p>
+            </section>
+            <section class="at-cartao at-ultimas" id="atUltimas"><p class="empty-inline">Carregando as últimas mensagens…</p></section>
+            ${raioX || dossie || precoPadrao ? `<section class="at-contexto">
+                <h3 class="at-secao-titulo">${ic('user')} Contexto do cliente</h3>
+                ${dossie}
+                ${raioX}
+                ${precoPadrao ? `<details class="at-cartao at-simulador"><summary>${ic('card')} Simular financiamento</summary>${simuladorPriceHTML(c, precoPadrao)}</details>` : ''}
+            </section>` : ''}
         </div>
-        <div class="at-moto"><strong>${esc(moto)}</strong> <span class="badge badge-funnel-${esc(c.funil)}">${esc(FUNNEL_LABELS[c.funil] || c.funil)}</span> ${tagEstoque(c)}</div>
-        <div class="at-acoes">
-            <a class="btn-action btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener">${ic('message')} ChatGuru <kbd>O</kbd></a>
-            <a class="btn-action btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener">${ic('phone')} WhatsApp</a>
-            <button type="button" class="btn-action" data-action="copy" data-id="${esc(c.id)}">${ic('clipboard')} Telefone</button>
-            <button type="button" class="btn-action" data-ficha="${esc(c.id)}">${ic('file-text')} Ficha</button>
-        </div>
-        ${dossieNoAtendimento(c)}
-        ${precoPadrao ? simuladorPriceHTML(c, precoPadrao) : ''}
-        ${msg ? `<div class="mensagem-box">
-            <div class="mensagem-head"><strong>${ic('message')} Mensagem sugerida</strong>
-                <button type="button" class="btn-action" data-at="copiar">${ic('clipboard')} Copiar <kbd>C</kbd></button></div>
-            <p class="mensagem-texto">${esc(msg)}</p>
-            ${c.ult_msg_cliente_iso ? `<p class="mensagem-nota">${esc(janela24h(c))}</p>` : ''}
-        </div>` : ''}
-        <p class="at-bloco"><strong>Resumo:</strong> ${esc(c.resumo || '—')}</p>
-        <p class="at-bloco"><strong>Próximo passo:</strong> ${esc(c.proximo_passo || '—')}</p>
-        <dl class="ia-detalhes">${detalhesV3(c)}</dl>
-        <div class="at-ultimas" id="atUltimas"><p class="empty-inline">Carregando as últimas mensagens…</p></div>
-        <div class="at-registro">
-            <div class="at-registro-titulo">O que aconteceu? <span class="at-dica">teclas 1–${AT_TECLAS.length}</span></div>
-            <div class="at-resultados">${AT_TECLAS.map((k, i) => `<button type="button" class="at-resultado" data-resultado="${k}">
-                <kbd>${i + 1}</kbd> ${ic(RESULTADOS[k].icone)} ${esc(RESULTADOS[k].label)}</button>`).join('')}</div>
-            <div class="at-data" id="atDataBox" hidden>
-                <span id="atDataLabel">Quando?</span>
-                <button type="button" class="btn-secondary" data-dias="1">Amanhã</button>
-                <button type="button" class="btn-secondary" data-dias="3">Em 3 dias</button>
-                <button type="button" class="btn-secondary" data-dias="7">Em 7 dias</button>
-                <input type="date" id="atData" min="${hojeISO()}" aria-label="Outra data">
+        <aside class="at-lateral">
+            <div class="at-cartao at-registro">
+                <div class="at-registro-titulo">O que aconteceu? <span class="at-dica">teclas 1–${AT_TECLAS.length}</span></div>
+                <div class="at-resultados">${AT_TECLAS.map((k, i) => `<button type="button" class="at-resultado" data-resultado="${k}">
+                    <kbd>${i + 1}</kbd> ${ic(RESULTADOS[k].icone)} <span>${esc(RESULTADOS[k].label)}</span></button>`).join('')}</div>
+                <div class="at-data" id="atDataBox" hidden>
+                    <span id="atDataLabel">Quando?</span>
+                    <button type="button" class="btn-secondary" data-dias="1">Amanhã</button>
+                    <button type="button" class="btn-secondary" data-dias="3">Em 3 dias</button>
+                    <button type="button" class="btn-secondary" data-dias="7">Em 7 dias</button>
+                    <input type="date" id="atData" min="${hojeISO()}" aria-label="Outra data">
+                </div>
+                <input type="text" id="atObs" maxlength="300" aria-label="Observação (opcional)" value="${esc(atRascunhos.get(c.id) || '')}" placeholder="Observação (opcional): ex.: vai ver com a esposa">
+                <p class="form-erro" id="atErro" role="alert" hidden></p>
+                ${r ? `<p class="at-ultimo-registro">Último registro: ${esc(descricaoRetomada(r))}</p>` : ''}
             </div>
-            <input type="text" id="atObs" maxlength="300" aria-label="Observação (opcional)" value="${esc(atRascunhos.get(c.id) || '')}" placeholder="Observação (opcional): ex.: vai ver com a esposa">
-            <p class="form-erro" id="atErro" role="alert" hidden></p>
-            ${r ? `<p class="at-ultimo-registro">Último registro: ${esc(descricaoRetomada(r))}</p>` : ''}
-        </div>
-        <button type="button" class="btn-link at-pular" data-at="pular">Pular por agora → <kbd>J</kbd></button>`;
+            ${ultimo ? '<p class="at-ultimo-registro at-fim-fila">Este é o último cliente da fila.</p>'
+                : '<button type="button" class="btn-secondary at-pular" data-at="pular">Pular por agora <kbd>J</kbd></button>'}
+        </aside>`;
     controlesAtender(atSalvando.has(c.id));
     mensagensDe(c.id).then(todas => {
         if (atLista[atIdx] !== c.id) return;
         const msgs = todas.slice(-4);
-        document.getElementById('atUltimas').innerHTML = msgs.length
-            ? `<div class="at-ultimas-titulo">Últimas mensagens</div>${msgs.map(m => mensagemHTML(m, c)).join('')}` : '';
-    }).catch(() => { const el = document.getElementById('atUltimas'); if (el) el.innerHTML = ''; });
+        const caixa = document.getElementById('atUltimas');
+        caixa.innerHTML = msgs.length
+            ? `<h3 class="at-secao-titulo">${ic('message')} Últimas mensagens</h3>${msgs.map(m => mensagemHTML(m, c)).join('')}` : '';
+        caixa.hidden = !msgs.length;
+    }).catch(() => { const el = document.getElementById('atUltimas'); if (el) el.hidden = true; });
 }
 
 function onAtenderClick(e) {

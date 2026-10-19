@@ -274,5 +274,27 @@ vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), contexto);
     assert.equal(res.captacao.topMatch.procura, 12);
 }
 
-console.log('Regras do painel v2: meta, carteira s/ RM, tarefas do dia, vendas a conferir, Kanban, setas, atendimento e produtos verificados.');
+// Modo atendimento (2026-10-19): anda pela fila sem dar a volta. Antes, "‹" no 1º cliente saltava para o último
+{
+    assert.equal(typeof contexto.indiceVizinho, 'function', 'indiceVizinho deve existir em operacao.js');
+    assert.equal(contexto.indiceVizinho(0, -1, 252), null);
+    assert.equal(contexto.indiceVizinho(0, 1, 252), 1);
+    assert.equal(contexto.indiceVizinho(250, 1, 252), 251);
+    assert.equal(contexto.indiceVizinho(251, 1, 252), null);
+    assert.equal(contexto.indiceVizinho(0, 1, 0), null);
+}
+
+// Raio-X do cliente (detalhesV3) nunca dentro de <dl>: a grade de rótulo/valor espremia os blocos
+// em 34 px, uma palavra por linha (ficha e Modo atendimento, 2026-10-19)
+{
+    const pasta = require('path').dirname(process.argv[2]);
+    const app = fs.readFileSync(require('path').join(pasta, 'app.js'), 'utf8');
+    const html = fs.readFileSync(require('path').join(pasta, 'index.html'), 'utf8');
+    assert.ok(!/<dl[^>]*>\s*\$\{detalhesV3\(/.test(app), 'detalhesV3 não pode ser posto dentro de <dl>');
+    assert.ok(!/<dl[^>]*id="mIaV3"/.test(html), 'a ficha recebe detalhesV3 num <div>, não num <dl>');
+    const corpo = app.slice(app.indexOf('function detalhesV3('), app.indexOf('function calcularPrice('));
+    assert.ok(!/<dt>/.test(corpo), 'detalhesV3 não gera <dt>/<dd>');
+}
+
+console.log('Regras do painel v2: meta, carteira s/ RM, tarefas do dia, vendas a conferir, Kanban, setas, atendimento, produtos e navegação do Modo atendimento verificados.');
 
