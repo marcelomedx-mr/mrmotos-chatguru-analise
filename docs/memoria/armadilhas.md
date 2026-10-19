@@ -49,6 +49,9 @@ foi descoberta.
 
 ## Painel e portas
 
+- **2026-10-19 · O servidor do painel serve tudo o que está na pasta de estáticos.** O sandbox guardava
+  cópias de logins e vendas em `sandbox_painel/_dados_teste/`, e elas abriam pela URL. Hoje o
+  `servidor_sandbox.py` recusa caminhos com `_`; não guarde dados em pasta servida sem um bloqueio assim.
 - **A porta 8765 é do painel do Dossiê.** Para testar o painel, use `painel-servidor-teste` (porta
   8766, dados reais, sem senha, sem vigia), aberto por `localhost` ou `127.0.0.1`: com outro nome
   ele responde 403. O antigo preview "dashboard" (http.server na 8765, sem senha, em todas as

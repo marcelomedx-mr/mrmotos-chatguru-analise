@@ -1,4 +1,9 @@
 /* Interações locais de interface; nenhuma operação de IA. */
+
+// Ícone do sprite de index.html (#i-nome). Único jeito de pôr ícone na tela: nada de emoji como ícone.
+function ic(nome, extra = '') {
+    return `<svg class="ic${extra ? ' ' + extra : ''}" aria-hidden="true"><use href="#i-${nome}"/></svg>`;
+}
 const dialogosAtivos = [], origemDialogos = new Map();
 let estadoConexao = location.protocol.startsWith('http') ? 'conectando' : 'local';
 function definirConexao(estado) {
@@ -48,7 +53,11 @@ function renderEstadoAtualizacao(st) {
     const etapas = Object.entries(ultima.etapas || {}).map(([nome, estado]) => `<li>${esc(nome)}: ${esc(estado)}</li>`).join('');
     document.getElementById('systemFiles').innerHTML = `<div class="system-files">${arquivos.length ? '<ul>' + arquivos.map(a=>`<li>${esc(a)}</li>`).join('') + '</ul>' : '<p>Nenhum arquivo registrado.</p>'}${etapas ? '<ul>' + etapas + '</ul>' : ''}<p>Consultar esta tela não chama a IA.</p></div>`;
     const pendencias = avisos.length || (falhou ? 1 : 0);
-    document.getElementById('btnOperacao').textContent = pendencias ? `Atualizações • ${pendencias} ${pendencias === 1 ? 'pendência' : 'pendências'}` : 'Atualizações e pendências';
+    const operacao = document.getElementById('btnOperacao');
+    const rotuloOperacao = pendencias ? `Atualizações • ${pendencias} ${pendencias === 1 ? 'pendência' : 'pendências'}` : 'Atualizações e pendências';
+    operacao.querySelector('span').textContent = rotuloOperacao;
+    operacao.title = rotuloOperacao;
+    operacao.classList.toggle('tem-pendencia', pendencias > 0);
     return situacao;
 }
 function abrirDialogo(id, foco) {
@@ -134,8 +143,8 @@ function initInterface() {
             const tabs = [...document.querySelectorAll('.nav-tab')].filter(t => !t.hidden);
             const indice = tabs.indexOf(tab);
             let alvo;
-            if (e.key === 'ArrowRight') alvo = tabs[(indice + 1) % tabs.length];
-            if (e.key === 'ArrowLeft') alvo = tabs[(indice - 1 + tabs.length) % tabs.length];
+            if (e.key === 'ArrowRight' || e.key === 'ArrowDown') alvo = tabs[(indice + 1) % tabs.length];
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') alvo = tabs[(indice - 1 + tabs.length) % tabs.length];
             if (e.key === 'Home') alvo = tabs[0];
             if (e.key === 'End') alvo = tabs.at(-1);
             if (alvo) { e.preventDefault(); showTab(alvo.dataset.tab); alvo.focus(); }
@@ -178,4 +187,55 @@ function initInterface() {
     document.addEventListener('keydown', e => { if(e.key === 'Escape' && dialogosAtivos.at(-1) === 'systemModal') { e.preventDefault(); e.stopImmediatePropagation(); fecharSistema(); } }, true);
     prepararTabelasAcessiveis();
     vigiarTabelas();
+    initShell();
+}
+
+// Nome da tela sem o selo de contagem (o texto solto do botão do menu)
+function nomeDaTela(tab) {
+    return [...tab.childNodes].filter(n => n.nodeType === Node.TEXT_NODE).map(n => n.textContent).join('').trim();
+}
+
+// Menu lateral (recolhível no computador, gaveta no celular) e painel de filtros que abre do botão
+function initShell() {
+    const corpo = document.body;
+    const CHAVE_MENU = 'mrmotos.menuRecolhido';
+    try { corpo.classList.toggle('menu-recolhido', localStorage.getItem(CHAVE_MENU) === '1'); } catch (e) { /* sem armazenamento */ }
+    const recolher = document.getElementById('btnRecolherMenu');
+    const marcarRecolher = () => {
+        const recolhido = corpo.classList.contains('menu-recolhido');
+        recolher.setAttribute('aria-pressed', String(recolhido));
+        recolher.title = recolhido ? 'Expandir menu' : 'Recolher menu';
+        recolher.querySelector('span').textContent = recolhido ? 'Expandir menu' : 'Recolher menu';
+    };
+    marcarRecolher();
+    recolher.addEventListener('click', () => {
+        const recolhido = corpo.classList.toggle('menu-recolhido');
+        try { localStorage.setItem(CHAVE_MENU, recolhido ? '1' : '0'); } catch (e) {}
+        marcarRecolher();
+    });
+    document.querySelectorAll('.nav-tab').forEach(tab => { tab.title = nomeDaTela(tab); });
+
+    const botaoMenu = document.getElementById('btnMenu'), veu = document.getElementById('sidebarVeu');
+    const menuCelular = abrir => {
+        corpo.classList.toggle('menu-aberto', abrir);
+        veu.hidden = !abrir;
+        botaoMenu.setAttribute('aria-expanded', String(abrir));
+        if (abrir) document.querySelector('.nav-tab.active')?.focus();
+    };
+    botaoMenu.addEventListener('click', () => menuCelular(!corpo.classList.contains('menu-aberto')));
+    veu.addEventListener('click', () => menuCelular(false));
+    document.querySelectorAll('.nav-tab').forEach(tab => tab.addEventListener('click', () => {
+        if (corpo.classList.contains('menu-aberto')) { menuCelular(false); botaoMenu.focus(); }
+    }));
+
+    const filtros = document.getElementById('globalFilters'), botaoFiltros = document.getElementById('gfToggle');
+    const fecharFiltros = () => { filtros.classList.remove('aberto'); botaoFiltros.setAttribute('aria-expanded', 'false'); };
+    document.addEventListener('click', e => {
+        if (filtros.classList.contains('aberto') && !e.target.closest('.gf-popover')) fecharFiltros();
+    });
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'Escape') return;
+        if (filtros.classList.contains('aberto')) { fecharFiltros(); botaoFiltros.focus(); }
+        else if (corpo.classList.contains('menu-aberto')) { menuCelular(false); botaoMenu.focus(); }
+    });
 }

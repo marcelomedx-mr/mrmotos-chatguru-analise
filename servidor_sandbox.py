@@ -13,6 +13,15 @@ servidor_sandbox.py — Ambiente controlado de homologação (porta 8767 por pad
   arquivos reais de produção em `dados/`.
 - AVISO IMPORTANTE: `sandbox_painel/_dados_teste/` armazena dados pessoais (incluindo logins/ajustes copiados)
   e deve ser integralmente apagado ao término da homologação.
+
+Dados sintéticos (sem nenhum dado pessoal, para desenvolver, revisar e tirar prints):
+
+    python tests/sintetico.py sandbox_painel/_base_sintetica      # gera a base uma vez (IA simulada, sem Gemini)
+    python servidor_sandbox.py --sintetico sandbox_painel/_base_sintetica
+
+Nesse modo o painel lê `data.js`, `mensagens.js` e `dados/` da base sintética, as gravações vão para
+`sandbox_painel/_dados_sintetico/` e o estoque não consulta o Dossiê. Pastas que começam com `_` nunca
+são servidas por HTTP.
 """
 
 import argparse
@@ -21,46 +30,65 @@ import json
 import os
 import shutil
 import sys
+from urllib.parse import unquote
 
 import servidor
 
 BASE = os.path.dirname(os.path.abspath(__file__))
-REAL_DASHBOARD_DIR = os.path.join(BASE, "dashboard")
 SANDBOX_DIR = os.path.join(BASE, "sandbox_painel")
+REAL_DASHBOARD_DIR = os.path.join(BASE, "dashboard")   # no modo sintético, aponta para a base sintética
 SANDBOX_DADOS_DIR = os.path.join(SANDBOX_DIR, "_dados_teste")
 
+ARQUIVOS_COPIADOS = (
+    "retomadas.json",
+    "retomados.json",
+    "vendas.json",
+    "metas.json",
+    "vendedores_inativos.json",
+    "ajustes_leads.json",
+    "painel_usuarios.json",
+    "usuarios.json",
+)
 
-def preparar_dados_sandbox():
+
+def preparar_dados_sandbox(origem_dados):
     os.makedirs(SANDBOX_DADOS_DIR, exist_ok=True)
-    arquivos = (
-        "retomadas.json",
-        "retomados.json",
-        "vendas.json",
-        "metas.json",
-        "vendedores_inativos.json",
-        "ajustes_leads.json",
-        "painel_usuarios.json",
-        "usuarios.json",
-    )
-    for nome in arquivos:
-        origem = os.path.join(BASE, "dados", nome)
+    for nome in ARQUIVOS_COPIADOS:
+        origem = os.path.join(origem_dados, nome)
         destino = os.path.join(SANDBOX_DADOS_DIR, nome)
         if os.path.exists(origem) and not os.path.exists(destino):
             shutil.copy2(origem, destino)
 
 
-preparar_dados_sandbox()
+def configurar(sintetico=None):
+    """Aponta o servidor para o sandbox. Com `sintetico`, lê a base gerada por tests/sintetico.py."""
+    global REAL_DASHBOARD_DIR, SANDBOX_DADOS_DIR
+    origem_dados = os.path.join(BASE, "dados")
+    if sintetico:
+        sintetico = os.path.abspath(sintetico)
+        if not os.path.exists(os.path.join(sintetico, "dashboard", "data.js")):
+            sys.exit(f"Base sintética não encontrada em {sintetico}. Gere com: python tests/sintetico.py {sintetico}")
+        REAL_DASHBOARD_DIR = os.path.join(sintetico, "dashboard")
+        SANDBOX_DADOS_DIR = os.path.join(SANDBOX_DIR, "_dados_sintetico")
+        origem_dados = os.path.join(sintetico, "dados")
+        servidor.DADOS_DIR = origem_dados
+        servidor.BASE = sintetico                                # histórico da IA da base sintética
+        servidor.estoque_central.retrato = lambda *a, **k: None   # sem Dossiê: estoque só do site sintético
 
-# Redireciona a pasta de estáticos do painel para o sandbox, mantendo leitura real de data.js e mensagens.js
-servidor.DASHBOARD_DIR = SANDBOX_DIR
-servidor.RETOMADOS_PATH = os.path.join(SANDBOX_DADOS_DIR, "retomados.json")
-servidor.RETOMADAS_PATH = os.path.join(SANDBOX_DADOS_DIR, "retomadas.json")
-servidor.VENDAS_PATH = os.path.join(SANDBOX_DADOS_DIR, "vendas.json")
-servidor.METAS_PATH = os.path.join(SANDBOX_DADOS_DIR, "metas.json")
-servidor.VENDEDORES_INATIVOS_PATH = os.path.join(SANDBOX_DADOS_DIR, "vendedores_inativos.json")
-servidor.AJUSTES_PATH = os.path.join(SANDBOX_DADOS_DIR, "ajustes_leads.json")
-servidor.USUARIOS_PATH = os.path.join(SANDBOX_DADOS_DIR, "painel_usuarios.json")
-servidor.REGISTROS_LOG_PATH = os.path.join(SANDBOX_DADOS_DIR, "registros_log.jsonl")
+    preparar_dados_sandbox(origem_dados)
+
+    # Redireciona a pasta de estáticos do painel para o sandbox, mantendo leitura real de data.js e mensagens.js
+    servidor.DASHBOARD_DIR = SANDBOX_DIR
+    servidor.RETOMADOS_PATH = os.path.join(SANDBOX_DADOS_DIR, "retomados.json")
+    servidor.RETOMADAS_PATH = os.path.join(SANDBOX_DADOS_DIR, "retomadas.json")
+    servidor.VENDAS_PATH = os.path.join(SANDBOX_DADOS_DIR, "vendas.json")
+    servidor.METAS_PATH = os.path.join(SANDBOX_DADOS_DIR, "metas.json")
+    servidor.VENDEDORES_INATIVOS_PATH = os.path.join(SANDBOX_DADOS_DIR, "vendedores_inativos.json")
+    servidor.AJUSTES_PATH = os.path.join(SANDBOX_DADOS_DIR, "ajustes_leads.json")
+    servidor.USUARIOS_PATH = os.path.join(SANDBOX_DADOS_DIR, "painel_usuarios.json")
+    servidor.REGISTROS_LOG_PATH = os.path.join(SANDBOX_DADOS_DIR, "registros_log.jsonl")
+    servidor.dados_painel = _dados_painel_real
+    servidor.conversa = _conversa_real
 
 
 def _dados_painel_real():
@@ -100,8 +128,10 @@ def _conversa_real(chat_id):
         return servidor._cache_mensagens["dados"].get(chat_id, [])
 
 
-servidor.dados_painel = _dados_painel_real
-servidor.conversa = _conversa_real
+def caminho_privado(caminho_url):
+    """Pastas e arquivos com `_` no início (cópias de dados, base sintética) não saem por HTTP."""
+    caminho = unquote(caminho_url.split("?", 1)[0].split("#", 1)[0]).replace("\\", "/")
+    return any(p.startswith("_") for p in caminho.split("/"))
 
 
 class SandboxHandler(servidor.PainelHandler):
@@ -111,6 +141,8 @@ class SandboxHandler(servidor.PainelHandler):
         http.server.SimpleHTTPRequestHandler.__init__(self, *args, directory=SANDBOX_DIR, **kwargs)
 
     def translate_path(self, path):
+        if caminho_privado(path):
+            return os.path.join(SANDBOX_DIR, "nao-existe")
         traduzido = super().translate_path(path)
         nome = os.path.basename(traduzido)
         if nome in ("data.js", "mensagens.js") and not self._carteira():
@@ -125,9 +157,12 @@ def main():
         pass
     ap = argparse.ArgumentParser(description="Servidor Sandbox MR Motos (porta 8767)")
     ap.add_argument("--porta", type=int, default=8767)
+    ap.add_argument("--sintetico", metavar="PASTA", help="base gerada por tests/sintetico.py (sem dados pessoais)")
     args = ap.parse_args()
+    configurar(args.sintetico)
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", args.porta), SandboxHandler)
-    print(f"🧪 Sandbox MR Motos no ar em http://localhost:{args.porta} (dados reais em leitura, gravações isoladas em sandbox_painel/_dados_teste/)", flush=True)
+    origem = "dados sintéticos" if args.sintetico else "dados reais em leitura"
+    print(f"🧪 Sandbox MR Motos no ar em http://localhost:{args.porta} ({origem}, gravações isoladas em {SANDBOX_DADOS_DIR})", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

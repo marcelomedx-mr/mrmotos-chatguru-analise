@@ -4,8 +4,27 @@
     {
       "name": "painel-servidor-teste",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["servidor.py", "--so-local", "--sem-senha", "--sem-vigia", "--porta", "8766"],
+      "runtimeArgs": [
+        "servidor.py",
+        "--so-local",
+        "--sem-senha",
+        "--sem-vigia",
+        "--porta",
+        "8766"
+      ],
       "port": 8766
+    },
+    {
+      "name": "sandbox-sintetico",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "servidor_sandbox.py",
+        "--sintetico",
+        "sandbox_painel/_base_sintetica",
+        "--porta",
+        "8768"
+      ],
+      "port": 8768
     }
   ]
 }

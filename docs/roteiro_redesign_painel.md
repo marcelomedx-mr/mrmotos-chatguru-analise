@@ -1,0 +1,186 @@
+# Roteiro do redesign do painel (sandbox_painel → padrão SaaS premium)
+
+Avaliação feita em 2026-10-19 sobre `sandbox_painel/` servido por `servidor_sandbox.py` (porta 8767),
+nas abas Visão Geral, Oportunidades (lista e Kanban) e Atendimento, em 1440×900, no celular
+(375×812) e nos temas claro e escuro. Nenhum arquivo do sandbox foi alterado na avaliação.
+
+Para quem vai executar (Antigravity ou outro agente): leia antes `AGENTS.md` e `docs/memoria/`.
+As decisões de 2026-10-17 em `decisoes.md` (meta sem percentual inventado, números só na faixa de
+indicadores, vendas do RevendaMais e do time lado a lado com a fonte no rótulo, Kanban com as mesmas
+regras da lista, tema seguindo o sistema) continuam valendo; este roteiro não as desfaz.
+
+## Progresso
+
+**2026-10-19 (Claude, passos 0 a 2, branch `redesign/painel-saas`)**
+
+- Passo 0: sandbox versionado (as pastas `sandbox_painel/_*/` continuam fora do git). Novo modo
+  `python servidor_sandbox.py --sintetico sandbox_painel/_base_sintetica` (preview `sandbox-sintetico`,
+  porta 8768), com base gerada por `tests/sintetico.py`. O sandbox deixou de servir por HTTP as pastas
+  com `_` (antes `/_dados_teste/painel_usuarios.json` abria pela URL). Teste em `tests/test_servidor_sandbox.py`.
+- Passo 1: escala de fonte (12 a 32 px, 8 degraus) e de raio (6, 10, 16 px e pílula) aplicada em todo o
+  `style.css`. Ícones SVG num sprite (`index.html`, função `ic()` em `interface.js`) no lugar dos emojis
+  de interface. Em texto puro, atributo, `<option>` e na mensagem de simulação para o WhatsApp do cliente
+  o emoji saiu ou ficou. Cartão de indicador (KPI) virou um componente único, sem as faixas decorativas.
+- Passo 2: menu lateral recolhível (gaveta no celular), barra superior com título da tela, período,
+  "Filtros" em painel, conexão, Buscar, Atender e tema. Origem dos dados e recorte aplicado ficam numa
+  linha acima do conteúdo.
+
+Medidas na base sintética, 1440×900, antes → depois:
+
+| Medida | Antes | Depois |
+|---|---|---|
+| Tamanhos de fonte na Visão Geral | 25 (mínimo 8,75 px) | 9 (mínimo 12 px) |
+| Tamanhos de fonte nas outras abas | 7 a 19 | 4 a 6 |
+| Raios distintos na Visão Geral | 11 | 4 |
+| Moldura antes do 1º cartão (desktop) | 300 px | 139 px |
+| Moldura antes do 1º cartão (celular 375 px) | ~460 px | 235 px |
+| Emojis como ícone na tela | 45 | 0 (sobra o ✔ de texto) |
+
+Falta dos passos 1 e 2: juntar os três blocos de "tema claro" nos componentes e passar os cartões
+`.cmd-card` (Command Deck) para o mesmo padrão do componente de indicador.
+
+## Situação atual (avaliação de 2026-10-19, antes dos passos 0 a 2)
+
+**O que já está bom e deve ser mantido**
+
+- As regras de negócio da Fase 2 têm teste puro (`node tests/regras_painel_v2.js sandbox_painel/operacao.js`)
+  e passam.
+- Tarefas antes de indicadores: o Command Deck (vendas, tarefas do dia, SLA, pulso do estoque) e os
+  cartões "O que os dados estão dizendo" levam a uma ação.
+- Tema claro e escuro funcionam; no celular não há rolagem horizontal; há cuidados de acessibilidade
+  (alvos de 24 px, texto alternativo dos gráficos, `aria-live`).
+- A fila tem bom conteúdo por linha: prioridade, situação, janela de 24 h do WhatsApp, próximo passo.
+- Carregamento em ~0,6 s nesta máquina.
+
+**O que separa o painel de um SaaS premium**
+
+| # | Problema | Evidência medida |
+|---|----------|------------------|
+| 1 | Sem sistema tipográfico | 26 tamanhos de fonte diferentes só na Visão Geral, incluindo 8 px e 8,75 px. Os tokens `--fs-*` existem em `style.css`, mas só 10 de ~305 declarações de `font-size` os usam. |
+| 2 | Formas e ícones sem padrão | 11 raios de borda diferentes; ícones SVG nas abas convivem com emojis em 14 botões e nos cartões de indicador. |
+| 3 | CSS em camadas de remendo | `style.css` com 5.609 linhas (o de produção tem 2.510), três blocos separados de "Adaptações do tema claro" e regras do mesmo componente espalhadas (o cartão de indicador tinha 8 camadas). Correção de 2026-10-19: os 241 `style=` inline são quase todos dinâmicos (largura de barra, cor do mapa de calor) e os `!important` são de utilitários (texto só para leitor de tela, movimento reduzido); não são problema. |
+| 4 | Mesmo conceito, números diferentes na tela | Para "fila", aparecem ao mesmo tempo 166 (selo da aba), 252 (botão Atender, "Hoje", "oportunidades"), 341 (cartão Tarefas) e 342 (plantão fora do horário). Podem ter definições distintas, mas o usuário lê como a mesma coisa. |
+| 5 | Muita moldura antes do conteúdo | Cabeçalho + faixa de conexão + abas + 7 filtros ocupam ~230 px no desktop e ~460 px no celular antes do primeiro cartão. |
+| 6 | Visão Geral longa e com duas linguagens | 3.156 px de altura. Abaixo do Command Deck vem uma segunda faixa de indicadores com emoji grande centralizado, em outro estilo. O gráfico de evolução semanal mistura 5 séries em dois eixos. |
+| 7 | Três camadas de filtro na fila | 7 cartões de indicador + painel de filtros (Mostrar, Prioridade, Pendência, Buscar) + 11 pílulas + seletor Lista/Kanban, todos recortando a mesma fila. |
+| 8 | Tabelas espremidas | O Placar operacional (Atendimento) rola na horizontal dentro de um cartão de meia largura e quebra os nomes em várias linhas. |
+| 9 | Chamadas repetidas | Retomadas, vendas, metas, vendedores e ajustes são buscados duas vezes no carregamento; `data.js` (2 MB) vem inteiro a cada abertura. |
+| 10 | `app.js` monolítico | 6.949 linhas (o de produção tem 4.556) com HTML montado em strings. |
+
+**Riscos de processo (resolver antes de continuar)**
+
+- **O redesign não está versionado.** `sandbox_painel/` e `servidor_sandbox.py` estão no `.gitignore`;
+  a única cópia de segurança é a manual em `_obsoletos/sandbox_painel_2026-10-17/`. Um erro de agente
+  apaga dias de trabalho.
+- **Dados reais no sandbox.** `_dados_teste/` guarda cópias de `painel_usuarios.json` (logins) e de
+  outros arquivos de `dados/`, e o sandbox lê o `data.js` real. Isso também impede tirar prints para
+  revisão de design sem expor clientes.
+- **Divergência crescente com a produção.** A produção continua recebendo correções (vendas do
+  RevendaMais, backup, estoque). Quanto mais tempo o sandbox viver separado, mais difícil será
+  levar o trabalho para `dashboard/`.
+- **Remendo por aba.** Terminar as abas restantes no estilo atual acrescenta mais uma camada de CSS
+  por aba. A fundação (passo 1) deve vir antes de Funil & Gargalos.
+
+## Próximos passos, em ordem
+
+### 0. Proteger o trabalho (antes de qualquer tela nova)
+
+- Versionar o sandbox numa branch própria (ex.: `redesign/painel-saas`), tirando `sandbox_painel/` e
+  `servidor_sandbox.py` do `.gitignore` e mantendo **`sandbox_painel/_dados_teste/` ignorado**.
+  Precisa do aval do dono (commit e push só com pedido dele).
+- Dar ao sandbox uma opção de dados sintéticos gerados por `tests/sintetico.py`, para desenvolver,
+  revisar e tirar prints sem dados pessoais. Os dados reais ficam só para a homologação final.
+- Apagar `_dados_teste/` ao fim de cada rodada de homologação, como pede o cabeçalho de
+  `servidor_sandbox.py`.
+
+### 1. Fundação visual (design system), antes das abas restantes
+
+Pronto quando: a Visão Geral usa só tokens, sem `!important`, sem `style=` inline estático e sem emoji
+como ícone.
+
+- **Tokens:** escala de tipo com 6 degraus (12, 13, 14, 16, 20, 28 px; mínimo 12 px), 3 raios
+  (6, 10, 16 px), escala de espaço já existente (`--sp-*`), 2 níveis de sombra/elevação, cores
+  semânticas (sucesso, alerta, perigo, informação, neutro) definidas uma vez para claro e escuro.
+- **Componentes:** Cartão, Indicador (KPI), Selo, Botão (primário, secundário, fantasma), Chip de
+  filtro, Tabela, Estado vazio, Esqueleto de carregamento, Aviso (toast), Gaveta lateral. Cada um com
+  uma única regra de tema claro, junto do componente.
+- **Ícones:** um conjunto só, em SVG de traço (o mesmo estilo Lucide já usado nas abas).
+- **CSS reorganizado** em blocos `tokens → base → componentes → telas`, removendo as camadas de
+  remendo. Fazer comparando prints antes/depois de cada aba.
+
+### 2. Estrutura da aplicação (shell)
+
+- Navegação lateral recolhível no desktop no lugar da fileira de abas; no celular, barra inferior ou
+  menu, em vez do seletor "Ir para".
+- Barra superior compacta: busca/paleta de comandos (Ctrl+K, já existe), botão Atender, seletor de
+  período global e usuário.
+- Filtros viram chips com popover ("Período: tudo", "Vendedor: todos"…), em uma linha.
+- A faixa "Conectado…" vira um indicador discreto na barra superior (ponto verde/âmbar), com o texto
+  completo no clique.
+- Meta: primeiro cartão visível a menos de 120 px do topo no desktop e 200 px no celular.
+
+### 3. Uma definição por número
+
+- Para cada número que aparece em mais de um lugar (fila, quentes, vendas), uma única função de
+  cálculo em `operacao.js`, um teste em `tests/regras_painel_v2.js` e um nome que diga o recorte
+  ("Fila de hoje", "Fila completa"), com "Como calculamos" no tooltip.
+- Começar pelos quatro valores da fila (166, 252, 341, 342): decidir com o dono o que cada um conta,
+  registrar em `docs/memoria/conceitos.md` e mostrar o mesmo valor em todos os lugares onde o nome
+  for o mesmo.
+
+### 4. Visão Geral em uma tela
+
+- Command Deck + "O que os dados estão dizendo" + um gráfico principal cabem na primeira dobra.
+- A segunda faixa de indicadores se funde ao Command Deck (mesma linguagem visual) ou sai, desde que
+  a decisão de 2026-10-17 (números só na faixa de indicadores, fonte no rótulo) continue valendo.
+- O gráfico semanal se divide em dois: volume (leads e propostas) e resultado (vendas do time,
+  vendas e devoluções do RevendaMais).
+- Mapa de calor, tempo de resposta por hora, safras e movimentação da loja vão para as abas
+  analíticas (Funil & Gargalos, Atendimento), com um link "ver análise" na Visão Geral.
+
+### 5. Fila (Oportunidades) com um só nível de filtro
+
+- As pílulas viram o filtro principal; os 7 cartões de indicador viram contagens dentro das pílulas.
+- O painel "Mostrar / Prioridade / Pendência" vai para um botão "Mais filtros".
+- Atalhos de teclado na lista (próximo/anterior, abrir ficha, marcar feito), estilo caixa de entrada.
+- O Kanban só se justifica se arrastar um cartão mudar o estado do lead; se não, avaliar com o dono
+  se fica.
+
+### 6. Acabamento de produto
+
+- Esqueletos de carregamento no lugar de "—", estados vazios com ação, aviso com "desfazer" em todo
+  registro, transições curtas (150–200 ms) e respeito a `prefers-reduced-motion`.
+- Tabelas largas: colunas fixas para o nome, colunas secundárias recolhíveis, ou cartão de largura
+  inteira em vez de meia largura.
+
+### 7. Desempenho e código
+
+- Remover as buscas duplicadas no carregamento.
+- Dividir `app.js` por tela (visão geral, fila, atendimento, motos, funil, leads, estoque) sem mudar
+  o comportamento, com os testes de regra passando a cada passo.
+- Mais à frente: dados por aba sob demanda em vez de `data.js` inteiro.
+
+### 8. Abas restantes no sistema novo
+
+Funil & Gargalos, Explorar Leads, Estoque e Histórico da IA, já com os componentes do passo 1. Depois,
+revisitar Visão Geral, Fila, Atendimento e Motos para tirar o que sobrou do estilo antigo.
+
+### 9. Levar para a produção
+
+- Antes de começar, comparar as correções feitas em `dashboard/` desde 2026-10-16 e trazê-las ao
+  sandbox.
+- Migrar por aba ou de uma vez, conforme o dono decidir, usando o preview `painel-servidor-teste`
+  (porta 8766) e nunca salvando rascunho em `dashboard/` (ele aparece na hora para a equipe).
+- Rodar `python -m pytest tests -q --capture=no` e os testes de regra do painel antes de publicar.
+
+## Como medir se melhorou
+
+Repetir as medidas da tabela acima a cada passo:
+
+- tamanhos de fonte distintos na Visão Geral: de 26 para no máximo 8;
+- raios de borda distintos: de 11 para no máximo 4;
+- `!important` e `style=` inline estáticos: zero;
+- altura da Visão Geral no desktop: de 3.156 px para até ~1.800 px;
+- moldura antes do primeiro cartão: desktop ≤ 120 px, celular ≤ 200 px;
+- um único valor por nome de número em toda a tela;
+- chamadas de API repetidas no carregamento: zero.

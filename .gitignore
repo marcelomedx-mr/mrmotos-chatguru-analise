@@ -35,7 +35,7 @@ package-lock.json
 .pytest_cache/
 
 # Sandbox do redesign: o código é versionado; as cópias de dados e logins não
-sandbox_painel/_dados_teste/
+sandbox_painel/_*/
 sandbox_painel/data.js
 sandbox_painel/mensagens.js
 

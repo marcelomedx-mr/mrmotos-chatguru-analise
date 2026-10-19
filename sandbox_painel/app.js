@@ -405,7 +405,7 @@ const ESTOQUE = [];
 const SAIDAS = [];
 // Giro: devolução não conta (a moto saiu sem ser vendida), nem anúncio-fantasma do começo do histórico
 const GIRO = [];
-const MOTIVO_SAIDA = { venda: '✅ Vendida', devolucao: '↩️ Devolvida' };
+const MOTIVO_SAIDA = { venda: 'Vendida', devolucao: '↩️ Devolvida' };
 const MARCAS_SITE = ['HARLEYDAVIDSON', 'ROYALENFIELD', 'HONDA', 'YAMAHA', 'BMW', 'TRIUMPH', 'KAWASAKI', 'SUZUKI', 'DUCATI', 'KTM', 'SHINERAY', 'ZONTES', 'BAJAJ', 'CFMOTO', 'DAFRA', 'HAOJUE'];
 // Dia da leitura do estoque: referência para "há quantos dias está no site"
 let DIA_ESTOQUE = '';
@@ -619,14 +619,14 @@ function detalhesV3(c) {
     if (m) itens.push([c.tipo_negocio === 'troca' ? 'Moto na troca' : 'Moto do cliente', [[m.marca, m.modelo, m.ano].filter(Boolean).join(' '),
         m.km && `${fmt(m.km)} km`, m.valor_pedido && `pede ${reais(m.valor_pedido)}`, m.valor_oferecido_loja && `loja ofereceu ${reais(m.valor_oferecido_loja)}`]
         .filter(Boolean).join(' • ')]);
-    if (c.objecao) itens.push(['Objeção', `${OBJECAO_LABELS[c.objecao] || c.objecao} — ${c.objecao_ok ? 'contornada ✅' : 'não contornada'}`
+    if (c.objecao) itens.push(['Objeção', `${OBJECAO_LABELS[c.objecao] || c.objecao} — ${c.objecao_ok ? 'contornada ' : 'não contornada'}`
         + (c.resposta_objecao ? ` • resposta: “${c.resposta_objecao}”` : '')]);
     if (c.financeira) itens.push(['Financeira', c.financeira]);
 
     // Bloco 1: Por que precisa de você agora (.retainr-why-box)
     const motivoTexto = c._motivoPrioridade || c.gargalo_desc || cadencia(c).texto || 'Aguardando atendimento da equipe';
     const whyBox = `<div class="retainr-why-box">
-        <strong>⚡ Por que precisa de você agora:</strong> ${esc(motivoTexto)}${c.objecao ? ` • Objeção identificada: <strong>${esc(OBJECAO_LABELS[c.objecao] || c.objecao)}</strong>` : ''}
+        <strong>${ic('zap')} Por que precisa de você agora:</strong> ${esc(motivoTexto)}${c.objecao ? ` • Objeção identificada: <strong>${esc(OBJECAO_LABELS[c.objecao] || c.objecao)}</strong>` : ''}
     </div>`;
 
     // Bloco 2: Cards visuais estruturados (.raiox-cards-grid com .raiox-card)
@@ -635,7 +635,7 @@ function detalhesV3(c) {
     const cardPagar = temPagar ? `
         <div class="raiox-card">
             <div class="raiox-card-title">
-                💰 <span>Capacidade de Pagamento</span>
+                ${ic('dollar')} <span>Capacidade de Pagamento</span>
             </div>
             <div class="raiox-card-body">
                 ${cr.orcamento_max ? `<div>Orçamento máx: <strong>${reais(cr.orcamento_max)}</strong></div>` : ''}
@@ -650,7 +650,7 @@ function detalhesV3(c) {
     const cardTroca = m ? `
         <div class="raiox-card">
             <div class="raiox-card-title text-tone-orange">
-                🔄 <span>Avaliador de Troca</span>
+                ${ic('refresh')} <span>Avaliador de Troca</span>
             </div>
             <div class="raiox-card-body">
                 <div>Modelo: <strong>${esc([m.marca, m.modelo, m.ano].filter(Boolean).join(' ') || 'Moto na troca')}</strong>${m.km ? ` (${fmt(m.km)} km)` : ''}</div>
@@ -658,7 +658,7 @@ function detalhesV3(c) {
                 ${m.valor_oferecido_loja ? `<div>Loja ofereceu: <strong>${reais(m.valor_oferecido_loja)}</strong></div>` : ''}
                 ${gapTroca != null ? `
                     <div class="raiox-gap-alert">
-                        ⚠️ Gap de Avaliação: ${reais(gapTroca)} ${m.valor_pedido > m.valor_oferecido_loja ? '(cliente pede a mais)' : '(loja ofereceu a mais)'}
+                        ${ic('alert')} Gap de Avaliação: ${reais(gapTroca)} ${m.valor_pedido > m.valor_oferecido_loja ? '(cliente pede a mais)' : '(loja ofereceu a mais)'}
                     </div>
                 ` : ''}
             </div>
@@ -678,7 +678,7 @@ function detalhesV3(c) {
             </span>`;
         }).join('');
         if (chips) {
-            roteiroHtml = `<div class="roteiro-section"><div class="raiox-card-title text-tone-muted">📋 Roteiro de Conversão:</div><div class="roteiro-live-grid roteiro-chips-wrap">${chips}</div></div>`;
+            roteiroHtml = `<div class="roteiro-section"><div class="raiox-card-title text-tone-muted">${ic('clipboard')} Roteiro de Conversão:</div><div class="roteiro-live-grid roteiro-chips-wrap">${chips}</div></div>`;
         }
     }
 
@@ -688,8 +688,8 @@ function detalhesV3(c) {
         const campeoes = (D.conversas || []).filter(x => x.objecao === c.objecao && x.objecao_ok && x.resposta_objecao && x.resposta_objecao.trim()).slice(0, 2);
         battlecardHtml = `<div class="smart-battlecard">
             <div class="battlecard-head">
-                <strong class="battlecard-kicker">🥊 Smart Battlecard • Objeção: ${esc(OBJECAO_LABELS[c.objecao] || c.objecao)}</strong>
-                <span class="badge ${c.objecao_ok ? 'badge-prio-baixa' : 'badge-prio-alta'}">${c.objecao_ok ? 'Objeção Contornada ✅' : 'Objeção Aberta ⚠️'}</span>
+                <strong class="battlecard-kicker">${ic('shield')} Smart Battlecard • Objeção: ${esc(OBJECAO_LABELS[c.objecao] || c.objecao)}</strong>
+                <span class="badge ${c.objecao_ok ? 'badge-prio-baixa' : 'badge-prio-alta'}">${c.objecao_ok ? 'Objeção Contornada ' : 'Objeção Aberta '}</span>
             </div>
             ${c.resposta_objecao ? `<p class="battlecard-quote"><strong>Neste atendimento:</strong> “${esc(c.resposta_objecao)}”</p>` : ''}
             ${campeoes.length ? `
@@ -697,11 +697,11 @@ function detalhesV3(c) {
                 ${campeoes.map(x => `
                     <div class="battlecard-script-box">
                         <div class="battlecard-script-head">
-                            <span class="battlecard-script-label">🏆 Vendedor: <strong>${esc(shortName(x.vendedor_principal))}</strong></span>
+                            <span class="battlecard-script-label">${ic('trophy')} Vendedor: <strong>${esc(shortName(x.vendedor_principal))}</strong></span>
                             ${x.modelo && x.modelo !== 'N/I' ? `<span class="text-tone-muted">${esc(x.modelo)}</span>` : ''}
                         </div>
                         <div class="battlecard-script-text">“${esc(x.resposta_objecao)}”</div>
-                        <button type="button" class="btn-action battlecard-copy-btn" data-usar-script="${esc(x.resposta_objecao)}">📋 Copiar argumento campeão</button>
+                        <button type="button" class="btn-action battlecard-copy-btn" data-usar-script="${esc(x.resposta_objecao)}">${ic('clipboard')} Copiar argumento campeão</button>
                     </div>
                 `).join('')}
             ` : `<p class="battlecard-quote">Nenhum script registrado para esta objeção ainda.</p>`}
@@ -741,11 +741,11 @@ function simuladorPriceHTML(c, precoPadrao) {
         if (baratas.length) {
             downsellHtml = `
             <div class="downsell-box">
-                <div class="downsell-title">💡 Alternativa para Crédito Reprovado (Downsell / Maior Entrada):</div>
+                <div class="downsell-title">${ic('bulb')} Alternativa para Crédito Reprovado (Downsell / Maior Entrada):</div>
                 <div class="downsell-list">
                     ${baratas.map(it => `
                         <div class="downsell-row">
-                            <a href="${esc(linkDoSite(it.url))}" target="_blank" rel="noopener" class="downsell-link">🏍️ ${esc(it.nome)}</a>
+                            <a href="${esc(linkDoSite(it.url))}" target="_blank" rel="noopener" class="downsell-link">${ic('moto')} ${esc(it.nome)}</a>
                             <span class="downsell-price">${esc(it.preco_texto || reais(it.preco))}</span>
                         </div>
                     `).join('')}
@@ -758,9 +758,9 @@ function simuladorPriceHTML(c, precoPadrao) {
     <div class="price-sim-card">
         <div class="price-sim-head">
             <div class="price-sim-title">
-                <span>💳</span> <strong>Simulador Tabela Price (1.99% a.m.)</strong>
+                <span>${ic('card')}</span> <strong>Simulador Tabela Price (1.99% a.m.)</strong>
             </div>
-            <button type="button" class="btn-action battlecard-copy-btn" data-copiar-sim="${esc(textoZap)}">📲 Copiar Simulação pro WhatsApp</button>
+            <button type="button" class="btn-action battlecard-copy-btn" data-copiar-sim="${esc(textoZap)}">${ic('phone')} Copiar Simulação pro WhatsApp</button>
         </div>
         <div class="price-sim-meta">
             <span>À vista: <strong class="text-tone-primary">${reais(precoPadrao)}</strong></span>
@@ -806,10 +806,10 @@ function tagEstoque(c) {
     if (!c._estoque.length) {
         if (!c._semAnuncio.length) return '';
         const nomes = c._semAnuncio.slice(0, 3).map(s => s.nome).join('\n');
-        return `<span class="estoque-tag" title="${esc('Já está na loja, ainda sem anúncio no site:\n' + nomes)}">📦 na loja, sem anúncio</span>`;
+        return `<span class="estoque-tag" title="${esc('Já está na loja, ainda sem anúncio no site:\n' + nomes)}">${ic('package')} na loja, sem anúncio</span>`;
     }
     const lista = c._estoque.slice(0, 3).map(it => `${it.nome} — ${it.preco_texto}`).join('\n');
-    return `<span class="estoque-tag" title="${esc('No estoque agora:\n' + lista)}">🏍️ em estoque${c._estoque.length > 1 ? ` (${c._estoque.length})` : ''}</span>`;
+    return `<span class="estoque-tag" title="${esc('No estoque agora:\n' + lista)}">${ic('moto')} em estoque${c._estoque.length > 1 ? ` (${c._estoque.length})` : ''}</span>`;
 }
 
 function nomeModelo(k, comMarca = true) {
@@ -1150,6 +1150,11 @@ function showTab(name) {
     document.querySelectorAll('.tab-content').forEach(c => c.classList.toggle('active', c.id === 'content-' + name));
     try { localStorage.setItem(ABA_STORAGE_KEY, name); } catch (e) {}
     document.getElementById('navegacaoCompacta').value = name;
+    const aba = document.getElementById('tab-' + name);
+    if (aba) {
+        document.getElementById('pageTitle').textContent = nomeDaTela(aba);
+        document.title = nomeDaTela(aba) + ' · MR Motos';
+    }
     atualizarContextoFiltros();
     renderTab(name);
     if (name === 'stock') buscarEstoque();   // quem abre o estoque quer o de agora
@@ -1183,7 +1188,7 @@ function renderHeader() {
     const velhas = D.conversas.filter(c => c.validade_ia?.estado === 'desatualizada').length;
     const validade = document.getElementById('headerValidadeIa');
     validade.hidden = !velhas;
-    validade.textContent = velhas ? `⚠️ ${fmt(velhas)} análises aguardam atualização após mudanças nas conversas. Confira as mensagens nas fichas.` : '';
+    validade.textContent = velhas ? `${fmt(velhas)} análises aguardam atualização após mudanças nas conversas. Confira as mensagens nas fichas.` : '';
     atualizarContextoFiltros();
     atualizarBotaoAtender();
 }
@@ -1563,7 +1568,7 @@ function renderCommandDeckOverview(R) {
         elVendas.innerHTML = `
             <div class="cmd-card-head">
                 <div>
-                    <span class="cmd-card-kicker">🏆 ${esc(rotuloFonte7d)}</span>
+                    <span class="cmd-card-kicker">${ic('trophy')} ${esc(rotuloFonte7d)}</span>
                     <div class="cmd-hero-row">
                         <span class="cmd-hero-val">${fmt(vendas7dExibidas)}</span>
                         <span class="cmd-hero-unit">${usarRM ? 'no RevendaMais (7d)' : 'confirmadas (7d)'}</span>
@@ -1578,7 +1583,7 @@ function renderCommandDeckOverview(R) {
             <div class="cmd-tick-section">${tickHtml}</div>
             <div class="cmd-mini-days-section">${miniBarsHtml}</div>
             <div class="cmd-card-foot">
-                ${pendentes > 0 ? `<button type="button" class="btn-link cmd-foot-cta text-tone-warning" id="cmdBtnConfirmarVendas">⚡ Conferir ${fmt(pendentes)} vendas sugeridas (IA) →</button>` : `<span class="text-tone-muted">✔ Todas indicações conferidas</span>`}
+                ${pendentes > 0 ? `<button type="button" class="btn-link cmd-foot-cta text-tone-warning" id="cmdBtnConfirmarVendas">${ic('zap')} Conferir ${fmt(pendentes)} vendas sugeridas (IA) →</button>` : `<span class="text-tone-muted">✔ Todas indicações conferidas</span>`}
                 <button type="button" class="btn-link cmd-foot-cta" id="cmdBtnVerVendas">${usarRM ? 'RevendaMais →' : 'Ver confirmadas →'}</button>
             </div>
         `;
@@ -1634,7 +1639,7 @@ function renderCommandDeckOverview(R) {
         elTarefas.innerHTML = `
             <div class="cmd-card-head">
                 <div>
-                    <span class="cmd-card-kicker">⚡ Tarefas &amp; Fila do Dia</span>
+                    <span class="cmd-card-kicker">${ic('zap')} Tarefas &amp; Fila do Dia</span>
                     <div class="cmd-hero-row">
                         <span class="cmd-hero-val">${fmt(paraHoje)}</span>
                         <span class="cmd-hero-unit--reg">leads nas 4 filas abaixo (${esc(rotuloJanela)})</span>
@@ -1653,39 +1658,39 @@ function renderCommandDeckOverview(R) {
             </div>
             <div class="task-prog-list">
                 <div class="task-prog-item" id="cmdTaskQuentes" role="button" tabindex="0"
-                    data-tip-title="🔥 Leads Quentes Aguardando"
+                    data-tip-title="Leads Quentes Aguardando"
                     data-tip-hero="${fmt(nQuentes)} leads prioritários"
                     data-tip-badge="Prioridade Máxima"
                     data-tip-rows="Critério: Lead esperando resposta em horário comercial | Janela: ${esc(rotuloJanela)}"
                     data-tip-foot="Clique para abrir exatamente estes leads na fila">
-                    <span class="task-prog-label">🔥 <strong class="text-tone-danger">Quentes aguardando</strong></span>
+                    <span class="task-prog-label">${ic('flame')} <strong class="text-tone-danger">Quentes aguardando</strong></span>
                     <span class="task-prog-val">${fmt(nQuentes)}</span>
                 </div>
                 <div class="task-prog-item" id="cmdTaskFollows" role="button" tabindex="0"
-                    data-tip-title="🔁 Follow-ups do Dia"
+                    data-tip-title="Follow-ups do Dia"
                     data-tip-hero="${fmt(nFollows)} clientes para retomar"
                     data-tip-badge="Follow-up"
                     data-tip-rows="Critério: Retomadas agendadas para hoje ou vencidas | Janela: ${esc(rotuloJanela)}"
                     data-tip-foot="Clique para abrir exatamente estes leads na fila">
-                    <span class="task-prog-label">🔁 <strong class="text-tone-primary">Follow-ups do dia</strong></span>
+                    <span class="task-prog-label">${ic('repeat')} <strong class="text-tone-primary">Follow-ups do dia</strong></span>
                     <span class="task-prog-val">${fmt(nFollows)}</span>
                 </div>
                 <div class="task-prog-item" id="cmdTaskPlantao" role="button" tabindex="0"
-                    data-tip-title="🌙 Plantão Fora de Horário"
+                    data-tip-title="Plantão Fora de Horário"
                     data-tip-hero="${fmt(nPlantao)} leads sem retorno"
                     data-tip-badge="Plantão"
                     data-tip-rows="Critério: Chegaram fora do expediente e aguardam retorno | Janela: ${esc(rotuloJanela)}"
                     data-tip-foot="Clique para abrir exatamente estes leads na fila">
-                    <span class="task-prog-label">🌙 <strong class="text-tone-primary">Plantão fora de hora</strong></span>
+                    <span class="task-prog-label">${ic('moon')} <strong class="text-tone-primary">Plantão fora de hora</strong></span>
                     <span class="task-prog-val">${fmt(nPlantao)}</span>
                 </div>
                 <div class="task-prog-item" id="cmdTaskMatch" role="button" tabindex="0"
-                    data-tip-title="🏍️ Match de Estoque"
+                    data-tip-title="Match de Estoque"
                     data-tip-hero="${fmt(nMatch)} oportunidades de aviso"
                     data-tip-badge="Match Estoque"
                     data-tip-rows="Critério: Moto desejada entrou no estoque ou está na loja sem anúncio | Janela: ${esc(rotuloJanela)}"
                     data-tip-foot="Clique para abrir exatamente estes leads na fila">
-                    <span class="task-prog-label">🏍️ <strong class="text-tone-primary">Match de estoque</strong></span>
+                    <span class="task-prog-label">${ic('moto')} <strong class="text-tone-primary">Match de estoque</strong></span>
                     <span class="task-prog-val">${fmt(nMatch)}</span>
                 </div>
             </div>
@@ -1722,7 +1727,7 @@ function renderCommandDeckOverview(R) {
 
         elSla.innerHTML = `
             <div class="cmd-card-head">
-                <span class="cmd-card-kicker">⏱️ SLA &amp; Atendimento</span>
+                <span class="cmd-card-kicker">${ic('timer')} SLA &amp; Atendimento</span>
                 <span class="cmd-sub-note">Útil: <strong>${t1rUtil.length ? formatMinutes(median(t1rUtil)) : '—'}</strong></span>
             </div>
             <div class="sla-gauge-row">
@@ -1767,7 +1772,7 @@ function renderCommandDeckOverview(R) {
                     data-tip-badge="Excelente"
                     data-tip-rows="Critério: 1ª resposta humana em até 15 min úteis | Performance: Alta chance de conversão"
                     data-tip-foot="Clique para ver estes leads na lista">
-                    <span class="sla-faixa-label">🟢 ≤15 min</span>
+                    <span class="sla-faixa-label"><span class="dot dot-success"></span> ≤15 min</span>
                     <strong class="sla-faixa-val">${fmt(n15)}</strong>
                 </div>
                 <div class="sla-faixa-row" id="cmdSla60" role="button" tabindex="0"
@@ -1776,7 +1781,7 @@ function renderCommandDeckOverview(R) {
                     data-tip-badge="Atenção"
                     data-tip-rows="Critério: Esperaram de 15 a 60 min de expediente"
                     data-tip-foot="Clique para ver estes leads na lista">
-                    <span class="sla-faixa-label">🟡 15–60m</span>
+                    <span class="sla-faixa-label"><span class="dot dot-warning"></span> 15–60m</span>
                     <strong class="sla-faixa-val">${fmt(n60)}</strong>
                 </div>
                 <div class="sla-faixa-row" id="cmdSlaMais1h" role="button" tabindex="0"
@@ -1785,7 +1790,7 @@ function renderCommandDeckOverview(R) {
                     data-tip-badge="Gargalo"
                     data-tip-rows="Critério: Demora superior a 60 min úteis | Risco: Perda de interesse"
                     data-tip-foot="Clique para ver estes leads na lista">
-                    <span class="sla-faixa-label">🟠 &gt;1h útil</span>
+                    <span class="sla-faixa-label"><span class="dot dot-orange"></span> &gt;1h útil</span>
                     <strong class="sla-faixa-val">${fmt(nMais1h)}</strong>
                 </div>
                 <div class="sla-faixa-row" id="cmdSlaSemHumano" role="button" tabindex="0"
@@ -1794,7 +1799,7 @@ function renderCommandDeckOverview(R) {
                     data-tip-badge="Crítico"
                     data-tip-rows="Critério: Apenas mensagem do robô ou lead abandonado"
                     data-tip-foot="Clique para ver leads sem atendimento humano">
-                    <span class="sla-faixa-label">🔴 S/ humano</span>
+                    <span class="sla-faixa-label"><span class="dot dot-danger"></span> S/ humano</span>
                     <strong class="sla-faixa-val text-tone-danger">${fmt(nSemHumano)}</strong>
                 </div>
             </div>
@@ -1806,7 +1811,7 @@ function renderCommandDeckOverview(R) {
                     data-tip-hero="${fmt(nAbandonos)} perdas registradas"
                     data-tip-badge="Vendedor não seguiu"
                     data-tip-rows="Critério: Conversas onde o cliente sumiu após falta de retorno do time"
-                    data-tip-foot="Clique para ver na lista">⚡ Abandonos: <strong>${fmt(nAbandonos)}</strong></span>
+                    data-tip-foot="Clique para ver na lista">${ic('zap')} Abandonos: <strong>${fmt(nAbandonos)}</strong></span>
             </div>
         `;
         document.getElementById('cmdSla15')?.addEventListener('click', () => drillTo('respondidos em até 15 min úteis', c => c.tempo_1a_resposta_util != null && c.tempo_1a_resposta_util <= 15));
@@ -1831,7 +1836,7 @@ function renderCommandDeckOverview(R) {
         elEstoque.innerHTML = `
             <div class="cmd-card-head">
                 <div>
-                    <span class="cmd-card-kicker">📦 Pulso do Estoque</span>
+                    <span class="cmd-card-kicker">${ic('package')} Pulso do Estoque</span>
                     <div class="cmd-hero-row">
                         <span class="cmd-hero-val">${fmt(ESTOQUE.length)}</span>
                         <span class="cmd-hero-unit">motos no site</span>
@@ -1851,9 +1856,9 @@ function renderCommandDeckOverview(R) {
                     + `<div class="fill-tone-danger" style="flex:${Math.max(1, paradas)}"></div>` // estilo inline dinâmico: proporção flex calculada em tempo real
                 + `</div>
                 <div class="cmd-tick-meta">
-                    <span>🟢 ${rapido} rápido</span>
-                    <span>🔵 ${normal} normal</span>
-                    <span>🔴 ${paradas} paradas</span>
+                    <span><span class="dot dot-success"></span> ${rapido} rápido</span>
+                    <span><span class="dot dot-info"></span> ${normal} normal</span>
+                    <span><span class="dot dot-danger"></span> ${paradas} paradas</span>
                 </div>
             </div>
             <div class="task-prog-list">
@@ -1863,7 +1868,7 @@ function renderCommandDeckOverview(R) {
                     data-tip-badge="${Math.round((dossies / (ESTOQUE.length || 1)) * 100)}% do estoque"
                     data-tip-rows="Motos com PDF de vistoria e histórico gerados e aprovados para envio"
                     data-tip-foot="Clique para abrir a aba de estoque">
-                    <span class="task-prog-label">📄 Dossiês aprovados</span>
+                    <span class="task-prog-label">${ic('file-text')} Dossiês aprovados</span>
                     <span class="task-prog-val">${fmt(dossies)} / ${fmt(ESTOQUE.length)}</span>
                 </div>
                 <div class="task-prog-item" id="cmdStockSemAnuncio" role="button" tabindex="0"
@@ -1872,7 +1877,7 @@ function renderCommandDeckOverview(R) {
                     data-tip-badge="${fmt(espSemAn)} na fila"
                     data-tip-rows="Entradas na loja que ainda não estão publicadas no site | Oportunidade: avisar clientes antes da publicação"
                     data-tip-foot="Clique para abrir o estoque">
-                    <span class="task-prog-label">⚡ Na loja s/ anúncio</span>
+                    <span class="task-prog-label">${ic('zap')} Na loja s/ anúncio</span>
                     <span class="task-prog-val">${fmt(semAn)} (${fmt(espSemAn)} fila)</span>
                 </div>
                 <div class="task-prog-item" id="cmdStockReduzidas" role="button" tabindex="0"
@@ -1881,7 +1886,7 @@ function renderCommandDeckOverview(R) {
                     data-tip-badge="Preço Baixou"
                     data-tip-rows="Motos com desconto recente no site | Oportunidade de reativar leads antigos"
                     data-tip-foot="Clique para abrir motos com desconto no estoque">
-                    <span class="task-prog-label">🏷️ Preço reduzido / Oportunidade</span>
+                    <span class="task-prog-label">${ic('tag')} Preço reduzido / Oportunidade</span>
                     <span class="task-prog-val">${fmt(reduzidas)} motos</span>
                 </div>
             </div>
@@ -1917,22 +1922,22 @@ function renderOverview(R) {
     const cobTexto = vendasRMPeriodo.length ? ` • ${fmt(confirmadas)} de ${fmt(vendasRMPeriodo.length)} vendas da loja (${pct(confirmadas, vendasRMPeriodo.length)} no WhatsApp)` : '';
 
     document.getElementById('kpiGrid').innerHTML = [
-        kpi('💬', fmt(R.length) + delta(R.length, A && A.length, {}, ant), 'Leads no período', `${fmt(Math.round(R.length / nDias))} por dia com atividade`, 'kpi-primary',
+        kpi('message', fmt(R.length) + delta(R.length, A && A.length, {}, ant), 'Leads no período', `${fmt(Math.round(R.length / nDias))} por dia com atividade`, 'kpi-primary',
             'Explorar todos', () => drillTo('todos os leads do filtro', null)),
-        kpi('✅', fmt(confirmadas) + delta(confirmadas, A && A.filter(c => c._vendaStatus === 'confirmada').length, {}, ant), 'Vendas confirmadas (time)',
+        kpi('check-circle', fmt(confirmadas) + delta(confirmadas, A && A.filter(c => c._vendaStatus === 'confirmada').length, {}, ant), 'Vendas confirmadas (time)',
             `${fmt(sugeridas)} indicações da IA aguardam conferência`
                 + (compradores.length && !vendasRMPeriodo.length ? ` • ${pct(confirmadas, compradores.length)} dos compradores` : '')
                 + cobTexto, 'kpi-success',
             'Ver confirmadas', () => drillTo('vendas confirmadas pelo time', c => c._vendaStatus === 'confirmada')),
-        kpi('📄', pct(R.filter(c => c._proposta).length, R.length) + delta(taxaProp(R), A && taxaProp(A), { pontos: true, fmtAnt: pctN }, ant), 'Chegaram a proposta',
+        kpi('file-text', pct(R.filter(c => c._proposta).length, R.length) + delta(taxaProp(R), A && taxaProp(A), { pontos: true, fmtAnt: pctN }, ant), 'Chegaram a proposta',
             `${fmt(R.filter(c => c._proposta).length)} leads receberam valor/condição`, 'kpi-warning',
             'Ver', () => drillTo('leads que chegaram a proposta ou além', c => c._proposta)),
-        kpi('⚠️', fmt(semAtend.length) + delta(semAtend.length, A && A.filter(c => c.funil === 'sem_atendimento').length, { menorMelhor: true }, ant),
+        kpi('alert', fmt(semAtend.length) + delta(semAtend.length, A && A.filter(c => c.funil === 'sem_atendimento').length, { menorMelhor: true }, ant),
             'Sem atendimento humano', `${pct(semAtend.length, R.length)} — só mensagem automática ou nada`, 'kpi-danger',
             'Ver', () => drillTo('leads sem atendimento humano', null, { filterFunnel: 'sem_atendimento' })),
-        kpi('⏱️', (t1r.length ? formatMinutes(median(t1r)) : '—') + delta(medT1R(R), A && medT1R(A), { menorMelhor: true, fmtAnt: formatMinutes }, ant), 'Mediana da 1ª resposta',
+        kpi('timer', (t1r.length ? formatMinutes(median(t1r)) : '—') + delta(medT1R(R), A && medT1R(A), { menorMelhor: true, fmtAnt: formatMinutes }, ant), 'Mediana da 1ª resposta',
             `em horário útil ${t1rUtil.length ? formatMinutes(median(t1rUtil)) : '—'} • lead fora do horário espera ${t1rFora.length ? formatMinutes(median(t1rFora)) : '—'}`, 'kpi-cyan'),
-        kpi('🔥', fmt(quentes.length), 'Quentes aguardando', 'prioridade alta, cliente esperando resposta', 'kpi-accent',
+        kpi('flame', fmt(quentes.length), 'Quentes aguardando', 'prioridade alta, cliente esperando resposta', 'kpi-accent',
             'Abrir fila', abrirQuentes),
     ].join('');
     bindKpiActions('kpiGrid');
@@ -2009,15 +2014,10 @@ function kpi(icon, value, label, sub, cls, actionLabel, action, ativo = false) {
     const tipAttrs = ` data-tip-title="${esc(label)}" data-tip-hero="${esc(cleanVal)}" data-tip-badge="${esc(actionLabel || 'KPI')}" data-tip-rows="${esc(cleanSub)}" data-tip-foot="${action ? 'Clique para explorar leads detalhados' : ''}"`;
 
     return `<div class="kpi-card ${cls}${action ? ' kpi-clickable' : ''}${ativo ? ' kpi-active' : ''}"${attrs}${tipAttrs}>
-        <div class="kpi-card-bar"><div class="kpi-card-bar-fill"></div></div>
-        <div class="kpi-icon">${icon}</div>
-        <div class="kpi-details">
-            <span class="kpi-value">${value}</span>
-            <span class="kpi-label">${esc(label)}</span>
-            ${sub ? `<span class="kpi-sub">${esc(sub)}</span>` : ''}
-            ${dica}
-        </div>
-        <div class="kpi-mini-bar"><div class="kpi-mini-bar-fill"></div></div>
+        <div class="kpi-head"><span class="kpi-icon">${ic(icon)}</span><span class="kpi-label">${esc(label)}</span></div>
+        <span class="kpi-value">${value}</span>
+        ${sub ? `<span class="kpi-sub">${esc(sub)}</span>` : ''}
+        ${dica}
     </div>`;
 }
 
@@ -2046,7 +2046,7 @@ function renderInsights(R) {
 
     const quentes = quentesAguardando();
     if (quentes.length) out.push({
-        type: 'critical', title: '🔥 Clientes quentes sem resposta', metric: fmt(quentes.length),
+        type: 'critical', title: 'Clientes quentes sem resposta', metric: fmt(quentes.length),
         body: `${fmt(quentes.filter(c => c._diasParado <= 2).length)} escreveram nos últimos 2 dias e aguardam vendedor.`,
         action: ['Abrir fila de follow-up', abrirQuentes],
     });
@@ -2054,7 +2054,7 @@ function renderInsights(R) {
     // Lista de tarefas: vale para toda a base, como a fila
     const aConfirmar = filaRows().filter(vendaAConferir);
     if (aConfirmar.length) out.push({
-        type: 'warning', title: '✅ Vendas para confirmar', metric: fmt(aConfirmar.length),
+        type: 'warning', title: 'Vendas para confirmar', metric: fmt(aConfirmar.length),
         body: 'Leads indicados pela IA ou RevendaMais aguardando conferência do time.',
         action: ['Abrir lista', () => { showTab('opportunities'); aplicarFiltroFila('confirmar'); }],
     });
@@ -2063,7 +2063,7 @@ function renderInsights(R) {
     const acertos = conferidas.filter(c => vendas[c.id].status === 'confirmada').length;
     const naoViu = filaRows().filter(c => vendas[c.id] && vendas[c.id].status === 'confirmada' && c.funil !== 'fechamento').length;
     if (conferidas.length || naoViu) out.push({
-        type: conferidas.length && acertos / conferidas.length < 0.8 ? 'warning' : 'success', title: '🎯 Acerto da IA nas vendas',
+        type: conferidas.length && acertos / conferidas.length < 0.8 ? 'warning' : 'success', title: 'Acerto da IA nas vendas',
         metric: conferidas.length ? pct(acertos, conferidas.length) : '—',
         body: `${fmt(acertos)} confirmadas de ${fmt(conferidas.length)} indicadas pelo time` + (naoViu ? ` (${fmt(naoViu)} não vistas pela IA)` : '') + '.',
         action: aConfirmar.length ? ['Conferir as que faltam', () => { showTab('opportunities'); aplicarFiltroFila('confirmar'); }] : null,
@@ -2074,7 +2074,7 @@ function renderInsights(R) {
         const porVend = contar(naoSeguiu.filter(c => c.gargalo_cod === 'VEND_NAO_SEGUIU'), c => c.vendedor_principal);
         const top = porVend[0];
         out.push({
-            type: 'critical', title: '🙋 Perdas por falta de retorno da loja', metric: pct(naoSeguiu.length, R.length),
+            type: 'critical', title: 'Perdas por falta de retorno da loja', metric: pct(naoSeguiu.length, R.length),
             body: `${fmt(naoSeguiu.length)} leads pararam sem resposta da loja.` + (top ? ` Principal: ${shortName(top[0])} (${fmt(top[1])}).` : ''),
             action: ['Ver conversas', () => drillTo('loja não respondeu / não deu seguimento', c => c.gargalo_cod === 'VEND_NAO_SEGUIU' || c.gargalo_cod === 'SEM_RESPOSTA_VEND')],
         });
@@ -2085,7 +2085,7 @@ function renderInsights(R) {
     const tDentro = comHora.filter(c => !c._fora).map(c => c.tempo_1a_resposta).filter(t => t != null && t >= 0);
     const tFora = fora.map(c => c.tempo_1a_resposta).filter(t => t != null && t >= 0);
     if (fora.length && tDentro.length && tFora.length) out.push({
-        type: 'warning', title: '🌙 Leads fora do horário comercial', metric: pct(fora.length, comHora.length),
+        type: 'warning', title: 'Leads fora do horário comercial', metric: pct(fora.length, comHora.length),
         body: `Espera mediana de ${formatMinutes(median(tFora))} vs ${formatMinutes(median(tDentro))} em horário útil.`,
         action: ['Ver leads fora do horário', () => drillTo('leads que chegaram fora do horário comercial', c => c._fora === true)],
     });
@@ -2094,7 +2094,7 @@ function renderInsights(R) {
     if (chegouQuem.length) {
         const top = contar(chegouQuem, c => c._estoque.find(chegouAgora).nome).slice(0, 3);
         out.push({
-            type: 'success', title: '🆕 Chegou moto que clientes procuravam', metric: fmt(chegouQuem.length),
+            type: 'success', title: 'Chegou moto que clientes procuravam', metric: fmt(chegouQuem.length),
             body: `Entraram no site nos últimos ${DIAS_CHEGOU} dias: ${top.map(([n, q]) => `${n} (${q})`).join(', ')}.`,
             action: ['Ver quem avisar', () => { showTab('opportunities'); aplicarFiltroFila('chegou'); }],
         });
@@ -2104,7 +2104,7 @@ function renderInsights(R) {
     if (naLojaQuem.length) {
         const top = contar(naLojaQuem, c => c._semAnuncio[0].nome).slice(0, 3);
         out.push({
-            type: 'success', title: '📦 Já está na loja, falta o anúncio', metric: fmt(naLojaQuem.length),
+            type: 'success', title: 'Já está na loja, falta o anúncio', metric: fmt(naLojaQuem.length),
             body: `Entraram no estoque e ainda não estão no site: ${top.map(([n, q]) => `${n} (${q})`).join(', ')}.`,
             action: ['Ver quem avisar', () => { showTab('opportunities'); aplicarFiltroFila('semanuncio'); }],
         });
@@ -2112,7 +2112,7 @@ function renderInsights(R) {
 
     const paradas = ESTOQUE.filter(motoParada);
     if (paradas.length) out.push({
-        type: 'warning', title: `🧊 Motos paradas há ${DIAS_PARADA}+ dias`, metric: fmt(paradas.length),
+        type: 'warning', title: `Motos paradas há ${DIAS_PARADA}+ dias`, metric: fmt(paradas.length),
         body: `Motos com ≤1 lead no último mês. Capital parado pedindo revisão de preço ou anúncio.`,
         action: ['Ver na aba Motos', () => { showTab('products'); aplicarFiltroEstoque('paradas'); }],
     });
@@ -2121,7 +2121,7 @@ function renderInsights(R) {
     if (voltouEstoque.length) {
         const top = contar(voltouEstoque, c => c._estoque[0].nome).slice(0, 3);
         out.push({
-            type: 'success', title: '🏍️ A moto que queriam voltou ao estoque', metric: fmt(voltouEstoque.length),
+            type: 'success', title: 'A moto que queriam voltou ao estoque', metric: fmt(voltouEstoque.length),
             body: `Desistiram por falta da moto que agora está no site: ${top.map(([n, q]) => `${n} (${q})`).join(', ')}.`,
             action: ['Ver quem chamar', () => { showTab('opportunities'); aplicarFiltroFila('estoque'); }],
         });
@@ -2131,14 +2131,14 @@ function renderInsights(R) {
     const reatResp = R.reduce((s, c) => s + (c.reativacoes_respondidas || 0), 0);
     const semFollowUp = R.filter(c => c._proposta && sumiuAposVendedor(c) && (c.toques_apos_cliente || 0) < 2);
     if (reat >= 10 && semFollowUp.length) out.push({
-        type: 'critical', title: '🔁 Follow-up gera resposta e falta fazer', metric: pct(reatResp, reat),
+        type: 'critical', title: 'Follow-up gera resposta e falta fazer', metric: pct(reatResp, reat),
         body: `Taxa de resposta em retomadas. ${fmt(semFollowUp.length)} leads com proposta sumiram sem novo contato.`,
         action: ['Ver quem retomar', () => drillTo('receberam proposta, sumiram e não tiveram follow-up', c => c._proposta && sumiuAposVendedor(c) && (c.toques_apos_cliente || 0) < 2)],
     });
 
     const semEstoque = contar(R.filter(c => c.gargalo_cod === 'SEM_ESTOQUE' && c._mk), c => c._mk).slice(0, 3);
     if (semEstoque.length) out.push({
-        type: 'warning', title: '📦 Procuradas e sem estoque', metric: fmt(R.filter(c => c.gargalo_cod === 'SEM_ESTOQUE').length),
+        type: 'warning', title: 'Procuradas e sem estoque', metric: fmt(R.filter(c => c.gargalo_cod === 'SEM_ESTOQUE').length),
         body: `Leads perdidos por falta de estoque. Principais: ${semEstoque.map(([k, n]) => `${nomeModelo(k)} (${n})`).join(', ')}.`,
         action: ['Ver na aba Motos', () => showTab('products')],
     });
@@ -2159,7 +2159,7 @@ function renderInsights(R) {
     const fin = R.filter(c => c.fin_tentou);
     const finRep = fin.filter(c => c.fin_aprovado === false);
     if (fin.length >= 5) out.push({
-        type: 'warning', title: '🏦 Crédito reprovado', metric: pct(finRep.length, fin.length),
+        type: 'warning', title: 'Crédito reprovado', metric: pct(finRep.length, fin.length),
         body: `De ${fmt(fin.length)} propostas com financiamento, terminaram reprovadas.`,
         action: ['Ver reprovados', () => drillTo('financiamento reprovado', c => c.fin_tentou && c.fin_aprovado === false)],
     });
@@ -2167,7 +2167,7 @@ function renderInsights(R) {
     const modelos = agruparModelos(R).filter(m => m.leads >= 10);
     const melhor = modelos.sort((a, b) => (b.proposta / b.leads) - (a.proposta / a.leads))[0];
     if (melhor) out.push({
-        type: 'success', title: '🏍️ Modelo que mais avança', metric: nomeModelo(melhor.key),
+        type: 'success', title: 'Modelo que mais avança', metric: nomeModelo(melhor.key),
         body: `${pct(melhor.proposta, melhor.leads)} dos ${fmt(melhor.leads)} leads receberam proposta (${fmt(melhor.vendas)} vendas).`,
         action: ['Ver leads do modelo', () => drillTo(`modelo ${nomeModelo(melhor.key)}`, c => c._mk === melhor.key)],
     });
@@ -2176,7 +2176,7 @@ function renderInsights(R) {
         .map(([canal, n]) => ({ canal, n, taxa: R.filter(c => c.canal === canal && c._proposta).length / n }))
         .sort((a, b) => b.taxa - a.taxa);
     if (canais.length >= 2) out.push({
-        type: 'success', title: '📣 Canal com mais propostas', metric: canais[0].canal,
+        type: 'success', title: 'Canal com mais propostas', metric: canais[0].canal,
         body: `${pct(canais[0].taxa * canais[0].n, canais[0].n)} dos leads chegam a proposta (vs ${pct(canais[canais.length - 1].taxa * canais[canais.length - 1].n, canais[canais.length - 1].n)} em ${canais[canais.length - 1].canal}).`,
     });
 
@@ -2270,7 +2270,7 @@ function renderWeekly(R) {
             data-tip-hero="${fmt(totalLeads)} leads analisados"
             data-tip-badge="${pct(totalProp, totalLeads || 1)} proposta"
             data-tip-rows="Total de leads: ${fmt(totalLeads)} | Chegaram a proposta: ${fmt(totalProp)} (${pct(totalProp, totalLeads || 1)}) | Vendas confirmadas (time): ${fmt(totalConf)} (${pct(totalConf, totalLeads || 1)})"
-            data-tip-foot="Clique nas semanas do gráfico para filtrar">💬 <strong>${fmt(totalLeads)}</strong> leads · <strong>${fmt(totalConf)}</strong> confirmadas (time)</span>`;
+            data-tip-foot="Clique nas semanas do gráfico para filtrar">${ic('message')} <strong>${fmt(totalLeads)}</strong> leads · <strong>${fmt(totalConf)}</strong> confirmadas (time)</span>`;
 
         if (!escopoCarteira && totalRM > 0) {
             pillsHtml += ` <span class="badge badge-success badge-interactive"
@@ -2278,13 +2278,13 @@ function renderWeekly(R) {
                 data-tip-hero="${fmt(totalRM)} vendas RevendaMais"
                 data-tip-badge="Saldo líq: ${fmt(totalRM - totalDevRM)}"
                 data-tip-rows="Vendas RevendaMais: ${fmt(totalRM)} | Devoluções: ${fmt(totalDevRM)} | Saldo líquido no período: ${fmt(totalRM - totalDevRM)} motos"
-                data-tip-foot="Fonte: estoque RevendaMais">🛒 <strong>${fmt(totalRM)}</strong> RevendaMais${totalDevRM > 0 ? ` · <span class="text-tone-rose">${fmt(totalDevRM)} dev.</span>` : ''}</span>`;
+                data-tip-foot="Fonte: estoque RevendaMais">${ic('cart')} <strong>${fmt(totalRM)}</strong> RevendaMais${totalDevRM > 0 ? ` · <span class="text-tone-rose">${fmt(totalDevRM)} dev.</span>` : ''}</span>`;
         } else {
             pillsHtml += ` <span class="badge badge-warning badge-interactive"
                 data-tip-title="Propostas Comerciais"
                 data-tip-hero="${fmt(totalProp)} propostas"
                 data-tip-badge="${pct(totalProp, totalLeads || 1)}"
-                data-tip-rows="Clientes que receberam condições comerciais e valores no período">📄 <strong>${fmt(totalProp)}</strong> propostas (${pct(totalProp, totalLeads || 1)})</span>`;
+                data-tip-rows="Clientes que receberam condições comerciais e valores no período">${ic('file-text')} <strong>${fmt(totalProp)}</strong> propostas (${pct(totalProp, totalLeads || 1)})</span>`;
         }
         elPills.innerHTML = pillsHtml;
     }
@@ -2540,8 +2540,8 @@ function renderOverviewTopMotosBento(R) {
         const pctBar = Math.max(3, Math.round((m.leads / maxLeads) * 100));
         const unEstoque = ESTOQUE.filter(it => m.key.length >= 3 && /[A-Z]/.test(m.key) && modeloKey(it.nome).includes(m.key)).length;
         const badgeEstoque = unEstoque > 0
-            ? `<span class="badge badge-success bento-moto-badge-sm">🟢 ${unEstoque} no site</span>`
-            : `<span class="badge badge-danger bento-moto-badge-sm">🔴 0 no site${m.estoque ? ` — ${m.estoque} perdidos` : ''}</span>`;
+            ? `<span class="badge badge-success bento-moto-badge-sm"><span class="dot dot-success"></span> ${unEstoque} no site</span>`
+            : `<span class="badge badge-danger bento-moto-badge-sm"><span class="dot dot-danger"></span> 0 no site${m.estoque ? ` — ${m.estoque} perdidos` : ''}</span>`;
         const tipBadge = unEstoque > 0 ? `${unEstoque} disponíveis no site` : 'Sem estoque no site';
         const tipRows = `Chegaram a proposta: ${fmt(m.proposta)} (${pct(m.proposta, m.leads)}) | Unidades no site: ${unEstoque}${m.estoque ? ` | Perdidos por falta de estoque: ${m.estoque}` : ''}`;
         html += `<div class="bento-moto-row" data-mk="${esc(m.key)}" role="button" tabindex="0"
@@ -2651,11 +2651,11 @@ function renderOverviewGargalosFinBento(R) {
         data-tip-badge="${taxaAprovFin != null ? `${pctN(taxaAprovFin)} aprovados` : 'Em análise'}"
         data-tip-rows="Aprovados: ${fmt(finAprov)} | Reprovados: ${fmt(finRepr)} | Taxa efetiva de aprovação: ${taxaAprovFin != null ? pctN(taxaAprovFin) : '—'}"
         data-tip-foot="Clique para ver os leads com financiamento">
-        <div class="bento-fin-label">🏦 Financiamento</div>
+        <div class="bento-fin-label">${ic('bank')} Financiamento</div>
         <div class="bento-fin-val">${fmt(nFin)}</div>
         <div class="bento-fin-pct">
-            ${taxaAprovFin != null ? `🟢 <strong>${pctN(taxaAprovFin)}</strong> aprov. (${fmt(finAprov)})` : `${fmt(finAprov)} aprov.`}
-            ${finRepr > 0 ? ` · 🔴 ${fmt(finRepr)} repr.` : ''}
+            ${taxaAprovFin != null ? `<span class="dot dot-success"></span> <strong>${pctN(taxaAprovFin)}</strong> aprov. (${fmt(finAprov)})` : `${fmt(finAprov)} aprov.`}
+            ${finRepr > 0 ? ` · ${fmt(finRepr)} repr.` : ''}
         </div>
     </div>`;
 
@@ -2666,7 +2666,7 @@ function renderOverviewGargalosFinBento(R) {
         data-tip-badge="${pct(trocaProp, nTroca)} receberam proposta"
         data-tip-rows="Chegaram a proposta: ${fmt(trocaProp)} (${pct(trocaProp, nTroca)}) | Vendas confirmadas com troca: ${fmt(trocaVendas)}"
         data-tip-foot="Clique para ver os leads com moto na troca">
-        <div class="bento-fin-label">🔄 Moto na Troca</div>
+        <div class="bento-fin-label">${ic('refresh')} Moto na Troca</div>
         <div class="bento-fin-val">${fmt(nTroca)}</div>
         <div class="bento-fin-pct">
             <strong>${pct(trocaProp, nTroca)}</strong> proposta${trocaVendas > 0 ? ` · <strong>${fmt(trocaVendas)}</strong> vendas` : ''}
@@ -2738,8 +2738,8 @@ function renderHeatmap(R) {
     const elHeatBadges = document.getElementById('heatmapSummaryBadges');
     if (elHeatBadges) {
         elHeatBadges.innerHTML = `
-            <span class="badge badge-success" title="Dentro do horário comercial">☀️ ${fmt(nComercial)} comercial (${pct(nComercial, comHora.length || 1)})</span>
-            <span class="badge badge-warning" title="Fora do horário comercial (noite / domingo)">🌙 ${fmt(nFora)} fora (${pct(nFora, comHora.length || 1)})</span>
+            <span class="badge badge-success" title="Dentro do horário comercial">${ic('sun')} ${fmt(nComercial)} comercial (${pct(nComercial, comHora.length || 1)})</span>
+            <span class="badge badge-warning" title="Fora do horário comercial (noite / domingo)">${ic('moon')} ${fmt(nFora)} fora (${pct(nFora, comHora.length || 1)})</span>
         `;
     }
 
@@ -2752,7 +2752,7 @@ function renderHeatmap(R) {
             const comercial = foraDoHorario({ dia_semana: d, hora_contato: h }) === false;
             const a = n ? 0.12 + 0.88 * (n / max) : 0.04;
             const tipTitle = `${DIAS_SEMANA[d]} às ${h}h`;
-            const tipBadge = comercial ? '☀️ Horário comercial' : '🌙 Fora do horário';
+            const tipBadge = comercial ? 'Horário comercial' : 'Fora do horário';
             const tipRows = `Volume: ${n} lead(s) iniciado(s) | Horário: ${comercial ? 'Expediente comercial útil' : 'Noite, madrugada ou domingo'}`;
             return `<button type="button" class="hm-cell${comercial ? ' hm-biz' : ''}" style="background:rgba(99,102,241,${a.toFixed(2)})"` // estilo inline dinâmico: opacidade do heatmap calculada em tempo real
                 + ` data-d="${d}" data-h="${h}"
@@ -2778,8 +2778,8 @@ function renderT1RHour(R) {
     const elT1rBadges = document.getElementById('t1rHourBadges');
     if (elT1rBadges) {
         elT1rBadges.innerHTML = `
-            <span class="badge badge-primary" title="Mediana em horário comercial útil">⏱️ Útil: <strong>${t1rUtil.length ? formatMinutes(median(t1rUtil)) : '—'}</strong></span>
-            <span class="badge badge-neutral" title="Mediana de espera fora do horário comercial">🌙 Fora: <strong>${t1rFora.length ? formatMinutes(median(t1rFora)) : '—'}</strong></span>
+            <span class="badge badge-primary" title="Mediana em horário comercial útil">${ic('timer')} Útil: <strong>${t1rUtil.length ? formatMinutes(median(t1rUtil)) : '—'}</strong></span>
+            <span class="badge badge-neutral" title="Mediana de espera fora do horário comercial">${ic('moon')} Fora: <strong>${t1rFora.length ? formatMinutes(median(t1rFora)) : '—'}</strong></span>
         `;
     }
 
@@ -2963,16 +2963,16 @@ function renderCanais(R) {
 // O que aconteceu na retomada. prazo = dias até o próximo contato sugerido; data = o vendedor informa
 // a data; encerra = sai da fila até o cliente escrever de novo
 const RESULTADOS = {
-    tentativa: { icone: '📤', label: 'Chamei, ainda sem resposta', prazo: 2 },
-    respondeu: { icone: '💬', label: 'Respondeu, conversa andando', prazo: 1 },
-    proposta: { icone: '📄', label: 'Proposta enviada', prazo: 2 },
-    visita: { icone: '🏍️', label: 'Visita ou test ride agendado', data: 'Data da visita' },
-    retorno: { icone: '📅', label: 'Pediu para chamar depois', data: 'Chamar de novo em' },
-    perdido: { icone: '✋', label: 'Sem interesse / comprou em outro lugar', encerra: true },
-    comprou: { icone: '✅', label: 'Comprou com a gente', encerra: true },
+    tentativa: { icone: 'send', label: 'Chamei, ainda sem resposta', prazo: 2 },
+    respondeu: { icone: 'message', label: 'Respondeu, conversa andando', prazo: 1 },
+    proposta: { icone: 'file-text', label: 'Proposta enviada', prazo: 2 },
+    visita: { icone: 'moto', label: 'Visita ou test ride agendado', data: 'Data da visita' },
+    retorno: { icone: 'calendar', label: 'Pediu para chamar depois', data: 'Chamar de novo em' },
+    perdido: { icone: '', label: 'Sem interesse / comprou em outro lugar', encerra: true },
+    comprou: { icone: 'check-circle', label: 'Comprou com a gente', encerra: true },
     // Não encerra: o cliente pode tentar de novo (outro banco, mais entrada, avalista). Sem data, sai da
     // fila até ele escrever; com data, volta nela. Fica por último para não mexer nas teclas 1–7 do Atender.
-    fin_negado: { icone: '🚫', label: 'Financiamento negado' },
+    fin_negado: { icone: 'ban', label: 'Financiamento negado' },
 };
 
 const VENDEDORES = [...new Set(D.conversas.flatMap(c => [c.vendedor_principal, ...(c.vendedores || [])]))].filter(v => v && v !== 'Sem vendedor').sort();
@@ -3064,7 +3064,7 @@ function retornoDevido(c) {
 
 function descricaoRetomada(r, curta = false) {
     const o = RESULTADOS[r.resultado] || { icone: '✔', label: r.resultado };
-    return `${o.icone} ${o.label} — ${r.por || 'sem nome'} em ${formatDate(r.em)}`
+    return `${o.label} — ${r.por || 'sem nome'} em ${formatDate(r.em)}`
         + (r.proximo_em ? ` • ${curta ? 'volta' : 'próximo contato'} ${formatDia(r.proximo_em)}` : '')
         + (r.obs && !curta ? ` • ${r.obs}` : '');
 }
@@ -3181,15 +3181,15 @@ function acompanharAtualizacao() {
         const concluido = horario ? new Date(horario) : null;
         if (st.em_andamento) {
             el.hidden = false; el.className = 'header-update';
-            el.textContent = `⏳ Processando nova exportação (${(st.arquivos || []).length} arquivo(s))…`;
+            el.textContent = `Processando nova exportação (${(st.arquivos || []).length} arquivo(s))…`;
         } else if (concluido && concluido > CARREGADO_EM) {
             el.hidden = false; el.className = 'header-update ' + (falhou ? 'erro' : avisos.length ? 'aviso' : 'ok');
             el.innerHTML = falhou
-                ? '⚠️ A atualização falhou. Abra Atualizações e pendências.'
-                : `✅ Dados novos às ${esc(formatDate(horario.slice(0, 16)))}.${avisos.length ? ' Há pendências; confira em Atualizações.' : ''} <button type="button" class="btn-link" data-recarregar>Recarregar</button>`;
+                ? 'A atualização falhou. Abra Atualizações e pendências.'
+                : `${ic('check-circle')} Dados novos às ${esc(formatDate(horario.slice(0, 16)))}.${avisos.length ? ' Há pendências; confira em Atualizações.' : ''} <button type="button" class="btn-link" data-recarregar>Recarregar</button>`;
         } else if (avisos.length || falhou) {
             el.hidden = false; el.className = 'header-update ' + (falhou ? 'erro' : 'aviso');
-            el.textContent = '⚠️ Há pendências na última atualização. Abra Atualizações e pendências.';
+            el.textContent = 'Há pendências na última atualização. Abra Atualizações e pendências.';
         } else {
             el.hidden = true;
         }
@@ -3338,7 +3338,7 @@ function historicoHTML(c, limite = 0) {
     const itens = (limite ? lista.slice(0, limite) : lista).map((r, i) => {
         const o = RESULTADOS[r.resultado] || { icone: '✔', label: r.resultado };
         return `<li class="${i === 0 && ativa ? '' : 'antigo'}">
-            <span class="hist-resultado">${o.icone} ${esc(o.label)}</span>
+            <span class="hist-resultado">${ic(o.icone)} ${esc(o.label)}</span>
             <span class="hist-meta">${esc(r.por || '—')} • ${esc(formatDate(r.em))}${r.proximo_em ? ` • próximo contato ${esc(formatDia(r.proximo_em))}` : ''}</span>
             ${r.obs ? `<span class="hist-obs">${esc(r.obs)}</span>` : ''}
         </li>`;
@@ -3359,7 +3359,7 @@ function abrirRetomada(id) {
     document.getElementById('rTitulo').textContent = `Retomada — ${c.nome}`;
     document.getElementById('rSub').textContent = `${sugestaoMoto(c) || 'Moto não identificada'} • última mensagem ${c.ultima_msg || '—'} (${c.ultimo_autor === 'lead' ? 'do cliente' : 'do vendedor'})`;
     document.getElementById('rOpcoes').innerHTML = '<legend>O que aconteceu?</legend>' + Object.entries(RESULTADOS).map(([k, o]) => `
-        <label class="retomada-opcao"><input type="radio" name="resultado" value="${k}"><span>${o.icone} ${esc(o.label)}</span></label>`).join('');
+        <label class="retomada-opcao"><input type="radio" name="resultado" value="${k}"><span>${ic(o.icone)} ${esc(o.label)}</span></label>`).join('');
     document.getElementById('rObs').value = '';
     document.getElementById('rData').value = '';
     document.getElementById('rDataCampo').hidden = true;
@@ -3499,7 +3499,7 @@ function renderVendaFicha(c, editando = false) {
     if (editando) {
         box.className = 'venda-box editando';
         box.innerHTML = `<form id="mVendaForm" class="venda-form">
-            <div class="venda-titulo">✅ Confirmar venda</div>
+            <div class="venda-titulo">${ic('check-circle')} Confirmar venda</div>
             <div class="venda-campos">${camposVendaHTML(c, v && v.status === 'confirmada' ? v : {})}
                 <label class="campo campo-largo"><span>Observação (opcional)</span>
                     <input type="text" name="obs" maxlength="300" value="${esc(v && v.status === 'confirmada' ? v.obs || '' : '')}"></label>
@@ -3516,7 +3516,7 @@ function renderVendaFicha(c, editando = false) {
     if (st === 'confirmada' && !v && c.compra_rm) {
         const rm = c.compra_rm;
         box.className = 'venda-box confirmada';
-        box.innerHTML = `<div class="venda-titulo">✅ Venda lançada no RevendaMais</div>
+        box.innerHTML = `<div class="venda-titulo">${ic('check-circle')} Venda lançada no RevendaMais</div>
             <p>${esc([rm.veiculo, rm.ano].filter(Boolean).join(' '))} • ${esc(formatDia(rm.data))}${rm.vendedor ? ` • ${esc(rm.vendedor)}` : ''}</p>
             <p class="venda-quem">Reconhecida pelo telefone do comprador, que é o desta conversa. Valor e pagamento ficam no RevendaMais.</p>
             <div class="form-acoes">
@@ -3525,7 +3525,7 @@ function renderVendaFicha(c, editando = false) {
             </div>`;
     } else if (st === 'confirmada') {
         box.className = 'venda-box confirmada';
-        box.innerHTML = `<div class="venda-titulo">✅ Venda confirmada</div>
+        box.innerHTML = `<div class="venda-titulo">${ic('check-circle')} Venda confirmada</div>
             <p>${esc(v.moto)}${v.valor != null ? ` • <strong>${esc(fmtReais(v.valor))}</strong>` : ''} • ${esc(formatDia(v.data))}${v.vendedor ? ` • ${esc(shortName(v.vendedor))}` : ''}</p>
             <p class="venda-quem">Registrada por ${esc(v.por || '—')} em ${esc(formatDate(v.em))}${v.obs ? ` — ${esc(v.obs)}` : ''}</p>
             <div class="form-acoes">
@@ -3542,27 +3542,27 @@ function renderVendaFicha(c, editando = false) {
             </div>`;
     } else if (st === 'sugerida') {
         box.className = 'venda-box sugerida';
-        box.innerHTML = `<div class="venda-titulo">🤔 A IA indica que este cliente comprou</div>
+        box.innerHTML = `<div class="venda-titulo">${ic('help')} A IA indica que este cliente comprou</div>
             <p>Confirme com moto, valor e data para contar como venda, ou marque que não comprou.</p>
             <div class="form-acoes">
-                <button type="button" class="btn-export" data-venda="editar">✅ Confirmar venda</button>
+                <button type="button" class="btn-export" data-venda="editar">${ic('check-circle')} Confirmar venda</button>
                 <button type="button" class="btn-secondary" data-venda="negar">✗ Não comprou</button>
             </div>`;
     } else if (c._vendaRM) {
         box.className = 'venda-box sugerida';
-        box.innerHTML = `<div class="venda-titulo">🧾 O RevendaMais lançou a venda de uma ${esc(c._vendaRM.nome)} em ${esc(formatDia(c._vendaRM.data))}</div>
+        box.innerHTML = `<div class="venda-titulo">${ic('receipt')} O RevendaMais lançou a venda de uma ${esc(c._vendaRM.nome)} em ${esc(formatDia(c._vendaRM.data))}</div>
             <p>Este cliente negociava esse modelo perto da data. Se foi ele quem comprou, confirme com valor e vendedor; se não foi, marque para ele sair da lista.</p>
             <div class="form-acoes">
-                <button type="button" class="btn-export" data-venda="editar">✅ Foi este cliente</button>
+                <button type="button" class="btn-export" data-venda="editar">${ic('check-circle')} Foi este cliente</button>
                 <button type="button" class="btn-secondary" data-venda="negar">✗ Não foi este cliente</button>
             </div>`;
     } else {
         const antes = c.compra_rm && c.compra_rm.pos_venda
-            ? `<p class="venda-quem">🧾 Este telefone já tinha comprado uma ${esc(c.compra_rm.veiculo || 'moto')} em ${esc(formatDia(c.compra_rm.data))} (RevendaMais), antes desta conversa.</p>` : '';
+            ? `<p class="venda-quem">${ic('receipt')} Este telefone já tinha comprado uma ${esc(c.compra_rm.veiculo || 'moto')} em ${esc(formatDia(c.compra_rm.data))} (RevendaMais), antes desta conversa.</p>` : '';
         box.className = 'venda-box';
-        box.innerHTML = `<div class="venda-titulo">💰 Venda</div>${antes}
+        box.innerHTML = `<div class="venda-titulo">${ic('dollar')} Venda</div>${antes}
             <div class="venda-linha"><span>Fechou negócio com este cliente?</span>
-                <button type="button" class="btn-action" data-venda="editar">✅ Confirmar venda</button></div>`;
+                <button type="button" class="btn-action" data-venda="editar">${ic('check-circle')} Confirmar venda</button></div>`;
     }
 }
 
@@ -3709,30 +3709,30 @@ function cadencia(c) {
         return {
             estado: atraso >= 1 ? 'vencido' : 'hoje', retorno: true,
             desde: new Date(devido.proximo_em + 'T00:00:00').getTime(),
-            texto: `${o.icone} ${o.label}: retorno combinado ${atraso >= 1 ? `para ${formatDia(devido.proximo_em).slice(0, 5)} (atrasado ${atraso} dia(s))` : 'para hoje'}`,
+            texto: `${o.label}: retorno combinado ${atraso >= 1 ? `para ${formatDia(devido.proximo_em).slice(0, 5)} (atrasado ${atraso} dia(s))` : 'para hoje'}`,
         };
     }
     if (c.envio_falhou_iso) {
         return {
             estado: 'falhou', desde: new Date(c.envio_falhou_iso).getTime(),
-            texto: `⚠️ Envio falhou em ${formatDate(c.envio_falhou_iso)}: o cliente não recebeu`
+            texto: `Envio falhou em ${formatDate(c.envio_falhou_iso)}: o cliente não recebeu`
                 + (c.ultimo_autor === 'lead' ? ` e espera há ${duracaoDesde(c.ult_msg_cliente_iso)}` : ''),
         };
     }
     if (c.ultimo_autor === 'lead' || !c.ult_msg_vendedor_iso) {
         const desde = c.ult_msg_cliente_iso || c.ultima_msg_iso;
-        return { estado: 'responder', desde: desde ? new Date(desde).getTime() : null, texto: `⏳ cliente aguardando há ${duracaoDesde(desde)}` };
+        return { estado: 'responder', desde: desde ? new Date(desde).getTime() : null, texto: `cliente aguardando há ${duracaoDesde(desde)}` };
     }
     const toques = Math.max(1, c.toques_apos_cliente || 0);
     if (toques > CADENCIA_INTERVALO_DIAS.length) {
-        return { estado: 'encerrada', desde: new Date(c.ultima_msg_iso).getTime(), texto: `✋ cadência encerrada (${toques - 1} follow-ups sem resposta)` };
+        return { estado: 'encerrada', desde: new Date(c.ultima_msg_iso).getTime(), texto: `cadência encerrada (${toques - 1} follow-ups sem resposta)` };
     }
     const vence = new Date(c.ult_msg_vendedor_iso).getTime() + CADENCIA_INTERVALO_DIAS[toques - 1] * 86400000;
     const dias = (Date.now() - vence) / 86400000;
     const n = `${toques}º follow-up`;
-    if (dias >= 1) return { estado: 'vencido', desde: vence, texto: `🔁 ${n} atrasado ${Math.floor(dias)} dia(s)` };
-    if (dias >= 0) return { estado: 'hoje', desde: vence, texto: `🔁 ${n}: fazer hoje` };
-    return { estado: 'futuro', desde: null, texto: `📅 ${n} em ${Math.ceil(-dias)} dia(s)` };
+    if (dias >= 1) return { estado: 'vencido', desde: vence, texto: `${n} atrasado ${Math.floor(dias)} dia(s)` };
+    if (dias >= 0) return { estado: 'hoje', desde: vence, texto: `${n}: fazer hoje` };
+    return { estado: 'futuro', desde: null, texto: `${n} em ${Math.ceil(-dias)} dia(s)` };
 }
 
 // Há quantos dias a pendência está parada (0 = ainda não venceu)
@@ -3747,9 +3747,9 @@ function janela24h(c) {
     const fecha = new Date(c.ult_msg_cliente_iso).getTime() + 24 * 3600000;
     if (Date.now() < fecha) {
         const h = new Date(fecha);
-        return `💬 janela aberta: escreva livre até ${String(h.getHours()).padStart(2, '0')}:${String(h.getMinutes()).padStart(2, '0')}`;
+        return `janela aberta: escreva livre até ${String(h.getHours()).padStart(2, '0')}:${String(h.getMinutes()).padStart(2, '0')}`;
     }
-    return '📨 fora da janela de 24h: use template';
+    return 'fora da janela de 24h: use template';
 }
 
 function duracaoDesde(iso) {
@@ -3828,23 +3828,23 @@ function renderOpportunities(R) {
     const pillsBar = document.getElementById('oppPillsBar');
     if (pillsBar) {
         const OPP_PILLS = [
-            { id: 'hoje', label: '⚡ Hoje' },
-            { id: 'aguardando', label: '🔥 Aguardando' },
-            { id: 'followups', label: '🔁 Follow-ups' },
-            { id: 'esfriando', label: '🧊 Esfriando' },
-            { id: 'finreprovado', label: '🚫 Fin. Reprovado' },
-            { id: 'chegou', label: '🆕 Chegou' },
-            { id: 'semanuncio', label: '📦 Sem Anúncio' },
-            { id: 'estoque', label: '🏍️ Estoque' },
-            { id: 'confirmar', label: '✅ Confirmar' },
-            { id: 'retomados', label: '📝 Retomados' },
-            { id: 'todas', label: '🌐 Todas' },
+            { id: 'hoje', icone: 'zap', label: 'Hoje' },
+            { id: 'aguardando', icone: 'flame', label: 'Aguardando' },
+            { id: 'followups', icone: 'repeat', label: 'Follow-ups' },
+            { id: 'esfriando', icone: 'snowflake', label: 'Esfriando' },
+            { id: 'finreprovado', icone: 'ban', label: 'Fin. Reprovado' },
+            { id: 'chegou', label: 'Chegou' },
+            { id: 'semanuncio', icone: 'package', label: 'Sem Anúncio' },
+            { id: 'estoque', icone: 'moto', label: 'Estoque' },
+            { id: 'confirmar', icone: 'check-circle', label: 'Confirmar' },
+            { id: 'retomados', icone: 'pen', label: 'Retomados' },
+            { id: 'todas', icone: 'globe', label: 'Todas' },
         ];
         pillsBar.innerHTML = OPP_PILLS.map(p => {
             const qtd = conta(p.id);
             const active = f.grupo === p.id && !f.ids ? 'active' : '';
             return `<button type="button" class="opp-pill ${active}" data-pill-grupo="${p.id}">
-                <span>${p.label}</span>
+                ${p.icone ? ic(p.icone) : ''}<span>${p.label}</span>
                 <span class="opp-pill-count">${fmt(qtd)}</span>
             </button>`;
         }).join('');
@@ -3864,7 +3864,7 @@ function renderOpportunities(R) {
         const leadsFora = R.filter(c => c._fora && c.ultimo_autor === 'lead' && !c._fechado && !isRetomado(c));
         if (leadsFora.length > 0) {
             overnightBanner.hidden = false;
-            overnightBanner.innerHTML = `<span>🌙 <strong>${fmt(leadsFora.length)}</strong> cliente(s) escreveram fora do horário comercial e aguardam retorno</span>
+            overnightBanner.innerHTML = `<span>${ic('moon')} <strong>${fmt(leadsFora.length)}</strong> cliente(s) escreveram fora do horário comercial e aguardam retorno</span>
                 <button type="button" class="btn-action" id="btnAtenderForaHorario">Atender plantão →</button>`;
             document.getElementById('btnAtenderForaHorario')?.addEventListener('click', () => {
                 window.atenderListaEspecifica(leadsFora.map(c => c.id), 'Plantão / Fora do Horário');
@@ -3880,19 +3880,19 @@ function renderOpportunities(R) {
     const ativo = (g, p) => !f.ids && f.grupo === g && (!p || prioSel === p);
     const filtro = (g, p) => () => ativo(g, p) ? aplicarFiltroFila('hoje', 'alta') : aplicarFiltroFila(g, p);
     document.getElementById('oppKpis').innerHTML = [
-        kpi('🔥', fmt(conta('aguardando', ['alta'])), 'Aguardando resposta — alta', 'cliente escreveu por último', 'kpi-danger',
+        kpi('flame', fmt(conta('aguardando', ['alta'])), 'Aguardando resposta — alta', 'cliente escreveu por último', 'kpi-danger',
             null, filtro('aguardando', 'alta'), ativo('aguardando', 'alta')),
-        kpi('⏳', fmt(conta('aguardando', ['media'])), 'Aguardando resposta — média', 'cliente escreveu por último', 'kpi-warning',
+        kpi('hourglass', fmt(conta('aguardando', ['media'])), 'Aguardando resposta — média', 'cliente escreveu por último', 'kpi-warning',
             null, filtro('aguardando', 'media'), ativo('aguardando', 'media')),
-        kpi('🧊', fmt(conta('esfriando', ['alta'])), 'Esfriando — alta', 'vendedor falou por último e o cliente sumiu', 'kpi-cyan',
+        kpi('snowflake', fmt(conta('esfriando', ['alta'])), 'Esfriando — alta', 'vendedor falou por último e o cliente sumiu', 'kpi-cyan',
             null, filtro('esfriando', 'alta'), ativo('esfriando', 'alta')),
-        kpi('🚫', fmt(conta('finreprovado')), 'Financiamento reprovado', 'gargalo "Financ. Reprovado" • qualquer prioridade', 'kpi-danger',
+        kpi('ban', fmt(conta('finreprovado')), 'Financiamento reprovado', 'gargalo "Financ. Reprovado" • qualquer prioridade', 'kpi-danger',
             null, filtro('finreprovado'), ativo('finreprovado')),
-        kpi('🔁', fmt(conta('followups')), 'Follow-ups para hoje', `cadência D+1 a D+21 e retornos combinados • prioridade ${f.prios.map(p => PRIORITY_LABELS[p].toLowerCase()).join('/')}`, 'kpi-accent',
+        kpi('repeat', fmt(conta('followups')), 'Follow-ups para hoje', `cadência D+1 a D+21 e retornos combinados • prioridade ${f.prios.map(p => PRIORITY_LABELS[p].toLowerCase()).join('/')}`, 'kpi-accent',
             null, filtro('followups'), ativo('followups')),
-        kpi('📝', fmt(registradas.length), 'Retomadas registradas', `${fmt(agendadas)} com retorno marcado • ${modoServidor ? 'time todo' : 'neste navegador'}`, 'kpi-success',
+        kpi('pen', fmt(registradas.length), 'Retomadas registradas', `${fmt(agendadas)} com retorno marcado • ${modoServidor ? 'time todo' : 'neste navegador'}`, 'kpi-success',
             null, filtro('retomados'), ativo('retomados')),
-        kpi('✅', fmt(conta('confirmar')), 'Vendas a confirmar', 'a IA ou o RevendaMais indicam venda e ninguém confirmou', 'kpi-warning',
+        kpi('check-circle', fmt(conta('confirmar')), 'Vendas a confirmar', 'a IA ou o RevendaMais indicam venda e ninguém confirmou', 'kpi-warning',
             null, filtro('confirmar'), ativo('confirmar')),
     ].join('');
     bindKpiActions('oppKpis');
@@ -3909,15 +3909,15 @@ function renderOpportunities(R) {
         const r = retomadaAtiva(c);
         const novo = f.grupo === 'chegou' && c._estoque.find(chegouAgora);
         const naLoja = f.grupo === 'semanuncio' && c._semAnuncio[0];
-        const est = f.grupo === 'confirmar' ? { estado: 'confirmar', texto: c._vendaStatus === 'sugerida' ? '🤔 A IA indica que comprou: confirme na ficha'
-                : `🧾 O RevendaMais lançou a venda de uma ${c._vendaRM.nome} em ${formatDia(c._vendaRM.data)}: foi este cliente? Confira na ficha` }
-            : novo ? { estado: 'hoje', texto: `🆕 Chegou ${novo.nome}${novo.preco_texto ? ' — ' + novo.preco_texto : ''} (há ${diasNoSite(novo)} dia(s))` }
-            : naLoja ? { estado: 'hoje', texto: `📦 Chegou ${naLoja.nome}: na loja desde ${formatDia(naLoja.entrada)}, ainda sem anúncio` }
+        const est = f.grupo === 'confirmar' ? { estado: 'confirmar', texto: c._vendaStatus === 'sugerida' ? 'A IA indica que comprou: confirme na ficha'
+                : `O RevendaMais lançou a venda de uma ${c._vendaRM.nome} em ${formatDia(c._vendaRM.data)}: foi este cliente? Confira na ficha` }
+            : novo ? { estado: 'hoje', texto: `Chegou ${novo.nome}${novo.preco_texto ? ' — ' + novo.preco_texto : ''} (há ${diasNoSite(novo)} dia(s))` }
+            : naLoja ? { estado: 'hoje', texto: `Chegou ${naLoja.nome}: na loja desde ${formatDia(naLoja.entrada)}, ainda sem anúncio` }
             : cadencia(c);
         const comDossie = dossieDoLead(c);
         const veiculo = [c.marca !== 'N/I' ? c.marca : '', c.modelo !== 'N/I' ? c.modelo : '', c.ano !== 'N/I' ? c.ano : ''].filter(Boolean).join(' ') || 'Moto não identificada';
         const botao = r
-            ? `<button type="button" class="opp-reg feito" data-reg="${esc(c.id)}" title="${esc(descricaoRetomada(r) + ' — clique para registrar de novo')}" aria-label="Registrar nova retomada de ${esc(c.nome)}">${RESULTADOS[r.resultado]?.icone || '✔'}</button>`
+            ? `<button type="button" class="opp-reg feito" data-reg="${esc(c.id)}" title="${esc(descricaoRetomada(r) + ' — clique para registrar de novo')}" aria-label="Registrar nova retomada de ${esc(c.nome)}">${RESULTADOS[r.resultado] ? ic(RESULTADOS[r.resultado].icone) : '✔'}</button>`
             : `<button type="button" class="opp-reg" data-reg="${esc(c.id)}" title="Registrar retomada" aria-label="Registrar retomada de ${esc(c.nome)}">✔</button>`;
         return `<tr class="${isRetomado(c) ? 'row-done' : ''}" data-ficha="${esc(c.id)}" title="Clique para ver a Ficha Completa do Lead">
             <td>${botao}</td>
@@ -3925,22 +3925,22 @@ function renderOpportunities(R) {
             <td data-label="Cliente">
                 <div><strong>${esc(c.nome)}</strong></div>
                 <div class="cell-phone"><span>${esc(c.telefone)}</span>
-                    <button type="button" class="btn-icon" data-action="copy" data-id="${esc(c.id)}" title="Copiar telefone" aria-label="Copiar o telefone de ${esc(c.nome)}">📋</button></div>
+                    <button type="button" class="btn-icon" data-action="copy" data-id="${esc(c.id)}" title="Copiar telefone" aria-label="Copiar o telefone de ${esc(c.nome)}">${ic('clipboard')}</button></div>
             </td>
             <td data-label="Moto / etapa"><div><strong>${esc(veiculo)}</strong></div>
                 <span class="badge badge-funnel-${c.funil}">${FUNNEL_LABELS[c.funil]}</span>${tagEstoque(c)}</td>
             <td class="cell-date cadencia-${est.estado}" data-label="Situação / próximo toque">
                 <div>${esc(est.texto)}</div>
-                ${r ? `<div class="cell-sub cell-reg" title="${esc(descricaoRetomada(r))}">📝 ${esc(descricaoRetomada(r, true))}</div>` : ''}
+                ${r ? `<div class="cell-sub cell-reg" title="${esc(descricaoRetomada(r))}">${ic('pen')} ${esc(descricaoRetomada(r, true))}</div>` : ''}
                 <div class="cell-sub">${esc(janela24h(c))}</div>
             </td>
             <td data-label="Vendedor">${esc(shortName(c.vendedor_principal))}${desligado(c.vendedor_principal) ? ' <span class="tag-mini tag-parada" title="Vendedor desligado: lead para outro vendedor assumir">desligado</span>' : ''}</td>
             <td class="cell-next" data-label="Próximo passo">${esc(c.proximo_passo || '—')}</td>
             <td class="cell-actions">
-                <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir conversa no ChatGuru" aria-label="Abrir a conversa de ${esc(c.nome)} no ChatGuru">💬</a>
-                <a class="btn-icon btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener" title="Abrir no WhatsApp" aria-label="Abrir ${esc(c.nome)} no WhatsApp">📱</a>
-                ${mensagemSugerida(c) ? `<button type="button" class="btn-icon" data-action="msg" data-id="${esc(c.id)}" title="${esc('Copiar mensagem sugerida:\n' + mensagemSugerida(c))}" aria-label="Copiar a mensagem sugerida para ${esc(c.nome)}">✉️</button>` : ''}
-                ${comDossie ? `<a class="btn-icon" href="${esc(linkDossiePdf(comDossie))}" target="_blank" rel="noopener" title="${esc('Abrir o dossiê aprovado (PDF) da ' + comDossie.nome)}" aria-label="${esc('Abrir o dossiê aprovado (PDF) da ' + comDossie.nome)}">📄</a>` : ''}
+                <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir conversa no ChatGuru" aria-label="Abrir a conversa de ${esc(c.nome)} no ChatGuru">${ic('message')}</a>
+                <a class="btn-icon btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener" title="Abrir no WhatsApp" aria-label="Abrir ${esc(c.nome)} no WhatsApp">${ic('phone')}</a>
+                ${mensagemSugerida(c) ? `<button type="button" class="btn-icon" data-action="msg" data-id="${esc(c.id)}" title="${esc('Copiar mensagem sugerida:\n' + mensagemSugerida(c))}" aria-label="Copiar a mensagem sugerida para ${esc(c.nome)}">${ic('mail')}</button>` : ''}
+                ${comDossie ? `<a class="btn-icon" href="${esc(linkDossiePdf(comDossie))}" target="_blank" rel="noopener" title="${esc('Abrir o dossiê aprovado (PDF) da ' + comDossie.nome)}" aria-label="${esc('Abrir o dossiê aprovado (PDF) da ' + comDossie.nome)}">${ic('file-text')}</a>` : ''}
                 <button type="button" class="btn-view-lead" data-ficha="${esc(c.id)}">Ficha</button>
             </td>
         </tr>`;
@@ -3971,7 +3971,7 @@ function renderOpportunities(R) {
             kanbanEl.innerHTML = colunasKanban.map(col => {
                 return `<div class="opp-kanban-col" data-col="${col.key}">
                     <div class="opp-kanban-header">
-                        <span>${col.label}</span>
+                        ${col.icone ? ic(col.icone) : ''}<span>${col.label}</span>
                         <div class="opp-kanban-card-actions">
                             ${col.truncado ? `<span class="opp-kanban-truncado text-tone-muted">${esc(col.avisoTruncado)}</span>` : ''}
                             <span class="badge badge-sub">${fmt(col.total)}</span>
@@ -3985,12 +3985,12 @@ function renderOpportunities(R) {
                             const veiculo = [c.marca !== 'N/I' ? c.marca : '', c.modelo !== 'N/I' ? c.modelo : '', c.ano !== 'N/I' ? c.ano : ''].filter(Boolean).join(' ') || 'Moto não identificada';
                             const alerta = c.gargalo_desc || est.texto || 'Aguardando';
                             const botao = r
-                                ? `<button type="button" class="opp-reg feito" data-reg="${esc(c.id)}" title="${esc(descricaoRetomada(r) + ' — clique para registrar de novo')}">${RESULTADOS[r.resultado]?.icone || '✔'}</button>`
+                                ? `<button type="button" class="opp-reg feito" data-reg="${esc(c.id)}" title="${esc(descricaoRetomada(r) + ' — clique para registrar de novo')}">${RESULTADOS[r.resultado] ? ic(RESULTADOS[r.resultado].icone) : '✔'}</button>`
                                 : `<button type="button" class="opp-reg" data-reg="${esc(c.id)}" title="Registrar retomada">✔</button>`;
                             return `<div class="opp-kanban-card ${isRetomado(c) ? 'row-done' : ''}" data-ficha="${esc(c.id)}">
                                 <div class="opp-kanban-card-head">
                                     <span class="badge badge-prio-${c.prioridade}">${PRIORITY_LABELS[c.prioridade]}</span>
-                                    <span class="opp-card-sla opp-card-sla--muted" title="Tempo desde a última mensagem">⏱️ ${sla}</span>
+                                    <span class="opp-card-sla opp-card-sla--muted" title="Tempo desde a última mensagem">${ic('timer')} ${sla}</span>
                                 </div>
                                 <div class="opp-kanban-card-name">${esc(c.nome)}</div>
                                 <div class="opp-kanban-card-moto">
@@ -4003,7 +4003,7 @@ function renderOpportunities(R) {
                                     <div class="opp-kanban-card-seller">${esc(shortName(c.vendedor_principal))}</div>
                                     <div class="opp-kanban-card-actions">
                                         ${botao}
-                                        <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir ChatGuru">💬</a>
+                                        <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir ChatGuru">${ic('message')}</a>
                                         <button type="button" class="btn-view-lead drawer-c2b-btn" data-ficha="${esc(c.id)}">Ficha</button>
                                     </div>
                                 </div>
@@ -4126,7 +4126,6 @@ function statsVendedor(rows, primeiras = rows) {
 // não faz ninguém o melhor ou o pior do time.
 const MIN_CONVERSAS_RANKING = 20;
 const CRITERIOS_NOTA = [['score_cordialidade', 'Cordialidade'], ['score_proatividade', 'Proatividade'], ['score_clareza', 'Clareza']];
-const MEDALHAS = ['🥇', '🥈', '🥉'];
 
 function renderRankingNotas() {
     // Compara pessoas: ignora o filtro de vendedor (período, canal e tipo de negócio continuam valendo)
@@ -4169,7 +4168,7 @@ function renderRankingNotas() {
             data-tip-badge="${pos ? `${pos}º no ranking` : 'Fora do ranking'}"
             data-tip-rows="Cordialidade: ${nota1(l.score_cordialidade)} | Proatividade: ${nota1(l.score_proatividade)} | Clareza: ${nota1(l.score_clareza)} | Conversas avaliadas: ${fmt(l.n)} | Diferença vs. time: ${diff(l)}"
             data-tip-foot="Clique para abrir os atendimentos deste vendedor">
-        <td class="rank-pos">${pos ? (MEDALHAS[pos - 1] || pos + 'º') : '—'}</td>
+        <td class="rank-pos">${pos ? (pos <= 3 ? `<span class="rank-medal rank-${pos}">${pos}º</span>` : pos + 'º') : '—'}</td>
         <td><strong>${esc(shortName(l.vendedor))}</strong>${l.vendedor === vendedorAtual ? ' <span class="tag-mini tag-novo">você</span>' : ''}${desligado(l.vendedor) ? ' <span class="tag-mini tag-parada">desligado</span>' : ''}
             ${pos ? '' : `<div class="cell-sub">${desligado(l.vendedor) ? 'ex-vendedor, fora do ranking' : `< ${MIN_CONVERSAS_RANKING} conversas`}</div>`}</td>
         <td class="num ${cor(l.nota)}"><div class="rank-nota"><strong>${nota1(l.nota)}</strong>
@@ -4214,7 +4213,7 @@ function renderGerenciarVendedores() {
     // Quem está na loja primeiro, do contato mais recente para o mais antigo (quem sumiu fica no fim dos ativos)
     nomes.sort((a, b) => desligado(a) - desligado(b) || (ultima[b] || '').localeCompare(ultima[a] || '') || a.localeCompare(b));
     const nDesligados = nomes.filter(desligado).length;
-    document.getElementById('gerenciarResumo').textContent = `⚙️ Vendedores na loja${nDesligados ? ` (${nDesligados} desligado${nDesligados > 1 ? 's' : ''})` : ''}`;
+    document.getElementById('gerenciarResumo').textContent = `Vendedores na loja${nDesligados ? ` (${nDesligados} desligado${nDesligados > 1 ? 's' : ''})` : ''}`;
     const quando = v => {
         if (!ultima[v]) return '—';
         const d = diasEntre(ultima[v].slice(0, 10), hojeISO());
@@ -4329,7 +4328,7 @@ function renderMetas() {
         + (m.por ? ` Definidas por ${m.por} em ${formatDate(m.em)}.` : '');
     document.getElementById('metasAcoes').innerHTML = !podeEditarMetas() ? ''
         : editandoMetas ? '<button type="button" class="btn-export" data-metas="salvar">Salvar metas</button> <button type="button" class="btn-secondary" data-metas="cancelar">Cancelar</button>'
-        : '<button type="button" class="btn-secondary" data-metas="editar">✏️ Definir metas</button>';
+        : '<button type="button" class="btn-secondary" data-metas="editar">' + ic('pen') + ' Definir metas</button>';
     const campoMeta = (nome, valor) => editandoMetas
         ? `<input type="number" min="0" max="10000" step="1" class="meta-input" data-nome="${esc(nome)}" value="${valor ?? ''}" aria-label="Meta de ${esc(shortName(nome))}">`
         : (valor == null ? '—' : fmt(valor));
@@ -4432,7 +4431,7 @@ function abrirDrawerDesafogarVendedor(vendedorAlvo, vendedoresLista) {
                         const card = el.querySelector(`[data-desafogar-card="${cid}"]`);
                         if (card) {
                             card.classList.add('row-done');
-                            card.innerHTML = `<span class="drawer-transfer-ok">✅ Transferido para ${esc(shortName(novoVendedor))}!</span>`;
+                            card.innerHTML = `<span class="drawer-transfer-ok">${ic('check-circle')} Transferido para ${esc(shortName(novoVendedor))}!</span>`;
                         }
                         aoMudarRegistros();
                     } catch (err) {
@@ -4456,12 +4455,12 @@ function renderSellersCommandDeck(resumo, R, vendedores) {
         const pctCord = q.cordialidade != null ? Math.round(q.cordialidade * 10) : 0;
         const pctProat = q.proatividade != null ? Math.round(q.proatividade * 10) : 0;
         const pctClar = q.clareza != null ? Math.round(q.clareza * 10) : 0;
-        const liderTxt = q.lider ? `🥇 ${shortName(q.lider.vendedor)} (${notaFmt(q.lider.nota)})` : 'Sem líder no filtro';
+        const liderTxt = q.lider ? `${shortName(q.lider.vendedor)} (${notaFmt(q.lider.nota)})` : 'Sem líder no filtro';
 
         elQual.innerHTML = `
             <div class="cmd-card-head">
                 <div>
-                    <span class="cmd-card-kicker">⭐ Qualidade da conversa (IA)</span>
+                    <span class="cmd-card-kicker">${ic('star')} Qualidade da conversa (IA)</span>
                     <div class="cmd-hero-row">
                         <span class="cmd-hero-val">${notaFmt(q.notaTime)}</span>
                         <span class="cmd-hero-unit">/ 10 no time</span>
@@ -4527,7 +4526,7 @@ function renderSellersCommandDeck(resumo, R, vendedores) {
         elVel.innerHTML = `
             <div class="cmd-card-head">
                 <div>
-                    <span class="cmd-card-kicker">⚡ 1ª Resposta (horário útil)</span>
+                    <span class="cmd-card-kicker">${ic('zap')} 1ª Resposta (horário útil)</span>
                     <div class="cmd-hero-row">
                         <span class="cmd-hero-val">${v.t1rUtil == null ? '—' : formatMinutes(v.t1rUtil)}</span>
                         <span class="cmd-hero-unit">mediana útil</span>
@@ -4581,7 +4580,7 @@ function renderSellersCommandDeck(resumo, R, vendedores) {
         elConv.innerHTML = `
             <div class="cmd-card-head">
                 <div>
-                    <span class="cmd-card-kicker">🎯 Evolução p/ Proposta</span>
+                    <span class="cmd-card-kicker">${ic('target')} Evolução p/ Proposta</span>
                     <div class="cmd-hero-row">
                         <span class="cmd-hero-val">${cv.pctProposta}%</span>
                         <span class="cmd-hero-unit">chegaram a proposta</span>
@@ -4609,7 +4608,7 @@ function renderSellersCommandDeck(resumo, R, vendedores) {
             </div>
             <div class="cmd-card-foot">
                 <span>${cv.liderProposta ? `Maior taxa: ${esc(shortName(cv.liderProposta.vendedor))} (${cv.liderProposta.pct}%)` : `Carteira: ${fmt(cv.leads)} leads`}</span>
-                <button type="button" class="btn-link cmd-foot-cta" id="cmdBtnSellersMetas">🎯 Metas do mês →</button>
+                <button type="button" class="btn-link cmd-foot-cta" id="cmdBtnSellersMetas">${ic('target')} Metas do mês →</button>
             </div>
         `;
     }
@@ -4623,7 +4622,7 @@ function renderSellersCommandDeck(resumo, R, vendedores) {
         elCarga.innerHTML = `
             <div class="cmd-card-head">
                 <div>
-                    <span class="cmd-card-kicker">🔥 Quentes esperando agora</span>
+                    <span class="cmd-card-kicker">${ic('flame')} Quentes esperando agora</span>
                     <div class="cmd-hero-row">
                         <span class="cmd-hero-val">${fmt(cg.quentesTotal)}</span>
                         <span class="cmd-hero-unit">clientes aguardando</span>
@@ -4645,12 +4644,12 @@ function renderSellersCommandDeck(resumo, R, vendedores) {
                             `<strong class="sla-faixa-val text-tone-warning">${fmt(item.quentes)}</strong>
                         </div>
                     </div>`;
-                }).join('') : '<div class="cmd-sub-note">🎉 Nenhum lead quente parado aguardando resposta dos vendedores ativos.</div>'}
+                }).join('') : '<div class="cmd-sub-note">' + ic('sparkles') + ' Nenhum lead quente parado aguardando resposta dos vendedores ativos.</div>'}
             </div>
             <div class="cmd-card-foot">
                 <span>${cg.maiorFila ? `Mais carregado: ${esc(shortName(cg.maiorFila.vendedor))} (${cg.maiorFila.quentes})` : 'Fila em dia'}</span>
                 ${cg.maiorFila && gerenteNoPainel()
-                    ? `<button type="button" class="btn-link cmd-foot-cta text-tone-warning" data-sellers-desafogar="${esc(cg.maiorFila.vendedor)}">⚡ Desafogar →</button>`
+                    ? `<button type="button" class="btn-link cmd-foot-cta text-tone-warning" data-sellers-desafogar="${esc(cg.maiorFila.vendedor)}">${ic('zap')} Desafogar →</button>`
                     : `<button type="button" class="btn-link cmd-foot-cta" id="cmdBtnSellersVerFila">Abrir Fila do Dia →</button>`}
             </div>
         `;
@@ -4744,10 +4743,10 @@ function renderSellers(R) {
         { key: 'proposta', label: 'Chegou a proposta', num: true, html: r => pctComBarra(r.proposta, r.leads, 'primary'), good: v => v > time.proposta * 1.15, title: '% dos leads que receberam valor/condição ou foram além (entre parênteses, quantos leads)' },
         { key: 'vendas', label: 'Vendas', num: true, fmt: fmt },
         { key: 'nota', label: 'Nota IA', num: true, fmt: v => v == null ? '—' : v.toFixed(1), bad: v => v != null && v < 5, good: v => v != null && v >= 7, title: 'Média de cordialidade, proatividade e clareza (IA, 0–10)' },
-        { key: 'quentes', label: '🔥 Quentes', num: true, html: r => {
+        { key: 'quentes', label: 'Quentes', num: true, html: r => {
             const num = fmt(r.quentes);
             const desafogar = (r.quentes > 0 && gerenteNoPainel())
-                ? ` <button type="button" class="btn-link" data-desafogar="${esc(r.vendedor)}" title="Reatribuir leads quentes parados para outro vendedor">⚡ Desafogar</button>`
+                ? ` <button type="button" class="btn-link" data-desafogar="${esc(r.vendedor)}" title="Reatribuir leads quentes parados para outro vendedor">${ic('zap')} Desafogar</button>`
                 : '';
             return `${num}${desafogar}`;
         }, bad: v => v >= 5, title: 'Prioridade alta com o cliente aguardando resposta há até 30 dias, fora os já retomados (independe do período escolhido)' },
@@ -4921,7 +4920,7 @@ function renderRespostas(com) {
         <button type="button" class="resposta-item ${c.objecao_ok ? 'ok' : ''}" data-ficha="${esc(c.id)}">
             <span class="resposta-texto">“${esc(c.resposta_objecao)}”</span>
             <span class="resposta-meta">${esc(shortName(c.vendedor_principal))} • ${esc(c.nome)} • chegou a ${esc(FUNNEL_LABELS[c.funil] || c.funil)}
-                • ${c.objecao_ok ? '✅ cliente seguiu' : '✗ cliente parou'}</span>
+                • ${c.objecao_ok ? 'cliente seguiu' : '✗ cliente parou'}</span>
         </button>`).join('');
 }
 
@@ -5073,8 +5072,8 @@ function renderEstoque(R) {
         + 'Clique numa moto para ver quem procurou.';
     renderDataTable('tblEstoque', [
         { key: 'nome', label: 'Moto', html: l => `<a href="${esc(l.it.url)}" target="_blank" rel="noopener">${esc(l.nome)} ↗</a>`
-            + (chegouAgora(l.it) ? ' <span class="tag-mini tag-novo">🆕 chegou</span>' : '')
-            + (motoParada(l.it) ? ' <span class="tag-mini tag-parada">🧊 parada</span>' : '') },
+            + (chegouAgora(l.it) ? ' <span class="tag-mini tag-novo">' + ic('sparkles') + ' chegou</span>' : '')
+            + (motoParada(l.it) ? ' <span class="tag-mini tag-parada">' + ic('snowflake') + ' parada</span>' : '') },
         { key: 'preco', label: 'Preço', num: true, html: l => `<div>${l.preco == null ? '—' : 'R$ ' + fmt(Math.round(l.preco))}</div>`
             + (l.reducao ? `<div class="cell-sub" title="${esc(historicoPrecos(l.it))}">▼ R$ ${fmt(Math.round(l.reducao))} desde que entrou</div>` : '') },
         { key: 'dias', label: 'Na loja há', num: true, fmt: (v, l) => l ? tempoNaLojaTexto(l.it) : v, bad: v => v != null && v >= DIAS_PARADA,
@@ -5116,15 +5115,15 @@ function renderRadarEstoque() {
     const filtro = document.getElementById('estoqueFiltro').value;
     const semHistorico = !D.estoque.inicio_historico;
     document.getElementById('estoqueKpis').innerHTML = [
-        kpi('🏍️', fmt(ESTOQUE.length), 'Motos no site', idades.length ? `idade mediana ${Math.round(median(idades))} dias` : 'idade: histórico começa na próxima leitura',
+        kpi('moto', fmt(ESTOQUE.length), 'Motos no site', idades.length ? `idade mediana ${Math.round(median(idades))} dias` : 'idade: histórico começa na próxima leitura',
             'kpi-primary', 'ver com fotos', () => showTab('stock')),
-        kpi('🧊', fmt(paradas.length), `Paradas há ${DIAS_PARADA}+ dias`, 'no máximo 1 lead nos últimos 30 dias: rever preço, fotos ou anúncio',
+        kpi('snowflake', fmt(paradas.length), `Paradas há ${DIAS_PARADA}+ dias`, 'no máximo 1 lead nos últimos 30 dias: rever preço, fotos ou anúncio',
             'kpi-danger', null, () => aplicarFiltroEstoque('paradas'), filtro === 'paradas'),
-        kpi('🏷️', fmt(reduzidas.length), 'Com preço reduzido', reduzidas.length ? `redução média R$ ${fmt(Math.round(reduzidas.reduce((s, it) => s + reducaoPreco(it), 0) / reduzidas.length))}` : 'desde a entrada no site',
+        kpi('tag', fmt(reduzidas.length), 'Com preço reduzido', reduzidas.length ? `redução média R$ ${fmt(Math.round(reduzidas.reduce((s, it) => s + reducaoPreco(it), 0) / reduzidas.length))}` : 'desde a entrada no site',
             'kpi-warning', null, () => aplicarFiltroEstoque('reduzidas'), filtro === 'reduzidas'),
-        kpi('🆕', fmt(chegaram.length), `Chegaram (${DIAS_CHEGOU} dias)`, `${fmt(interessados.length)} cliente(s) procuravam — abrir na fila`,
+        kpi('sparkles', fmt(chegaram.length), `Chegaram (${DIAS_CHEGOU} dias)`, `${fmt(interessados.length)} cliente(s) procuravam — abrir na fila`,
             'kpi-success', null, () => { showTab('opportunities'); aplicarFiltroFila('chegou'); }),
-        kpi('💨', fmt(saidas30.length), 'Saíram do site (30 dias)', tempoSaida.length ? `${devolvidas30 ? `${devolvidas30} foram devolução • ` : ''}levaram ${Math.round(median(tempoSaida))} dias até sair (mediana, ${GIRO.length} saídas sem devolução)` : (semHistorico ? 'aparece com o histórico' : 'nenhuma saída ainda'),
+        kpi('log-out', fmt(saidas30.length), 'Saíram do site (30 dias)', tempoSaida.length ? `${devolvidas30 ? `${devolvidas30} foram devolução • ` : ''}levaram ${Math.round(median(tempoSaida))} dias até sair (mediana, ${GIRO.length} saídas sem devolução)` : (semHistorico ? 'aparece com o histórico' : 'nenhuma saída ainda'),
             'kpi-cyan', null, () => { abrirPainelDe('tblSaidas'); document.getElementById('tblSaidas').scrollIntoView({ behavior: 'smooth', block: 'center' }); }),
     ].join('');
     bindKpiActions('estoqueKpis');
@@ -5198,7 +5197,7 @@ function obterLinhasCaptacao() {
         return {
             c, cliente: c.nome, moto: [m.marca, m.modelo, m.ano].filter(Boolean).join(' '), km: m.km ?? null,
             pede: m.valor_pedido ?? null, oferecido: m.valor_oferecido_loja ?? null, negocio: NEGOCIO_CURTO[c.tipo_negocio] || '—', procura, naLoja,
-            sinal: procura > 0 && !naLoja ? '🟢 procura e nenhuma na loja' : procura > 0 ? `já temos ${naLoja}` : '',
+            sinal: procura > 0 && !naLoja ? 'procura e nenhuma na loja' : procura > 0 ? `já temos ${naLoja}` : '',
             ordem: procura > 0 && !naLoja ? 100000 + procura : procura,   // primeiro o que tem comprador e falta na loja
             dias: c._diasParado, vendedor: c.vendedor_principal,
         };
@@ -5222,7 +5221,7 @@ function renderCaptacao() {
         { key: 'oferecido', label: 'Loja ofereceu', num: true, fmt: reais },
         { key: 'procura', label: 'Compradores procurando', num: true, html: l => {
             if (!l.procura) return '—';
-            return `<button type="button" class="btn-action drawer-c2b-btn" data-captacao-id="${esc(l.c.id)}">⚡ Match C2B2C (${fmt(l.procura)})</button>`;
+            return `<button type="button" class="btn-action drawer-c2b-btn" data-captacao-id="${esc(l.c.id)}">${ic('zap')} Match C2B2C (${fmt(l.procura)})</button>`;
         }, good: l => l.procura > 0, title: 'Leads comprando o mesmo modelo, sem compra, com conversa nos últimos 90 dias' },
         { key: 'naLoja', label: 'Na loja agora', num: true, fmt: fmt, title: 'Unidades do mesmo modelo que a loja já tem: anunciadas no site ou já na loja aguardando anúncio' },
         { key: 'ordem', label: 'Sinal', fmt: (v, l) => l ? l.sinal : '', title: 'Verde: há comprador procurando e a loja não tem nenhuma unidade do modelo' },
@@ -5266,7 +5265,7 @@ function renderCaptacao() {
                                     <div class="drawer-c2b-meta">${esc(comp.telefone)} • ${esc(shortName(comp.vendedor_principal))} • parada há ${comp._diasParado ?? 0}d</div>
                                 </div>
                                 <div class="drawer-c2b-actions">
-                                    <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(comp.id)}" href="${esc(chatguruUrl(comp.id) || '#')}" target="_blank" rel="noopener">💬</a>
+                                    <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(comp.id)}" href="${esc(chatguruUrl(comp.id) || '#')}" target="_blank" rel="noopener">${ic('message')}</a>
                                     <button type="button" class="btn-view-lead drawer-c2b-btn" data-ficha="${esc(comp.id)}">Ficha</button>
                                 </div>
                             </div>
@@ -5325,8 +5324,8 @@ function renderGiro(R) {
         // Grupo desconhecido é falha de identificação (modelo do site sem lead parecido), não sinal de compra
         if (mediaPorMoto == null || ['Não identificada', 'sem preço', '—'].includes(l.grupo)) return;
         const procuraAlta = l.porMoto != null ? l.porMoto >= mediaPorMoto * 1.5 : l.leads >= 5;
-        if (procuraAlta && (l.giro == null || giroMedio == null || l.giro <= giroMedio)) l.sinal = '🟢 comprar mais';
-        else if ((l.porMoto != null && l.porMoto <= mediaPorMoto * 0.6) || (l.noSite >= 2 && l.paradas / l.noSite >= 0.5)) l.sinal = '🔴 segurar / rever preço';
+        if (procuraAlta && (l.giro == null || giroMedio == null || l.giro <= giroMedio)) l.sinal = 'comprar mais';
+        else if ((l.porMoto != null && l.porMoto <= mediaPorMoto * 0.6) || (l.noSite >= 2 && l.paradas / l.noSite >= 0.5)) l.sinal = 'segurar / rever preço';
     });
     renderDataTable('tblGiro', [
         { key: 'grupo', label: { categoria: 'Categoria', marca: 'Marca', preco: 'Faixa de preço' }[por] },
@@ -5368,7 +5367,7 @@ function renderProductsCommandDeck(resumo, R, modelos) {
         elDemanda.innerHTML = `
             <div class="cmd-card-head">
                 <div>
-                    <span class="cmd-card-kicker">🏍️ Demanda de modelos</span>
+                    <span class="cmd-card-kicker">${ic('moto')} Demanda de modelos</span>
                     <div class="cmd-hero-row">
                         <span class="cmd-hero-val">${fmt(totLeads)}</span>
                         <span class="cmd-hero-unit">leads no período</span>
@@ -5410,7 +5409,7 @@ function renderProductsCommandDeck(resumo, R, modelos) {
         elFalta.innerHTML = `
             <div class="cmd-card-head">
                 <div>
-                    <span class="cmd-card-kicker">⚠️ Perdidos sem estoque</span>
+                    <span class="cmd-card-kicker">${ic('alert')} Perdidos sem estoque</span>
                     <div class="cmd-hero-row">
                         <span class="cmd-hero-val">${fmt(totPerdidos)}</span>
                         <span class="cmd-hero-unit">perdas por falta</span>
@@ -5440,7 +5439,7 @@ function renderProductsCommandDeck(resumo, R, modelos) {
         elGiro.innerHTML = `
             <div class="cmd-card-head">
                 <div>
-                    <span class="cmd-card-kicker">🧊 Saúde & giro do estoque</span>
+                    <span class="cmd-card-kicker">${ic('snowflake')} Saúde & giro do estoque</span>
                     <div class="cmd-hero-row">
                         <span class="cmd-hero-val">${g.pctSaudavel}%</span>
                         <span class="cmd-hero-unit">estoque ativo (&lt;45d)</span>
@@ -5466,9 +5465,9 @@ function renderProductsCommandDeck(resumo, R, modelos) {
             </div>
             <div class="cmd-tick-section">
                 <div class="sla-faixa-row">
-                    <span class="sla-faixa-label">🆕 Chegaram (≤7d): <strong>${g.chegaramCount}</strong></span>
-                    <span class="sla-faixa-label">🏷️ Reduzidas: <strong>${g.reduzidasCount}</strong></span>
-                    <span class="sla-faixa-label">🧊 Paradas (≥45d): <strong>${g.paradasCount}</strong></span>
+                    <span class="sla-faixa-label">${ic('sparkles')} Chegaram (≤7d): <strong>${g.chegaramCount}</strong></span>
+                    <span class="sla-faixa-label">${ic('tag')} Reduzidas: <strong>${g.reduzidasCount}</strong></span>
+                    <span class="sla-faixa-label">${ic('snowflake')} Paradas (≥45d): <strong>${g.paradasCount}</strong></span>
                 </div>
             </div>
             <div class="cmd-card-foot">
@@ -5487,7 +5486,7 @@ function renderProductsCommandDeck(resumo, R, modelos) {
         elCap.innerHTML = `
             <div class="cmd-card-head">
                 <div>
-                    <span class="cmd-card-kicker">🤝 Radar Captação C2B2C</span>
+                    <span class="cmd-card-kicker">${ic('users')} Radar Captação C2B2C</span>
                     <div class="cmd-hero-row">
                         <span class="cmd-hero-val">${fmt(c.faltamNaLojaCount)}</span>
                         <span class="cmd-hero-unit">em falta na loja</span>
@@ -5500,7 +5499,7 @@ function renderProductsCommandDeck(resumo, R, modelos) {
                  data-tip-hero="${topMatch ? esc(topMatch.moto) : 'Sem match ativo'}"
                  data-tip-rows="Clientes aguardando: ${topMatch ? topMatch.procura : 0} | Motos oferecidas no total: ${fmt(c.totalOferecidas)}"
                  data-tip-foot="Comprar do cliente que ofereceu para abastecer quem procura">
-                <div class="captacao-top-match-title">🔥 Maior Oportunidade C2B2C</div>
+                <div class="captacao-top-match-title">${ic('flame')} Maior Oportunidade C2B2C</div>
                 <div class="captacao-top-match-desc">${topMatch ? `<strong>${esc(topMatch.moto)}</strong> — ${topMatch.procura} cliente(s) procurando` : 'Nenhum match pendente no momento'}</div>
             </div>
             <div class="cmd-card-foot">
@@ -6005,9 +6004,9 @@ function renderTable() {
         const urgClass = urgencyClass(c.urgencia);
         const veiculo = c.marca !== 'N/I' ? `${c.marca} ${c.modelo}` : c.modelo;
         const retomar = c.prioridade === 'alta'
-            ? `<span class="priority-tag" title="${esc(c.proximo_passo || '')}">🔥 retomar</span>` : '';
+            ? `<span class="priority-tag" title="${esc(c.proximo_passo || '')}">${ic('flame')} retomar</span>` : '';
         const aguardando = c.ultimo_autor === 'lead'
-            ? `<span class="waiting-tag" title="Última mensagem foi do cliente">⏳ aguardando vendedor</span>` : '';
+            ? `<span class="waiting-tag" title="Última mensagem foi do cliente">${ic('hourglass')} aguardando vendedor</span>` : '';
         const anoStr = c.ano && c.ano !== 'N/I' ? ` <span class="cell-sub">(${esc(c.ano)})</span>` : '';
 
         return `<tr data-ficha="${esc(c.id)}" tabindex="0" title="Abrir ficha do cliente (Enter)">
@@ -6019,11 +6018,11 @@ function renderTable() {
                 <div><strong>${esc(c.nome)}</strong></div>
                 <div class="cell-phone">
                     <span>${esc(c.telefone)}</span>
-                    <button type="button" class="btn-icon" data-action="copy" data-id="${esc(c.id)}" title="Copiar telefone" aria-label="Copiar o telefone de ${esc(c.nome)}">📋</button>
+                    <button type="button" class="btn-icon" data-action="copy" data-id="${esc(c.id)}" title="Copiar telefone" aria-label="Copiar o telefone de ${esc(c.nome)}">${ic('clipboard')}</button>
                 </div>
                 ${retomar}${aguardando}${tagEstoque(c)}
             </td>
-            <td><span class="cell-loc">📍 ${esc(c.localizacao)}</span></td>
+            <td><span class="cell-loc">${ic('pin')} ${esc(c.localizacao)}</span></td>
             <td><strong>${esc(veiculo)}</strong>${anoStr}</td>
             <td><span class="badge badge-funnel-${c.funil}">${FUNNEL_LABELS[c.funil] || c.funil}</span></td>
             <td><span class="badge badge-gargalo">${BOTTLENECK_LABELS[c.gargalo_cod] || c.gargalo_cod}</span></td>
@@ -6032,8 +6031,8 @@ function renderTable() {
             <td>${esc(shortName(c.vendedor_principal))}</td>
             <td>${esc(c.canal)}</td>
             <td class="cell-actions">
-                <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir conversa no ChatGuru" aria-label="Abrir a conversa de ${esc(c.nome)} no ChatGuru">💬</a>
-                <a class="btn-icon btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener" title="Abrir no WhatsApp" aria-label="Abrir ${esc(c.nome)} no WhatsApp">📱</a>
+                <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir conversa no ChatGuru" aria-label="Abrir a conversa de ${esc(c.nome)} no ChatGuru">${ic('message')}</a>
+                <a class="btn-icon btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener" title="Abrir no WhatsApp" aria-label="Abrir ${esc(c.nome)} no WhatsApp">${ic('phone')}</a>
                 <button type="button" class="btn-view-lead" data-ficha="${esc(c.id)}">Ficha</button>
             </td>
         </tr>`;
@@ -6080,7 +6079,7 @@ function openLeadModal(leadId) {
     set('mGargalo', `${c.gargalo_desc} (${BOTTLENECK_LABELS[c.gargalo_cod] || c.gargalo_cod})`);
     let finStatus = 'Não solicitou financiamento';
     if (c.fin_tentou) {
-        finStatus = c.fin_aprovado === true ? 'Aprovado ✅' : c.fin_aprovado === false ? 'Reprovado ❌' : 'Pendente / Em análise ⏳';
+        finStatus = c.fin_aprovado === true ? 'Aprovado ' : c.fin_aprovado === false ? 'Reprovado ' : 'Pendente / Em análise ';
     }
     set('mFinStatus', finStatus);
     set('mDuracao', `${c.duracao_dias} dia(s) (${c.primeira_msg || ''} a ${c.ultima_msg || ''})`);
@@ -6106,13 +6105,13 @@ function openLeadModal(leadId) {
     const msg = mensagemSugerida(c);
     document.getElementById('mMensagemBox').hidden = !msg;
     set('mMensagem', msg);
-    set('mMensagemNota', c.ult_msg_cliente_iso ? janela24h(c) + (janela24h(c).startsWith('📨') ? ' — mande o template e, quando o cliente responder, esta mensagem.' : '') : '');
+    set('mMensagemNota', c.ult_msg_cliente_iso ? janela24h(c) + (janela24h(c).startsWith('') ? ' — mande o template e, quando o cliente responder, esta mensagem.' : '') : '');
     document.getElementById('mIaV3').innerHTML = detalhesV3(c);
     const ev = document.getElementById('mEvidencia');
     ev.hidden = !c.evidencia;
     ev.textContent = c.evidencia ? `Base na conversa: “${c.evidencia}”` : '';
     set('mFonte', c.fonte === 'ia'
-        ? `${c.validade_ia?.estado === 'desatualizada' ? '⚠️ Análise desatualizada: há alterações posteriores. Confira a conversa antes de agir.' : 'Classificado por IA'} • análise de ${formatDate(c.validade_ia?.em) || 'data não disponível'} • prioridade hoje: ${PRIORITY_LABELS[c.prioridade] || '—'}`
+        ? `${c.validade_ia?.estado === 'desatualizada' ? 'Análise desatualizada: há alterações posteriores. Confira a conversa antes de agir.' : 'Classificado por IA'} • análise de ${formatDate(c.validade_ia?.em) || 'data não disponível'} • prioridade hoje: ${PRIORITY_LABELS[c.prioridade] || '—'}`
         : 'Classificado por regras de palavras-chave (sem análise de IA)');
     renderAjustesFicha(c);
     set('mCidadeLead', c.cidade_lead || '—');
@@ -6141,7 +6140,7 @@ function renderEstoqueFicha(c) {
     // Entrou pelo RevendaMais e ainda não foi para o site: sem foto nem link, e a disponibilidade se confirma na loja
     const semAnuncio = naLoja.map(s => `
         <div class="estoque-item estoque-sem-anuncio">
-            <span class="estoque-nome">📦 ${esc(s.nome)}</span>
+            <span class="estoque-nome">${ic('package')} ${esc(s.nome)}</span>
             <span class="estoque-km">${esc([s.cor && s.cor.toLowerCase(), s.km != null && `${fmt(s.km)} km`, `na loja desde ${formatDia(s.entrada)}`].filter(Boolean).join(' • '))}</span>
             <span class="estoque-dossie-estado">Confirme na loja antes de oferecer.</span>
         </div>`).join('');
@@ -6222,7 +6221,7 @@ function renderConversa(c) {
 // Uma mensagem da conversa: [quando, autor ('' = cliente), tipo legível, texto, 1 = áudio transcrito, 1 = não entregue]
 function mensagemHTML([quando, autor, tipo, texto, transcrito, erro], c) {
     const lado = autor ? 'msg-vendedor' : 'msg-cliente';
-    const etiqueta = transcrito ? '🎙️ áudio transcrito' : tipo;
+    const etiqueta = transcrito ? 'áudio transcrito' : tipo;
     return `<div class="msg ${lado}${tipo === 'mensagem automática' ? ' msg-auto' : ''}">
         <div class="msg-head"><strong>${esc(autor ? shortName(autor) : c.nome)}</strong> <span>${esc(quando)}</span>
             ${etiqueta ? `<span class="msg-tag">${esc(etiqueta)}</span>` : ''}${erro ? '<span class="msg-tag msg-erro">não entregue</span>' : ''}</div>
@@ -6525,7 +6524,7 @@ function alternarTema() {
 function atualizarBotaoTema() {
     const claro = document.documentElement.dataset.theme === 'light';
     const b = document.getElementById('btnTema');
-    b.textContent = claro ? '🌙' : '☀️';
+    b.innerHTML = ic(claro ? 'moon' : 'sun');
     b.title = claro ? 'Usar tema escuro' : 'Usar tema claro';
 }
 
@@ -6700,16 +6699,16 @@ function renderAtender() {
         </div>
         <div class="at-moto"><strong>${esc(moto)}</strong> <span class="badge badge-funnel-${esc(c.funil)}">${esc(FUNNEL_LABELS[c.funil] || c.funil)}</span> ${tagEstoque(c)}</div>
         <div class="at-acoes">
-            <a class="btn-action btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener">💬 ChatGuru <kbd>O</kbd></a>
-            <a class="btn-action btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener">📱 WhatsApp</a>
-            <button type="button" class="btn-action" data-action="copy" data-id="${esc(c.id)}">📋 Telefone</button>
-            <button type="button" class="btn-action" data-ficha="${esc(c.id)}">📄 Ficha</button>
+            <a class="btn-action btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener">${ic('message')} ChatGuru <kbd>O</kbd></a>
+            <a class="btn-action btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener">${ic('phone')} WhatsApp</a>
+            <button type="button" class="btn-action" data-action="copy" data-id="${esc(c.id)}">${ic('clipboard')} Telefone</button>
+            <button type="button" class="btn-action" data-ficha="${esc(c.id)}">${ic('file-text')} Ficha</button>
         </div>
         ${dossieNoAtendimento(c)}
         ${precoPadrao ? simuladorPriceHTML(c, precoPadrao) : ''}
         ${msg ? `<div class="mensagem-box">
-            <div class="mensagem-head"><strong>💬 Mensagem sugerida</strong>
-                <button type="button" class="btn-action" data-at="copiar">📋 Copiar <kbd>C</kbd></button></div>
+            <div class="mensagem-head"><strong>${ic('message')} Mensagem sugerida</strong>
+                <button type="button" class="btn-action" data-at="copiar">${ic('clipboard')} Copiar <kbd>C</kbd></button></div>
             <p class="mensagem-texto">${esc(msg)}</p>
             ${c.ult_msg_cliente_iso ? `<p class="mensagem-nota">${esc(janela24h(c))}</p>` : ''}
         </div>` : ''}
@@ -6720,7 +6719,7 @@ function renderAtender() {
         <div class="at-registro">
             <div class="at-registro-titulo">O que aconteceu? <span class="at-dica">teclas 1–${AT_TECLAS.length}</span></div>
             <div class="at-resultados">${AT_TECLAS.map((k, i) => `<button type="button" class="at-resultado" data-resultado="${k}">
-                <kbd>${i + 1}</kbd> ${RESULTADOS[k].icone} ${esc(RESULTADOS[k].label)}</button>`).join('')}</div>
+                <kbd>${i + 1}</kbd> ${ic(RESULTADOS[k].icone)} ${esc(RESULTADOS[k].label)}</button>`).join('')}</div>
             <div class="at-data" id="atDataBox" hidden>
                 <span id="atDataLabel">Quando?</span>
                 <button type="button" class="btn-secondary" data-dias="1">Amanhã</button>

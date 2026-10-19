@@ -40,7 +40,7 @@ function dossieDoLead(c) {
 // No "Atender esta fila": o PDF fica a um clique; a mensagem sugerida logo abaixo já apresenta o dossiê
 function dossieNoAtendimento(c) {
     const it = dossieDoLead(c);
-    return it ? `<div class="at-dossie"><span>📄 Dossiê aprovado da ${esc(it.nome)}</span>
+    return it ? `<div class="at-dossie"><span>${ic('file-text')} Dossiê aprovado da ${esc(it.nome)}</span>
         <a class="btn-action" href="${esc(linkDossiePdf(it))}" target="_blank" rel="noopener">Abrir PDF</a></div>` : '';
 }
 
@@ -57,13 +57,13 @@ function acoesDossie(it) {
     if (!it.dossie) return '';
     if (!dossieAprovado(it)) return '<div class="estoque-acoes"><span class="estoque-dossie-estado">Dossiê em revisão, ainda não aprovado para envio</span></div>';
     const baixar = estoqueAoVivo
-        ? `<a class="btn-action" href="${esc(linkDossiePdf(it))}" target="_blank" rel="noopener" title="Abre o PDF aprovado numa aba: dali dá para baixar ou compartilhar">📄 Abrir dossiê</a>`
-        : '<span class="estoque-dossie-estado">📄 Dossiê aprovado. O arquivo abre pelo servidor do painel.</span>';
+        ? `<a class="btn-action" href="${esc(linkDossiePdf(it))}" target="_blank" rel="noopener" title="Abre o PDF aprovado numa aba: dali dá para baixar ou compartilhar">${ic('file-text')} Abrir dossiê</a>`
+        : '<span class="estoque-dossie-estado">' + ic('file-text') + ' Dossiê aprovado. O arquivo abre pelo servidor do painel.</span>';
     const copiar = it.dossie.mensagem
         ? `<button type="button" class="btn-action" data-est-acao="copiar" data-slug="${esc(it.slug)}" title="Texto pronto para mandar junto com o PDF">Copiar mensagem</button>` : '';
     // O PDF e a mensagem levam o preço aprovado; se o site já mostra outro, o vendedor precisa saber antes de enviar
     const outroPreco = it.dossie.preco && it.preco && Math.round(it.dossie.preco) !== Math.round(it.preco)
-        ? `<span class="estoque-dossie-aviso">⚠️ O dossiê traz R$ ${fmt(Math.round(it.dossie.preco))} e o site, R$ ${fmt(Math.round(it.preco))}. Confirme o preço antes de enviar.</span>` : '';
+        ? `<span class="estoque-dossie-aviso">${ic('alert')} O dossiê traz R$ ${fmt(Math.round(it.dossie.preco))} e o site, R$ ${fmt(Math.round(it.preco))}. Confirme o preço antes de enviar.</span>` : '';
     return `<div class="estoque-acoes">${baixar}${copiar}${outroPreco}</div>`;
 }
 
@@ -84,7 +84,7 @@ function garantirEstilosDrawer() {
         }
         .stock-drawer-header h3 {
             margin: 4px 0 0;
-            font-size: 1.15rem;
+            font-size: var(--fs-xl);
             font-weight: 700;
             color: var(--text-primary);
             line-height: 1.3;
@@ -115,7 +115,7 @@ function garantirEstilosDrawer() {
         .radar-moto-thumb {
             width: 64px;
             height: 48px;
-            border-radius: 6px;
+            border-radius: var(--radius-sm);
             object-fit: cover;
             background: var(--bg-input);
             border: 1px solid var(--border-color);
@@ -126,7 +126,7 @@ function garantirEstilosDrawer() {
             min-width: 0;
         }
         .radar-moto-preco {
-            font-size: 1.2rem;
+            font-size: var(--fs-xl);
             font-weight: 800;
             color: var(--accent-primary, #6366f1);
             display: flex;
@@ -135,15 +135,15 @@ function garantirEstilosDrawer() {
             flex-wrap: wrap;
         }
         .radar-moto-reducao {
-            font-size: 0.8rem;
+            font-size: var(--fs-sm);
             font-weight: 600;
             color: #ef4444;
             background: rgba(239, 68, 68, 0.12);
             padding: 2px 6px;
-            border-radius: 4px;
+            border-radius: var(--radius-sm);
         }
         .radar-moto-dias {
-            font-size: 0.78rem;
+            font-size: var(--fs-xs);
             color: var(--text-muted);
             margin-top: 2px;
         }
@@ -151,8 +151,8 @@ function garantirEstilosDrawer() {
             width: 100%;
             padding: 9px 14px;
             font-weight: 600;
-            font-size: 0.88rem;
-            border-radius: 6px;
+            font-size: var(--fs-md);
+            border-radius: var(--radius-sm);
             display: flex;
             align-items: center;
             justify-content: center;
@@ -165,10 +165,10 @@ function garantirEstilosDrawer() {
             gap: 10px;
         }
         .radar-cluster-badge {
-            font-size: 0.82rem;
+            font-size: var(--fs-sm);
             font-weight: 700;
             padding: 4px 10px;
-            border-radius: 6px;
+            border-radius: var(--radius-sm);
             display: inline-flex;
             align-items: center;
             align-self: flex-start;
@@ -196,7 +196,7 @@ function garantirEstilosDrawer() {
         .radar-lead-card {
             background: var(--bg-card);
             border: 1px solid var(--border-color);
-            border-radius: 8px;
+            border-radius: var(--radius-md);
             padding: 10px 12px;
             display: flex;
             flex-direction: column;
@@ -215,18 +215,18 @@ function garantirEstilosDrawer() {
         }
         .radar-lead-nome {
             font-weight: 700;
-            font-size: 0.9rem;
+            font-size: var(--fs-md);
             color: var(--text-primary);
         }
         .radar-lead-vendedor {
-            font-size: 0.78rem;
+            font-size: var(--fs-xs);
             color: var(--text-muted);
         }
         .radar-lead-meta {
             display: flex;
             flex-wrap: wrap;
             gap: 5px;
-            font-size: 0.76rem;
+            font-size: var(--fs-xs);
         }
         .radar-lead-actions {
             display: flex;
@@ -424,7 +424,7 @@ function abrirRadarCompradoresMoto(it) {
                         ${reducao ? `<span class="radar-moto-reducao">▼ R$ ${fmt(Math.round(reducao))}</span>` : ''}
                     </div>
                     <div class="radar-moto-dias">
-                        ${dLoja != null ? `⏱️ ${dLoja} dia(s) em estoque` : ''}
+                        ${dLoja != null ? `${dLoja} dia(s) em estoque` : ''}
                         ${it.km != null ? ` • ${fmt(it.km)} km` : ''}
                         ${it.cor ? ` • ${esc(it.cor)}` : ''}
                     </div>
@@ -445,8 +445,8 @@ function abrirRadarCompradoresMoto(it) {
                 ${lista.map(c => {
                     const vendedor = c.vendedor_principal ? (typeof shortName === 'function' ? shortName(c.vendedor_principal) : c.vendedor_principal) : 'Sem vendedor';
                     const etapa = c.etapa || c.funil || 'Em aberto';
-                    const orcInfo = c.criterios?.orcamento_max ? `💰 Máx: R$ ${fmt(Math.round(c.criterios.orcamento_max))}` : '';
-                    const trocaInfo = c.moto_cliente?.modelo ? `🔄 Troca: ${esc(c.moto_cliente.modelo)}` : '';
+                    const orcInfo = c.criterios?.orcamento_max ? `Máx: R$ ${fmt(Math.round(c.criterios.orcamento_max))}` : '';
+                    const trocaInfo = c.moto_cliente?.modelo ? `Troca: ${esc(c.moto_cliente.modelo)}` : '';
                     const urlGuru = typeof chatguruUrl === 'function' ? chatguruUrl(c.id) : null;
                     return `
                         <div class="radar-lead-card">
@@ -460,9 +460,9 @@ function abrirRadarCompradoresMoto(it) {
                                 ${trocaInfo ? `<span class="tag-mini">${trocaInfo}</span>` : ''}
                             </div>
                             <div class="radar-lead-actions">
-                                ${urlGuru ? `<a class="btn-action" href="${esc(urlGuru)}" target="_blank" rel="noopener">💬 ChatGuru</a>` : ''}
-                                <button type="button" class="btn-action" data-pitch-cluster="${clusterKey}" data-pitch-lead="${esc(c.id)}">📋 Copiar Pitch</button>
-                                <button type="button" class="btn-action" data-ficha="${esc(c.id)}">📄 Ficha</button>
+                                ${urlGuru ? `<a class="btn-action" href="${esc(urlGuru)}" target="_blank" rel="noopener">${ic('message')} ChatGuru</a>` : ''}
+                                <button type="button" class="btn-action" data-pitch-cluster="${clusterKey}" data-pitch-lead="${esc(c.id)}">${ic('clipboard')} Copiar Pitch</button>
+                                <button type="button" class="btn-action" data-ficha="${esc(c.id)}">${ic('file-text')} Ficha</button>
                             </div>
                         </div>`;
                 }).join('')}
@@ -470,10 +470,10 @@ function abrirRadarCompradoresMoto(it) {
     }
 
     let clustersHtml = [
-        renderClusterLeads(perderamFalta, 'perderamFalta', 'badge-falta', '🔥 Desistiu por falta — agora temos!'),
-        renderClusterLeads(precoReduzido, 'precoReduzido', 'badge-preco', `🏷️ Achou caro — baixou R$ ${fmt(Math.round(reducao))}!`),
-        renderClusterLeads(interessadosDiretos, 'interessadosDiretos', 'badge-direto', '🎯 Pediu este modelo'),
-        renderClusterLeads(matchCategoria, 'matchCategoria', 'badge-categoria', '🔄 Match de Categoria/Orçamento')
+        renderClusterLeads(perderamFalta, 'perderamFalta', 'badge-falta', 'Desistiu por falta — agora temos!'),
+        renderClusterLeads(precoReduzido, 'precoReduzido', 'badge-preco', `Achou caro — baixou R$ ${fmt(Math.round(reducao))}!`),
+        renderClusterLeads(interessadosDiretos, 'interessadosDiretos', 'badge-direto', 'Pediu este modelo'),
+        renderClusterLeads(matchCategoria, 'matchCategoria', 'badge-categoria', 'Match de Categoria/Orçamento')
     ].filter(Boolean).join('');
 
     if (!clustersHtml) {
@@ -505,7 +505,7 @@ function abrirPreVendaFaltamNoSite(l) {
     const detalhes = [l.ano && `Ano ${l.ano}`, l.cor && `Cor ${l.cor}`, l.km != null && `${fmt(l.km)} km`].filter(Boolean).join(' • ');
     const subHtml = `
         <div class="radar-sub-wrapper">
-            <div style="font-size: 0.9rem; line-height: 1.4; margin-bottom: 6px;">
+            <div style="font-size: var(--fs-md); line-height: 1.4; margin-bottom: 6px;">
                 <strong>Entrou no estoque:</strong> ${formatDia(l.entrada)} (RevendaMais)<br>
                 ${detalhes ? `<span class="cell-sub">${esc(detalhes)}</span>` : ''}
             </div>
@@ -514,21 +514,21 @@ function abrirPreVendaFaltamNoSite(l) {
                     ▶ Atender Fila de Pré-Venda (${fmt(clientes.length)})
                 </button>
                 <button type="button" class="btn-action" data-prevenda-copiar-geral="1" title="Copiar pitch padrão de pré-venda">
-                    📋 Copiar Pitch Geral
+                    ${ic('clipboard')} Copiar Pitch Geral
                 </button>
             </div>
         </div>`;
 
     const bodyHtml = `
         <div class="radar-cluster">
-            <div class="radar-cluster-badge badge-preco">⚡ Clientes esperando este modelo antes do anúncio (${fmt(clientes.length)})</div>
+            <div class="radar-cluster-badge badge-preco">${ic('zap')} Clientes esperando este modelo antes do anúncio (${fmt(clientes.length)})</div>
             ${clientes.map(c => {
                 const vendedor = c.vendedor_principal ? (typeof shortName === 'function' ? shortName(c.vendedor_principal) : c.vendedor_principal) : 'Sem vendedor';
                 const diasSemContato = c._diasParado != null ? `${c._diasParado}d sem contato` : '';
                 const etapa = c.etapa || c.funil || 'Em aberto';
                 const urlGuru = typeof chatguruUrl === 'function' ? chatguruUrl(c.id) : null;
-                const orcInfo = c.criterios?.orcamento_max ? `💰 Máx: R$ ${fmt(Math.round(c.criterios.orcamento_max))}` : '';
-                const trocaInfo = c.moto_cliente?.modelo ? `🔄 Troca: ${esc(c.moto_cliente.modelo)}` : '';
+                const orcInfo = c.criterios?.orcamento_max ? `Máx: R$ ${fmt(Math.round(c.criterios.orcamento_max))}` : '';
+                const trocaInfo = c.moto_cliente?.modelo ? `Troca: ${esc(c.moto_cliente.modelo)}` : '';
                 return `
                     <div class="radar-lead-card">
                         <div class="radar-lead-top">
@@ -537,21 +537,21 @@ function abrirPreVendaFaltamNoSite(l) {
                         </div>
                         <div class="radar-lead-meta">
                             <span class="tag-mini">${esc(etapa)}</span>
-                            ${diasSemContato ? `<span class="tag-mini">⏱️ ${diasSemContato}</span>` : ''}
+                            ${diasSemContato ? `<span class="tag-mini">${ic('timer')} ${diasSemContato}</span>` : ''}
                             ${orcInfo ? `<span class="tag-mini">${orcInfo}</span>` : ''}
                             ${trocaInfo ? `<span class="tag-mini">${trocaInfo}</span>` : ''}
                         </div>
                         <div class="radar-lead-actions">
-                            ${urlGuru ? `<a class="btn-action" href="${esc(urlGuru)}" target="_blank" rel="noopener">💬 ChatGuru</a>` : ''}
-                            <button type="button" class="btn-action" data-prevenda-copiar-lead="${esc(c.id)}">📋 Copiar Mensagem</button>
-                            <button type="button" class="btn-action" data-ficha="${esc(c.id)}">📄 Ficha</button>
+                            ${urlGuru ? `<a class="btn-action" href="${esc(urlGuru)}" target="_blank" rel="noopener">${ic('message')} ChatGuru</a>` : ''}
+                            <button type="button" class="btn-action" data-prevenda-copiar-lead="${esc(c.id)}">${ic('clipboard')} Copiar Mensagem</button>
+                            <button type="button" class="btn-action" data-ficha="${esc(c.id)}">${ic('file-text')} Ficha</button>
                         </div>
                     </div>`;
             }).join('')}
         </div>`;
 
     abrirDrawerCampanha({
-        tag: '⚡ Pré-Venda VIP',
+        tag: 'Pré-Venda VIP',
         tagClass: 'badge-warning',
         titulo: motoNome,
         subHtml,
@@ -570,7 +570,7 @@ function abrirConciliacaoVenda(v) {
 
     const subHtml = `
         <div class="radar-sub-wrapper">
-            <div style="font-size: 0.9rem; line-height: 1.4;">
+            <div style="font-size: var(--fs-md); line-height: 1.4;">
                 <strong>Venda lançada no RevendaMais:</strong> ${formatDia(v.data)}<br>
                 <span class="cell-sub">Identificamos ${v._candidatos.length} conversa(s) compatíveis com este modelo. Confirme abaixo quem comprou para conciliar no painel em 1 clique:</span>
             </div>
@@ -578,7 +578,7 @@ function abrirConciliacaoVenda(v) {
 
     const bodyHtml = `
         <div class="radar-cluster">
-            <div class="radar-cluster-badge badge-direto">🔎 Possíveis Compradores no WhatsApp (${fmt(v._candidatos.length)})</div>
+            <div class="radar-cluster-badge badge-direto">${ic('search')} Possíveis Compradores no WhatsApp (${fmt(v._candidatos.length)})</div>
             ${v._candidatos.map(cand => {
                 const vendedor = cand.vendedor_principal ? (typeof shortName === 'function' ? shortName(cand.vendedor_principal) : cand.vendedor_principal) : 'Sem vendedor';
                 const etapa = cand.etapa || cand.funil || '—';
@@ -598,10 +598,10 @@ function abrirConciliacaoVenda(v) {
                         </div>
                         <div class="radar-lead-actions" style="margin-top: 6px;">
                             <button type="button" class="btn-action btn-success" data-conciliar-venda="${esc(cand.id)}" style="font-weight: 700;">
-                                ✅ Confirmar que foi este cliente
+                                ${ic('check-circle')} Confirmar que foi este cliente
                             </button>
-                            ${urlGuru ? `<a class="btn-action" href="${esc(urlGuru)}" target="_blank" rel="noopener">💬 ChatGuru</a>` : ''}
-                            <button type="button" class="btn-action" data-ficha="${esc(cand.id)}">📄 Abrir Ficha</button>
+                            ${urlGuru ? `<a class="btn-action" href="${esc(urlGuru)}" target="_blank" rel="noopener">${ic('message')} ChatGuru</a>` : ''}
+                            <button type="button" class="btn-action" data-ficha="${esc(cand.id)}">${ic('file-text')} Abrir Ficha</button>
                         </div>
                     </div>`;
             }).join('')}
@@ -695,7 +695,7 @@ function onDrawerClick(e) {
                         if (typeof mostrarAviso === 'function') mostrarAviso(`Venda de ${v.nome} confirmada para ${cand.nome}!`);
                     } catch (err) {
                         btn.disabled = false;
-                        btn.textContent = '✅ Confirmar que foi este cliente';
+                        btn.textContent = 'Confirmar que foi este cliente';
                         if (typeof mostrarAviso === 'function') mostrarAviso('Erro ao confirmar venda: ' + (err.message || err));
                     }
                 })();
@@ -792,7 +792,7 @@ function renderEstoqueAgora(R) {
 function renderFonteEstoque() {
     const est = D.estoque || {}, f = est.fontes || {};
     const partes = [estoqueFalhou ? 'Não foi possível atualizar agora: esta é a última leitura'
-        : estoqueAoVivo ? '🟢 Ao vivo' : 'Leitura da última atualização do painel'];
+        : estoqueAoVivo ? 'Ao vivo' : 'Leitura da última atualização do painel'];
     if (est.lido_em) partes.push(`site conferido em ${formatDate(est.lido_em)}`);
     if (f.alertas_ate) partes.push(`RevendaMais até ${formatDia(f.alertas_ate)}`);
     let alerta = '';
@@ -838,17 +838,17 @@ function renderKpisEstoque() {
     const espera = faltam.length ? Math.max(...faltam.map(x => x.entrada ? diasEntre(x.entrada, hojeISO()) : 0)) : 0;
     const esperando = estLinhas.filter(esperaSemAnuncio).length;
     document.getElementById('estKpis').innerHTML = [
-        kpi('🏍️', fmt(ESTOQUE.length), 'Disponíveis agora', `${fmt(comInteresse)} com clientes interessados`,
+        kpi('moto', fmt(ESTOQUE.length), 'Disponíveis agora', `${fmt(comInteresse)} com clientes interessados`,
             'kpi-primary', null, () => filtrarEstoque('todas')),
-        kpi('📄', comDossie ? `${fmt(ESTOQUE.filter(dossieAprovado).length)} de ${fmt(ESTOQUE.length)}` : '—', 'Com dossiê aprovado',
+        kpi('file-text', comDossie ? `${fmt(ESTOQUE.filter(dossieAprovado).length)} de ${fmt(ESTOQUE.length)}` : '—', 'Com dossiê aprovado',
             comDossie ? 'PDF pronto para enviar ao cliente' : 'aparece com o sistema de Dossiê',
             'kpi-success', null, comDossie ? () => filtrarEstoque('dossie') : null, situacao === 'dossie'),
-        kpi('📝', comDossie ? fmt(faltam.length) : '—', 'Em estoque, sem anúncio',
+        kpi('pen', comDossie ? fmt(faltam.length) : '—', 'Em estoque, sem anúncio',
             faltam.length ? `${fmt(esperando)} cliente(s) esperando • a mais antiga entrou há ${espera} dia(s)` : comDossie ? 'tudo o que entrou está no site' : 'aparece com o sistema de Dossiê',
             'kpi-warning', null, faltam.length ? () => irParaPainelEstoque('tblFaltamSite') : null),
-        kpi('🚫', fmt(retirar.length), 'Vendidas ainda anunciadas', retirar.length ? 'pedir para retirar do site' : 'nenhuma no momento',
+        kpi('ban', fmt(retirar.length), 'Vendidas ainda anunciadas', retirar.length ? 'pedir para retirar do site' : 'nenhuma no momento',
             'kpi-danger', null, retirar.length ? () => irParaPainelEstoque('tblRetirarSite') : null),
-        kpi('💨', fmt(saidas30.length), 'Saíram (30 dias)',
+        kpi('log-out', fmt(saidas30.length), 'Saíram (30 dias)',
             saidas30.length ? `${conta('venda')} vendida(s), ${conta('devolucao')} devolvida(s)${conta(null) ? `, ${conta(null)} sem registro` : ''}` : 'nenhuma saída no período',
             'kpi-cyan', null, () => {
                 estArquivoDias = 30;
@@ -912,27 +912,27 @@ function cardMotoEstoque(it) {
     const entrada = it.entrada_rm ? `Entrou no estoque em ${formatDia(it.entrada_rm)} (RevendaMais)${publicar != null ? `; o anúncio foi ao ar ${publicar} dia(s) depois` : ''}` : '';
     const dLoja = typeof diasNaLoja === 'function' ? diasNaLoja(it) : null;
     const termometroGiro = dLoja != null ? (
-        dLoja <= 15 ? `<span class="tag-mini tag-dossie">⚡ giro rápido (${dLoja}d)</span>`
-        : dLoja <= 29 ? `<span class="tag-mini">⏱️ ${dLoja}d na loja</span>`
+        dLoja <= 15 ? `<span class="tag-mini tag-dossie">${ic('zap')} giro rápido (${dLoja}d)</span>`
+        : dLoja <= 29 ? `<span class="tag-mini">${ic('timer')} ${dLoja}d na loja</span>`
         : ''
     ) : '';
     const etiquetas = [
-        chegouAgora(it) && '<span class="tag-mini tag-novo">🆕 chegou</span>',
+        chegouAgora(it) && '<span class="tag-mini tag-novo">' + ic('sparkles') + ' chegou</span>',
         termometroGiro,
-        motoParada(it) && '<span class="tag-mini tag-parada">🧊 parada</span>',
-        dossieAprovado(it) && '<span class="tag-mini tag-dossie">📄 dossiê aprovado</span>',
-        it.conferida === false && '<span class="tag-mini tag-conferir" title="Não apareceu na leitura mais recente do site: confirme antes de oferecer">⚠️ confirmar no site</span>',
+        motoParada(it) && '<span class="tag-mini tag-parada">' + ic('snowflake') + ' parada</span>',
+        dossieAprovado(it) && '<span class="tag-mini tag-dossie">' + ic('file-text') + ' dossiê aprovado</span>',
+        it.conferida === false && '<span class="tag-mini tag-conferir" title="Não apareceu na leitura mais recente do site: confirme antes de oferecer">' + ic('alert') + ' confirmar no site</span>',
     ].filter(Boolean).join('');
 
     let btnInteresse = '';
     if (n > 0) {
         btnInteresse = `<button type="button" class="btn-link estoque-interessados" data-est-acao="leads" data-url="${esc(it.url)}"
-                    title="Clientes do filtro que pediram este modelo, ainda sem compra, com conversa nos últimos 120 dias">🎯 Radar de Compradores (${fmt(n)}) →</button>`;
+                    title="Clientes do filtro que pediram este modelo, ainda sem compra, com conversa nos últimos 120 dias">${ic('target')} Radar de Compradores (${fmt(n)}) →</button>`;
     } else {
         const cl = clustersCompradoresMoto(it);
         if (cl.matchCategoria.length > 0) {
             btnInteresse = `<button type="button" class="btn-link estoque-interessados" data-est-acao="leads" data-url="${esc(it.url)}"
-                    title="Clientes que buscam motos desta mesma categoria e faixa de orçamento">🔎 Ver Match de Categoria →</button>`;
+                    title="Clientes que buscam motos desta mesma categoria e faixa de orçamento">${ic('search')} Ver Match de Categoria →</button>`;
         } else {
             btnInteresse = '<span class="estoque-sem-interesse">Sem interessados no filtro</span>';
         }
@@ -999,7 +999,7 @@ function renderFaltamNoSite() {
         { key: 'dias', label: 'Sem anúncio há', num: true, fmt: v => v == null ? '—' : `${v} dia(s)`, bad: v => v != null && v >= 7 },
         { key: 'clientes', label: 'Clientes esperando', num: true, fmt: fmt, good: v => v > 0,
           title: 'Clientes do filtro que pediram este modelo, ainda sem compra, com conversa nos últimos 120 dias, e sem nenhuma unidade dele anunciada no site' },
-        { key: 'acao', label: 'Ação de Pré-Venda', html: l => l.clientes ? '<button type="button" class="btn-action" data-prevenda="1">⚡ Pré-Venda VIP (' + fmt(l.clientes) + ')</button>' : '<span class="cell-sub">Aguardando anúncio</span>' },
+        { key: 'acao', label: 'Ação de Pré-Venda', html: l => l.clientes ? '<button type="button" class="btn-action" data-prevenda="1">' + ic('zap') + ' Pré-Venda VIP (' + fmt(l.clientes) + ')</button>' : '<span class="cell-sub">Aguardando anúncio</span>' },
     ], linhas, {
         sort: 'clientes',
         onRow: l => l.clientes && abrirPreVendaFaltamNoSite(l),
@@ -1097,11 +1097,11 @@ function renderVendasLoja() {
         const vendedor = c && ((vendas[c.id] || {}).vendedor || c.vendedor_principal);
         return {
             tipo: 'venda',
-            tipoLabel: '✅ Venda',
+            tipoLabel: 'Venda',
             v, moto: v.nome, data: v.data,
-            situacao: c ? (!vendas[c.id] && c.compra_rm ? `📱 Comprador falou no WhatsApp (mesmo telefone)${vendedor ? ' — ' + shortName(vendedor) : ''}`
-                : `✅ Confirmada no painel${vendedor ? ' — ' + shortName(vendedor) : ''}`)
-                : v._candidatos.length ? `🔎 ${v._candidatos.length} possível(is) comprador(es): conferir` : 'Sem conversa identificada (balcão)',
+            situacao: c ? (!vendas[c.id] && c.compra_rm ? `Comprador falou no WhatsApp (mesmo telefone)${vendedor ? ' — ' + shortName(vendedor) : ''}`
+                : `Confirmada no painel${vendedor ? ' — ' + shortName(vendedor) : ''}`)
+                : v._candidatos.length ? `${v._candidatos.length} possível(is) comprador(es): conferir` : 'Sem conversa identificada (balcão)',
         };
     });
     const linhasDevolucoes = DEVOLUCOES_RM.map(d => {
@@ -1110,7 +1110,7 @@ function renderVendasLoja() {
             tipo: 'devolucao',
             tipoLabel: '↩️ Devolução',
             v: d, moto: d.nome, data: d.data,
-            situacao: nc ? `↩️ Devolvida ao proprietário • 🔎 ${nc} lead(s) procuravam no WhatsApp` : '↩️ Devolvida ao proprietário (sem procura identificada)',
+            situacao: nc ? `↩️ Devolvida ao proprietário • ${nc} lead(s) procuravam no WhatsApp` : '↩️ Devolvida ao proprietário (sem procura identificada)',
         };
     });
     const linhas = [...linhasVendas, ...linhasDevolucoes].sort((a, b) => (b.data || '').localeCompare(a.data || ''));
@@ -1122,13 +1122,13 @@ function renderVendasLoja() {
 
     const badgesEl = document.getElementById('vendasLojaBadges');
     if (badgesEl) {
-        let bHtml = `<span class="badge badge-success" style="font-size:0.7rem;">🛒 ${VENDAS_RM.length} vendas RM</span>`;
+        let bHtml = `<span class="badge badge-success" style="font-size:var(--fs-xs);">${ic('cart')} ${VENDAS_RM.length} vendas RM</span>`;
         if (DEVOLUCOES_RM.length > 0) {
-            bHtml += ` <span class="badge badge-warning" style="font-size:0.7rem;">↩️ ${DEVOLUCOES_RM.length} devoluções RM</span>`;
+            bHtml += ` <span class="badge badge-warning" style="font-size:var(--fs-xs);">↩️ ${DEVOLUCOES_RM.length} devoluções RM</span>`;
         }
-        bHtml += ` <span class="badge badge-primary" style="font-size:0.7rem;">🎯 ${confirmadas} conciliadas</span>`;
+        bHtml += ` <span class="badge badge-primary" style="font-size:var(--fs-xs);">${ic('target')} ${confirmadas} conciliadas</span>`;
         if (aConferir > 0) {
-            bHtml += ` <span class="badge badge-accent" style="font-size:0.7rem;">⚡ ${aConferir} a conferir</span>`;
+            bHtml += ` <span class="badge badge-accent" style="font-size:var(--fs-xs);">${ic('zap')} ${aConferir} a conferir</span>`;
         }
         badgesEl.innerHTML = bHtml;
     }

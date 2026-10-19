@@ -94,6 +94,13 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
 - **2026-09-23 · Backup semanal 7-Zip criptografado** no disco de backup, com teste de restauração
   antes de apagar cópias antigas. A senha é do dono (`MRMOTOS_BACKUP_SENHA`).
 
+## Redesign do painel (sandbox)
+
+- **2026-10-19 · O redesign segue `docs/roteiro_redesign_painel.md`, na branch `redesign/painel-saas`.**
+  O código do sandbox é versionado; as cópias de dados (`sandbox_painel/_*/`) não. Base visual antes
+  de telas novas: fonte mínima de 12 px na escala de tokens, ícones só do sprite SVG (`ic()`), nunca
+  emoji como ícone, e menu lateral no lugar da fileira de abas.
+
 ## Forma de trabalhar com agentes
 
 - **2026-10-05 · Implementar e revisar no próprio agente, sem workflows de vários agentes.** Duas

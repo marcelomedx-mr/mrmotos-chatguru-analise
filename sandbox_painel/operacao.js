@@ -198,15 +198,15 @@ function distribuirFilaKanban(leadsFiltrados, grupoAtual = 'todas', classificado
     const fnCadencia = classificadores.cadencia || (c => ({ estado: (c && (c._estado || c._estadoCadencia)) || (c && c.ultimo_autor === 'lead' ? 'responder' : 'futuro') }));
 
     const definicoes = [
-        { key: 'aguardando', label: '🔥 Aguardando resposta' },
-        { key: 'followups', label: '🔁 Follow-ups' },
-        { key: 'esfriando', label: '🧊 Esfriando' },
-        { key: 'finreprovado', label: '🚫 Fin. Reprovado' },
-        { key: 'chegou', label: '🆕 Chegou' },
-        { key: 'semanuncio', label: '📦 Sem Anúncio' },
-        { key: 'estoque', label: '🏍️ Estoque' },
-        { key: 'confirmar', label: '✅ Vendas a confirmar' },
-        { key: 'retomados', label: '📝 Retomados' },
+        { key: 'aguardando', icone: 'flame', label: 'Aguardando resposta' },
+        { key: 'followups', icone: 'repeat', label: 'Follow-ups' },
+        { key: 'esfriando', icone: 'snowflake', label: 'Esfriando' },
+        { key: 'finreprovado', icone: 'ban', label: 'Fin. Reprovado' },
+        { key: 'chegou', icone: 'sparkles', label: 'Chegou' },
+        { key: 'semanuncio', icone: 'package', label: 'Sem Anúncio' },
+        { key: 'estoque', icone: 'moto', label: 'Estoque' },
+        { key: 'confirmar', icone: 'check-circle', label: 'Vendas a confirmar' },
+        { key: 'retomados', icone: 'pen', label: 'Retomados' },
     ];
 
     const mapa = Object.fromEntries(definicoes.map(d => [d.key, []]));
@@ -237,6 +237,7 @@ function distribuirFilaKanban(leadsFiltrados, grupoAtual = 'todas', classificado
         return {
             key: d.key,
             id: d.key,
+            icone: d.icone,
             label: d.label,
             title: d.label,
             total: itens.length,
@@ -395,7 +396,7 @@ function renderAjustesFicha(c) {
         ${(c.historico_responsaveis || []).length > 1 ? `<p>Passagens: ${c.historico_responsaveis.map(r => `${esc(r.vendedor)} (${esc(r.em)})`).join(' → ')}</p>` : ''}
         <p>Prioridade hoje: ${esc(PRIORITY_LABELS[c.prioridade])} — ${esc(c._motivoPrioridade)}. Indicação original da IA: ${esc(PRIORITY_LABELS[c.prioridade_ia] || '—')}.</p>
         ${atual ? `<p>Última conferência: ${esc(atual.por)} em ${esc(formatDate(atual.em))} • ${esc(atual.obs || '')}</p>` : ''}
-        ${c._ajusteDesatualizado ? '<p>⚠️ A conversa mudou após esta conferência. As correções da análise aguardam nova conferência; a atribuição de responsável continua valendo.</p>' : ''}
+        ${c._ajusteDesatualizado ? '<p>' + ic('alert') + ' A conversa mudou após esta conferência. As correções da análise aguardam nova conferência; a atribuição de responsável continua valendo.</p>' : ''}
         <form id="ajustesForm" data-id="${esc(c.id)}">
         <label>Etapa<select name="funil">${opcoes(FUNNEL_LABELS, 'funil')}</select></label>
         <label>Gargalo<select name="gargalo_cod">${opcoes(BOTTLENECK_LABELS, 'gargalo_cod')}</select></label>
@@ -419,7 +420,7 @@ function renderConsumo(uso) {
     box.hidden = false;
     box.innerHTML = `<details><summary>Consumo e conferências do time</summary>
         <p>${esc(mes)}: ${fmt(atual.entrada || 0)} tokens de entrada / ${fmt(atual.saida || 0)} de saída • ${fmt(atual.invalidas || 0)} respostas inválidas • ${fmt(atual.erros || 0)} falhas.
-        ${uso.limite_tokens_mes ? `Limite de alerta: ${fmt(uso.limite_tokens_mes)} tokens. ${uso.alerta_limite ? '⚠️ Limite atingido.' : ''}` : 'Sem limite de alerta configurado.'}</p>
+        ${uso.limite_tokens_mes ? `Limite de alerta: ${fmt(uso.limite_tokens_mes)} tokens. ${uso.alerta_limite ? 'Limite atingido.' : ''}` : 'Sem limite de alerta configurado.'}</p>
         <p>Texto evitado: aproximadamente ${fmt(Math.round((atual.economia_chars_estimada || 0) / 3.5))} tokens de contexto.</p><p>${esc(uso.nota || '')}</p>
         <p>${fmt(conferir.length)} clientes conferidos; ${fmt(diferentes)} de ${fmt(campos)} campos conferidos diferem da análise original. Amostra escolhida pelo time; não mede precisão na base inteira.</p>
         ${(uso.execucoes || []).slice(0, 5).map(r => `<p>${esc(formatDate(r.em))}: ${fmt(r.entrada)} entrada / ${fmt(r.saida)} saída • ${esc(Object.keys(r.tipos).join(', '))}</p>`).join('')}</details>`;
