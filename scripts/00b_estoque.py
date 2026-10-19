@@ -168,6 +168,10 @@ def baixar(url, tentativas=3):
                 raise
             espera = e.headers.get("Retry-After") or ""   # acessos demais: o site diz quanto esperar
             time.sleep(min(int(espera) if espera.isdigit() else 60, 300) + 5)
+        except (TimeoutError, urllib.error.URLError):   # site lento ou fora do ar por um instante
+            if tentativa == tentativas - 1:
+                raise
+            time.sleep(30)
 
 
 def preco_para_numero(txt):

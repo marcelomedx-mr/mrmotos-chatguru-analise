@@ -296,6 +296,35 @@ def test_site_pede_calma_e_a_leitura_espera_e_tenta_de_novo(site, monkeypatch):
     assert len(tentativas) == 2 and esperas == [12]
 
 
+def test_site_lento_tenta_de_novo_antes_de_desistir(site, monkeypatch):
+    """Em 18/10 um único timeout derrubou a leitura do estoque, embora baixar() tivesse 3 tentativas."""
+    esperas, tentativas = [], []
+
+    class Resposta:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return "página".encode()
+
+    def urlopen(req, timeout):
+        tentativas.append(req.full_url)
+        if len(tentativas) == 1:
+            raise TimeoutError("The read operation timed out")
+        if len(tentativas) == 2:
+            raise urllib.error.URLError(TimeoutError("timed out"))
+        return Resposta()
+
+    monkeypatch.setattr(site.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(site.time, "sleep", esperas.append)
+    assert site.baixar("https://mrmotos.com.br/produtos/") == "página"
+    assert len(tentativas) == 3 and len(esperas) == 2
+
+    tentativas.clear()
+    monkeypatch.setattr(site.urllib.request, "urlopen", lambda req, timeout: (tentativas.append(1), (_ for _ in ()).throw(TimeoutError("lento")))[1])
+    with pytest.raises(TimeoutError):
+        site.baixar("https://mrmotos.com.br/produtos/")
+    assert len(tentativas) == 3
+
+
 def test_preco_zero_nao_vira_ponto_do_historico(site):
     it = lambda preco: [{"url": "a", "nome": "A", "marca": "Honda", "ano_modelo": 2022, "preco": preco}]
     h = site.atualizar_historico({}, it(0.0), "2026-09-25", buscar_detalhe=lambda url: {})

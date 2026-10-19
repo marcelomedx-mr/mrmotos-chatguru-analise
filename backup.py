@@ -35,9 +35,12 @@ MANTER = 8                      # quantos backups antigos guardar
 INTERVALO = timedelta(days=7)   # para --se-vencido
 PREFIXO = "mrmotos_chatguru_"
 
+# Módulos da raiz que o 01 e o 03 importam: entram no backup e na reconstrução isolada
+MODULOS_PIPELINE = ('operacao_local.py', 'estoque_central.py', 'vendas_rm.py')
+
 # Caminhos relativos à pasta do projeto
 INCLUIR = [
-    'scripts', 'dashboard', 'atualizar.py', 'vigiar.py', 'servidor.py', 'operacao_local.py', 'estoque_central.py', 'dossie_motor.py', 'historico_ia.py', 'custos_ia.py',
+    'scripts', 'dashboard', 'atualizar.py', 'vigiar.py', 'servidor.py', *MODULOS_PIPELINE, 'dossie_motor.py', 'historico_ia.py', 'custos_ia.py',
     'backup.py', 'iniciar_com_windows.py', 'COMO_USAR.md', 'requirements.txt',
     'raw',
     "csv_processados",
@@ -101,7 +104,7 @@ def testar_restauracao(arquivo, senha, sete_zip):
         ignorar = shutil.ignore_patterns('__pycache__', 'data.js', 'mensagens.js', '*.tmp')
         for nome in ('scripts', 'dashboard'):
             shutil.copytree(os.path.join(BASE, nome), os.path.join(pasta, nome), dirs_exist_ok=True, ignore=ignorar)
-        for nome in ('operacao_local.py', 'estoque_central.py'):   # módulos da raiz que o 01 e o 03 importam
+        for nome in MODULOS_PIPELINE:
             shutil.copy2(os.path.join(BASE, nome), pasta)
         env = dict(os.environ, MRMOTOS_SEM_IA='1', PYTHONIOENCODING='utf-8')
         env.pop('MRMOTOS_ARQUIVOS_RAW', None)

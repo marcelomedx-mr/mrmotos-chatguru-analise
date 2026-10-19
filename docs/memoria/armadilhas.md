@@ -72,6 +72,12 @@ foi descoberta.
   tenta de novo nas próximas leituras.
 - **2026-09-24 · A data de publicação do site vem em UTC.** Converta para o horário de Brasília (UTC-3).
 
+## Backup
+
+- **2026-10-18 · Módulo novo da raiz importado pelo 01 ou pelo 03 entra em `MODULOS_PIPELINE`**
+  (`backup.py`). Sem isso o teste de restauração quebra e o painel mostra "backup falhou" mesmo com o
+  `.7z` criado (aconteceu com `vendas_rm.py`). `tests/test_backup_modulos.py` cobra.
+
 ## Trabalho sem commit
 
 - **2026-10-16 · Trabalho sem commit some.** Os ajustes de 14 e 15/10 (Financiamento negado,
