@@ -370,6 +370,16 @@ vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), contexto);
     assert.equal(contexto.resumoFunil([], ORDEM, grupos).financiamento.taxa, null);
 }
 
+// Nome do contato sem letras (".", emoji, número) não vira saudação nem título (2026-10-19: aparecia "A moto que . procurou")
+{
+    assert.equal(contexto.primeiroNome({ nome: 'Rafael Souza' }), 'Rafael');
+    assert.equal(contexto.primeiroNome({ nome: '  João  ' }), 'João');
+    assert.equal(contexto.primeiroNome({ nome: '.' }), '');
+    assert.equal(contexto.primeiroNome({ nome: '5562999990000' }), '');
+    assert.equal(contexto.primeiroNome({ nome: '🏍️ Carlos' }), '', 'primeira palavra sem letra');
+    assert.equal(contexto.primeiroNome({}), '');
+}
+
 // Raio-X do cliente (detalhesV3) nunca dentro de <dl>: a grade de rótulo/valor espremia os blocos
 // em 34 px, uma palavra por linha (ficha e Modo atendimento, 2026-10-19)
 {
@@ -378,7 +388,7 @@ vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), contexto);
     const html = fs.readFileSync(require('path').join(pasta, 'index.html'), 'utf8');
     assert.ok(!/<dl[^>]*>\s*\$\{detalhesV3\(/.test(app), 'detalhesV3 não pode ser posto dentro de <dl>');
     assert.ok(!/<dl[^>]*id="mIaV3"/.test(html), 'a ficha recebe detalhesV3 num <div>, não num <dl>');
-    const corpo = app.slice(app.indexOf('function detalhesV3('), app.indexOf('function calcularPrice('));
+    const corpo = app.slice(app.indexOf('function detalhesV3('), app.indexOf('function alternativasCreditoHTML('));
     assert.ok(!/<dt>/.test(corpo), 'detalhesV3 não gera <dt>/<dd>');
 }
 

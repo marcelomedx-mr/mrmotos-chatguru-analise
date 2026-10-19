@@ -51,7 +51,7 @@ Medido com os dados reais no sandbox (8767), 1280×800, todas as abas abertas.
 
 **Prioridade alta (problema de verdade)**
 
-1. **Aba Motos desenha 22,9 mil elementos.** A tabela de captação tem 1.149 linhas (16,9 mil elementos) e a de
+1. **[Resolvido em 2026-10-19: tabelas paginadas, a aba caiu para 1,8 mil elementos.] Aba Motos desenha 22,9 mil elementos.** A tabela de captação tem 1.149 linhas (16,9 mil elementos) e a de
    modelos 257, todas na página, dentro de caixas com rolagem. Em computador fraco da loja isso trava. Paginar
    (25 por página) ou mostrar as 50 primeiras com busca.
 2. **Os testes de regra do painel não rodam no CI.** `tests/regras_painel_v2.js` só roda à mão; nenhum teste do
@@ -67,7 +67,7 @@ Medido com os dados reais no sandbox (8767), 1280×800, todas as abas abertas.
 
 **Prioridade média (consistência visual)**
 
-7. **Telas que ainda não passaram pelo redesign:** Funil & Gargalos, Explorar Leads (8 filtros em selects soltos,
+7. **[Resolvido em 2026-10-19: Funil, Explorar Leads, Estoque e Motos no padrão novo.] Telas que ainda não passaram pelo redesign:** Funil & Gargalos, Explorar Leads (8 filtros em selects soltos,
    tabela de 50 linhas), Estoque (cartões de moto) e Motos. Aplicar os componentes já prontos (indicador, card,
    tabela, paginador) e o mesmo cabeçalho de card.
 8. **Command Deck (`.cmd-card`)** das abas ainda tem estilo próprio; passar para o componente de indicador.

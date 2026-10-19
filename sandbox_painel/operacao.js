@@ -597,9 +597,16 @@ function resumoFunil(conversas = [], funilOrdem = [], grupos = {}) {
     };
 }
 
+// Primeiro nome do contato; vazio quando não há nome de verdade (".", emoji, número), para não sair "Oi .!"
+function primeiroNome(c) {
+    const nome = ((c && c.nome) || '').trim().split(/\s+/)[0] || '';
+    return /\p{L}/u.test(nome) ? nome : '';
+}
+
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
         indiceVizinho,
+        primeiroNome,
         resumoFunil,
         ultimaMsgNoPeriodo,
         baldesDoPeriodo,

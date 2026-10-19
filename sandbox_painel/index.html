@@ -71,6 +71,7 @@
         <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
         <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
         <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+        <symbol id="i-external" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3"/></symbol>
         <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></symbol>
     </svg>
     <div class="app-shell">
@@ -432,13 +433,11 @@
             <p class="chart-help est-fonte" id="estFonte" role="status">—</p>
             <div class="kpi-grid kpi-grid-5" id="estKpis"></div>
 
-            <div class="filters-bar est-controls">
-                <div class="filter-group filter-search">
-                    <label for="estBusca">Buscar</label>
-                    <input type="text" id="estBusca" placeholder="Modelo, marca, cor...">
-                </div>
-                <div class="filter-group">
-                    <label for="estSituacao">Mostrar</label>
+            <!-- Barra de ferramentas do estoque: busca, o que mostrar, marca, ordem e contagem -->
+            <div class="chart-card leads-ferramentas est-ferramentas">
+                <div class="leads-barra">
+                    <label class="leads-busca"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="estBusca" placeholder="Buscar por modelo, marca ou cor…" aria-label="Buscar no estoque"></label>
+                    <label class="est-campo"><span>Mostrar</span>
                     <select id="estSituacao">
                         <option value="todas" selected>Todas as disponíveis</option>
                         <option value="interessados">Com clientes interessados</option>
@@ -449,13 +448,11 @@
                         <option value="reduzidas">Com preço reduzido</option>
                         <option value="conferir">A confirmar no site</option>
                     </select>
-                </div>
-                <div class="filter-group">
-                    <label for="estMarca">Marca</label>
+                    </label>
+                    <label class="est-campo"><span>Marca</span>
                     <select id="estMarca"><option value="">Todas</option></select>
-                </div>
-                <div class="filter-group">
-                    <label for="estOrdem">Ordenar por</label>
+                    </label>
+                    <label class="est-campo"><span>Ordenar</span>
                     <select id="estOrdem">
                         <option value="interessados" selected>Mais interessados</option>
                         <option value="recentes">Chegaram por último</option>
@@ -464,39 +461,46 @@
                         <option value="maior">Maior preço</option>
                         <option value="nome">Nome</option>
                     </select>
+                    </label>
                 </div>
-            </div>
-            <div class="results-bar">
-                <span id="estCount">—</span>
-                <button type="button" class="btn-secondary" id="estLimpar" hidden>Limpar filtros</button>
+                <div class="est-resultado">
+                    <span id="estCount">—</span>
+                    <button type="button" class="btn-link" id="estLimpar" hidden>Limpar filtros</button>
+                </div>
             </div>
             <div class="estoque-grade" id="estGrade"></div>
             <div class="pagination" id="estPaginacao"></div>
 
-            <div class="chart-card full-width">
-                <h3 class="chart-title">Em estoque, ainda sem anúncio no site</h3>
-                <p class="chart-help" id="estFaltamInfo">—</p>
-                <div class="table-wrapper"><table class="leads-table data-table" id="tblFaltamSite"></table></div>
-            </div>
-
-            <div class="chart-card full-width">
-                <h3 class="chart-title">Vendidas ou devolvidas que o site ainda anuncia</h3>
-                <p class="chart-help" id="estRetirarInfo">—</p>
-                <div class="table-wrapper"><table class="leads-table data-table" id="tblRetirarSite"></table></div>
-            </div>
-
-            <div class="chart-card full-width">
-                <div class="card-head">
-                    <h3 class="chart-title">Saíram do estoque — arquivo</h3>
-                    <div class="card-tools">
-                        <select id="estArquivoPeriodo" aria-label="Período do arquivo">
-                            <option value="30" selected>Últimos 30 dias</option>
-                            <option value="180">Últimos 180 dias</option>
-                        </select>
+            <div class="overview-bento-grid est-tabelas">
+                <div class="chart-card bento-span-6">
+                    <div class="bento-card-head">
+                        <h3 class="chart-title">Em estoque, ainda sem anúncio no site</h3>
+                        <span class="badge badge-warning">Publicar</span>
                     </div>
+                    <p class="chart-help" id="estFaltamInfo">—</p>
+                    <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblFaltamSite"></table></div>
                 </div>
-                <p class="chart-help" id="estArquivoInfo">—</p>
-                <div class="table-wrapper table-scroll"><table class="leads-table data-table" id="tblArquivo"></table></div>
+                <div class="chart-card bento-span-6">
+                    <div class="bento-card-head">
+                        <h3 class="chart-title">Vendidas ou devolvidas que o site ainda anuncia</h3>
+                        <span class="badge badge-danger">Retirar</span>
+                    </div>
+                    <p class="chart-help" id="estRetirarInfo">—</p>
+                    <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblRetirarSite"></table></div>
+                </div>
+                <div class="chart-card bento-span-12">
+                    <div class="bento-card-head">
+                        <h3 class="chart-title">Saíram do estoque — arquivo</h3>
+                        <div class="card-tools">
+                            <select id="estArquivoPeriodo" aria-label="Período do arquivo">
+                                <option value="30" selected>Últimos 30 dias</option>
+                                <option value="180">Últimos 180 dias</option>
+                            </select>
+                        </div>
+                    </div>
+                    <p class="chart-help" id="estArquivoInfo">—</p>
+                    <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblArquivo"></table></div>
+                </div>
             </div>
         </section>
 
@@ -761,7 +765,7 @@
                         <span class="badge badge-neutral">Cumulativo</span>
                     </div>
                     <p class="chart-help">Cada etapa conta quem chegou nela ou além; ao lado, quanto passou da etapa anterior. "Fechamento" inclui consignações captadas — use Filtros › Negócio = "Quer comprar / trocar" para ver só vendas. Clique numa etapa para ver as conversas.</p>
-                    <div id="funnelVisual" class="funnel-stages"></div>
+                    <div id="funnelVisual" class="funil-lista"></div>
                 </div>
                 <div class="chart-card bento-span-6">
                     <div class="bento-card-head">
@@ -828,7 +832,18 @@
         <!-- TAB: EXPLORAR LEADS -->
         <section class="tab-content" id="content-leads">
             <div class="drill-bar" id="drillBar" hidden></div>
-            <div class="filters-bar">
+            <!-- Barra de ferramentas: busca, filtros num painel (com a contagem dos ativos), ações -->
+            <div class="chart-card leads-ferramentas">
+                <div class="leads-barra">
+                    <label class="leads-busca"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="filterSearch" placeholder="Buscar por nome, modelo, cidade ou telefone…" aria-label="Buscar leads"></label>
+                    <button type="button" class="btn-secondary leads-btn-filtros" id="btnLeadsFiltros" aria-expanded="false" aria-controls="leadsFiltros"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg> Filtros <span class="leads-filtros-n" id="leadsFiltrosN"></span></button>
+                    <div class="leads-acoes">
+                        <button id="btnClearFilters" class="btn-link">Limpar filtros</button>
+                        <button id="btnConfigChatguru" class="btn-secondary" title="Definir o link usado para abrir as conversas no ChatGuru"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg> Link ChatGuru</button>
+                        <button id="btnExportCSV" class="btn-export"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg> Exportar CSV</button>
+                    </div>
+                </div>
+                <div class="filters-bar leads-filtros" id="leadsFiltros" hidden>
                 <div class="filter-group">
                     <label for="filterFunnel">Funil</label>
                     <select id="filterFunnel">
@@ -888,22 +903,12 @@
                         <option value="vendedor">Aguardando lead</option>
                     </select>
                 </div>
-                <div class="filter-group filter-search">
-                    <label for="filterSearch">Buscar</label>
-                    <input type="text" id="filterSearch" placeholder="Nome, modelo, cidade, telefone...">
                 </div>
+                <div class="leads-chips" id="leadsChips" aria-live="polite"></div>
             </div>
-
-            <div class="results-bar">
-                <span id="resultsCount">— resultados</span>
-                <div class="results-actions">
-                    <button id="btnClearFilters" class="btn-secondary">Limpar filtros</button>
-                    <button id="btnConfigChatguru" class="btn-secondary" title="Definir o link usado para abrir as conversas no ChatGuru"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg> Link ChatGuru</button>
-                    <button id="btnExportCSV" class="btn-export"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg> Exportar CSV</button>
-                </div>
-            </div>
-
-            <div class="table-wrapper">
+            <div class="leads-resultado"><span id="resultsCount">— resultados</span></div>
+            <div class="chart-card leads-tabela-card">
+            <div class="table-wrapper leads-tabela">
                 <table class="leads-table" id="leadsTable">
                     <thead>
                         <tr>
@@ -923,8 +928,8 @@
                     <tbody id="leadsTableBody"></tbody>
                 </table>
             </div>
-
             <div class="pagination" id="pagination"></div>
+            </div>
         </section>
 
         <section class="tab-content" id="content-history" aria-labelledby="tab-history">

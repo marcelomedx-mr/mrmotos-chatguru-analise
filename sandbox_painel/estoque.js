@@ -941,15 +941,15 @@ function cardMotoEstoque(it) {
     return `<article class="estoque-card"${link !== '#' ? ` data-abrir="${link}"` : ''}>
         <a class="estoque-foto" href="${link}" target="_blank" rel="noopener" title="${destino}">
             ${foto ? `<img src="${esc(foto)}" alt="" loading="lazy">` : `<span class="estoque-sem-foto">${esc(it.marca || 'Sem foto')}</span>`}
+            ${etiquetas ? `<span class="estoque-tags estoque-tags-foto">${etiquetas}</span>` : ''}
         </a>
         <div class="estoque-corpo">
-            ${etiquetas ? `<div class="estoque-tags">${etiquetas}</div>` : ''}
             <h4 class="estoque-nome"><a href="${link}" target="_blank" rel="noopener" title="${destino}">${esc(it.nome)}</a></h4>
             ${detalhes.length ? `<p class="estoque-detalhes"${entrada ? ` title="${esc(entrada)}"` : ''}>${esc(detalhes.join(' • '))}</p>` : ''}
             <p class="estoque-preco">${it.preco ? 'R$ ' + fmt(Math.round(it.preco)) : 'Preço sob consulta'}${reducao
                 ? ` <span class="estoque-reducao" title="${esc(historicoPrecos(it))}">▼ R$ ${fmt(Math.round(reducao))}</span>` : ''}</p>
             ${btnInteresse}
-            ${painel && anuncio !== '#' ? `<a class="estoque-anuncio" href="${esc(anuncio)}" target="_blank" rel="noopener">ver anúncio no site ↗</a>` : ''}
+            ${painel && anuncio !== '#' ? `<a class="estoque-anuncio" href="${esc(anuncio)}" target="_blank" rel="noopener">${ic('external')} ver anúncio no site</a>` : ''}
             ${acoesDossie(it)}
         </div>
     </article>`;

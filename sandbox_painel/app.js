@@ -577,9 +577,6 @@ const querChegou = c => podeAvisarChegada(c) && c._estoque.some(chegouAgora);
 // Só quando nenhuma unidade do modelo está anunciada; com unidade no site, o cliente já tem o que ver
 const esperaSemAnuncio = c => podeAvisarChegada(c) && !c._estoque.length && c._semAnuncio.length > 0;
 
-function primeiroNome(c) {
-    return (c.nome || '').trim().split(/\s+/)[0] || '';
-}
 
 // Mensagem para copiar e colar no ChatGuru: a que a IA escreveu para a conversa; se a moto que o cliente
 // pediu chegou (ou voltou) ao estoque, junta a moto, o preço e o link do site. Com dossiê aprovado, apresenta o
@@ -704,82 +701,23 @@ function detalhesV3(c, { comMotivo = true } = {}) {
     return `${comMotivo ? whyBox : ''}${cardsRaioX}${roteiroHtml}${battlecardHtml}`;
 }
 
-function calcularPrice(pv, n, taxa = 0.0199) {
-    if (pv <= 0) return 0;
-    const fator = Math.pow(1 + taxa, n);
-    return Math.round(pv * (taxa * fator) / (fator - 1));
-}
-
-function simuladorPriceHTML(c, precoPadrao) {
-    if (!precoPadrao) {
-        precoPadrao = c._estoque?.[0]?.preco || c.criterios?.orcamento_max || 25000;
-    }
-    const cr = c.criterios || {};
-    const m = c.moto_cliente || {};
-    const entrada = cr.entrada || m.valor_oferecido_loja || m.valor_pedido || Math.round(precoPadrao * 0.2);
-    const saldo = Math.max(0, precoPadrao - entrada);
-
-    const p12 = calcularPrice(saldo, 12);
-    const p24 = calcularPrice(saldo, 24);
-    const p36 = calcularPrice(saldo, 36);
-    const p48 = calcularPrice(saldo, 48);
-
-    const motoNome = [c.marca !== 'N/I' ? c.marca : '', c.modelo !== 'N/I' ? c.modelo : '', c.ano !== 'N/I' ? c.ano : ''].filter(Boolean).join(' ') || 'Moto desejada';
-    const textoZap = `🏍️ *Simulação de Financiamento - MR Motos*\n*Moto:* ${motoNome}\n*Valor à vista:* R$ ${fmt(precoPadrao)}\n*Entrada sugerida:* R$ ${fmt(entrada)}\n*Saldo a financiar:* R$ ${fmt(saldo)}\n\nOpções de Parcelamento:\n• 12x de R$ ${fmt(p12)}\n• 24x de R$ ${fmt(p24)}\n• 36x de R$ ${fmt(p36)}\n• 48x de R$ ${fmt(p48)}\n\n_Simulação estimada (taxa ref. 1.99% a.m.). Sujeito à análise de crédito._`;
-
-    let downsellHtml = '';
-    if (finReprovado(c)) {
-        const baratas = ESTOQUE.filter(it => it.preco && it.preco < precoPadrao * 0.85).slice(0, 2);
-        if (baratas.length) {
-            downsellHtml = `
-            <div class="downsell-box">
-                <div class="downsell-title">${ic('bulb')} Alternativa para Crédito Reprovado (Downsell / Maior Entrada):</div>
-                <div class="downsell-list">
-                    ${baratas.map(it => `
-                        <div class="downsell-row">
-                            <a href="${esc(linkDoSite(it.url))}" target="_blank" rel="noopener" class="downsell-link">${ic('moto')} ${esc(it.nome)}</a>
-                            <span class="downsell-price">${esc(it.preco_texto || reais(it.preco))}</span>
-                        </div>
-                    `).join('')}
-                </div>
-            </div>`;
-        }
-    }
-
-    return `
-    <div class="price-sim-card">
-        <div class="price-sim-head">
-            <div class="price-sim-title">
-                <span>${ic('card')}</span> <strong>Simulador Tabela Price (1.99% a.m.)</strong>
-            </div>
-            <button type="button" class="btn-action battlecard-copy-btn" data-copiar-sim="${esc(textoZap)}">${ic('phone')} Copiar Simulação pro WhatsApp</button>
+// Crédito reprovado: até 2 motos do estoque pelo menos 15% mais baratas que a desejada (preço real do site).
+// O simulador Tabela Price que ficava aqui saiu em 2026-10-19: taxa e entrada eram inventadas.
+function alternativasCreditoHTML(c, preco) {
+    if (!finReprovado(c) || !preco) return '';
+    const baratas = ESTOQUE.filter(it => it.preco && it.preco < preco * 0.85).slice(0, 2);
+    if (!baratas.length) return '';
+    return `<div class="downsell-box">
+        <div class="downsell-title">${ic('bulb')} Crédito reprovado: opções mais baratas no estoque</div>
+        <div class="downsell-list">
+            ${baratas.map(it => `<div class="downsell-row">
+                <a href="${esc(linkDoSite(it.url))}" target="_blank" rel="noopener" class="downsell-link">${ic('moto')} ${esc(it.nome)}</a>
+                <span class="downsell-price">${esc(it.preco_texto || reais(it.preco))}</span>
+            </div>`).join('')}
         </div>
-        <div class="price-sim-meta">
-            <span>À vista: <strong class="text-tone-primary">${reais(precoPadrao)}</strong></span>
-            <span>Entrada sugerida: <strong class="text-tone-primary">${reais(entrada)}</strong></span>
-            <span>Financiado: <strong class="text-tone-primary">${reais(saldo)}</strong></span>
-        </div>
-        <div class="sim-grid price-sim-grid">
-            <div class="sim-option">
-                <div class="sim-option-lbl">12 meses</div>
-                <div class="sim-option-val">12x ${reais(p12)}</div>
-            </div>
-            <div class="sim-option">
-                <div class="sim-option-lbl">24 meses</div>
-                <div class="sim-option-val">24x ${reais(p24)}</div>
-            </div>
-            <div class="sim-option">
-                <div class="sim-option-lbl">36 meses</div>
-                <div class="sim-option-val">36x ${reais(p36)}</div>
-            </div>
-            <div class="sim-option">
-                <div class="sim-option-lbl">48 meses</div>
-                <div class="sim-option-val">48x ${reais(p48)}</div>
-            </div>
-        </div>
-        ${downsellHtml}
     </div>`;
 }
+
 
 // Sem a moto pedida no estoque: até 3 da mesma categoria, preferindo a mesma marca e ano próximo do desejado
 function alternativasEstoque(c) {
@@ -5093,7 +5031,7 @@ function renderEstoque(R) {
         { key: 'perdidos', label: 'Perderam por falta dela', num: true, fmt: fmt, good: v => v > 0, title: 'Leads cujo motivo de perda foi "sem estoque" para este modelo: agora dá para chamar de volta' },
         { key: 'abertos', label: 'Interessados em aberto', num: true, fmt: fmt, title: 'Prioridade alta/média, não fechados, com mensagem nos últimos 60 dias' },
         { key: 'total', label: 'Procura total', num: true, fmt: fmt, title: 'Todos os leads que pediram este modelo no período do filtro' },
-    ], linhas, {
+    ], linhas, { porPagina: 25,
         sort: 'perdidos',
         onRow: l => drillTo(`quem procurou ${l.nome}`, c => c._estoque.includes(l.it)),
     });
@@ -5162,7 +5100,7 @@ function renderSaidas(R) {
         { key: 'inicial', label: 'Preço ao entrar', num: true, fmt: v => v == null ? '—' : 'R$ ' + fmt(Math.round(v)) },
         { key: 'final', label: 'Último preço', num: true, fmt: v => v == null ? '—' : 'R$ ' + fmt(Math.round(v)) },
         { key: 'procura', label: 'Leads do modelo', num: true, fmt: fmt, title: 'Leads do período que pediram este modelo' },
-    ], linhas, {
+    ], linhas, { porPagina: 25,
         sort: 'saiu',
         onRow: l => drillTo(`quem procurou ${l.nome}`, c => c._mk && l.it._chaves.includes(c._mk)),
     });
@@ -5237,7 +5175,7 @@ function renderCaptacao() {
         { key: 'ordem', label: 'Sinal', fmt: (v, l) => l ? l.sinal : '', title: 'Verde: há comprador procurando e a loja não tem nenhuma unidade do modelo' },
         { key: 'dias', label: 'Última conversa', num: true, fmt: v => v == null ? '—' : v <= 0 ? 'hoje' : `há ${v} dia(s)` },
         { key: 'vendedor', label: 'Vendedor', fmt: shortName },
-    ], linhas, { sort: 'ordem', onRow: l => openLeadModal(l.c.id) });
+    ], linhas, { sort: 'ordem', porPagina: 25, onRow: l => openLeadModal(l.c.id) });
 
     const tblCap = document.getElementById('tblCaptacao');
     if (tblCap && !tblCap._matchBound) {
@@ -5658,7 +5596,7 @@ function renderModelTable(R) {
         { key: 'finRep', label: 'Crédito reprovado', num: true, fmt: fmt },
         { key: 'abertos', label: 'Em aberto (alta/média)', num: true, fmt: fmt, title: 'Leads com prioridade alta/média e atividade nos últimos 30 dias' },
     );
-    renderDataTable('tblModelos', cols, linhas, { sort: 'leads', onRow: m => drillTo(`modelo ${nomeModelo(m.key)}`, c => c._mk === m.key) });
+    renderDataTable('tblModelos', cols, linhas, { sort: 'leads', porPagina: 25, onRow: m => drillTo(`modelo ${nomeModelo(m.key)}`, c => c._mk === m.key) });
 }
 
 
@@ -5812,24 +5750,27 @@ function renderBottlenecks(R) {
         tempAnt = n;
     });
 
-    let html = `<div class="funnel-stage funnel-head" data-stage=""><span class="funnel-stage-label">Leads</span>
-        <div class="funnel-track"><div class="funnel-stage-bar funnel-stage-bar--head"></div><span class="funnel-stage-value">${fmt(R.length)}</span></div>
-        <span class="funnel-stage-pct">${semAt ? `${fmt(semAt)} sem atendimento` : ''}</span></div>`;
+    // Uma linha por etapa: nome | barra proporcional ao total, com o número | % do total e da etapa anterior.
+    // A etapa com a maior queda leva o selo na coluna da direita (não cobre a barra).
+    const barra = (cls, n) => `<span class="funil-trilha"><span class="funil-barra ${cls}" style="width:calc((100% - 56px) * ${(n / total).toFixed(4)})"></span>`   // estilo inline dinâmico: largura proporcional ao total
+        + `<span class="funil-num">${fmt(n)}</span></span>`;
+    let html = `<div class="funil-linha funil-cabeca"><span class="funil-rotulo">Leads</span>${barra('funil-barra-total', R.length)}
+        <span class="funil-taxa">${semAt ? `<small>${fmt(semAt)} sem atendimento</small>` : ''}</span></div>`;
     etapas.forEach((s, i) => {
         const n = chegou(s);
         const conv = i === 0 ? null : (anterior ? Math.round(n / anterior * 100) : 0);
         const isMaxPerda = s === maxEtapa && maxPerda > 0;
-        html += `<button type="button" class="funnel-stage" data-stage="${s}" title="Clique para ver quem chegou a ${FUNNEL_LABELS[s]} ou avançou além">
-            <span class="funnel-stage-label">${FUNNEL_LABELS[s]}${isMaxPerda ? `<span class="badge badge-prio-alta funnel-loss-badge">Maior perda (${formatarVariacaoSeta(-maxPerda)})</span>` : ''}</span>
-            <div class="funnel-track"><div class="funnel-stage-bar funnel-stage-fill-${s}" style="width:calc((100% - 64px) * ${(n / total).toFixed(4)})"></div>` + // estilo inline dinâmico: largura calculada em tempo real
-            `<span class="funnel-stage-value">${fmt(n)}</span></div>
-            <span class="funnel-stage-pct">${pct(n, total)}${conv == null ? '' : ` <small>(${conv}% da etapa anterior)</small>`}</span>
+        html += `<button type="button" class="funil-linha" data-stage="${s}" title="Clique para ver quem chegou a ${FUNNEL_LABELS[s]} ou avançou além">
+            <span class="funil-rotulo">${FUNNEL_LABELS[s]}</span>
+            ${barra(`funnel-stage-fill-${s}`, n)}
+            <span class="funil-taxa"><strong>${pct(n, total)}</strong>${conv == null ? '<small>do total</small>' : `<small>${conv}% da etapa anterior</small>`}
+                ${isMaxPerda ? `<span class="badge badge-danger funil-perda">Maior queda (−${maxPerda}%)</span>` : ''}</span>
         </button>`;
         anterior = n;
     });
     const fv = document.getElementById('funnelVisual');
     fv.innerHTML = html;
-    fv.querySelectorAll('button.funnel-stage').forEach(b => b.addEventListener('click', () => {
+    fv.querySelectorAll('button.funil-linha').forEach(b => b.addEventListener('click', () => {
         const ids = new Set(R.filter(c => STAGE_IDX[c.funil] >= STAGE_IDX[b.dataset.stage]).map(c => c.id));
         drillTo(`chegaram a ${FUNNEL_LABELS[b.dataset.stage]} ou avançaram além`, c => ids.has(c.id));
     }));
@@ -5960,8 +5901,10 @@ function renderMotivoVendedor(R, motivos) {
 
 const tableState = {};
 
+// opts.porPagina: tabela grande desenha só uma página por vez (paginador logo abaixo dela). Antes, a tabela de
+// captação da aba Motos desenhava 1.149 linhas (16,9 mil elementos) de uma vez.
 function renderDataTable(id, cols, rows, opts = {}) {
-    const st = tableState[id] = tableState[id] || { sort: opts.sort, dir: 'desc' };
+    const st = tableState[id] = tableState[id] || { sort: opts.sort, dir: 'desc', pagina: 1 };
     const tbl = document.getElementById(id);
     const sorted = [...rows].sort((a, b) => {
         const va = a[st.sort], vb = b[st.sort];
@@ -5971,6 +5914,10 @@ function renderDataTable(id, cols, rows, opts = {}) {
         const r = typeof va === 'string' ? va.localeCompare(vb) : va - vb;
         return st.dir === 'asc' ? r : -r;
     });
+    const porPagina = opts.porPagina || 0;
+    const paginas = porPagina ? Math.max(1, Math.ceil(sorted.length / porPagina)) : 1;
+    st.pagina = Math.min(st.pagina || 1, paginas);
+    const visiveis = porPagina ? sorted.slice((st.pagina - 1) * porPagina, st.pagina * porPagina) : sorted;
     const cell = (col, r) => {
         const v = r[col.key];
         const cls = [col.num ? 'num' : '', col.bad && col.bad(v) ? 'cell-bad' : '', col.good && col.good(v) ? 'cell-good' : ''].filter(Boolean).join(' ');
@@ -5979,22 +5926,34 @@ function renderDataTable(id, cols, rows, opts = {}) {
     };
     let html = '<thead><tr>' + cols.map(c => `<th class="sortable ${c.num ? 'num' : ''} ${st.sort === c.key ? 'sort-' + st.dir : ''}"
         data-key="${c.key}" ${c.title ? `title="${esc(c.title)}"` : ''}>${esc(c.label)}</th>`).join('') + '</tr></thead><tbody>';
-    html += sorted.length ? sorted.map((r, i) => `<tr data-i="${i}" class="${opts.onRow ? 'clickable' : ''}">${cols.map(c => cell(c, r)).join('')}</tr>`).join('')
+    html += visiveis.length ? visiveis.map((r, i) => `<tr data-i="${i}" class="${opts.onRow ? 'clickable' : ''}">${cols.map(c => cell(c, r)).join('')}</tr>`).join('')
         : `<tr><td colspan="${cols.length}" class="empty">Sem dados no filtro atual.</td></tr>`;
     html += '</tbody>';
     if (opts.footer) html += '<tfoot><tr>' + cols.map(c => cell({ ...c, bad: null, good: null }, opts.footer)).join('') + '</tr></tfoot>';
     tbl.innerHTML = html;
     prepararTabelasAcessiveis(tbl);
+    if (porPagina) {
+        const caixa = tbl.closest('.table-wrapper') || tbl;
+        let pager = document.getElementById(id + 'Pager');
+        if (!pager) {
+            pager = document.createElement('div');
+            pager.id = id + 'Pager';
+            pager.className = 'pagination pagination-card';
+            caixa.after(pager);
+        }
+        renderPager(pager.id, st.pagina, paginas, p => { st.pagina = p; renderDataTable(id, cols, rows, opts); caixa.scrollTop = 0; });
+    }
 
     tbl.querySelectorAll('th.sortable').forEach(th => th.addEventListener('click', () => {
         st.dir = st.sort === th.dataset.key && st.dir === 'desc' ? 'asc' : 'desc';
         st.sort = th.dataset.key;
+        st.pagina = 1;
         renderDataTable(id, cols, rows, opts);
         tbl.querySelector(`th[data-key="${st.sort}"] button`)?.focus();
     }));
     if (opts.onRow) tbl.querySelectorAll('tbody tr.clickable').forEach(tr => {
         tr.tabIndex = 0;
-        tr.addEventListener('click', e => { if (!e.target.closest('a, button, select, input')) { tr.focus(); opts.onRow(sorted[tr.dataset.i]); } });
+        tr.addEventListener('click', e => { if (!e.target.closest('a, button, select, input')) { tr.focus(); opts.onRow(visiveis[tr.dataset.i]); } });
     });
 }
 
@@ -6010,6 +5969,18 @@ function initLeads() {
     populateFilter('filterBrand', getUnique(D.conversas, 'marca').filter(v => v !== 'N/I'));
 
     LEAD_FILTER_IDS.forEach(id => document.getElementById(id).addEventListener('change', applyFilters));
+    // Painel de filtros (abre e fecha pelo botão) e chips dos filtros ativos (clique tira o filtro)
+    const botaoFiltros = document.getElementById('btnLeadsFiltros'), painelFiltros = document.getElementById('leadsFiltros');
+    botaoFiltros.addEventListener('click', () => {
+        painelFiltros.hidden = !painelFiltros.hidden;
+        botaoFiltros.setAttribute('aria-expanded', String(!painelFiltros.hidden));
+    });
+    document.getElementById('leadsChips').addEventListener('click', e => {
+        const chip = e.target.closest('[data-limpar-filtro]');
+        if (!chip) return;
+        document.getElementById(chip.dataset.limparFiltro).value = '';
+        applyFilters();
+    });
     document.getElementById('filterSearch').addEventListener('input', debounce(applyFilters, 300));
 
     document.querySelectorAll('#leadsTable th.sortable').forEach(th => {
@@ -6072,12 +6043,10 @@ function initModal() {
     document.getElementById('mCopyPhone').addEventListener('click', onLeadActionClick);
     document.getElementById('mCopiarMsg').addEventListener('click', e => copyText(document.getElementById('mMensagem').textContent, e.currentTarget));
 
-    // Ouvinte para scripts de objeção, simulação e tudo que abre ficha (data-ficha)
+    // Ouvinte para scripts de objeção e tudo que abre ficha (data-ficha)
     document.addEventListener('click', e => {
         const btnScript = e.target.closest('[data-usar-script]');
         if (btnScript) return copyText(btnScript.dataset.usarScript, btnScript);
-        const btnSim = e.target.closest('[data-copiar-sim]');
-        if (btnSim) return copyText(btnSim.dataset.copiarSim, btnSim);
         if (e.target.closest('[data-recarregar]')) return location.reload();
         const alvo = e.target.closest('[data-ficha]');
         if (!alvo) return;
@@ -6129,8 +6098,21 @@ function applyFilters() {
 
     currentPage = 1;
     renderDrillBar();
+    renderLeadsChips();
     renderTable();
     renderPagination();
+}
+
+// Um chip por filtro ativo ("Funil: Sondagem ×") e a contagem no botão "Filtros"
+function renderLeadsChips() {
+    const ativos = LEAD_FILTER_IDS.map(id => document.getElementById(id)).filter(el => el && el.value);
+    document.getElementById('leadsFiltrosN').textContent = ativos.length ? String(ativos.length) : '';
+    document.getElementById('leadsChips').innerHTML = ativos.map(el => {
+        const rotulo = document.querySelector(`label[for="${el.id}"]`)?.textContent.trim() || '';
+        const valor = el.options[el.selectedIndex]?.textContent.trim() || el.value;
+        return `<button type="button" class="leads-chip" data-limpar-filtro="${el.id}" aria-label="Tirar o filtro ${esc(rotulo)}: ${esc(valor)}">`
+            + `<span>${esc(rotulo)}: <strong>${esc(valor)}</strong></span>${ic('x')}</button>`;
+    }).join('');
 }
 
 function renderTable() {
@@ -6270,14 +6252,15 @@ function renderEstoqueFicha(c) {
     const box = document.getElementById('mEstoqueBox');
     const exatas = c._estoque, naLoja = exatas.length ? [] : c._semAnuncio, alternativas = alternativasEstoque(c);
     const itens = exatas.length ? exatas : alternativas;
-    const precoPadrao = (itens[0] && itens[0].preco) || (c.criterios && c.criterios.orcamento_max) || (c.modelo && c.modelo !== 'N/I' ? 25000 : null);
-    box.hidden = !itens.length && !naLoja.length && !precoPadrao;
+    const preco = (itens[0] && itens[0].preco) || (c.criterios && c.criterios.orcamento_max) || null;
+    const alternativasCredito = alternativasCreditoHTML(c, preco);
+    box.hidden = !itens.length && !naLoja.length && !alternativasCredito;
     if (box.hidden) return;
     document.getElementById('mEstoqueTitulo').textContent = exatas.length
-        ? `A moto que ${c.nome.split(' ')[0]} procurou está no estoque`
-        : naLoja.length ? `A moto que ${c.nome.split(' ')[0]} procurou já está na loja, ainda sem anúncio`
+        ? `A moto que ${primeiroNome(c) || 'o cliente'} procurou está no estoque`
+        : naLoja.length ? `A moto que ${primeiroNome(c) || 'o cliente'} procurou já está na loja, ainda sem anúncio`
         : itens.length ? `Não temos a moto pedida — parecidas no estoque (${c.categoria})`
-        : 'Condições de Compra e Financiamento';
+        : 'Opções no estoque';
     // Entrou pelo RevendaMais e ainda não foi para o site: sem foto nem link, e a disponibilidade se confirma na loja
     const semAnuncio = naLoja.map(s => `
         <div class="estoque-item estoque-sem-anuncio">
@@ -6295,8 +6278,7 @@ function renderEstoqueFicha(c) {
             </a>
             ${acoesDossie(it)}
         </div>`).join('');
-    const simHtml = precoPadrao ? simuladorPriceHTML(c, precoPadrao) : '';
-    document.getElementById('mEstoque').innerHTML = (semAnuncio + itensHtml) + simHtml;
+    document.getElementById('mEstoque').innerHTML = semAnuncio + itensHtml + alternativasCredito;
 }
 
 // mensagens.js (~5 MB) só é baixado na primeira vez que alguém abre uma ficha
@@ -6844,8 +6826,8 @@ function renderAtender() {
     const moto = [c.marca, c.modelo, c.ano].filter(v => v && v !== 'N/I').join(' ') || 'Moto não identificada';
     const msg = mensagemSugerida(c);
     const r = ultimaRetomada(c);
-    const precoPadrao = (c._estoque?.[0] && c._estoque[0].preco) || (c.criterios && c.criterios.orcamento_max) || (c.modelo && c.modelo !== 'N/I' ? 25000 : null);
     const raioX = detalhesV3(c, { comMotivo: false });
+    const alternativasCredito = alternativasCreditoHTML(c, (c._estoque?.[0] && c._estoque[0].preco) || (c.criterios && c.criterios.orcamento_max));
     const dossie = dossieNoAtendimento(c);
     const ultimo = atIdx === atLista.length - 1;
     // Mesmo esqueleto para todo cliente, nesta ordem: cliente, Resumo, Últimas mensagens, Mensagem sugerida,
@@ -6879,11 +6861,11 @@ function renderAtender() {
                 <p class="mensagem-texto">${esc(msg)}</p>
                 ${c.ult_msg_cliente_iso ? `<p class="mensagem-nota">${esc(janela24h(c))}</p>` : ''}
             </section>` : ''}
-            ${raioX || dossie || precoPadrao ? `<section class="at-contexto">
+            ${raioX || dossie || alternativasCredito ? `<section class="at-contexto">
                 <h3 class="at-secao-titulo">${ic('user')} Contexto do cliente</h3>
                 ${dossie}
                 ${raioX}
-                ${precoPadrao ? `<details class="at-cartao at-simulador"><summary>${ic('card')} Simular financiamento</summary>${simuladorPriceHTML(c, precoPadrao)}</details>` : ''}
+                ${alternativasCredito}
             </section>` : ''}
         </div>
         <aside class="at-lateral">
