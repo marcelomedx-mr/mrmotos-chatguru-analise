@@ -2245,7 +2245,7 @@ kbd { display: inline-block; min-width: 1.3em; padding: 0 0.3em; border: 1px sol
 .at-contexto .raiox-cards-grid, .at-contexto .smart-battlecard, .at-contexto .roteiro-section, .at-contexto .price-sim-card { margin: 0; }
 .at-dossie { margin: 0; padding: var(--sp-3) var(--sp-4); background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); }
 .at-simulador { padding: 0; }
-.at-simulador > summary { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); cursor: pointer; font-size: var(--fs-sm); font-weight: 600; color: var(--text-primary); }
+.at-simulador > summary { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-3) var(--sp-4); cursor: pointer; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); }
 .at-simulador[open] > summary { border-bottom: 1px solid var(--border-subtle); }
 .at-simulador .price-sim-card { border: 0; background: transparent; border-radius: 0; }
 
@@ -2286,6 +2286,39 @@ kbd { display: inline-block; min-width: 1.3em; padding: 0 0.3em; border: 1px sol
 .at-fim { grid-column: 1 / -1; text-align: center; padding: 3rem 1rem; color: var(--text-secondary); }
 .at-fim h2 { color: var(--text-primary); margin: 0.5rem 0; }
 .at-fim .btn-export { margin-top: 1rem; }
+
+/* Tipografia do atendimento: só três níveis, iguais em todos os blocos.
+   Título de bloco 12 px em caixa alta; texto 14 px; detalhe (autor, hora, notas, rótulos) 12 px. */
+.atender .at-bloco, .atender .mensagem-texto, .atender .msg-text, .atender .raiox-card-body,
+.atender .battlecard-quote, .atender .battlecard-script-text, .atender .at-dossie, .atender .at-situacao,
+.atender .at-sub, .atender .at-resultado, .atender .sim-option-val, .atender .price-sim-card {
+    font-size: var(--fs-md);
+    line-height: 1.6;
+}
+.atender .at-bloco, .atender .mensagem-texto, .atender .msg-text, .atender .raiox-card-body,
+.atender .battlecard-quote, .atender .battlecard-script-text { font-weight: 400; color: var(--text-primary); }
+.atender .raiox-card-title, .atender .battlecard-kicker, .atender .battlecard-script-label, .atender .sim-option-lbl {
+    font-size: var(--fs-xs);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+}
+.atender .mensagem-nota, .atender .msg-head, .atender .msg-head *, .atender .msg-tag, .atender .roteiro-chip,
+.atender .battlecard-script-head .text-tone-muted, .atender .at-dica, .atender .at-ultimo-registro { font-size: var(--fs-xs); }
+.atender strong { font-weight: 600; }
+.atender .at-secao-titulo strong, .atender .battlecard-kicker strong { font-weight: 700; }
+.atender .btn-action, .atender .btn-secondary { font-size: var(--fs-xs); font-weight: 600; }
+.atender .at-registro .at-secao-titulo { margin-bottom: 0; }
+.atender .at-registro .at-dica { margin-left: auto; text-transform: none; letter-spacing: 0; font-weight: 400; }
+
+/* Resumo em destaque: o índigo do sistema (mesmo tom do item ativo do menu) */
+.at-resumo {
+    background: color-mix(in srgb, var(--accent-primary) 9%, var(--bg-card));
+    border-color: color-mix(in srgb, var(--accent-primary) 35%, transparent);
+    border-left: 3px solid var(--accent-primary);
+}
+.at-resumo .at-secao-titulo { color: var(--accent-primary-light); }
+.at-resumo .at-bloco strong { color: var(--accent-primary-light); }
 
 @media (max-width: 1023px) {
     .atender-corpo { grid-template-columns: minmax(0, 1fr); }

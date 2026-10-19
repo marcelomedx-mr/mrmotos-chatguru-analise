@@ -6699,7 +6699,8 @@ function renderAtender() {
     const raioX = detalhesV3(c, { comMotivo: false });
     const dossie = dossieNoAtendimento(c);
     const ultimo = atIdx === atLista.length - 1;
-    // Mesmo esqueleto para todo cliente: coluna do cliente (sempre na mesma ordem) e registro fixo ao lado
+    // Mesmo esqueleto para todo cliente, nesta ordem: cliente, Resumo, Últimas mensagens, Mensagem sugerida,
+    // Contexto e, por último, o registro (em tela cheia ele fica fixo na coluna da direita)
     corpo.innerHTML = `
         <div class="at-principal">
             <section class="at-cartao at-cliente">
@@ -6717,18 +6718,18 @@ function renderAtender() {
                     <button type="button" class="btn-action" data-ficha="${esc(c.id)}">${ic('file-text')} Ficha</button>
                 </div>
             </section>
+            <section class="at-cartao at-resumo">
+                <h3 class="at-secao-titulo">${ic('file-text')} Resumo da conversa</h3>
+                <p class="at-bloco">${esc(c.resumo || '—')}</p>
+                <p class="at-bloco"><strong>Próximo passo:</strong> ${esc(c.proximo_passo || '—')}</p>
+            </section>
+            <section class="at-cartao at-ultimas" id="atUltimas"><p class="empty-inline">Carregando as últimas mensagens…</p></section>
             ${msg ? `<section class="at-cartao mensagem-box">
                 <div class="mensagem-head"><h3 class="at-secao-titulo">${ic('message')} Mensagem sugerida</h3>
                     <button type="button" class="btn-action" data-at="copiar">${ic('clipboard')} Copiar <kbd>C</kbd></button></div>
                 <p class="mensagem-texto">${esc(msg)}</p>
                 ${c.ult_msg_cliente_iso ? `<p class="mensagem-nota">${esc(janela24h(c))}</p>` : ''}
             </section>` : ''}
-            <section class="at-cartao">
-                <h3 class="at-secao-titulo">${ic('file-text')} Resumo da conversa</h3>
-                <p class="at-bloco">${esc(c.resumo || '—')}</p>
-                <p class="at-bloco"><strong>Próximo passo:</strong> ${esc(c.proximo_passo || '—')}</p>
-            </section>
-            <section class="at-cartao at-ultimas" id="atUltimas"><p class="empty-inline">Carregando as últimas mensagens…</p></section>
             ${raioX || dossie || precoPadrao ? `<section class="at-contexto">
                 <h3 class="at-secao-titulo">${ic('user')} Contexto do cliente</h3>
                 ${dossie}
@@ -6738,7 +6739,7 @@ function renderAtender() {
         </div>
         <aside class="at-lateral">
             <div class="at-cartao at-registro">
-                <div class="at-registro-titulo">O que aconteceu? <span class="at-dica">teclas 1–${AT_TECLAS.length}</span></div>
+                <h3 class="at-secao-titulo">${ic('check-circle')} O que aconteceu? <span class="at-dica">teclas 1–${AT_TECLAS.length}</span></h3>
                 <div class="at-resultados">${AT_TECLAS.map((k, i) => `<button type="button" class="at-resultado" data-resultado="${k}">
                     <kbd>${i + 1}</kbd> ${ic(RESULTADOS[k].icone)} <span>${esc(RESULTADOS[k].label)}</span></button>`).join('')}</div>
                 <div class="at-data" id="atDataBox" hidden>

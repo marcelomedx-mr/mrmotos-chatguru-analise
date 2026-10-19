@@ -100,6 +100,9 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   O código do sandbox é versionado; as cópias de dados (`sandbox_painel/_*/`) não. Base visual antes
   de telas novas: fonte mínima de 12 px na escala de tokens, ícones só do sprite SVG (`ic()`), nunca
   emoji como ícone, e menu lateral no lugar da fileira de abas.
+- **2026-10-19 · Modo atendimento, nesta ordem: Resumo da conversa (em destaque índigo), Últimas mensagens,
+  Mensagem sugerida, Contexto do cliente e "O que aconteceu?".** O dono usa a tela dividida com o ChatGuru
+  (uma coluna); em tela cheia o "O que aconteceu?" fica fixo à direita. Texto em 14 px; títulos e detalhes em 12 px.
 
 ## Forma de trabalhar com agentes
 
