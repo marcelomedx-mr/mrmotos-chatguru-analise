@@ -31,7 +31,7 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
 - **2026-10-19 · A fila de oportunidades segue o período do topo pela data da última mensagem** (no
   redesign; substitui a de 23/09, que ignorava o período). "7 dias" mostra quem conversou nos últimos 7 dias,
   mesmo com primeiro contato antigo; "Tudo" mostra a fila inteira. Os cartões da Visão Geral que abrem a
-  fila contam na mesma base. A produção (`dashboard/`) segue a regra antiga até a migração.
+  fila contam na mesma base. Na produção desde a publicação de 2026-10-19.
 - **Mesmo segundo: a mensagem do cliente vem antes da do vendedor** ao juntar enviadas e recebidas
   (`00a_juntar_exportacoes.py`). Pedido do dono.
 - **2026-10-14 · "🚫 Financiamento negado" é um resultado de retomada que não encerra o atendimento.**
@@ -98,6 +98,8 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
 
 ## Redesign do painel (sandbox)
 
+- **2026-10-19 · O redesign foi publicado na produção a pedido do dono** (`scripts/publicar_painel.py`). A interface
+  anterior está em `_obsoletos/painel_publicado/2026-10-19_203806/`; `--voltar` a devolve.
 - **2026-10-19 · O redesign segue `docs/roteiro_redesign_painel.md`, na branch `redesign/painel-saas`.**
   O código do sandbox é versionado; as cópias de dados (`sandbox_painel/_*/`) não. Base visual antes
   de telas novas: fonte mínima de 12 px na escala de tokens, ícones só do sprite SVG (`ic()`), nunca

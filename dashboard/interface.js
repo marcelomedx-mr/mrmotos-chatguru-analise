@@ -1,4 +1,9 @@
 /* Interações locais de interface; nenhuma operação de IA. */
+
+// Ícone do sprite de index.html (#i-nome). Único jeito de pôr ícone na tela: nada de emoji como ícone.
+function ic(nome, extra = '') {
+    return `<svg class="ic${extra ? ' ' + extra : ''}" aria-hidden="true"><use href="#i-${nome}"/></svg>`;
+}
 const dialogosAtivos = [], origemDialogos = new Map();
 let estadoConexao = location.protocol.startsWith('http') ? 'conectando' : 'local';
 function definirConexao(estado) {
@@ -48,7 +53,11 @@ function renderEstadoAtualizacao(st) {
     const etapas = Object.entries(ultima.etapas || {}).map(([nome, estado]) => `<li>${esc(nome)}: ${esc(estado)}</li>`).join('');
     document.getElementById('systemFiles').innerHTML = `<div class="system-files">${arquivos.length ? '<ul>' + arquivos.map(a=>`<li>${esc(a)}</li>`).join('') + '</ul>' : '<p>Nenhum arquivo registrado.</p>'}${etapas ? '<ul>' + etapas + '</ul>' : ''}<p>Consultar esta tela não chama a IA.</p></div>`;
     const pendencias = avisos.length || (falhou ? 1 : 0);
-    document.getElementById('btnOperacao').textContent = pendencias ? `Atualizações • ${pendencias} ${pendencias === 1 ? 'pendência' : 'pendências'}` : 'Atualizações e pendências';
+    const operacao = document.getElementById('btnOperacao');
+    const rotuloOperacao = pendencias ? `Atualizações • ${pendencias} ${pendencias === 1 ? 'pendência' : 'pendências'}` : 'Atualizações e pendências';
+    operacao.querySelector('span').textContent = rotuloOperacao;
+    operacao.title = rotuloOperacao;
+    operacao.classList.toggle('tem-pendencia', pendencias > 0);
     return situacao;
 }
 function abrirDialogo(id, foco) {
@@ -86,12 +95,39 @@ function prepararTabelasAcessiveis(raiz = document) {
         th.setAttribute('aria-sort', ordem);
     });
 }
+// No celular as tabelas viram cartões (CSS .mobile-cards): cada célula recebe o nome da coluna em data-label.
+// A fila (.opp-table), o histórico e as matrizes de calor têm layout próprio e ficam de fora.
+function rotularCelulasTabela(raiz = document) {
+    raiz.querySelectorAll('table.leads-table:not(.opp-table):not(.history-table):not(.heat-table)').forEach(tabela => {
+        const ths = [...tabela.querySelectorAll('thead tr:last-child th')];
+        if (!ths.length) return;
+        const nomes = ths.map(th => th.textContent.replace(/[▲▼↑↓⇅]/g, '').trim());
+        tabela.classList.add('mobile-cards');
+        tabela.querySelectorAll('tbody tr').forEach(tr => {
+            let col = 0;
+            for (const td of tr.children) {
+                const span = Number(td.getAttribute('colspan') || 1);
+                if (span > 1) td.classList.add('mc-full');
+                else if (!td.hasAttribute('data-label') && nomes[col]) td.setAttribute('data-label', nomes[col]);
+                col += span;
+            }
+        });
+    });
+}
+function vigiarTabelas() {
+    let pendente = false;
+    const rodar = () => { pendente = false; rotularCelulasTabela(); };
+    // Só mudança de filhos dispara; gravar data-label é atributo e não reentra no observador
+    new MutationObserver(() => { if (!pendente) { pendente = true; requestAnimationFrame(rodar); } })
+        .observe(document.body, { childList: true, subtree: true });
+    rodar();
+}
 function atualizarContextoFiltros() {
     const el = document.getElementById('filterContext');
     const filtros = [G.vendedor && `Vendedor: ${shortName(G.vendedor)}`, G.canal && `Canal: ${G.canal}`, G.negocio && `Negócio: ${document.querySelector('#gfNegocio option:checked').textContent}`].filter(Boolean);
     const periodo = [G.de && formatDia(G.de), G.ate && formatDia(G.ate)].filter(Boolean).join(' a ');
     el.textContent = currentTab === 'history' ? 'Histórico: filtros pela data da operação; valores em reais são estimativas.'
-        : currentTab === 'opportunities' ? 'Pendências de hoje • o período do primeiro contato não restringe esta fila.'
+        : currentTab === 'opportunities' ? (periodo ? `Fila: quem conversou ${G.de && !G.ate ? `desde ${periodo}` : `de ${periodo}`} (pela última mensagem).` : 'Fila: todas as conversas pendentes.')
         : currentTab === 'stock' ? `Estoque de agora • "interessados" conta os clientes do filtro (primeiro contato: ${periodo || 'toda a base'}).`
         : `Período do primeiro contato: ${periodo || 'toda a base'}${periodo ? ' • intervalo dos dados exportados' : ''}.`;
     if (currentTab !== 'history' && filtros.length) el.textContent += ' ' + filtros.join(' • ');
@@ -107,8 +143,8 @@ function initInterface() {
             const tabs = [...document.querySelectorAll('.nav-tab')].filter(t => !t.hidden);
             const indice = tabs.indexOf(tab);
             let alvo;
-            if (e.key === 'ArrowRight') alvo = tabs[(indice + 1) % tabs.length];
-            if (e.key === 'ArrowLeft') alvo = tabs[(indice - 1 + tabs.length) % tabs.length];
+            if (e.key === 'ArrowRight' || e.key === 'ArrowDown') alvo = tabs[(indice + 1) % tabs.length];
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') alvo = tabs[(indice - 1 + tabs.length) % tabs.length];
             if (e.key === 'Home') alvo = tabs[0];
             if (e.key === 'End') alvo = tabs.at(-1);
             if (alvo) { e.preventDefault(); showTab(alvo.dataset.tab); alvo.focus(); }
@@ -137,7 +173,7 @@ function initInterface() {
         else if (!e.shiftKey && (document.activeElement === ultimo || !ativo.contains(document.activeElement))) { e.preventDefault(); primeiro.focus(); }
     }, true);
     document.addEventListener('keydown', e => {
-        const linha = e.target.closest('tr[data-ficha],tr.clickable');
+        const linha = e.target.closest?.('tr[data-ficha],tr.clickable');
         if (linha && e.target === linha && ['Enter', ' '].includes(e.key)) { e.preventDefault(); linha.click(); }
     });
     document.getElementById('btnReconectar').addEventListener('click', sincronizar);
@@ -150,4 +186,185 @@ function initInterface() {
     document.getElementById('systemModal').addEventListener('click', e => { if (e.target.id === 'systemModal') fecharSistema(); });
     document.addEventListener('keydown', e => { if(e.key === 'Escape' && dialogosAtivos.at(-1) === 'systemModal') { e.preventDefault(); e.stopImmediatePropagation(); fecharSistema(); } }, true);
     prepararTabelasAcessiveis();
+    vigiarTabelas();
+    initShell();
+    initDesempenhoTime();
+    initTelaCheia();
+}
+
+// Tela cheia para cards com tabela ou gráfico: o card sai da grade para uma camada por cima da página (mesmo
+// elemento, então cliques, ordenação e paginação continuam) e volta ao lugar ao sair (Esc, clique fora ou o botão)
+function initTelaCheia() {
+    const cards = [...document.querySelectorAll('.chart-card')].filter(c =>
+        !c.closest('.overview-command-deck') && c.querySelector('.table-wrapper, canvas') && c.querySelector('.bento-card-head, .card-head'));
+    cards.forEach(card => {
+        const cabeca = card.querySelector('.bento-card-head, .card-head');
+        if (cabeca.querySelector('.card-tela-cheia-btn')) return;
+        const botao = document.createElement('button');
+        botao.type = 'button';
+        botao.className = 'btn-tool btn-icone card-tela-cheia-btn';
+        botao.title = 'Ver em tela cheia';
+        botao.setAttribute('aria-label', 'Ver este painel em tela cheia');
+        botao.innerHTML = ic('maximize');
+        botao.addEventListener('click', () => (card.closest('#cardTelaCheia') ? fecharTelaCheia() : abrirTelaCheia(card)));
+        cabeca.append(botao);
+    });
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && document.getElementById('cardTelaCheia') && dialogosAtivos.at(-1) === 'cardTelaCheia') {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            fecharTelaCheia();
+        }
+    }, true);
+}
+
+let telaCheiaLugar = null;
+function abrirTelaCheia(card) {
+    if (document.getElementById('cardTelaCheia')) fecharTelaCheia();
+    if (card.classList.contains('recolhido') && typeof recolherPainel === 'function') recolherPainel(card, false, false);
+    const fundo = document.createElement('div');
+    fundo.id = 'cardTelaCheia';
+    fundo.className = 'card-tela-cheia-fundo';
+    fundo.setAttribute('role', 'dialog');
+    fundo.setAttribute('aria-modal', 'true');
+    fundo.setAttribute('aria-label', card.querySelector('.chart-title')?.textContent.trim() || 'Painel em tela cheia');
+    fundo.addEventListener('click', e => { if (e.target === fundo) fecharTelaCheia(); });
+    telaCheiaLugar = document.createComment('lugar do painel em tela cheia');
+    card.before(telaCheiaLugar);
+    fundo.append(card);
+    document.body.append(fundo);
+    document.body.style.overflow = 'hidden';
+    trocarBotaoTelaCheia(card, true);
+    redimensionarGraficos(card);
+    abrirDialogo('cardTelaCheia', null);
+    card.querySelector('.card-tela-cheia-btn')?.focus();
+}
+
+function fecharTelaCheia() {
+    const fundo = document.getElementById('cardTelaCheia');
+    if (!fundo) return;
+    const card = fundo.querySelector('.chart-card');
+    if (card && telaCheiaLugar?.isConnected) telaCheiaLugar.replaceWith(card);
+    telaCheiaLugar = null;
+    fundo.remove();
+    document.body.style.overflow = '';
+    fecharDialogo('cardTelaCheia');
+    if (card) {
+        trocarBotaoTelaCheia(card, false);
+        redimensionarGraficos(card);
+        card.querySelector('.card-tela-cheia-btn')?.focus();
+    }
+}
+
+function trocarBotaoTelaCheia(card, aberto) {
+    const botao = card.querySelector('.card-tela-cheia-btn');
+    if (!botao) return;
+    botao.innerHTML = ic(aberto ? 'minimize' : 'maximize');
+    botao.title = aberto ? 'Sair da tela cheia (Esc)' : 'Ver em tela cheia';
+    botao.setAttribute('aria-label', aberto ? 'Sair da tela cheia' : 'Ver este painel em tela cheia');
+}
+
+// O tamanho que o Chart.js grava no canvas estica o contêiner (que tem flex: 1): limpa já, antes do navegador
+// refazer o layout no lugar novo, e mede de novo logo depois, com o layout pronto. Sem isso o gráfico
+// ficava com a altura antiga ao entrar e ao sair da tela cheia
+function redimensionarGraficos(card) {
+    const graficos = [...card.querySelectorAll('canvas')].map(cv => [cv, typeof Chart !== 'undefined' && Chart.getChart(cv)]).filter(([, g]) => g);
+    graficos.forEach(([cv, g]) => { g.stop(); cv.style.height = ''; cv.style.width = ''; });
+    setTimeout(() => graficos.forEach(([, g]) => g.resize()), 60);   // setTimeout, não rAF: rAF para com a aba em segundo plano
+}
+
+// Card "Desempenho do time": Ranking (nota da IA) e Placar operacional no mesmo lugar, um de cada vez
+function initDesempenhoTime() {
+    const card = document.getElementById('cardDesempenhoTime');
+    if (!card) return;
+    card.addEventListener('click', e => {
+        const botao = e.target.closest('[data-time-vista]');
+        if (!botao) return;
+        const vista = botao.dataset.timeVista;
+        card.querySelectorAll('[data-time-vista]').forEach(b => {
+            const ativo = b === botao;
+            b.classList.toggle('active', ativo);
+            b.setAttribute('aria-selected', String(ativo));
+        });
+        document.getElementById('vistaRanking').hidden = vista !== 'ranking';
+        document.getElementById('vistaPlacar').hidden = vista !== 'placar';
+        card.querySelectorAll('[data-vista-de]').forEach(el => { el.hidden = el.dataset.vistaDe !== vista; });
+    });
+}
+
+// Nome da tela sem o selo de contagem (o texto solto do botão do menu)
+function nomeDaTela(tab) {
+    return (tab.querySelector('.nav-rotulo')?.textContent || tab.textContent).trim();
+}
+
+// Menu lateral (recolhível no computador, gaveta no celular) e painel de filtros que abre do botão
+function initShell() {
+    const corpo = document.body;
+    const CHAVE_MENU = 'mrmotos.menuRecolhido';
+    // Sem escolha salva, começa recolhido: abre sozinho ao passar o mouse e fecha ao sair
+    let salvo = null;
+    try { salvo = localStorage.getItem(CHAVE_MENU); } catch (e) { /* sem armazenamento */ }
+    corpo.classList.toggle('menu-recolhido', salvo !== '0');
+    const recolher = document.getElementById('btnRecolherMenu');
+    const lateral = document.getElementById('appSidebar');
+    const marcarRecolher = () => {
+        const recolhido = corpo.classList.contains('menu-recolhido');
+        recolher.setAttribute('aria-pressed', String(recolhido));
+        recolher.title = recolhido ? 'Deixar o menu sempre aberto' : 'Recolher menu (abre ao passar o mouse)';
+        recolher.querySelector('span').textContent = recolhido ? 'Fixar menu aberto' : 'Recolher menu';
+    };
+    marcarRecolher();
+    recolher.addEventListener('click', () => {
+        lateral.classList.remove('expandida');
+        const recolhido = corpo.classList.toggle('menu-recolhido');
+        try { localStorage.setItem(CHAVE_MENU, recolhido ? '1' : '0'); } catch (e) {}
+        marcarRecolher();
+    });
+    document.querySelectorAll('.nav-tab').forEach(tab => { tab.title = nomeDaTela(tab); });
+
+    // Menu recolhido no computador: abre depois de uma pausa curta do mouse (passar por cima a caminho de outro
+    // lugar não abre), fecha ao sair e fecha na hora ao escolher uma tela, sem precisar clicar fora
+    const telaLarga = matchMedia('(min-width: 1025px)');
+    const recolhidoNaTelaLarga = () => corpo.classList.contains('menu-recolhido') && telaLarga.matches;
+    let timerMenu = null, esperarSair = false;
+    const expandir = abrir => { clearTimeout(timerMenu); lateral.classList.toggle('expandida', abrir); };
+    lateral.addEventListener('mouseenter', () => {
+        if (!recolhidoNaTelaLarga() || esperarSair) return;
+        clearTimeout(timerMenu);
+        timerMenu = setTimeout(() => expandir(true), 140);
+    });
+    lateral.addEventListener('mouseleave', () => { esperarSair = false; expandir(false); });
+    lateral.addEventListener('focusin', e => { if (recolhidoNaTelaLarga() && e.target.matches(':focus-visible')) expandir(true); });
+    lateral.addEventListener('focusout', e => { if (!lateral.contains(e.relatedTarget)) expandir(false); });
+    lateral.addEventListener('click', e => {
+        const tab = e.target.closest('.nav-tab');
+        if (!tab || !recolhidoNaTelaLarga()) return;
+        esperarSair = true;          // não reabre enquanto o mouse ainda está em cima
+        expandir(false);
+        if (e.detail) tab.blur();    // clique do mouse: tira o foco para o menu não ficar aberto
+    });
+
+    const botaoMenu = document.getElementById('btnMenu'), veu = document.getElementById('sidebarVeu');
+    const menuCelular = abrir => {
+        corpo.classList.toggle('menu-aberto', abrir);
+        veu.hidden = !abrir;
+        botaoMenu.setAttribute('aria-expanded', String(abrir));
+        if (abrir) document.querySelector('.nav-tab.active')?.focus();
+    };
+    botaoMenu.addEventListener('click', () => menuCelular(!corpo.classList.contains('menu-aberto')));
+    veu.addEventListener('click', () => menuCelular(false));
+    document.querySelectorAll('.nav-tab').forEach(tab => tab.addEventListener('click', () => {
+        if (corpo.classList.contains('menu-aberto')) { menuCelular(false); botaoMenu.focus(); }
+    }));
+
+    const filtros = document.getElementById('globalFilters'), botaoFiltros = document.getElementById('gfToggle');
+    const fecharFiltros = () => { filtros.classList.remove('aberto'); botaoFiltros.setAttribute('aria-expanded', 'false'); };
+    document.addEventListener('click', e => {
+        if (filtros.classList.contains('aberto') && !e.target.closest('.gf-popover')) fecharFiltros();
+    });
+    document.addEventListener('keydown', e => {
+        if (e.key !== 'Escape') return;
+        if (filtros.classList.contains('aberto')) { fecharFiltros(); botaoFiltros.focus(); }
+        else if (corpo.classList.contains('menu-aberto')) { menuCelular(false); botaoMenu.focus(); }
+    });
 }

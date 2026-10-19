@@ -40,7 +40,7 @@ function dossieDoLead(c) {
 // No "Atender esta fila": o PDF fica a um clique; a mensagem sugerida logo abaixo já apresenta o dossiê
 function dossieNoAtendimento(c) {
     const it = dossieDoLead(c);
-    return it ? `<div class="at-dossie"><span>📄 Dossiê aprovado da ${esc(it.nome)}</span>
+    return it ? `<div class="at-dossie"><span>${ic('file-text')} Dossiê aprovado da ${esc(it.nome)}</span>
         <a class="btn-action" href="${esc(linkDossiePdf(it))}" target="_blank" rel="noopener">Abrir PDF</a></div>` : '';
 }
 
@@ -57,14 +57,676 @@ function acoesDossie(it) {
     if (!it.dossie) return '';
     if (!dossieAprovado(it)) return '<div class="estoque-acoes"><span class="estoque-dossie-estado">Dossiê em revisão, ainda não aprovado para envio</span></div>';
     const baixar = estoqueAoVivo
-        ? `<a class="btn-action" href="${esc(linkDossiePdf(it))}" target="_blank" rel="noopener" title="Abre o PDF aprovado numa aba: dali dá para baixar ou compartilhar">📄 Abrir dossiê</a>`
-        : '<span class="estoque-dossie-estado">📄 Dossiê aprovado. O arquivo abre pelo servidor do painel.</span>';
+        ? `<a class="btn-action" href="${esc(linkDossiePdf(it))}" target="_blank" rel="noopener" title="Abre o PDF aprovado numa aba: dali dá para baixar ou compartilhar">${ic('file-text')} Abrir dossiê</a>`
+        : '<span class="estoque-dossie-estado">' + ic('file-text') + ' Dossiê aprovado. O arquivo abre pelo servidor do painel.</span>';
     const copiar = it.dossie.mensagem
         ? `<button type="button" class="btn-action" data-est-acao="copiar" data-slug="${esc(it.slug)}" title="Texto pronto para mandar junto com o PDF">Copiar mensagem</button>` : '';
     // O PDF e a mensagem levam o preço aprovado; se o site já mostra outro, o vendedor precisa saber antes de enviar
     const outroPreco = it.dossie.preco && it.preco && Math.round(it.dossie.preco) !== Math.round(it.preco)
-        ? `<span class="estoque-dossie-aviso">⚠️ O dossiê traz R$ ${fmt(Math.round(it.dossie.preco))} e o site, R$ ${fmt(Math.round(it.preco))}. Confirme o preço antes de enviar.</span>` : '';
+        ? `<span class="estoque-dossie-aviso">${ic('alert')} O dossiê traz R$ ${fmt(Math.round(it.dossie.preco))} e o site, R$ ${fmt(Math.round(it.preco))}. Confirme o preço antes de enviar.</span>` : '';
     return `<div class="estoque-acoes">${baixar}${copiar}${outroPreco}</div>`;
+}
+
+let drawerContext = null;
+
+function garantirEstilosDrawer() {
+    if (typeof document === 'undefined' || document.getElementById('estoqueDrawerStyles')) return;
+    const style = document.createElement('style');
+    style.id = 'estoqueDrawerStyles';
+    style.textContent = `
+        .stock-drawer-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            padding: 16px 20px 12px;
+            border-bottom: 1px solid var(--border-color);
+            background: var(--bg-card);
+        }
+        .stock-drawer-header h3 {
+            margin: 4px 0 0;
+            font-size: var(--fs-xl);
+            font-weight: 700;
+            color: var(--text-primary);
+            line-height: 1.3;
+        }
+        .stock-drawer-sub {
+            padding: 12px 20px;
+            background: var(--bg-secondary, rgba(255,255,255,0.02));
+            border-bottom: 1px solid var(--border-color);
+        }
+        .stock-drawer-body {
+            flex: 1;
+            overflow-y: auto;
+            padding: 16px 20px 24px;
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+        .radar-sub-wrapper {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .radar-moto-header {
+            display: flex;
+            gap: 12px;
+            align-items: center;
+        }
+        .radar-moto-thumb {
+            width: 64px;
+            height: 48px;
+            border-radius: var(--radius-sm);
+            object-fit: cover;
+            background: var(--bg-input);
+            border: 1px solid var(--border-color);
+            flex-shrink: 0;
+        }
+        .radar-moto-info {
+            flex: 1;
+            min-width: 0;
+        }
+        .radar-moto-preco {
+            font-size: var(--fs-xl);
+            font-weight: 800;
+            color: var(--accent-primary, #6366f1);
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            flex-wrap: wrap;
+        }
+        .radar-moto-reducao {
+            font-size: var(--fs-sm);
+            font-weight: 600;
+            color: #ef4444;
+            background: rgba(239, 68, 68, 0.12);
+            padding: 2px 6px;
+            border-radius: var(--radius-sm);
+        }
+        .radar-moto-dias {
+            font-size: var(--fs-xs);
+            color: var(--text-muted);
+            margin-top: 2px;
+        }
+        .radar-atender-todos-btn {
+            width: 100%;
+            padding: 9px 14px;
+            font-weight: 600;
+            font-size: var(--fs-md);
+            border-radius: var(--radius-sm);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            cursor: pointer;
+        }
+        .radar-cluster {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        .radar-cluster-badge {
+            font-size: var(--fs-sm);
+            font-weight: 700;
+            padding: 4px 10px;
+            border-radius: var(--radius-sm);
+            display: inline-flex;
+            align-items: center;
+            align-self: flex-start;
+        }
+        .badge-falta {
+            background: rgba(239, 68, 68, 0.15);
+            color: #ef4444;
+            border: 1px solid rgba(239, 68, 68, 0.3);
+        }
+        .badge-preco {
+            background: rgba(245, 158, 11, 0.15);
+            color: #f59e0b;
+            border: 1px solid rgba(245, 158, 11, 0.3);
+        }
+        .badge-direto {
+            background: rgba(99, 102, 241, 0.15);
+            color: #818cf8;
+            border: 1px solid rgba(99, 102, 241, 0.3);
+        }
+        .badge-categoria {
+            background: rgba(14, 165, 233, 0.15);
+            color: #38bdf8;
+            border: 1px solid rgba(14, 165, 233, 0.3);
+        }
+        .radar-lead-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: var(--radius-md);
+            padding: 10px 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            transition: border-color 0.15s ease, box-shadow 0.15s ease;
+        }
+        .radar-lead-card:hover {
+            border-color: var(--accent-primary, #6366f1);
+            box-shadow: 0 2px 8px rgba(0,0,0,0.12);
+        }
+        .radar-lead-top {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            gap: 8px;
+        }
+        .radar-lead-nome {
+            font-weight: 700;
+            font-size: var(--fs-md);
+            color: var(--text-primary);
+        }
+        .radar-lead-vendedor {
+            font-size: var(--fs-xs);
+            color: var(--text-muted);
+        }
+        .radar-lead-meta {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 5px;
+            font-size: var(--fs-xs);
+        }
+        .radar-lead-actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            margin-top: 4px;
+            padding-top: 6px;
+            border-top: 1px solid var(--border-color);
+        }
+        .btn-success {
+            background: #10b981;
+            color: #fff;
+            border-color: #059669;
+        }
+        .btn-success:hover {
+            background: #059669;
+        }
+    `;
+    document.head.appendChild(style);
+}
+
+function fecharDrawerCampanha() {
+    const backdrop = document.getElementById('drawerCampanhaBackdrop');
+    const drawer = document.getElementById('drawerCampanhaEstoque');
+    if (drawer) drawer.classList.remove('open', 'active');
+    if (backdrop) {
+        backdrop.classList.remove('open', 'active');
+        setTimeout(() => {
+            if (!drawer?.classList.contains('open')) backdrop.hidden = true;
+        }, 250);
+    }
+    document.body.style.overflow = '';
+}
+window.fecharDrawerCampanha = fecharDrawerCampanha;
+
+function abrirDrawerCampanha(opcoes = {}) {
+    garantirEstilosDrawer();
+    const backdrop = document.getElementById('drawerCampanhaBackdrop');
+    const drawer = document.getElementById('drawerCampanhaEstoque');
+    if (!drawer || !backdrop) {
+        if (typeof opcoes.onFallback === 'function') opcoes.onFallback();
+        return;
+    }
+
+    const tagEl = document.getElementById('drawerCampanhaTag');
+    const tituloEl = document.getElementById('drawerCampanhaTitulo');
+    const subEl = document.getElementById('drawerCampanhaSub');
+    const bodyEl = document.getElementById('drawerCampanhaBody');
+
+    if (tagEl) {
+        tagEl.textContent = opcoes.tag || 'Radar Comercial';
+        tagEl.className = 'badge ' + (opcoes.tagClass || 'badge-primary');
+    }
+    if (tituloEl) {
+        tituloEl.textContent = opcoes.titulo || 'Compradores Compatíveis';
+    }
+    if (subEl) {
+        if (opcoes.subHtml != null) {
+            subEl.innerHTML = opcoes.subHtml;
+            subEl.hidden = false;
+        } else if (opcoes.sub) {
+            subEl.textContent = opcoes.sub;
+            subEl.hidden = false;
+        } else {
+            subEl.innerHTML = '';
+            subEl.hidden = true;
+        }
+    }
+    if (bodyEl) {
+        bodyEl.innerHTML = opcoes.bodyHtml || '';
+    }
+
+    backdrop.hidden = false;
+    requestAnimationFrame(() => {
+        backdrop.classList.add('open', 'active');
+        drawer.classList.add('open', 'active');
+    });
+    document.body.style.overflow = 'hidden';
+}
+window.abrirDrawerCampanha = window.abrirDrawerCampanha || abrirDrawerCampanha;
+
+function dispararAtendimentoEspecifico(ids, titulo) {
+    if (typeof window.atenderListaEspecifica === 'function' && window.atenderListaEspecifica !== dispararAtendimentoEspecifico) {
+        window.atenderListaEspecifica(ids, titulo);
+    } else {
+        fecharDrawerCampanha();
+        if (typeof drillTo === 'function') {
+            drillTo(titulo || 'atendimento específico', c => ids.includes(c.id));
+        }
+    }
+}
+if (typeof window.atenderListaEspecifica !== 'function') {
+    window.atenderListaEspecifica = dispararAtendimentoEspecifico;
+}
+
+function clustersCompradoresMoto(it) {
+    const fonte = (estLinhas && estLinhas.length) ? estLinhas : (typeof filaRows === 'function' ? filaRows() : (window.D?.conversas || []));
+    const ativos = fonte.filter(interessadoEmMoto);
+
+    const perderamFalta = [];
+    const precoReduzido = [];
+    const interessadosDiretos = [];
+    const matchCategoria = [];
+
+    const temReducao = typeof reducaoPreco === 'function' && reducaoPreco(it) > 0;
+    const catMoto = it._categoria || it.categoria || null;
+    const directIds = new Set();
+
+    ativos.forEach(c => {
+        const temEssaMoto = Array.isArray(c._estoque) && c._estoque.some(x => x.url === it.url);
+        if (temEssaMoto) {
+            directIds.add(c.id);
+            if (c.gargalo_cod === 'SEM_ESTOQUE') {
+                perderamFalta.push(c);
+            } else if (temReducao && (c.gargalo_cod === 'PRECO_ALTO' || c.gargalo_cod === 'PARCELA_ALTA' || c.objecao === 'preco' || c.objecao === 'parcela')) {
+                precoReduzido.push(c);
+            } else {
+                interessadosDiretos.push(c);
+            }
+        }
+    });
+
+    if (catMoto) {
+        const candidatosCat = ativos.filter(c => {
+            if (directIds.has(c.id)) return false;
+            if (Array.isArray(c._estoque) && c._estoque.some(x => x.url === it.url)) return false;
+            if (c.categoria !== catMoto) return false;
+            const orc = c.criterios && c.criterios.orcamento_max;
+            if (orc && it.preco) {
+                return it.preco <= orc * 1.15;
+            }
+            return true;
+        });
+        candidatosCat.sort((a, b) => (b.ultima_msg_iso || '').localeCompare(a.ultima_msg_iso || ''));
+        matchCategoria.push(...candidatosCat.slice(0, 5));
+    }
+
+    const todosIds = [...new Set([...perderamFalta, ...precoReduzido, ...interessadosDiretos, ...matchCategoria].map(c => c.id))];
+
+    return {
+        perderamFalta,
+        precoReduzido,
+        interessadosDiretos,
+        matchCategoria,
+        todosIds,
+        total: todosIds.length
+    };
+}
+
+function gerarPitchLead(c, it, clusterKey) {
+    const nomeLead = (c.primeiro_nome || (c.nome || '').split(' ')[0] || '').trim();
+    const precoFmt = it.preco ? `R$ ${fmt(Math.round(it.preco))}` : 'ótimo preço';
+
+    if (clusterKey === 'perderamFalta') {
+        return `Olá ${nomeLead}! Você tinha procurado a ${it.nome} com a gente e na época não tínhamos ela disponível. Acabou de entrar uma unidade em nosso estoque por ${precoFmt}! Quer que eu te envie fotos e detalhes dela?`;
+    }
+    if (clusterKey === 'precoReduzido') {
+        const reducao = typeof reducaoPreco === 'function' ? reducaoPreco(it) : 0;
+        const reducaoFmt = reducao > 0 ? ` de R$ ${fmt(Math.round(reducao))}` : '';
+        return `Olá ${nomeLead}! Ótima notícia sobre a ${it.nome} que conversamos: ela acabou de ter uma redução de preço${reducaoFmt}, saindo agora por ${precoFmt}! Vamos aproveitar?`;
+    }
+    if (clusterKey === 'matchCategoria') {
+        const cat = it._categoria || c.categoria || '';
+        return `Olá ${nomeLead}! Como você busca uma moto${cat ? ` na categoria ${cat}` : ' desse perfil'}, temos uma oportunidade incrível aqui na loja: a ${it.nome} por ${precoFmt}. Gostaria de ver as fotos e detalhes?`;
+    }
+    if (it.dossie?.mensagem) {
+        return it.dossie.mensagem;
+    }
+    return `Olá ${nomeLead}! A ${it.nome} que você estava olhando está disponível aqui na MR Motos por ${precoFmt}. Gostaria de ver mais fotos ou agendar uma visita?`;
+}
+
+function abrirRadarCompradoresMoto(it) {
+    if (!it) return;
+    const clusters = clustersCompradoresMoto(it);
+    const { perderamFalta, precoReduzido, interessadosDiretos, matchCategoria, todosIds } = clusters;
+
+    if (!document.getElementById('drawerCampanhaEstoque') && typeof window.abrirDrawerCampanha !== 'function') {
+        drillTo(`interessados em ${it.nome}`, c => interessadoEmMoto(c) && c._estoque.some(x => x.url === it.url));
+        return;
+    }
+
+    drawerContext = { tipo: 'radar', it, clusters, todosIds };
+
+    const foto = fotoDoSite(it.imagem);
+    const reducao = typeof reducaoPreco === 'function' ? reducaoPreco(it) : 0;
+    const dLoja = typeof diasNaLoja === 'function' ? diasNaLoja(it) : null;
+
+    const subHtml = `
+        <div class="radar-sub-wrapper">
+            <div class="radar-moto-header">
+                ${foto ? `<img src="${esc(foto)}" class="radar-moto-thumb" alt="">` : ''}
+                <div class="radar-moto-info">
+                    <div class="radar-moto-preco">
+                        <span>${it.preco ? 'R$ ' + fmt(Math.round(it.preco)) : 'Preço sob consulta'}</span>
+                        ${reducao ? `<span class="radar-moto-reducao">▼ R$ ${fmt(Math.round(reducao))}</span>` : ''}
+                    </div>
+                    <div class="radar-moto-dias">
+                        ${dLoja != null ? `${dLoja} dia(s) em estoque` : ''}
+                        ${it.km != null ? ` • ${fmt(it.km)} km` : ''}
+                        ${it.cor ? ` • ${esc(it.cor)}` : ''}
+                    </div>
+                </div>
+            </div>
+            ${todosIds.length ? `
+                <button type="button" class="btn-action btn-primary radar-atender-todos-btn" data-radar-atender="1">
+                    ▶ Atender Todos da Moto (${fmt(todosIds.length)})
+                </button>
+            ` : ''}
+        </div>`;
+
+    function renderClusterLeads(lista, clusterKey, badgeClass, badgeLabel) {
+        if (!lista.length) return '';
+        return `
+            <div class="radar-cluster">
+                <div class="radar-cluster-badge ${badgeClass}">${badgeLabel} (${lista.length})</div>
+                ${lista.map(c => {
+                    const vendedor = c.vendedor_principal ? (typeof shortName === 'function' ? shortName(c.vendedor_principal) : c.vendedor_principal) : 'Sem vendedor';
+                    const etapa = c.etapa || c.funil || 'Em aberto';
+                    const orcInfo = c.criterios?.orcamento_max ? `Máx: R$ ${fmt(Math.round(c.criterios.orcamento_max))}` : '';
+                    const trocaInfo = c.moto_cliente?.modelo ? `Troca: ${esc(c.moto_cliente.modelo)}` : '';
+                    const urlGuru = typeof chatguruUrl === 'function' ? chatguruUrl(c.id) : null;
+                    return `
+                        <div class="radar-lead-card">
+                            <div class="radar-lead-top">
+                                <strong class="radar-lead-nome">${esc(c.nome)}</strong>
+                                <span class="radar-lead-vendedor">${esc(vendedor)}</span>
+                            </div>
+                            <div class="radar-lead-meta">
+                                <span class="tag-mini">${esc(etapa)}</span>
+                                ${orcInfo ? `<span class="tag-mini">${orcInfo}</span>` : ''}
+                                ${trocaInfo ? `<span class="tag-mini">${trocaInfo}</span>` : ''}
+                            </div>
+                            <div class="radar-lead-actions">
+                                ${urlGuru ? `<a class="btn-action" href="${esc(urlGuru)}" target="_blank" rel="noopener">${ic('message')} ChatGuru</a>` : ''}
+                                <button type="button" class="btn-action" data-pitch-cluster="${clusterKey}" data-pitch-lead="${esc(c.id)}">${ic('clipboard')} Copiar Pitch</button>
+                                <button type="button" class="btn-action" data-ficha="${esc(c.id)}">${ic('file-text')} Ficha</button>
+                            </div>
+                        </div>`;
+                }).join('')}
+            </div>`;
+    }
+
+    let clustersHtml = [
+        renderClusterLeads(perderamFalta, 'perderamFalta', 'badge-falta', 'Desistiu por falta — agora temos!'),
+        renderClusterLeads(precoReduzido, 'precoReduzido', 'badge-preco', `Achou caro — baixou R$ ${fmt(Math.round(reducao))}!`),
+        renderClusterLeads(interessadosDiretos, 'interessadosDiretos', 'badge-direto', 'Pediu este modelo'),
+        renderClusterLeads(matchCategoria, 'matchCategoria', 'badge-categoria', 'Match de Categoria/Orçamento')
+    ].filter(Boolean).join('');
+
+    if (!clustersHtml) {
+        clustersHtml = '<p class="empty" style="padding: 32px 16px; text-align: center;">Nenhum lead com perfil ativo para este modelo no momento.</p>';
+    }
+
+    abrirDrawerCampanha({
+        tag: 'Radar Comercial',
+        tagClass: 'badge-primary',
+        titulo: it.nome,
+        subHtml,
+        bodyHtml: clustersHtml,
+        onFallback: () => drillTo(`interessados em ${it.nome}`, c => interessadoEmMoto(c) && c._estoque.some(x => x.url === it.url))
+    });
+}
+
+function abrirPreVendaFaltamNoSite(l) {
+    const clientes = estLinhas.filter(c => esperaSemAnuncio(c) && c._semAnuncio.some(x => x.nome === l.v.nome && x.entrada === l.v.entrada));
+    const ids = clientes.map(c => c.id);
+    const motoNome = l.v.nome || l.moto;
+
+    if (!document.getElementById('drawerCampanhaEstoque') && typeof window.abrirDrawerCampanha !== 'function') {
+        drillTo(`esperando ${motoNome}, que já está na loja sem anúncio`, c => esperaSemAnuncio(c) && c._semAnuncio.some(x => x.nome === l.v.nome && x.entrada === l.v.entrada));
+        return;
+    }
+
+    drawerContext = { tipo: 'prevenda', l, clientes, ids, motoNome };
+
+    const detalhes = [l.ano && `Ano ${l.ano}`, l.cor && `Cor ${l.cor}`, l.km != null && `${fmt(l.km)} km`].filter(Boolean).join(' • ');
+    const subHtml = `
+        <div class="radar-sub-wrapper">
+            <div style="font-size: var(--fs-md); line-height: 1.4; margin-bottom: 6px;">
+                <strong>Entrou no estoque:</strong> ${formatDia(l.entrada)} (RevendaMais)<br>
+                ${detalhes ? `<span class="cell-sub">${esc(detalhes)}</span>` : ''}
+            </div>
+            <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <button type="button" class="btn-action btn-primary radar-atender-todos-btn" data-prevenda-atender="1" style="flex: 1; min-width: 200px;">
+                    ▶ Atender Fila de Pré-Venda (${fmt(clientes.length)})
+                </button>
+                <button type="button" class="btn-action" data-prevenda-copiar-geral="1" title="Copiar pitch padrão de pré-venda">
+                    ${ic('clipboard')} Copiar Pitch Geral
+                </button>
+            </div>
+        </div>`;
+
+    const bodyHtml = `
+        <div class="radar-cluster">
+            <div class="radar-cluster-badge badge-preco">${ic('zap')} Clientes esperando este modelo antes do anúncio (${fmt(clientes.length)})</div>
+            ${clientes.map(c => {
+                const vendedor = c.vendedor_principal ? (typeof shortName === 'function' ? shortName(c.vendedor_principal) : c.vendedor_principal) : 'Sem vendedor';
+                const diasSemContato = c._diasParado != null ? `${c._diasParado}d sem contato` : '';
+                const etapa = c.etapa || c.funil || 'Em aberto';
+                const urlGuru = typeof chatguruUrl === 'function' ? chatguruUrl(c.id) : null;
+                const orcInfo = c.criterios?.orcamento_max ? `Máx: R$ ${fmt(Math.round(c.criterios.orcamento_max))}` : '';
+                const trocaInfo = c.moto_cliente?.modelo ? `Troca: ${esc(c.moto_cliente.modelo)}` : '';
+                return `
+                    <div class="radar-lead-card">
+                        <div class="radar-lead-top">
+                            <strong class="radar-lead-nome">${esc(c.nome)}</strong>
+                            <span class="radar-lead-vendedor">${esc(vendedor)}</span>
+                        </div>
+                        <div class="radar-lead-meta">
+                            <span class="tag-mini">${esc(etapa)}</span>
+                            ${diasSemContato ? `<span class="tag-mini">${ic('timer')} ${diasSemContato}</span>` : ''}
+                            ${orcInfo ? `<span class="tag-mini">${orcInfo}</span>` : ''}
+                            ${trocaInfo ? `<span class="tag-mini">${trocaInfo}</span>` : ''}
+                        </div>
+                        <div class="radar-lead-actions">
+                            ${urlGuru ? `<a class="btn-action" href="${esc(urlGuru)}" target="_blank" rel="noopener">${ic('message')} ChatGuru</a>` : ''}
+                            <button type="button" class="btn-action" data-prevenda-copiar-lead="${esc(c.id)}">${ic('clipboard')} Copiar Mensagem</button>
+                            <button type="button" class="btn-action" data-ficha="${esc(c.id)}">${ic('file-text')} Ficha</button>
+                        </div>
+                    </div>`;
+            }).join('')}
+        </div>`;
+
+    abrirDrawerCampanha({
+        tag: 'Pré-Venda VIP',
+        tagClass: 'badge-warning',
+        titulo: motoNome,
+        subHtml,
+        bodyHtml,
+        onFallback: () => drillTo(`esperando ${motoNome}, que já está na loja sem anúncio`, c => esperaSemAnuncio(c) && c._semAnuncio.some(x => x.nome === l.v.nome && x.entrada === l.v.entrada))
+    });
+}
+
+function abrirConciliacaoVenda(v) {
+    if (!document.getElementById('drawerCampanhaEstoque') && typeof window.abrirDrawerCampanha !== 'function') {
+        drillTo(`possíveis compradores da ${v.nome} vendida em ${formatDia(v.data)}`, c => v._candidatos.includes(c));
+        return;
+    }
+
+    drawerContext = { tipo: 'conciliacao', v };
+
+    const subHtml = `
+        <div class="radar-sub-wrapper">
+            <div style="font-size: var(--fs-md); line-height: 1.4;">
+                <strong>Venda lançada no RevendaMais:</strong> ${formatDia(v.data)}<br>
+                <span class="cell-sub">Identificamos ${v._candidatos.length} conversa(s) compatíveis com este modelo. Confirme abaixo quem comprou para conciliar no painel em 1 clique:</span>
+            </div>
+        </div>`;
+
+    const bodyHtml = `
+        <div class="radar-cluster">
+            <div class="radar-cluster-badge badge-direto">${ic('search')} Possíveis Compradores no WhatsApp (${fmt(v._candidatos.length)})</div>
+            ${v._candidatos.map(cand => {
+                const vendedor = cand.vendedor_principal ? (typeof shortName === 'function' ? shortName(cand.vendedor_principal) : cand.vendedor_principal) : 'Sem vendedor';
+                const etapa = cand.etapa || cand.funil || '—';
+                const gargalo = cand.gargalo || cand.gargalo_cod || '';
+                const dataMsg = cand.ultima_msg_iso ? formatDia(cand.ultima_msg_iso.slice(0, 10)) : '';
+                const urlGuru = typeof chatguruUrl === 'function' ? chatguruUrl(cand.id) : null;
+                return `
+                    <div class="radar-lead-card">
+                        <div class="radar-lead-top">
+                            <strong class="radar-lead-nome">${esc(cand.nome)}</strong>
+                            <span class="radar-lead-vendedor">${esc(vendedor)}</span>
+                        </div>
+                        <div class="radar-lead-meta">
+                            <span class="tag-mini">${esc(etapa)}</span>
+                            ${gargalo ? `<span class="tag-mini tag-conferir">${esc(gargalo)}</span>` : ''}
+                            ${dataMsg ? `<span class="tag-mini">Última msg: ${dataMsg}</span>` : ''}
+                        </div>
+                        <div class="radar-lead-actions" style="margin-top: 6px;">
+                            <button type="button" class="btn-action btn-success" data-conciliar-venda="${esc(cand.id)}" style="font-weight: 700;">
+                                ${ic('check-circle')} Confirmar que foi este cliente
+                            </button>
+                            ${urlGuru ? `<a class="btn-action" href="${esc(urlGuru)}" target="_blank" rel="noopener">${ic('message')} ChatGuru</a>` : ''}
+                            <button type="button" class="btn-action" data-ficha="${esc(cand.id)}">${ic('file-text')} Abrir Ficha</button>
+                        </div>
+                    </div>`;
+            }).join('')}
+        </div>`;
+
+    abrirDrawerCampanha({
+        tag: 'Conciliação 1-Clique',
+        tagClass: 'badge-success',
+        titulo: v.nome,
+        subHtml,
+        bodyHtml,
+        onFallback: () => drillTo(`possíveis compradores da ${v.nome} vendida em ${formatDia(v.data)}`, c => v._candidatos.includes(c))
+    });
+}
+
+function onDrawerClick(e) {
+    if (e.target.closest('#btnFecharDrawerCampanha')) {
+        fecharDrawerCampanha();
+        return;
+    }
+
+    if (e.target.closest('[data-radar-atender]')) {
+        if (drawerContext?.tipo === 'radar' && drawerContext.todosIds?.length) {
+            dispararAtendimentoEspecifico(drawerContext.todosIds, `Compradores: ${drawerContext.it.nome}`);
+        }
+        return;
+    }
+
+    if (e.target.closest('[data-pitch-lead]')) {
+        const btn = e.target.closest('[data-pitch-lead]');
+        const leadId = btn.dataset.pitchLead;
+        const clusterKey = btn.dataset.pitchCluster;
+        const c = (estLinhas && estLinhas.find(x => x.id === leadId)) || (typeof filaRows === 'function' ? filaRows().find(x => x.id === leadId) : null);
+        if (c && drawerContext?.it) {
+            const pitch = gerarPitchLead(c, drawerContext.it, clusterKey);
+            copyText(pitch, btn);
+        }
+        return;
+    }
+
+    if (e.target.closest('[data-prevenda-atender]')) {
+        if (drawerContext?.tipo === 'prevenda' && drawerContext.ids?.length) {
+            dispararAtendimentoEspecifico(drawerContext.ids, `Pré-Venda VIP: ${drawerContext.motoNome}`);
+        }
+        return;
+    }
+
+    if (e.target.closest('[data-prevenda-copiar-geral]')) {
+        const btn = e.target.closest('[data-prevenda-copiar-geral]');
+        if (drawerContext?.tipo === 'prevenda') {
+            const l = drawerContext.l;
+            const pitch = `Olá! Chegou aqui na loja uma ${l.v.nome}${l.ano ? ` (${l.ano})` : ''}${l.cor ? ` cor ${l.cor}` : ''} e ainda nem subiu pro site! Como você estava procurando esse modelo, te avisei primeiro. Tem interesse em ver?`;
+            copyText(pitch, btn);
+        }
+        return;
+    }
+
+    if (e.target.closest('[data-prevenda-copiar-lead]')) {
+        const btn = e.target.closest('[data-prevenda-copiar-lead]');
+        const leadId = btn.dataset.prevendaCopiarLead;
+        const c = estLinhas && estLinhas.find(x => x.id === leadId);
+        if (c && drawerContext?.l) {
+            const l = drawerContext.l;
+            const nomeLead = (c.primeiro_nome || (c.nome || '').split(' ')[0] || '').trim();
+            const pitch = `Olá ${nomeLead}! Chegou aqui na loja uma ${l.v.nome} e ainda nem subiu pro site! Lembrei de você que procurava esse modelo. Quer ver as fotos antes de publicarmos?`;
+            copyText(pitch, btn);
+        }
+        return;
+    }
+
+    if (e.target.closest('[data-conciliar-venda]')) {
+        const btn = e.target.closest('[data-conciliar-venda]');
+        const candId = btn.dataset.conciliarVenda;
+        if (drawerContext?.tipo === 'conciliacao') {
+            const v = drawerContext.v;
+            const cand = v._candidatos.find(c => c.id === candId);
+            if (cand) {
+                btn.disabled = true;
+                btn.textContent = 'Confirmando…';
+                (async () => {
+                    try {
+                        await gravarVenda(cand, {
+                            status: 'confirmada',
+                            moto: v.nome,
+                            valor: null,
+                            data: v.data,
+                            vendedor: cand.vendedor_principal
+                        });
+                        if (typeof aoMudarRegistros === 'function') aoMudarRegistros();
+                        fecharDrawerCampanha();
+                        if (typeof mostrarAviso === 'function') mostrarAviso(`Venda de ${v.nome} confirmada para ${cand.nome}!`);
+                    } catch (err) {
+                        btn.disabled = false;
+                        btn.textContent = 'Confirmar que foi este cliente';
+                        if (typeof mostrarAviso === 'function') mostrarAviso('Erro ao confirmar venda: ' + (err.message || err));
+                    }
+                })();
+            }
+        }
+        return;
+    }
+}
+
+function initDrawerCampanha() {
+    garantirEstilosDrawer();
+    const btnFechar = document.getElementById('btnFecharDrawerCampanha');
+    if (btnFechar) btnFechar.addEventListener('click', fecharDrawerCampanha);
+    const backdrop = document.getElementById('drawerCampanhaBackdrop');
+    if (backdrop) {
+        backdrop.addEventListener('click', e => {
+            if (e.target === backdrop) fecharDrawerCampanha();
+        });
+    }
+    const drawerEl = document.getElementById('drawerCampanhaEstoque');
+    if (drawerEl) {
+        drawerEl.addEventListener('click', onDrawerClick);
+    }
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape') {
+            const bd = document.getElementById('drawerCampanhaBackdrop');
+            if (bd && !bd.hidden) {
+                fecharDrawerCampanha();
+            }
+        }
+    });
 }
 
 function onEstoqueAcao(e) {
@@ -83,7 +745,7 @@ function onEstoqueAcao(e) {
     if (el.dataset.estAcao === 'leads') {
         const url = el.dataset.url;
         const it = ESTOQUE.find(x => x.url === url);
-        if (it) drillTo(`interessados em ${it.nome}`, c => interessadoEmMoto(c) && c._estoque.some(x => x.url === url));
+        if (it) abrirRadarCompradoresMoto(it);
         return;
     }
     const it = ESTOQUE.find(x => x.slug === el.dataset.slug);
@@ -91,6 +753,7 @@ function onEstoqueAcao(e) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+    initDrawerCampanha();
     document.getElementById('content-stock').addEventListener('click', onEstoqueAcao);
     document.getElementById('mEstoque').addEventListener('click', onEstoqueAcao);
     document.getElementById('estBusca').addEventListener('input', debounce(() => { estPagina = 1; desenharGradeEstoque(); }, 200));
@@ -129,7 +792,7 @@ function renderEstoqueAgora(R) {
 function renderFonteEstoque() {
     const est = D.estoque || {}, f = est.fontes || {};
     const partes = [estoqueFalhou ? 'Não foi possível atualizar agora: esta é a última leitura'
-        : estoqueAoVivo ? '🟢 Ao vivo' : 'Leitura da última atualização do painel'];
+        : estoqueAoVivo ? 'Ao vivo' : 'Leitura da última atualização do painel'];
     if (est.lido_em) partes.push(`site conferido em ${formatDate(est.lido_em)}`);
     if (f.alertas_ate) partes.push(`RevendaMais até ${formatDia(f.alertas_ate)}`);
     let alerta = '';
@@ -175,17 +838,17 @@ function renderKpisEstoque() {
     const espera = faltam.length ? Math.max(...faltam.map(x => x.entrada ? diasEntre(x.entrada, hojeISO()) : 0)) : 0;
     const esperando = estLinhas.filter(esperaSemAnuncio).length;
     document.getElementById('estKpis').innerHTML = [
-        kpi('🏍️', fmt(ESTOQUE.length), 'Disponíveis agora', `${fmt(comInteresse)} com clientes interessados`,
+        kpi('moto', fmt(ESTOQUE.length), 'Disponíveis agora', `${fmt(comInteresse)} com clientes interessados`,
             'kpi-primary', null, () => filtrarEstoque('todas')),
-        kpi('📄', comDossie ? `${fmt(ESTOQUE.filter(dossieAprovado).length)} de ${fmt(ESTOQUE.length)}` : '—', 'Com dossiê aprovado',
+        kpi('file-text', comDossie ? `${fmt(ESTOQUE.filter(dossieAprovado).length)} de ${fmt(ESTOQUE.length)}` : '—', 'Com dossiê aprovado',
             comDossie ? 'PDF pronto para enviar ao cliente' : 'aparece com o sistema de Dossiê',
             'kpi-success', null, comDossie ? () => filtrarEstoque('dossie') : null, situacao === 'dossie'),
-        kpi('📝', comDossie ? fmt(faltam.length) : '—', 'Em estoque, sem anúncio',
+        kpi('pen', comDossie ? fmt(faltam.length) : '—', 'Em estoque, sem anúncio',
             faltam.length ? `${fmt(esperando)} cliente(s) esperando • a mais antiga entrou há ${espera} dia(s)` : comDossie ? 'tudo o que entrou está no site' : 'aparece com o sistema de Dossiê',
             'kpi-warning', null, faltam.length ? () => irParaPainelEstoque('tblFaltamSite') : null),
-        kpi('🚫', fmt(retirar.length), 'Vendidas ainda anunciadas', retirar.length ? 'pedir para retirar do site' : 'nenhuma no momento',
+        kpi('ban', fmt(retirar.length), 'Vendidas ainda anunciadas', retirar.length ? 'pedir para retirar do site' : 'nenhuma no momento',
             'kpi-danger', null, retirar.length ? () => irParaPainelEstoque('tblRetirarSite') : null),
-        kpi('💨', fmt(saidas30.length), 'Saíram (30 dias)',
+        kpi('log-out', fmt(saidas30.length), 'Saíram (30 dias)',
             saidas30.length ? `${conta('venda')} vendida(s), ${conta('devolucao')} devolvida(s)${conta(null) ? `, ${conta(null)} sem registro` : ''}` : 'nenhuma saída no período',
             'kpi-cyan', null, () => {
                 estArquivoDias = 30;
@@ -247,26 +910,46 @@ function cardMotoEstoque(it) {
         it.entrada_rm ? `na loja há ${tempoNaLojaTexto(it)}` : diasNoSite(it) != null && `no site há ${idadeTexto(it)}`].filter(Boolean);
     const publicar = diasAtePublicar(it);
     const entrada = it.entrada_rm ? `Entrou no estoque em ${formatDia(it.entrada_rm)} (RevendaMais)${publicar != null ? `; o anúncio foi ao ar ${publicar} dia(s) depois` : ''}` : '';
+    const dLoja = typeof diasNaLoja === 'function' ? diasNaLoja(it) : null;
+    const termometroGiro = dLoja != null ? (
+        dLoja <= 15 ? `<span class="tag-mini tag-dossie">${ic('zap')} giro rápido (${dLoja}d)</span>`
+        : dLoja <= 29 ? `<span class="tag-mini">${ic('timer')} ${dLoja}d na loja</span>`
+        : ''
+    ) : '';
     const etiquetas = [
-        chegouAgora(it) && '<span class="tag-mini tag-novo">🆕 chegou</span>',
-        motoParada(it) && '<span class="tag-mini tag-parada">🧊 parada</span>',
-        dossieAprovado(it) && '<span class="tag-mini tag-dossie">📄 dossiê aprovado</span>',
-        it.conferida === false && '<span class="tag-mini tag-conferir" title="Não apareceu na leitura mais recente do site: confirme antes de oferecer">⚠️ confirmar no site</span>',
+        chegouAgora(it) && '<span class="tag-mini tag-novo">' + ic('sparkles') + ' chegou</span>',
+        termometroGiro,
+        motoParada(it) && '<span class="tag-mini tag-parada">' + ic('snowflake') + ' parada</span>',
+        dossieAprovado(it) && '<span class="tag-mini tag-dossie">' + ic('file-text') + ' dossiê aprovado</span>',
+        it.conferida === false && '<span class="tag-mini tag-conferir" title="Não apareceu na leitura mais recente do site: confirme antes de oferecer">' + ic('alert') + ' confirmar no site</span>',
     ].filter(Boolean).join('');
+
+    let btnInteresse = '';
+    if (n > 0) {
+        btnInteresse = `<button type="button" class="btn-link estoque-interessados" data-est-acao="leads" data-url="${esc(it.url)}"
+                    title="Clientes do filtro que pediram este modelo, ainda sem compra, com conversa nos últimos 120 dias">${ic('target')} Radar de Compradores (${fmt(n)}) →</button>`;
+    } else {
+        const cl = clustersCompradoresMoto(it);
+        if (cl.matchCategoria.length > 0) {
+            btnInteresse = `<button type="button" class="btn-link estoque-interessados" data-est-acao="leads" data-url="${esc(it.url)}"
+                    title="Clientes que buscam motos desta mesma categoria e faixa de orçamento">${ic('search')} Ver Match de Categoria →</button>`;
+        } else {
+            btnInteresse = '<span class="estoque-sem-interesse">Sem interessados no filtro</span>';
+        }
+    }
+
     return `<article class="estoque-card"${link !== '#' ? ` data-abrir="${link}"` : ''}>
         <a class="estoque-foto" href="${link}" target="_blank" rel="noopener" title="${destino}">
             ${foto ? `<img src="${esc(foto)}" alt="" loading="lazy">` : `<span class="estoque-sem-foto">${esc(it.marca || 'Sem foto')}</span>`}
+            ${etiquetas ? `<span class="estoque-tags estoque-tags-foto">${etiquetas}</span>` : ''}
         </a>
         <div class="estoque-corpo">
-            ${etiquetas ? `<div class="estoque-tags">${etiquetas}</div>` : ''}
             <h4 class="estoque-nome"><a href="${link}" target="_blank" rel="noopener" title="${destino}">${esc(it.nome)}</a></h4>
             ${detalhes.length ? `<p class="estoque-detalhes"${entrada ? ` title="${esc(entrada)}"` : ''}>${esc(detalhes.join(' • '))}</p>` : ''}
             <p class="estoque-preco">${it.preco ? 'R$ ' + fmt(Math.round(it.preco)) : 'Preço sob consulta'}${reducao
                 ? ` <span class="estoque-reducao" title="${esc(historicoPrecos(it))}">▼ R$ ${fmt(Math.round(reducao))}</span>` : ''}</p>
-            ${n ? `<button type="button" class="btn-link estoque-interessados" data-est-acao="leads" data-url="${esc(it.url)}"
-                    title="Clientes do filtro que pediram este modelo, ainda sem compra, com conversa nos últimos 120 dias">${fmt(n)} interessado${n > 1 ? 's' : ''} →</button>`
-                : '<span class="estoque-sem-interesse">Sem interessados no filtro</span>'}
-            ${painel && anuncio !== '#' ? `<a class="estoque-anuncio" href="${esc(anuncio)}" target="_blank" rel="noopener">ver anúncio no site ↗</a>` : ''}
+            ${btnInteresse}
+            ${painel && anuncio !== '#' ? `<a class="estoque-anuncio" href="${esc(anuncio)}" target="_blank" rel="noopener">${ic('external')} ver anúncio no site</a>` : ''}
             ${acoesDossie(it)}
         </div>
     </article>`;
@@ -316,9 +999,10 @@ function renderFaltamNoSite() {
         { key: 'dias', label: 'Sem anúncio há', num: true, fmt: v => v == null ? '—' : `${v} dia(s)`, bad: v => v != null && v >= 7 },
         { key: 'clientes', label: 'Clientes esperando', num: true, fmt: fmt, good: v => v > 0,
           title: 'Clientes do filtro que pediram este modelo, ainda sem compra, com conversa nos últimos 120 dias, e sem nenhuma unidade dele anunciada no site' },
+        { key: 'acao', label: 'Ação de Pré-Venda', html: l => l.clientes ? '<button type="button" class="btn-action" data-prevenda="1">' + ic('zap') + ' Pré-Venda VIP (' + fmt(l.clientes) + ')</button>' : '<span class="cell-sub">Aguardando anúncio</span>' },
     ], linhas, {
         sort: 'clientes',
-        onRow: l => l.clientes && drillTo(`esperando ${l.v.nome}, que já está na loja sem anúncio`, c => esperaSemAnuncio(c) && c._semAnuncio.some(x => x.nome === l.v.nome && x.entrada === l.v.entrada)),
+        onRow: l => l.clientes && abrirPreVendaFaltamNoSite(l),
     });
 }
 
@@ -392,9 +1076,20 @@ function renderArquivoEstoque() {
 // Mostra quanto da venda da loja passa pelas conversas acompanhadas e quais motos devolvidas tinham procura.
 function renderVendasLoja() {
     const card = document.getElementById('cardVendasLoja');
+    if (!card) return;
+    const cardSafras = document.getElementById('cardSafrasBento');
     const totalRM = VENDAS_RM.length + DEVOLUCOES_RM.length;
     card.hidden = !totalRM || escopoCarteira;   // quem só vê a própria carteira não tem a loja toda para comparar
-    if (card.hidden) return;
+    if (card.hidden) {
+        if (cardSafras) {
+            cardSafras.classList.remove('bento-span-6');
+            cardSafras.classList.add('bento-span-12');
+        }
+        return;
+    } else if (cardSafras) {
+        cardSafras.classList.remove('bento-span-12');
+        cardSafras.classList.add('bento-span-6');
+    }
     const datas = [...VENDAS_RM, ...DEVOLUCOES_RM].map(x => x.data).filter(Boolean);
     const desde = datas.length ? datas.reduce((m, d) => d < m ? d : m, datas[0]) : '';
     const linhasVendas = VENDAS_RM.map(v => {
@@ -402,11 +1097,11 @@ function renderVendasLoja() {
         const vendedor = c && ((vendas[c.id] || {}).vendedor || c.vendedor_principal);
         return {
             tipo: 'venda',
-            tipoLabel: '✅ Venda',
+            tipoLabel: 'Venda',
             v, moto: v.nome, data: v.data,
-            situacao: c ? (!vendas[c.id] && c.compra_rm ? `📱 Comprador falou no WhatsApp (mesmo telefone)${vendedor ? ' — ' + shortName(vendedor) : ''}`
-                : `✅ Confirmada no painel${vendedor ? ' — ' + shortName(vendedor) : ''}`)
-                : v._candidatos.length ? `🔎 ${v._candidatos.length} possível(is) comprador(es): conferir` : 'Sem conversa identificada (balcão)',
+            situacao: c ? (!vendas[c.id] && c.compra_rm ? `Comprador falou no WhatsApp (mesmo telefone)${vendedor ? ' — ' + shortName(vendedor) : ''}`
+                : `Confirmada no painel${vendedor ? ' — ' + shortName(vendedor) : ''}`)
+                : v._candidatos.length ? `${v._candidatos.length} possível(is) comprador(es): conferir` : 'Sem conversa identificada (balcão)',
         };
     });
     const linhasDevolucoes = DEVOLUCOES_RM.map(d => {
@@ -415,7 +1110,7 @@ function renderVendasLoja() {
             tipo: 'devolucao',
             tipoLabel: '↩️ Devolução',
             v: d, moto: d.nome, data: d.data,
-            situacao: nc ? `↩️ Devolvida ao proprietário • 🔎 ${nc} lead(s) procuravam no WhatsApp` : '↩️ Devolvida ao proprietário (sem procura identificada)',
+            situacao: nc ? `↩️ Devolvida ao proprietário • ${nc} lead(s) procuravam no WhatsApp` : '↩️ Devolvida ao proprietário (sem procura identificada)',
         };
     });
     const linhas = [...linhasVendas, ...linhasDevolucoes].sort((a, b) => (b.data || '').localeCompare(a.data || ''));
@@ -424,6 +1119,19 @@ function renderVendasLoja() {
     const balcao = VENDAS_RM.length - confirmadas - aConferir;
     const cob = VENDAS_RM.length ? Math.round(confirmadas / VENDAS_RM.length * 100) : 0;
     const devComLeads = DEVOLUCOES_RM.filter(d => (d._candidatos || []).length).length;
+
+    const badgesEl = document.getElementById('vendasLojaBadges');
+    if (badgesEl) {
+        let bHtml = `<span class="badge badge-success" style="font-size:var(--fs-xs);">${ic('cart')} ${VENDAS_RM.length} vendas RM</span>`;
+        if (DEVOLUCOES_RM.length > 0) {
+            bHtml += ` <span class="badge badge-warning" style="font-size:var(--fs-xs);">↩️ ${DEVOLUCOES_RM.length} devoluções RM</span>`;
+        }
+        bHtml += ` <span class="badge badge-primary" style="font-size:var(--fs-xs);">${ic('target')} ${confirmadas} conciliadas</span>`;
+        if (aConferir > 0) {
+            bHtml += ` <span class="badge badge-accent" style="font-size:var(--fs-xs);">${ic('zap')} ${aConferir} a conferir</span>`;
+        }
+        badgesEl.innerHTML = bHtml;
+    }
 
     let texto = `${VENDAS_RM.length} venda(s) e ${DEVOLUCOES_RM.length} devolução(ões) lançadas no RevendaMais desde ${formatDia(desde)}: `
         + `${confirmadas} com a venda confirmada no painel (${cob}% de cobertura digital), ${aConferir} com possível comprador para conferir e ${balcao} sem conversa identificada (balcão ou outro canal). `;
@@ -443,7 +1151,7 @@ function renderVendasLoja() {
         onRow: l => {
             if (l.tipo === 'venda') {
                 if (l.v._confirmada) return openLeadModal(l.v._confirmada.id);
-                if (l.v._candidatos.length) return drillTo(`possíveis compradores da ${l.v.nome} vendida em ${formatDia(l.v.data)}`, c => l.v._candidatos.includes(c));
+                if (l.v._candidatos.length) return abrirConciliacaoVenda(l.v);
             } else if (l.tipo === 'devolucao') {
                 if (l.v._candidatos && l.v._candidatos.length) {
                     return drillTo(`leads que procuravam a ${l.v.nome} devolvida em ${formatDia(l.v.data)}`, c => l.v._candidatos.includes(c));
@@ -452,3 +1160,4 @@ function renderVendasLoja() {
         },
     });
 }
+

@@ -83,7 +83,7 @@ const {chromium} = require('playwright');
         for (const width of [320,390,768,1024,1440]) {
             await page.setViewportSize({width,height:900});
             await page.waitForTimeout(250);
-            for (const aba of ['overview','opportunities','stock','sellers','products','bottlenecks','leads','history']) {
+            for (const aba of ['overview','opportunities','stock','sellers','products','bottlenecks','leads']) {   // Histórico da IA desligado (2026-10-19)
                 await page.evaluate(aba=>showTab(aba),aba);
                 await page.waitForTimeout(80);
                 const largura = await page.evaluate(()=>({largura:document.documentElement.scrollWidth,culpados:[...document.querySelectorAll('body *')].filter(e=>e.getClientRects().length && e.getBoundingClientRect().right>innerWidth+2 && !e.closest('.table-wrapper')).slice(0,8).map(e=>[e.tagName,e.id,e.className,Math.round(e.getBoundingClientRect().right)])}));
@@ -91,7 +91,7 @@ const {chromium} = require('playwright');
             }
         }
         await page.setViewportSize({width:390,height:900});
-        await page.selectOption('#navegacaoCompacta','opportunities');
+        await page.evaluate(()=>showTab('opportunities'));   // o menu do celular é a gaveta lateral; o seletor "Ir para" ficou oculto
         await page.selectOption('#oppGrupo','todas');
         await page.locator('#queueFilters summary').click();
         await page.selectOption('#oppPrioridade','alta,media,baixa');
@@ -100,11 +100,10 @@ const {chromium} = require('playwright');
         await page.evaluate(()=>scrollTo(0,0));
         assert((await page.locator('#oppBody').boundingBox()).y<900,'Fila deve aparecer na primeira tela');
         if(process.env.MRMOTOS_TEST_PRINTS) { await page.waitForTimeout(350); await page.screenshot({path:path.join(process.env.MRMOTOS_TEST_PRINTS,'ux-fila-celular.png')}); }
-        await page.selectOption('#navegacaoCompacta','history');
-        await page.waitForFunction(()=>!document.getElementById('historicoConteudo').hidden);
-        assert.equal(await page.locator('#historicoTamanho').inputValue(),'10');
-        assert.equal(await page.locator('#historicoTabela tbody tr').count(),10);
-        if(process.env.MRMOTOS_TEST_PRINTS) { await page.waitForTimeout(350); await page.screenshot({path:path.join(process.env.MRMOTOS_TEST_PRINTS,'ux-historico-celular.png')}); }
+        // Tela "Histórico da IA" desligada pelo dono (2026-10-19, HISTORICO_IA_ATIVO): não aparece nem abre
+        assert.equal(await page.locator('#tab-history').isHidden(),true,'Histórico da IA desligado');
+        await page.evaluate(()=>showTab('history'));
+        assert.equal(await page.evaluate(()=>currentTab),'overview','Histórico desligado volta para a Visão Geral');
         // Falha inicial não transforma gravações compartilhadas em registros locais.
         await page.route('**/api/eu',r=>r.fulfill({status:503,contentType:'application/json',body:'{}'}));
         await page.reload();

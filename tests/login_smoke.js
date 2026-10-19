@@ -29,40 +29,12 @@ const { chromium } = require('playwright');
         await page.click('button[type=submit]');
         await page.waitForURL(url + '/');
         await page.waitForFunction(() => modoServidor);
-        await page.selectOption('#navegacaoCompacta','history');
-        await page.waitForFunction(() => !document.getElementById('historicoConteudo').hidden);
-        await page.selectOption('#historicoTamanho','50');
-        await page.waitForFunction(() => !document.getElementById('historicoConteudo').hidden);
-        if (!(await page.textContent('#historicoTotal')).startsWith(analises + ' registros')) throw new Error('Histórico não mostra últimas análises');
-        await page.selectOption('#historicoFonte', 'chamadas');
-        await page.waitForFunction(() => !document.getElementById('historicoConteudo').hidden && document.getElementById('historicoTotal').textContent.includes('56'));
-        if (!(await page.textContent('#historicoKpis')).includes('825')) throw new Error('Tokens do histórico incorretos');
-        if (!(await page.textContent('#historicoKpis')).includes('Custo estimado em reais')) throw new Error('Custo em reais ausente');
-        if (!(await page.textContent('#historicoTabela')).includes('R$')) throw new Error('Custo por chamada ausente');
-        await page.fill('#historicoCotacao', '10');
-        const cotacaoAtualizada = page.waitForResponse(r => r.url().includes('/api/historico-ia?') && new URL(r.url()).searchParams.get('cotacao') === '10');
-        await page.click('#historicoFiltros button[type=submit]');
-        if ((await (await cotacaoAtualizada).json()).cambio.usd_brl !== 10) throw new Error('Cotação editada não aplicada');
-        await page.waitForFunction(() => !document.getElementById('historicoConteudo').hidden);
-        if (!(await page.textContent('#historicoKpis')).includes('0,01')) throw new Error('Cotação editada não recalculou o custo');
-        if (await page.locator('#historicoTabela tbody tr').count() !== 50) throw new Error('Histórico sem paginação');
-        if (prints) { await page.locator('#historicoKpis').scrollIntoViewIfNeeded(); await page.waitForTimeout(300); await page.screenshot({ path: path.join(prints, 'historico-celular.png') }); }
-        if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) throw new Error('Histórico ultrapassou tela do celular');
-        await page.click('#historicoProxima');
-        await page.waitForFunction(() => document.getElementById('historicoPagina').textContent === 'Página 2 de 2');
-        if (await page.locator('#historicoTabela tbody tr').count() !== 6) throw new Error('Segunda página incorreta');
-        await page.selectOption('#historicoResultado', 'erro');
-        await page.click('#historicoFiltros button[type=submit]');
-        await page.waitForFunction(() => !document.getElementById('historicoConteudo').hidden && document.getElementById('historicoTotal').textContent.includes('1 registros'));
-        if (!(await page.textContent('#historicoTabela')).includes('HTTP 429')) throw new Error('Falha não aparece no histórico');
-        await page.click('#historicoLimpar');
-        await page.waitForFunction(n => !document.getElementById('historicoConteudo').hidden && document.getElementById('historicoTotal').textContent.startsWith(n + ' registros'), analises);
-        await page.click('#historicoTabela [data-history-id] >> nth=0');
-        await page.waitForFunction(() => !!modalLeadId);
-        await page.click('#btnCloseModal');
+        // Tela "Histórico da IA" desligada pelo dono (2026-10-19): some do menu mesmo para gerente.
+        // A API /api/historico-ia continua no servidor e é testada em tests/test_historico_ia.py.
+        if (!(await page.locator('#tab-history').isHidden())) throw new Error('Histórico da IA deveria estar desligado');
         await page.setViewportSize({ width: 1440, height: 1000 });
         await page.evaluate(() => scrollTo(0, 0));
-        if (prints) { await page.waitForTimeout(300); await page.screenshot({ path: path.join(prints, 'historico-desktop.png') }); }
+        if (prints) { await page.waitForTimeout(300); await page.screenshot({ path: path.join(prints, 'painel-desktop.png') }); }
         await page.setViewportSize({ width: 390, height: 844 });
         await page.evaluate(() => openLeadModal(D.conversas[0].id));
         const cabe = await page.evaluate(() => {

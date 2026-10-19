@@ -33,6 +33,357 @@ function prioridadeLocal(c, r, hoje) {
     return { valor: base, motivo: c._prioridadeManual ? 'Referência definida pelo time' : 'Intenção da IA ainda recente' };
 }
 
+// 1. Meta mensal (Decisão a): só mostra percentual quando há meta cadastrada para o mês
+function resumoMetaMes(vendasExibidas, metasObj, mesRef, pendentes = 0) {
+    const meta = Number((metasObj && metasObj[mesRef] && metasObj[mesRef].loja) || 0);
+    const totalVendas = Number(vendasExibidas) || 0;
+    const totalPendentes = Number(pendentes) || 0;
+    if (!(meta > 0)) {
+        return {
+            temMeta: false,
+            meta: null,
+            percentual: null,
+            rotulo: 'Sem meta definida',
+            acao: 'Definir meta',
+            faltam: null,
+            blocosVerdes: 0,
+            blocosLaranja: 0,
+            blocosVazios: 24,
+        };
+    }
+    const totalBlocos = 24;
+    const blocosVerdes = Math.min(totalBlocos, Math.round((totalVendas / meta) * totalBlocos));
+    const blocosLaranja = Math.min(totalBlocos - blocosVerdes, Math.round((totalPendentes / meta) * totalBlocos));
+    const blocosVazios = Math.max(0, totalBlocos - blocosVerdes - blocosLaranja);
+    return {
+        temMeta: true,
+        meta,
+        percentual: Math.round((totalVendas / meta) * 100),
+        rotulo: `${totalVendas}/${meta} no mês`,
+        acao: null,
+        faltam: Math.max(0, meta - totalVendas),
+        blocosVerdes,
+        blocosLaranja,
+        blocosVazios,
+    };
+}
+
+// 2. Login de carteira (Decisão de 2026-10-16): escopoCarteira === true nunca enxerga vendas/devoluções do RevendaMais nem SAIDAS
+function filtrarVendasRM(vendasRM, saidas, escopoCarteira) {
+    if (escopoCarteira) return [];
+    if (Array.isArray(vendasRM) && vendasRM.length > 0) return vendasRM;
+    if (Array.isArray(saidas) && saidas.length > 0) {
+        return saidas.filter(s => s && s.motivo === 'venda').map(s => ({
+            nome: s.nome,
+            veiculo: s.nome,
+            data: s.saiu_em,
+            _confirmada: null,
+            _candidatos: [],
+        }));
+    }
+    return [];
+}
+
+function filtrarDevolucoesRM(devolucoesRM, saidas, escopoCarteira) {
+    if (escopoCarteira) return [];
+    if (Array.isArray(devolucoesRM) && devolucoesRM.length > 0) return devolucoesRM;
+    if (Array.isArray(saidas) && saidas.length > 0) {
+        return saidas.filter(s => s && s.motivo === 'devolucao').map(s => ({
+            nome: s.nome,
+            veiculo: s.nome,
+            data: s.saiu_em,
+        }));
+    }
+    return [];
+}
+
+// 3. Cartão "Tarefas & fila do dia": mesma base, mesma janela, partição exclusiva nos 4 itens e feitasHoje na data de referência da base
+function calcularTarefasFilaDia(conversasFila, opcoes = {}) {
+    const lista = Array.isArray(conversasFila) ? conversasFila : [];
+    const janela = opcoes.janela !== undefined ? String(opcoes.janela) : '7';
+    const prios = Array.isArray(opcoes.prios) && opcoes.prios.length ? opcoes.prios : ['alta', 'media'];
+    const refDiaISO = opcoes.refDiaISO || '';
+    const retomadasMap = opcoes.retomadas || {};
+    const fnIsRetomado = opcoes.isRetomado || (c => Boolean(c && c._retomado));
+    const fnFinReprovado = opcoes.finReprovado || (c => Boolean(c && (c._finReprovado || c.gargalo_cod === 'FINANC_REPROVADO' || (c.fin_tentou && c.fin_aprovado === false))));
+    const fnCadencia = opcoes.cadencia || (c => ({ estado: (c && c._estadoCadencia) || (c && c.ultimo_autor === 'lead' ? 'responder' : 'futuro'), retorno: Boolean(c && c._retorno) }));
+    const fnDiasPendente = opcoes.diasPendente || ((est, c) => (c && c._diasPendente != null ? c._diasPendente : (c && c._diasParado != null ? c._diasParado : 0)));
+    const fnQuerChegou = opcoes.querChegou || (c => Boolean(c && c._querChegou));
+    const fnEsperaSemAnuncio = opcoes.esperaSemAnuncio || (c => Boolean(c && c._esperaSemAnuncio));
+    const fnPerdeuPorFalta = opcoes.perdeuPorFaltaTemAgora || (c => Boolean(c && c._perdeuPorFaltaTemAgora));
+
+    const quentes = [];
+    const followups = [];
+    const plantao = [];
+    const match = [];
+
+    for (const c of lista) {
+        if (!c || c._fechado || fnIsRetomado(c)) continue;
+        const est = fnCadencia(c) || {};
+        const dias = fnDiasPendente(est, c);
+        if (!est.retorno && janela && dias > Number(janela)) continue;
+
+        const temPrio = Boolean(est.retorno || prios.includes(c.prioridade));
+        const ehMatch = Boolean(fnQuerChegou(c) || fnEsperaSemAnuncio(c) || fnPerdeuPorFalta(c));
+
+        // Alocação exclusiva na ordem de prioridade operacional para que a soma dos 4 itens === totalPendentes
+        if (c.ultimo_autor === 'lead' && !c._fora && !fnFinReprovado(c) && temPrio) {
+            quentes.push(c);
+        } else if (c.ultimo_autor === 'lead' && Boolean(c._fora) && !fnFinReprovado(c) && temPrio) {
+            plantao.push(c);
+        } else if (['vencido', 'hoje'].includes(est.estado) && temPrio) {
+            followups.push(c);
+        } else if (ehMatch) {
+            match.push(c);
+        }
+    }
+
+    const pendentes = [...quentes, ...followups, ...plantao, ...match];
+    const totalPendentes = pendentes.length;
+
+    const baseFeitas = Array.isArray(opcoes.conversasTodas) ? opcoes.conversasTodas : lista;
+    const feitasHoje = refDiaISO
+        ? baseFeitas.filter(c => c && ((retomadasMap[c.id] || c._retomadas || []).some(r => r && String(r.em || '').slice(0, 10) === refDiaISO))).length
+        : 0;
+    const totalTarefas = totalPendentes + feitasHoje;
+    const pctProgresso = totalTarefas ? Math.round((feitasHoje / totalTarefas) * 100) : 100;
+
+    return {
+        janela,
+        refDiaISO,
+        totalPendentes,
+        paraHoje: totalPendentes,
+        feitasHoje,
+        totalTarefas,
+        pctProgresso,
+        quentes: quentes.length,
+        followups: followups.length,
+        plantao: plantao.length,
+        match: match.length,
+        itens: {
+            quentes,
+            followups,
+            plantao,
+            match,
+            todos: pendentes,
+        },
+    };
+}
+
+// 4. "Conferir N vendas": fonte única para o botão do topo e para a coluna/pílula "confirmar"
+function listarVendasAConferir(conversasFila, fnVendaAConferir, busca = '') {
+    const lista = Array.isArray(conversasFila) ? conversasFila : [];
+    const fn = fnVendaAConferir || (c => Boolean(c && (c._vendaStatus === 'sugerida' || (!c._vendaStatus && c._vendaRM))));
+    const termo = String(busca || '').toLowerCase().trim();
+    const casaBusca = c => !termo || `${c.nome || ''} ${c.marca || ''} ${c.modelo || ''} ${c.proximo_passo || ''} ${c.resumo || ''}`.toLowerCase().includes(termo);
+    return lista.filter(c => c && fn(c) && casaBusca(c));
+}
+
+function contarVendasAConferir(conversasFila, fnVendaAConferir, busca = '') {
+    return listarVendasAConferir(conversasFila, fnVendaAConferir, busca).length;
+}
+
+// 5. Kanban (Decisão d): partição estrita (1 coluna por lead, soma de col.total === leadsFiltrados.length) e aviso de truncamento
+function distribuirFilaKanban(leadsFiltrados, grupoAtual = 'todas', classificadores = {}, limitePorColuna = 50) {
+    const lista = Array.isArray(leadsFiltrados) ? leadsFiltrados : [];
+    const lim = Number(limitePorColuna) > 0 ? Number(limitePorColuna) : 50;
+
+    const fnVendaAConferir = classificadores.vendaAConferir || (c => Boolean(c && (c._vendaStatus === 'sugerida' || (!c._vendaStatus && c._vendaRM))));
+    const fnFinReprovado = classificadores.finReprovado || (c => Boolean(c && (c._finReprovado || c.gargalo_cod === 'FINANC_REPROVADO' || (c.fin_tentou && c.fin_aprovado === false))));
+    const fnQuerChegou = classificadores.querChegou || (c => Boolean(c && c._querChegou));
+    const fnEsperaSemAnuncio = classificadores.esperaSemAnuncio || (c => Boolean(c && c._esperaSemAnuncio));
+    const fnPerdeuPorFalta = classificadores.perdeuPorFaltaTemAgora || (c => Boolean(c && c._perdeuPorFaltaTemAgora));
+    const fnRetomadaAtiva = classificadores.retomadaAtiva || (c => c && c._retomadaAtiva);
+    const fnIsRetomado = classificadores.isRetomado || (c => Boolean(c && (c._retomado || fnRetomadaAtiva(c))));
+    const fnCadencia = classificadores.cadencia || (c => ({ estado: (c && (c._estado || c._estadoCadencia)) || (c && c.ultimo_autor === 'lead' ? 'responder' : 'futuro') }));
+
+    const definicoes = [
+        { key: 'aguardando', icone: 'flame', label: 'Aguardando resposta' },
+        { key: 'followups', icone: 'repeat', label: 'Follow-ups' },
+        { key: 'esfriando', icone: 'snowflake', label: 'Esfriando' },
+        { key: 'finreprovado', icone: 'ban', label: 'Fin. Reprovado' },
+        { key: 'chegou', icone: 'sparkles', label: 'Chegou' },
+        { key: 'semanuncio', icone: 'package', label: 'Sem Anúncio' },
+        { key: 'estoque', icone: 'moto', label: 'Estoque' },
+        { key: 'confirmar', icone: 'check-circle', label: 'Vendas a confirmar' },
+        { key: 'retomados', icone: 'pen', label: 'Retomados' },
+    ];
+
+    const mapa = Object.fromEntries(definicoes.map(d => [d.key, []]));
+    const gruposEspecificos = new Set(definicoes.map(d => d.key));
+    const fixo = gruposEspecificos.has(grupoAtual) ? grupoAtual : null;
+
+    for (const c of lista) {
+        if (!c) continue;
+        if (fixo) {
+            mapa[fixo].push(c);
+            continue;
+        }
+        const est = fnCadencia(c) || {};
+        if (fnVendaAConferir(c)) mapa.confirmar.push(c);
+        else if (fnFinReprovado(c)) mapa.finreprovado.push(c);
+        else if (fnQuerChegou(c)) mapa.chegou.push(c);
+        else if (fnEsperaSemAnuncio(c)) mapa.semanuncio.push(c);
+        else if (fnPerdeuPorFalta(c)) mapa.estoque.push(c);
+        else if (c.ultimo_autor === 'lead') mapa.aguardando.push(c);
+        else if (['vencido', 'hoje'].includes(est.estado)) mapa.followups.push(c);
+        else if (fnIsRetomado(c)) mapa.retomados.push(c);
+        else mapa.esfriando.push(c);
+    }
+
+    const montarColuna = d => {
+        const itens = mapa[d.key];
+        const truncado = itens.length > lim;
+        return {
+            key: d.key,
+            id: d.key,
+            icone: d.icone,
+            label: d.label,
+            title: d.label,
+            total: itens.length,
+            leads: itens,
+            visiveis: itens.slice(0, lim),
+            truncado,
+            avisoTruncado: truncado ? `mostrando ${lim} de ${itens.length}` : null,
+        };
+    };
+
+    const todasColunas = definicoes.map(montarColuna);
+    if (fixo) {
+        return todasColunas.filter(col => col.key === fixo || col.total > 0);
+    }
+    const principais = new Set(['aguardando', 'followups', 'esfriando', 'finreprovado', 'confirmar']);
+    return todasColunas.filter(col => principais.has(col.key) || col.total > 0);
+}
+
+// 6. Rótulo de variação/queda com seta coerente com o sinal (nunca contradiz seta e sinal, ex: nunca "▲ -85%")
+function formatarVariacaoSeta(valorOuDiff, opcoes = {}) {
+    const { sufixo = '%', casas = 0, limiar = 0 } = opcoes || {};
+    const n = Number(valorOuDiff);
+    if (!Number.isFinite(n) || Math.abs(n) <= limiar) return '=';
+    const abs = casas > 0 ? Math.abs(n).toFixed(casas) : String(Math.round(Math.abs(n)));
+    return n > 0 ? `▲ ${abs}${sufixo}` : `▼ ${abs}${sufixo}`;
+}
+
+// 7. Resumo executivo da aba Atendimento (Command Deck dos vendedores)
+function resumoAtendimentoTime(linhasVendedores = [], timeStats = {}, ranqueadosNota = [], conversasAtivas = []) {
+    const ativos = (linhasVendedores || []).filter(l => !l.desligado);
+    const comMinLeads = ativos.filter(l => (l.leads || 0) >= 3);
+    const baseComp = comMinLeads.length ? comMinLeads : ativos;
+
+    // 1. Qualidade IA
+    const avaliadas = (conversasAtivas || []).filter(c => c._nota != null);
+    const mediaCampo = k => {
+        const vals = avaliadas.map(c => Number(c[k])).filter(v => Number.isFinite(v));
+        return vals.length ? +(vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : null;
+    };
+    const notaTime = timeStats.nota != null ? +Number(timeStats.nota).toFixed(1) : mediaCampo('_nota');
+    const cordialidade = mediaCampo('score_cordialidade');
+    const proatividade = mediaCampo('score_proatividade');
+    const clareza = mediaCampo('score_clareza');
+    const liderNota = (ranqueadosNota && ranqueadosNota.length) ? ranqueadosNota[0] : null;
+
+    // 2. Velocidade 1ª resposta
+    const comT1rUtil = baseComp.filter(l => l.t1rUtil != null && l.t1rUtil >= 0).sort((a, b) => a.t1rUtil - b.t1rUtil);
+    const maisRapido = comT1rUtil[0] || null;
+    const pctRapido15m = Math.round(((timeStats.rapido || 0) * 100));
+
+    // 3. Conversão & Seguimento
+    const pctProposta = Math.round(((timeStats.proposta || 0) * 100));
+    const pctNaoSeguiu = Math.round(((timeStats.naoSeguiu || 0) * 100));
+    const porProposta = [...baseComp].sort((a, b) => (b.proposta || 0) - (a.proposta || 0));
+    const liderProposta = porProposta[0] || null;
+
+    // 4. Carga & Fila Quente
+    const comQuentes = ativos.filter(l => (l.quentes || 0) > 0).sort((a, b) => b.quentes - a.quentes || (b.leads || 0) - (a.leads || 0));
+    const quentesTotal = comQuentes.reduce((s, l) => s + (l.quentes || 0), 0);
+
+    return {
+        qualidade: {
+            notaTime,
+            cordialidade,
+            proatividade,
+            clareza,
+            avaliadas: avaliadas.length,
+            lider: liderNota ? { vendedor: liderNota.vendedor, nota: +Number(liderNota.nota).toFixed(1), n: liderNota.n } : null,
+        },
+        velocidade: {
+            t1rUtil: timeStats.t1rUtil ?? null,
+            t1rCorrido: timeStats.t1r ?? null,
+            pctRapido15m,
+            primeiras: timeStats.primeiras || 0,
+            maisRapido: maisRapido ? { vendedor: maisRapido.vendedor, t1rUtil: maisRapido.t1rUtil } : null,
+        },
+        conversao: {
+            leads: timeStats.leads || 0,
+            pctProposta,
+            pctNaoSeguiu,
+            vendas: timeStats.vendas || 0,
+            liderProposta: liderProposta ? { vendedor: liderProposta.vendedor, pct: Math.round((liderProposta.proposta || 0) * 100) } : null,
+        },
+        carga: {
+            quentesTotal,
+            vendedoresComQuentes: comQuentes.map(l => ({ vendedor: l.vendedor, quentes: l.quentes, leads: l.leads || 0 })),
+            maiorFila: comQuentes[0] ? { vendedor: comQuentes[0].vendedor, quentes: comQuentes[0].quentes } : null,
+        },
+    };
+}
+
+// 8. Resumo executivo da aba Motos / Produtos (Command Deck de Produtos & Estoque)
+function resumoProdutosEstoque(modelosAgrupados = [], estoqueLista = [], saidasLista = [], giroLista = [], captacaoLinhas = []) {
+    const ordenadosLeads = [...(modelosAgrupados || [])].sort((a, b) => (b.leads || 0) - (a.leads || 0));
+    const top3Modelos = ordenadosLeads.slice(0, 3);
+    const totalLeadsComModelo = ordenadosLeads.reduce((s, m) => s + (m.leads || 0), 0);
+
+    // 2. Sem estoque (gargalo de compra)
+    const comFalta = (modelosAgrupados || []).filter(m => (m.estoque || 0) > 0).sort((a, b) => b.estoque - a.estoque);
+    const totalPerdidosSemEstoque = comFalta.reduce((s, m) => s + (m.estoque || 0), 0);
+    const topFaltando = comFalta.slice(0, 3);
+
+    // 3. Giro & Idade do Estoque
+    const totalNoSite = (estoqueLista || []).length;
+    const paradas = (estoqueLista || []).filter(it => Boolean(it._parada || (it.dias != null && it.dias >= 45)));
+    const reduzidas = (estoqueLista || []).filter(it => (it.reducao || 0) > 0);
+    const chegaram = (estoqueLista || []).filter(it => Boolean(it._chegouAgora || (it.dias != null && it.dias <= 7)));
+    const pctSaudavel = totalNoSite > 0 ? Math.max(0, Math.round(((totalNoSite - paradas.length) / totalNoSite) * 100)) : 100;
+    const girosValidos = (giroLista || []).map(g => g.giro).filter(v => Number.isFinite(v));
+    const medianaDiasGiro = girosValidos.length ? Math.round(girosValidos.sort((a, b) => a - b)[Math.floor(girosValidos.length / 2)]) : null;
+
+    // 4. Captação C2B2C
+    const comProcura = (captacaoLinhas || []).filter(l => (l.procura || 0) > 0);
+    const faltandoNaLoja = comProcura.filter(l => !(l.naLoja > 0));
+    const topMatch = [...comProcura].sort((a, b) => (b.procura || 0) - (a.procura || 0))[0] || null;
+
+    return {
+        demanda: {
+            totalModelos: ordenadosLeads.length,
+            totalLeadsComModelo,
+            lider: top3Modelos[0] || null,
+            top3: top3Modelos,
+        },
+        semEstoque: {
+            totalPerdidos: totalPerdidosSemEstoque,
+            modelosFaltaCount: comFalta.length,
+            principalFalta: topFaltando[0] || null,
+            top3Falta: topFaltando,
+        },
+        giro: {
+            totalNoSite,
+            paradasCount: paradas.length,
+            reduzidasCount: reduzidas.length,
+            chegaramCount: chegaram.length,
+            pctSaudavel,
+            medianaDiasGiro,
+        },
+        captacao: {
+            totalOferecidas: (captacaoLinhas || []).length,
+            comProcuraCount: comProcura.length,
+            faltamNaLojaCount: faltandoNaLoja.length,
+            topMatch: topMatch ? { moto: topMatch.moto || topMatch.nome, procura: topMatch.procura } : null,
+        },
+    };
+}
+
 function renderAjustesFicha(c) {
     const atual = ajustesLeads[c.id], campos = atual?.campos || {};
     const opcoes = (obj, campo) => '<option value="">Usar análise original</option>' + Object.entries(obj)
@@ -45,7 +396,7 @@ function renderAjustesFicha(c) {
         ${(c.historico_responsaveis || []).length > 1 ? `<p>Passagens: ${c.historico_responsaveis.map(r => `${esc(r.vendedor)} (${esc(r.em)})`).join(' → ')}</p>` : ''}
         <p>Prioridade hoje: ${esc(PRIORITY_LABELS[c.prioridade])} — ${esc(c._motivoPrioridade)}. Indicação original da IA: ${esc(PRIORITY_LABELS[c.prioridade_ia] || '—')}.</p>
         ${atual ? `<p>Última conferência: ${esc(atual.por)} em ${esc(formatDate(atual.em))} • ${esc(atual.obs || '')}</p>` : ''}
-        ${c._ajusteDesatualizado ? '<p>⚠️ A conversa mudou após esta conferência. As correções da análise aguardam nova conferência; a atribuição de responsável continua valendo.</p>' : ''}
+        ${c._ajusteDesatualizado ? '<p>' + ic('alert') + ' A conversa mudou após esta conferência. As correções da análise aguardam nova conferência; a atribuição de responsável continua valendo.</p>' : ''}
         <form id="ajustesForm" data-id="${esc(c.id)}">
         <label>Etapa<select name="funil">${opcoes(FUNNEL_LABELS, 'funil')}</select></label>
         <label>Gargalo<select name="gargalo_cod">${opcoes(BOTTLENECK_LABELS, 'gargalo_cod')}</select></label>
@@ -69,7 +420,7 @@ function renderConsumo(uso) {
     box.hidden = false;
     box.innerHTML = `<details><summary>Consumo e conferências do time</summary>
         <p>${esc(mes)}: ${fmt(atual.entrada || 0)} tokens de entrada / ${fmt(atual.saida || 0)} de saída • ${fmt(atual.invalidas || 0)} respostas inválidas • ${fmt(atual.erros || 0)} falhas.
-        ${uso.limite_tokens_mes ? `Limite de alerta: ${fmt(uso.limite_tokens_mes)} tokens. ${uso.alerta_limite ? '⚠️ Limite atingido.' : ''}` : 'Sem limite de alerta configurado.'}</p>
+        ${uso.limite_tokens_mes ? `Limite de alerta: ${fmt(uso.limite_tokens_mes)} tokens. ${uso.alerta_limite ? 'Limite atingido.' : ''}` : 'Sem limite de alerta configurado.'}</p>
         <p>Texto evitado: aproximadamente ${fmt(Math.round((atual.economia_chars_estimada || 0) / 3.5))} tokens de contexto.</p><p>${esc(uso.nota || '')}</p>
         <p>${fmt(conferir.length)} clientes conferidos; ${fmt(diferentes)} de ${fmt(campos)} campos conferidos diferem da análise original. Amostra escolhida pelo time; não mede precisão na base inteira.</p>
         ${(uso.execucoes || []).slice(0, 5).map(r => `<p>${esc(formatDate(r.em))}: ${fmt(r.entrada)} entrada / ${fmt(r.saida)} saída • ${esc(Object.keys(r.tipos).join(', '))}</p>`).join('')}</details>`;
@@ -113,3 +464,166 @@ document.addEventListener('DOMContentLoaded', () => {
         location.replace('/login.html');
     });
 });
+
+// Card de vendas da Visão Geral (2026-10-19): acompanha o período do filtro do topo. As barras dividem
+// [ini, fim] por dia até 14 dias, por semana (7 dias, terminando em fim) até 120 dias e por mês acima disso
+// (só os 12 meses mais recentes). Cada barra: { ini, fim, tipo }.
+function baldesDoPeriodo(ini, fim) {
+    if (!ini || !fim || ini > fim) return [];
+    const data = s => new Date(s + 'T12:00:00Z');
+    const iso = t => t.toISOString().slice(0, 10);
+    const mais = (s, n) => { const t = data(s); t.setUTCDate(t.getUTCDate() + n); return iso(t); };
+    const dias = Math.round((data(fim) - data(ini)) / 86400000) + 1;
+    const baldes = [];
+    if (dias <= 14) {
+        for (let d = ini; d <= fim; d = mais(d, 1)) baldes.push({ ini: d, fim: d, tipo: 'dia' });
+    } else if (dias <= 120) {
+        for (let f = fim; f >= ini; f = mais(f, -7)) {
+            const i = mais(f, -6);
+            baldes.unshift({ ini: i < ini ? ini : i, fim: f, tipo: 'semana' });
+        }
+    } else {
+        let mes = fim.slice(0, 7);
+        while (mes >= ini.slice(0, 7) && baldes.length < 12) {
+            const [a, m] = mes.split('-').map(Number);
+            const primeiro = `${mes}-01`;
+            const ultimo = iso(new Date(Date.UTC(a, m, 0, 12)));
+            baldes.unshift({ ini: primeiro < ini ? ini : primeiro, fim: ultimo > fim ? fim : ultimo, tipo: 'mes' });
+            mes = m === 1 ? `${a - 1}-12` : `${a}-${String(m - 1).padStart(2, '0')}`;
+        }
+    }
+    return baldes;
+}
+
+// Período anterior para as comparações ▲▼ (2026-10-19): do mesmo tamanho e logo antes do escolhido; em "Este mês",
+// o mesmo trecho do mês anterior (1 a 18/10 compara com 1 a 18/09; se o mês anterior for mais curto, até o fim dele).
+function intervaloAnterior(ini, fim, modo) {
+    if (!ini || !fim || ini > fim) return null;
+    const data = s => new Date(s + 'T12:00:00Z');
+    const iso = t => t.toISOString().slice(0, 10);
+    const mais = (s, n) => { const t = data(s); t.setUTCDate(t.getUTCDate() + n); return iso(t); };
+    if (modo === 'mes') {
+        const [a, m] = ini.split('-').map(Number);
+        const [pa, pm] = m === 1 ? [a - 1, 12] : [a, m - 1];
+        const mesAnt = `${pa}-${String(pm).padStart(2, '0')}`;
+        const ultimo = iso(new Date(Date.UTC(pa, pm, 0, 12)));
+        const fimAnt = `${mesAnt}-${fim.slice(8, 10)}`;
+        return { ini: `${mesAnt}-01`, fim: fimAnt > ultimo ? ultimo : fimAnt };
+    }
+    const dias = Math.round((data(fim) - data(ini)) / 86400000) + 1;
+    return { ini: mais(ini, -dias), fim: mais(ini, -1) };
+}
+
+// Fila de Oportunidades e Modo atendimento seguem o período do topo pela data da ÚLTIMA mensagem (decisão do
+// dono em 2026-10-19, no lugar da de 23/09 que ignorava o período): "7 dias" = quem conversou nos últimos 7 dias,
+// mesmo com primeiro contato antigo. Sem período ("Tudo"), entra todo mundo.
+function ultimaMsgNoPeriodo(c, de, ate) {
+    if (!de && !ate) return true;
+    const dia = ((c && (c.ultima_msg_iso || c.primeira_msg_iso)) || '').slice(0, 10);
+    if (!dia) return false;
+    return (!de || dia >= de) && (!ate || dia <= ate);
+}
+
+// Modo atendimento: anda pela fila sem dar a volta (da primeira não salta para a última).
+// Devolve o novo índice, ou null quando não há para onde ir.
+function indiceVizinho(idx, passo, total) {
+    if (!total) return null;
+    const novo = idx + passo;
+    return novo < 0 || novo >= total ? null : novo;
+}
+
+// Aba Funil & Gargalos (2026-10-19): números do painel de resumo, calculados num lugar só e testados.
+// funilOrdem: etapas na ordem (a primeira é "sem atendimento"); grupos: { silencio: Set, dinheiro: Set } de gargalos.
+function resumoFunil(conversas = [], funilOrdem = [], grupos = {}) {
+    const lista = conversas || [];
+    const idx = Object.fromEntries(funilOrdem.map((s, i) => [s, i]));
+    const total = lista.length;
+    const semAtendimento = lista.filter(c => c.funil === funilOrdem[0]).length;
+    const chegou = s => lista.filter(c => (idx[c.funil] ?? -1) >= idx[s]).length;
+
+    // Funil cumulativo: quem chegou em cada etapa ou além; queda = quanto não passou da etapa anterior
+    const etapas = funilOrdem.slice(1).map(s => ({ etapa: s, n: chegou(s) }));
+    let maiorQueda = null;
+    etapas.forEach((e, i) => {
+        const anterior = i === 0 ? total - semAtendimento : etapas[i - 1].n;
+        e.daAnterior = anterior ? e.n / anterior : null;
+        if (i > 0 && e.daAnterior != null && (!maiorQueda || 1 - e.daAnterior > maiorQueda.queda)) {
+            maiorQueda = { etapa: e.etapa, queda: 1 - e.daAnterior };
+        }
+    });
+    const nEtapa = s => (etapas.find(e => e.etapa === s) || { n: 0 }).n;
+
+    // Perdas: conversas com motivo apontado, fora as vendas fechadas
+    const perdidas = lista.filter(c => c.gargalo_cod && c.gargalo_cod !== 'VENDA_FECHADA');
+    const contagem = {};
+    perdidas.forEach(c => { contagem[c.gargalo_cod] = (contagem[c.gargalo_cod] || 0) + 1; });
+    const motivos = Object.entries(contagem).sort((a, b) => b[1] - a[1])
+        .map(([cod, n]) => ({ cod, n, share: n / perdidas.length }));
+    const noGrupo = conjunto => perdidas.filter(c => conjunto && conjunto.has(c.gargalo_cod)).length;
+    const silencio = noGrupo(grupos.silencio);
+    const dinheiro = noGrupo(grupos.dinheiro);
+    const estoque = perdidas.filter(c => c.gargalo_cod === 'SEM_ESTOQUE').length;
+
+    // Financiamento: taxa = aprovados ÷ (aprovados + reprovados); melhor financeira com 3+ respostas
+    const fin = lista.filter(c => c.fin_tentou);
+    const aprovados = fin.filter(c => c.fin_aprovado === true).length;
+    const reprovados = fin.filter(c => c.fin_aprovado === false).length;
+    const chave = n => String(n).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+        .replace(/\b(banco|financeira|financiamento)\b/g, '').trim();
+    const porBanco = {};
+    lista.filter(c => c.financeira && (c.fin_aprovado === true || c.fin_aprovado === false)).forEach(c => {
+        const k = chave(c.financeira);
+        const b = porBanco[k] = porBanco[k] || { nome: c.financeira, aprovados: 0, decididos: 0 };
+        b.decididos++;
+        if (c.fin_aprovado === true) b.aprovados++;
+    });
+    const melhor = Object.values(porBanco).filter(b => b.decididos >= 3)
+        .map(b => ({ ...b, taxa: b.aprovados / b.decididos }))
+        .sort((a, b) => (b.taxa - a.taxa) || (b.decididos - a.decididos))[0] || null;
+
+    return {
+        total,
+        semAtendimento,
+        etapas,
+        maiorQueda,
+        proposta: nEtapa('proposta'),
+        pctProposta: total ? nEtapa('proposta') / total : 0,
+        fechamento: nEtapa('fechamento'),
+        perdas: { total: perdidas.length, motivos, silencio, dinheiro, estoque, outros: perdidas.length - silencio - dinheiro - estoque },
+        financiamento: {
+            tentou: fin.length, aprovados, reprovados, semResposta: fin.length - aprovados - reprovados,
+            taxa: aprovados + reprovados ? aprovados / (aprovados + reprovados) : null, melhor,
+        },
+    };
+}
+
+// Primeiro nome do contato; vazio quando não há nome de verdade (".", emoji, número), para não sair "Oi .!"
+function primeiroNome(c) {
+    const nome = ((c && c.nome) || '').trim().split(/\s+/)[0] || '';
+    return /\p{L}/u.test(nome) ? nome : '';
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = {
+        indiceVizinho,
+        primeiroNome,
+        resumoFunil,
+        ultimaMsgNoPeriodo,
+        baldesDoPeriodo,
+        intervaloAnterior,
+        negocioDeCompra,
+        statusVendaLocal,
+        prioridadeLocal,
+        resumoMetaMes,
+        filtrarVendasRM,
+        filtrarDevolucoesRM,
+        calcularTarefasFilaDia,
+        listarVendasAConferir,
+        contarVendasAConferir,
+        distribuirFilaKanban,
+        formatarVariacaoSeta,
+        resumoAtendimentoTime,
+        resumoProdutosEstoque,
+    };
+}
+

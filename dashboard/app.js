@@ -228,6 +228,10 @@ const MODELOS = {};  // chave → { nome, marca } mais frequentes
 const SEM_ANUNCIO = [];
 const VENDAS_RM = [];
 const DEVOLUCOES_RM = [];   // devoluções lançadas no RevendaMais (só modelo, ano e dia), para o gráfico semanal
+if (typeof window !== 'undefined') {
+    window.VENDAS_RM = VENDAS_RM;
+    window.DEVOLUCOES_RM = DEVOLUCOES_RM;
+}
 
 // Nomes do RevendaMais ("YAMAHA MT09 TRACER", "XTZ 250 LANDER") não seguem a escrita do site nem a do cliente
 // ("Lander 250"): a comparação é por pedaços, sem depender da ordem. "MT-09" e "MT09" viram {MT, 9}.
@@ -401,7 +405,7 @@ const ESTOQUE = [];
 const SAIDAS = [];
 // Giro: devolução não conta (a moto saiu sem ser vendida), nem anúncio-fantasma do começo do histórico
 const GIRO = [];
-const MOTIVO_SAIDA = { venda: '✅ Vendida', devolucao: '↩️ Devolvida' };
+const MOTIVO_SAIDA = { venda: 'Vendida', devolucao: '↩️ Devolvida' };
 const MARCAS_SITE = ['HARLEYDAVIDSON', 'ROYALENFIELD', 'HONDA', 'YAMAHA', 'BMW', 'TRIUMPH', 'KAWASAKI', 'SUZUKI', 'DUCATI', 'KTM', 'SHINERAY', 'ZONTES', 'BAJAJ', 'CFMOTO', 'DAFRA', 'HAOJUE'];
 // Dia da leitura do estoque: referência para "há quantos dias está no site"
 let DIA_ESTOQUE = '';
@@ -491,7 +495,15 @@ let assinaturaEstoque = '';
 let ultimaBuscaEstoque = 0;
 let intervaloEstoque = null;
 
-async function buscarEstoque(forcar = false) {
+// Duas telas pedindo o estoque ao mesmo tempo (abertura do painel na aba Estoque) usam a mesma leitura
+let estoqueEmCurso = null;
+function buscarEstoque(forcar = false) {
+    if (estoqueEmCurso) return estoqueEmCurso;
+    estoqueEmCurso = buscarEstoqueAgora(forcar).finally(() => { estoqueEmCurso = null; });
+    return estoqueEmCurso;
+}
+
+async function buscarEstoqueAgora(forcar = false) {
     if (!location.protocol.startsWith('http') || (!forcar && Date.now() - ultimaBuscaEstoque < 30000)) return;
     ultimaBuscaEstoque = Date.now();
     if (!intervaloEstoque) intervaloEstoque = setInterval(() => { if (!document.hidden) buscarEstoque(); }, 5 * 60000);
@@ -573,9 +585,6 @@ const querChegou = c => podeAvisarChegada(c) && c._estoque.some(chegouAgora);
 // Só quando nenhuma unidade do modelo está anunciada; com unidade no site, o cliente já tem o que ver
 const esperaSemAnuncio = c => podeAvisarChegada(c) && !c._estoque.length && c._semAnuncio.length > 0;
 
-function primeiroNome(c) {
-    return (c.nome || '').trim().split(/\s+/)[0] || '';
-}
 
 // Mensagem para copiar e colar no ChatGuru: a que a IA escreveu para a conversa; se a moto que o cliente
 // pediu chegou (ou voltou) ao estoque, junta a moto, o preço e o link do site. Com dossiê aprovado, apresenta o
@@ -605,21 +614,118 @@ function mensagemSugerida(c) {
 const reais = v => v == null ? '—' : 'R$ ' + fmt(Math.round(v));
 
 // Ficha: o que a IA v3 extraiu da conversa (o que o cliente pode pagar, a moto dele, objeção, financeira)
-function detalhesV3(c) {
-    const itens = [];
+// Raio-X do cliente em blocos (motivo, pagamento, troca, roteiro, objeção). Usado na ficha e no Modo atendimento,
+// sempre dentro de um <div>: nada de <dl> em volta (a grade de rótulo/valor espremia os blocos em 34 px).
+function detalhesV3(c, { comMotivo = true } = {}) {
     const cr = c.criterios || {};
-    const pagar = [cr.orcamento_max && `até ${reais(cr.orcamento_max)}`, cr.entrada && `entrada ${reais(cr.entrada)}`,
-        cr.parcela_max && `parcela até ${reais(cr.parcela_max)}`, cr.ano_minimo && `ano ${cr.ano_minimo} ou mais novo`].filter(Boolean);
-    if (pagar.length) itens.push(['Pode pagar', pagar.join(' • ')]);
     const m = c.moto_cliente;
-    if (m) itens.push([c.tipo_negocio === 'troca' ? 'Moto na troca' : 'Moto do cliente', [[m.marca, m.modelo, m.ano].filter(Boolean).join(' '),
-        m.km && `${fmt(m.km)} km`, m.valor_pedido && `pede ${reais(m.valor_pedido)}`, m.valor_oferecido_loja && `loja ofereceu ${reais(m.valor_oferecido_loja)}`]
-        .filter(Boolean).join(' • ')]);
-    if (c.objecao) itens.push(['Objeção', `${OBJECAO_LABELS[c.objecao] || c.objecao} — ${c.objecao_ok ? 'contornada ✅' : 'não contornada'}`
-        + (c.resposta_objecao ? ` • resposta: “${c.resposta_objecao}”` : '')]);
-    if (c.financeira) itens.push(['Financeira', c.financeira]);
-    return itens.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
+
+    // Bloco 1: Por que precisa de você agora (.retainr-why-box)
+    const motivoTexto = c._motivoPrioridade || c.gargalo_desc || cadencia(c).texto || 'Aguardando atendimento da equipe';
+    const whyBox = `<div class="retainr-why-box">
+        <strong>${ic('zap')} Por que precisa de você agora:</strong> ${esc(motivoTexto)}${c.objecao ? ` • Objeção identificada: <strong>${esc(OBJECAO_LABELS[c.objecao] || c.objecao)}</strong>` : ''}
+    </div>`;
+
+    // Bloco 2: Cards visuais estruturados (.raiox-cards-grid com .raiox-card)
+    let cardsRaioX = '';
+    const temPagar = cr.orcamento_max || cr.entrada || cr.parcela_max || cr.ano_minimo || cr.forma_pagto || c.financeira;
+    const cardPagar = temPagar ? `
+        <div class="raiox-card">
+            <div class="raiox-card-title">
+                ${ic('dollar')} <span>Capacidade de Pagamento</span>
+            </div>
+            <div class="raiox-card-body">
+                ${cr.orcamento_max ? `<div>Orçamento máx: <strong>${reais(cr.orcamento_max)}</strong></div>` : ''}
+                ${cr.entrada ? `<div>Entrada disponível: <strong>${reais(cr.entrada)}</strong></div>` : ''}
+                ${cr.parcela_max ? `<div>Parcela máxima: <strong>${reais(cr.parcela_max)}/mês</strong></div>` : ''}
+                ${cr.ano_minimo ? `<div>Ano mínimo: <strong>${esc(cr.ano_minimo)}</strong></div>` : ''}
+                ${cr.forma_pagto ? `<div>Forma de pagamento: <strong>${esc(cr.forma_pagto)}</strong></div>` : ''}
+                ${c.financeira ? `<div>Financeira / Banco: <strong>${esc(c.financeira)}</strong></div>` : ''}
+            </div>
+        </div>` : '';
+
+    const gapTroca = (m && m.valor_pedido && m.valor_oferecido_loja) ? Math.abs(m.valor_pedido - m.valor_oferecido_loja) : null;
+    const cardTroca = m ? `
+        <div class="raiox-card">
+            <div class="raiox-card-title text-tone-orange">
+                ${ic('refresh')} <span>Avaliador de Troca</span>
+            </div>
+            <div class="raiox-card-body">
+                <div>Modelo: <strong>${esc([m.marca, m.modelo, m.ano].filter(Boolean).join(' ') || 'Moto na troca')}</strong>${m.km ? ` (${fmt(m.km)} km)` : ''}</div>
+                ${m.valor_pedido ? `<div>Cliente pede: <strong>${reais(m.valor_pedido)}</strong></div>` : ''}
+                ${m.valor_oferecido_loja ? `<div>Loja ofereceu: <strong>${reais(m.valor_oferecido_loja)}</strong></div>` : ''}
+                ${gapTroca != null ? `
+                    <div class="raiox-gap-alert">
+                        ${ic('alert')} Gap de Avaliação: ${reais(gapTroca)} ${m.valor_pedido > m.valor_oferecido_loja ? '(cliente pede a mais)' : '(loja ofereceu a mais)'}
+                    </div>
+                ` : ''}
+            </div>
+        </div>` : '';
+
+    if (cardPagar || cardTroca) {
+        cardsRaioX = `<div class="raiox-cards-grid">${cardPagar}${cardTroca}</div>`;
+    }
+
+    // Bloco 3: Checklist Vivo do Roteiro (.roteiro-live-grid)
+    let roteiroHtml = '';
+    if (c.roteiro) {
+        const chips = ROTEIRO.filter(([k]) => c.roteiro[k] != null).map(([k, label]) => {
+            const ok = c.roteiro[k] === 1;
+            return `<span class="roteiro-chip ${ok ? 'feito' : 'faltou'}">
+                ${ok ? '✔ Feito:' : '○ Faltou:'} ${esc(label)}
+            </span>`;
+        }).join('');
+        if (chips) {
+            roteiroHtml = `<div class="roteiro-section"><div class="raiox-card-title text-tone-muted">${ic('clipboard')} Roteiro de Conversão:</div><div class="roteiro-live-grid roteiro-chips-wrap">${chips}</div></div>`;
+        }
+    }
+
+    // Bloco 4: Smart Battlecard de Objeção (.smart-battlecard)
+    let battlecardHtml = '';
+    if (c.objecao) {
+        const campeoes = (D.conversas || []).filter(x => x.objecao === c.objecao && x.objecao_ok && x.resposta_objecao && x.resposta_objecao.trim()).slice(0, 2);
+        battlecardHtml = `<div class="smart-battlecard">
+            <div class="battlecard-head">
+                <strong class="battlecard-kicker">${ic('shield')} Smart Battlecard • Objeção: ${esc(OBJECAO_LABELS[c.objecao] || c.objecao)}</strong>
+                <span class="badge ${c.objecao_ok ? 'badge-prio-baixa' : 'badge-prio-alta'}">${c.objecao_ok ? 'Objeção Contornada ' : 'Objeção Aberta '}</span>
+            </div>
+            ${c.resposta_objecao ? `<p class="battlecard-quote"><strong>Neste atendimento:</strong> “${esc(c.resposta_objecao)}”</p>` : ''}
+            ${campeoes.length ? `
+                <div class="raiox-card-title">Argumentos campeões da equipe:</div>
+                ${campeoes.map(x => `
+                    <div class="battlecard-script-box">
+                        <div class="battlecard-script-head">
+                            <span class="battlecard-script-label">${ic('trophy')} Vendedor: <strong>${esc(shortName(x.vendedor_principal))}</strong></span>
+                            ${x.modelo && x.modelo !== 'N/I' ? `<span class="text-tone-muted">${esc(x.modelo)}</span>` : ''}
+                        </div>
+                        <div class="battlecard-script-text">“${esc(x.resposta_objecao)}”</div>
+                        <button type="button" class="btn-action battlecard-copy-btn" data-usar-script="${esc(x.resposta_objecao)}">${ic('clipboard')} Copiar argumento campeão</button>
+                    </div>
+                `).join('')}
+            ` : `<p class="battlecard-quote">Nenhum script registrado para esta objeção ainda.</p>`}
+        </div>`;
+    }
+
+    return `${comMotivo ? whyBox : ''}${cardsRaioX}${roteiroHtml}${battlecardHtml}`;
 }
+
+// Crédito reprovado: até 2 motos do estoque pelo menos 15% mais baratas que a desejada (preço real do site).
+// O simulador Tabela Price que ficava aqui saiu em 2026-10-19: taxa e entrada eram inventadas.
+function alternativasCreditoHTML(c, preco) {
+    if (!finReprovado(c) || !preco) return '';
+    const baratas = ESTOQUE.filter(it => it.preco && it.preco < preco * 0.85).slice(0, 2);
+    if (!baratas.length) return '';
+    return `<div class="downsell-box">
+        <div class="downsell-title">${ic('bulb')} Crédito reprovado: opções mais baratas no estoque</div>
+        <div class="downsell-list">
+            ${baratas.map(it => `<div class="downsell-row">
+                <a href="${esc(linkDoSite(it.url))}" target="_blank" rel="noopener" class="downsell-link">${ic('moto')} ${esc(it.nome)}</a>
+                <span class="downsell-price">${esc(it.preco_texto || reais(it.preco))}</span>
+            </div>`).join('')}
+        </div>
+    </div>`;
+}
+
 
 // Sem a moto pedida no estoque: até 3 da mesma categoria, preferindo a mesma marca e ano próximo do desejado
 function alternativasEstoque(c) {
@@ -638,10 +744,10 @@ function tagEstoque(c) {
     if (!c._estoque.length) {
         if (!c._semAnuncio.length) return '';
         const nomes = c._semAnuncio.slice(0, 3).map(s => s.nome).join('\n');
-        return `<span class="estoque-tag" title="${esc('Já está na loja, ainda sem anúncio no site:\n' + nomes)}">📦 na loja, sem anúncio</span>`;
+        return `<span class="estoque-tag" title="${esc('Já está na loja, ainda sem anúncio no site:\n' + nomes)}">${ic('package')} na loja, sem anúncio</span>`;
     }
     const lista = c._estoque.slice(0, 3).map(it => `${it.nome} — ${it.preco_texto}`).join('\n');
-    return `<span class="estoque-tag" title="${esc('No estoque agora:\n' + lista)}">🏍️ em estoque${c._estoque.length > 1 ? ` (${c._estoque.length})` : ''}</span>`;
+    return `<span class="estoque-tag" title="${esc('No estoque agora:\n' + lista)}">${ic('moto')} em estoque${c._estoque.length > 1 ? ` (${c._estoque.length})` : ''}</span>`;
 }
 
 function nomeModelo(k, comMarca = true) {
@@ -677,13 +783,33 @@ function inicioSemana(dia) {
 
 // Clientes "quentes": prioridade alta esperando resposta há até 30 dias, fora os já retomados.
 // É exatamente a lista que abrirQuentes() mostra na fila, então o número bate com o que se vê ao clicar.
+// "Fila de hoje" (decisão do dono, 2026-10-19): os 4 grupos do cartão Tarefas — cliente esperando em horário,
+// plantão fora do horário, follow-ups de hoje/vencidos e moto que chegou —, com a prioridade e a janela da fila.
+// É o padrão da tela de Oportunidades e do Atender, para os três mostrarem o mesmo número.
+function tarefasDaFila(R, { janela = '7', prios = ['alta', 'media'] } = {}) {
+    return calcularTarefasFilaDia(R, {
+        janela,
+        prios,
+        refDiaISO: (typeof REF !== 'undefined' && REF ? isoLocal(REF) : null) || hojeISO(),
+        retomadas,
+        conversasTodas: escopoCarteira ? filaRows() : D.conversas,
+        isRetomado,
+        finReprovado,
+        cadencia,
+        diasPendente: est => diasPendente(est),
+        querChegou,
+        esperaSemAnuncio,
+        perdeuPorFaltaTemAgora,
+    });
+}
+
 function quentesAguardando() {
-    return filtrarOportunidades(filaRows(), { grupo: 'aguardando', prios: ['alta'], janela: '30', ocultar: true, busca: '' });
+    return filtrarOportunidades(filaDaTela(), { grupo: 'aguardando', prios: ['alta'], janela: '7', ocultar: true, busca: '' });
 }
 
 function abrirQuentes() {
     showTab('opportunities');
-    document.getElementById('oppJanela').value = '30';
+    document.getElementById('oppJanela').value = '7';
     aplicarFiltroFila('aguardando', 'alta');
 }
 
@@ -709,10 +835,16 @@ function baseRows(de = G.de, ate = G.ate, { semVendedor = false } = {}) {
     });
 }
 
-// A fila de oportunidades é operacional: vale o que está pendente hoje, não a data do 1º contato.
-// Por isso ignora o período (vendedor, canal e negócio continuam valendo).
+// Base operacional: todas as conversas pendentes, sem período (vendedor, canal e negócio valem).
+// Usada nos cartões da Visão Geral (tarefas, quentes, vendas a conferir), que olham o que está pendente hoje.
 function filaRows() {
     return baseRows('', '');
+}
+
+// A fila que a tela Oportunidades, o Modo atendimento e a exportação mostram: segue o período do topo
+// pela data da última mensagem (ultimaMsgNoPeriodo, em operacao.js)
+function filaDaTela() {
+    return filaRows().filter(c => ultimaMsgNoPeriodo(c, G.de, G.ate));
 }
 
 // Lista do filtro de vendedor: quem está na loja primeiro; os desligados ao fim, marcados (dá para
@@ -757,9 +889,16 @@ function initGlobalFilters() {
     });
 }
 
+// Nome do período escolhido no filtro do topo, para rótulos ("7 dias", "este mês", "período", "toda a base")
+function rotuloPeriodoG() {
+    return G.dias === 'mes' ? 'este mês' : G.dias ? `${G.dias} dias` : (G.de || G.ate ? 'período' : 'toda a base');
+}
+
 function aplicarPreset(dias, disparar) {
     G.dias = dias || '';
-    if (dias) {
+    if (dias === 'mes') {
+        G.de = isoLocal(REF).slice(0, 8) + '01';   // do dia 1 do mês dos dados até o fim da base
+    } else if (dias) {
         const de = new Date(REF);
         de.setDate(de.getDate() - Number(dias) + 1);
         G.de = isoLocal(de);   // data local: toISOString (UTC) pulava um dia com a última mensagem após as 21h
@@ -779,7 +918,7 @@ function syncGlobalInputs() {
     document.querySelectorAll('.gf-preset').forEach(b => b.classList.toggle('active', (b.dataset.dias || '') === (G.dias || '') && !(G.dias === '' && (G.de || G.ate))));
     // Resumo no botão "Filtros" (tela estreita, onde os filtros ficam recolhidos)
     const negocio = { comprador: 'compra/troca', fornecedor: 'vender/consignar', outro: 'outros' }[G.negocio];
-    const ativos = [G.dias ? `${G.dias} dias` : (G.de || G.ate ? 'período' : ''), G.vendedor && shortName(G.vendedor), G.canal, negocio].filter(Boolean);
+    const ativos = [G.de || G.ate ? rotuloPeriodoG() : '', G.vendedor && shortName(G.vendedor), G.canal, negocio].filter(Boolean);
     document.getElementById('gfResumo').textContent = ativos.length ? `— ${ativos.join(' • ')}` : '— tudo';
 }
 
@@ -803,15 +942,19 @@ function onGlobalChange() {
 // ── Painéis recolhíveis: menos rolagem quando não se quer ver tudo ──
 // Vale para todas as abas com painéis (só o Explorar Leads, que é uma tabela única, fica de fora);
 // o estado fica neste navegador. Para tirar uma aba, remova o id daqui.
-const ABAS_RECOLHIVEIS = ['content-overview', 'content-opportunities', 'content-stock', 'content-sellers', 'content-products', 'content-bottlenecks'];
+const ABAS_RECOLHIVEIS = ['content-opportunities', 'content-stock', 'content-sellers', 'content-products', 'content-bottlenecks'];
 const PAINEIS_STORAGE_KEY = 'mrmotos.paineisRecolhidos';
 let paineisRecolhidos = lerLocal(PAINEIS_STORAGE_KEY);   // "aba:título" → true
 
 function recolherPainel(card, recolher, salvar = true) {
+    if (!card) return;
     card.classList.toggle('recolhido', recolher);
-    card.querySelector('.card-toggle').setAttribute('aria-expanded', String(!recolher));
-    if (recolher) paineisRecolhidos[card.dataset.painel] = true; else delete paineisRecolhidos[card.dataset.painel];
-    if (salvar) salvarLocal(PAINEIS_STORAGE_KEY, paineisRecolhidos, false);
+    const toggle = card.querySelector('.card-toggle');
+    if (toggle) toggle.setAttribute('aria-expanded', String(!recolher));
+    if (card.dataset.painel) {
+        if (recolher) paineisRecolhidos[card.dataset.painel] = true; else delete paineisRecolhidos[card.dataset.painel];
+        if (salvar) salvarLocal(PAINEIS_STORAGE_KEY, paineisRecolhidos, false);
+    }
     // Gráfico criado com o painel fechado ficou com tamanho 0: para a animação inicial e mede de novo ao abrir
     if (!recolher) card.querySelectorAll('canvas').forEach(cv => { const g = Chart.getChart(cv); if (g) { g.stop(); g.resize(); } });
 }
@@ -823,13 +966,21 @@ function abrirPainelDe(id) {
 }
 
 function initPaineisRecolhiveis() {
+    document.querySelectorAll('#content-overview .chart-card.recolhido').forEach(c => c.classList.remove('recolhido'));
     ABAS_RECOLHIVEIS.forEach(idAba => {
         const aba = document.getElementById(idAba);
+        if (!aba) return;
         // Título com id é preenchido pelo código (ex.: Metas do mês) e não entra
-        const cards = [...aba.querySelectorAll('.chart-card')].filter(c => { const t = c.querySelector('.chart-title'); return t && !t.id; });
+        const cards = [...aba.querySelectorAll('.chart-card')].filter(c => {
+            if (c.closest('.overview-command-deck')) return false;
+            const t = c.querySelector('.chart-title');
+            return t && !t.id;
+        });
         cards.forEach(card => {
             const titulo = card.querySelector('.chart-title');
+            if (!titulo) return;
             card.dataset.painel = `${idAba}:${titulo.textContent.trim()}`;
+            if (titulo.querySelector('.card-toggle')) return;
             const botao = document.createElement('button');
             botao.type = 'button';
             botao.className = 'card-toggle';
@@ -849,7 +1000,56 @@ function initPaineisRecolhiveis() {
             cards.forEach(c => recolherPainel(c, b.dataset.paineis === 'recolher', false));
             salvarLocal(PAINEIS_STORAGE_KEY, paineisRecolhidos, false);
         });
-        aba.insertBefore(barra, aba.querySelector('.chart-card, .charts-grid-2'));
+        const primeiroPainel = aba.querySelector('.overview-bento-grid, .chart-card, .charts-grid-2');
+        if (primeiroPainel) aba.insertBefore(barra, primeiroPainel);
+    });
+}
+
+
+function initOverviewDelegates() {
+    const ov = document.getElementById('content-overview');
+    if (!ov) return;
+    ov.addEventListener('click', e => {
+        // Alternador de visão semanal / safras: [data-ov-tab]
+        const btnTab = e.target.closest('[data-ov-tab]');
+        if (btnTab) {
+            const modo = btnTab.dataset.ovTab;
+            const card = btnTab.closest('.chart-card') || ov;
+            card.querySelectorAll('[data-ov-tab]').forEach(b => b.classList.toggle('active', b === btnTab));
+            const pSemanal = document.getElementById('ovPaneSemanal');
+            const pSafras = document.getElementById('ovPaneSafras');
+            if (pSemanal) pSemanal.hidden = (modo !== 'semanal');
+            if (pSafras) pSafras.hidden = (modo !== 'safras');
+            if (modo === 'semanal') {
+                const g = Chart.getChart('chartWeekly');
+                if (g) { g.stop(); g.resize(); }
+            }
+            return;
+        }
+
+        // Alternador de canais gráfico / tabela: [data-ov-canais]
+        const btnCanais = e.target.closest('[data-ov-canais]');
+        if (btnCanais) {
+            const modo = btnCanais.dataset.ovCanais;
+            const card = btnCanais.closest('.chart-card') || ov;
+            card.querySelectorAll('[data-ov-canais]').forEach(b => b.classList.toggle('active', b === btnCanais));
+            const pGraf = document.getElementById('ovPaneCanaisGrafico');
+            const pTab = document.getElementById('ovPaneCanaisTabela');
+            if (pGraf) pGraf.hidden = (modo !== 'grafico');
+            if (pTab) pTab.hidden = (modo !== 'tabela');
+            if (modo === 'grafico') {
+                const g = Chart.getChart('chartCanaisDonut');
+                if (g) { g.stop(); g.resize(); }
+            }
+            return;
+        }
+
+        // Navegação direta: [data-goto-tab]
+        const btnGoto = e.target.closest('[data-goto-tab]');
+        if (btnGoto) {
+            showTab(btnGoto.dataset.gotoTab);
+            return;
+        }
     });
 }
 
@@ -865,6 +1065,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initRegistros();
     initProductsControls();
     initPaineisRecolhiveis();
+    initOverviewDelegates();
     initLeads();
     initModal();
     initFerramentas();
@@ -908,8 +1109,14 @@ function initTabs() {
     });
 }
 
+// Tela "Histórico da IA" desligada pelo dono (2026-10-19). O código fica; para religar, mude para true.
+const HISTORICO_IA_ATIVO = false;
+function historicoDisponivel() {
+    return HISTORICO_IA_ATIVO && gerenteNoPainel();
+}
+
 function showTab(name) {
-    if (name === 'history' && !gerenteNoPainel()) name = 'overview';
+    if (name === 'history' && !historicoDisponivel()) name = 'overview';
     currentTab = name;
     document.querySelector('.sticky-bar').classList.toggle('history-active', name === 'history');
     document.querySelectorAll('.nav-tab').forEach(t => {
@@ -920,6 +1127,11 @@ function showTab(name) {
     document.querySelectorAll('.tab-content').forEach(c => c.classList.toggle('active', c.id === 'content-' + name));
     try { localStorage.setItem(ABA_STORAGE_KEY, name); } catch (e) {}
     document.getElementById('navegacaoCompacta').value = name;
+    const aba = document.getElementById('tab-' + name);
+    if (aba) {
+        document.getElementById('pageTitle').textContent = nomeDaTela(aba);
+        document.title = nomeDaTela(aba) + ' · MR Motos';
+    }
     atualizarContextoFiltros();
     renderTab(name);
     if (name === 'stock') buscarEstoque();   // quem abre o estoque quer o de agora
@@ -933,7 +1145,7 @@ function renderTab(name) {
     const rows = baseRows();
     ({
         overview: renderOverview,
-        opportunities: () => renderOpportunities(filaRows()),
+        opportunities: () => renderOpportunities(filaDaTela()),
         stock: renderEstoqueAgora,
         sellers: renderSellers,
         products: renderProducts,
@@ -953,7 +1165,7 @@ function renderHeader() {
     const velhas = D.conversas.filter(c => c.validade_ia?.estado === 'desatualizada').length;
     const validade = document.getElementById('headerValidadeIa');
     validade.hidden = !velhas;
-    validade.textContent = velhas ? `⚠️ ${fmt(velhas)} análises aguardam atualização após mudanças nas conversas. Confira as mensagens nas fichas.` : '';
+    validade.textContent = velhas ? `${fmt(velhas)} análises aguardam atualização após mudanças nas conversas. Confira as mensagens nas fichas.` : '';
     atualizarContextoFiltros();
     atualizarBotaoAtender();
 }
@@ -1007,11 +1219,638 @@ function renderDrillBar() {
 
 
 // ═══════════════════════════════════════════════
+// MOTOR GLOBAL DE RICH HOVER TOOLTIP (PADRÃO LINEAR / STRIPE)
+// ═══════════════════════════════════════════════
+
+function stripHtml(s) {
+    return (s || '').replace(/<[^>]*>/g, '').trim();
+}
+
+function initSaasHoverTooltip() {
+    let tipEl = document.getElementById('saasHoverTooltip');
+    if (!tipEl) {
+        tipEl = document.createElement('div');
+        tipEl.id = 'saasHoverTooltip';
+        tipEl.className = 'saas-hover-tooltip';
+        tipEl.setAttribute('role', 'tooltip');
+        tipEl.hidden = true;
+        document.body.appendChild(tipEl);
+    }
+
+    let activeTarget = null;
+
+    function formatRows(rowsRaw) {
+        if (!rowsRaw) return '';
+        let items = [];
+        if (Array.isArray(rowsRaw)) {
+            items = rowsRaw;
+        } else if (typeof rowsRaw === 'string') {
+            const trimmed = rowsRaw.trim();
+            if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
+                try { items = JSON.parse(trimmed); } catch (e) { items = []; }
+            }
+            if (!items.length) {
+                items = trimmed.split(/\s*\|\s*|\n/).map(line => {
+                    const colonIdx = line.indexOf(':');
+                    if (colonIdx > 0) {
+                        return [line.slice(0, colonIdx).trim(), line.slice(colonIdx + 1).trim()];
+                    }
+                    return ['', line.trim()];
+                }).filter(r => r[0] || r[1]);
+            }
+        }
+        if (!items.length) return '';
+        return '<div class="sht-rows">' + items.map(([lbl, val]) => {
+            if (!lbl) return `<div class="sht-row"><span class="sht-row-sub">${esc(val)}</span></div>`;
+            return `<div class="sht-row"><span class="sht-label">${esc(lbl)}</span><strong class="sht-val">${esc(val)}</strong></div>`;
+        }).join('') + '</div>';
+    }
+
+    function showTooltip(target, e) {
+        activeTarget = target;
+        const title = target.dataset.tipTitle || '';
+        const badge = target.dataset.tipBadge || '';
+        const hero = target.dataset.tipHero || '';
+        const rows = target.dataset.tipRows || '';
+        const foot = target.dataset.tipFoot || '';
+        const simpleText = target.dataset.tipText || '';
+
+        if (target.hasAttribute('title')) {
+            target.dataset.storedTitle = target.getAttribute('title');
+            target.removeAttribute('title');
+        }
+
+        let content = '';
+        if (title || badge) {
+            content += `<div class="sht-head">${title ? `<span class="sht-title">${esc(title)}</span>` : ''}${badge ? `<span class="sht-badge">${esc(badge)}</span>` : ''}</div>`;
+        }
+        if (hero) {
+            content += `<div class="sht-hero">${esc(hero)}</div>`;
+        }
+        if (rows) {
+            content += formatRows(rows);
+        } else if (simpleText && !hero && !title) {
+            content += `<div class="sht-simple">${esc(simpleText)}</div>`;
+        }
+        if (foot) {
+            content += `<div class="sht-foot">${esc(foot)}</div>`;
+        }
+
+        if (!content) return;
+
+        tipEl.innerHTML = content;
+        tipEl.hidden = false;
+        positionTooltip(e);
+    }
+
+    function positionTooltip(e) {
+        if (tipEl.hidden) return;
+        const pad = 14;
+        const w = tipEl.offsetWidth || 220;
+        const h = tipEl.offsetHeight || 80;
+        let x = e.clientX + pad;
+        let y = e.clientY + pad;
+
+        if (x + w > window.innerWidth - 12) {
+            x = e.clientX - w - pad;
+        }
+        if (y + h > window.innerHeight - 12) {
+            y = e.clientY - h - pad;
+        }
+        if (x < 10) x = 10;
+        if (y < 10) y = 10;
+
+        tipEl.style.left = x + 'px'; // estilo inline dinâmico: coordenada X do tooltip calculada em tempo real
+        tipEl.style.top = y + 'px'; // estilo inline dinâmico: coordenada Y do tooltip calculada em tempo real
+    }
+
+    function hideTooltip() {
+        if (!tipEl.hidden) {
+            tipEl.hidden = true;
+        }
+        if (activeTarget && activeTarget.dataset.storedTitle) {
+            activeTarget.setAttribute('title', activeTarget.dataset.storedTitle);
+            delete activeTarget.dataset.storedTitle;
+        }
+        activeTarget = null;
+    }
+
+    document.addEventListener('pointerover', e => {
+        const target = e.target.closest('[data-tip-title], [data-tip-hero], [data-tip-rows], [data-tip-text]');
+        if (target) {
+            showTooltip(target, e);
+        }
+    }, { passive: true });
+
+    document.addEventListener('pointermove', e => {
+        if (activeTarget && !tipEl.hidden) {
+            positionTooltip(e);
+        }
+    }, { passive: true });
+
+    document.addEventListener('pointerout', e => {
+        if (activeTarget) {
+            const toEl = e.relatedTarget;
+            if (!toEl || !activeTarget.contains(toEl)) {
+                hideTooltip();
+            }
+        }
+    }, { passive: true });
+
+    window.addEventListener('scroll', hideTooltip, { passive: true });
+    document.addEventListener('click', hideTooltip, { passive: true });
+}
+if (typeof window !== 'undefined') {
+    window.initSaasHoverTooltip = initSaasHoverTooltip;
+}
+if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', initSaasHoverTooltip);
+    } else {
+        initSaasHoverTooltip();
+    }
+}
+
+
+// ═══════════════════════════════════════════════
 // VISÃO GERAL
 // ═══════════════════════════════════════════════
 
+function obterVendasReaisRM() {
+    const lista = (typeof VENDAS_RM !== 'undefined' && VENDAS_RM.length > 0)
+        ? VENDAS_RM
+        : ((typeof window !== 'undefined' && window.VENDAS_RM && window.VENDAS_RM.length > 0) ? window.VENDAS_RM : []);
+    const saidas = typeof SAIDAS !== 'undefined' ? SAIDAS : [];
+    return filtrarVendasRM(lista, saidas, escopoCarteira);
+}
+
+function obterDevolucoesReaisRM() {
+    const lista = (typeof DEVOLUCOES_RM !== 'undefined' && DEVOLUCOES_RM.length > 0)
+        ? DEVOLUCOES_RM
+        : ((typeof window !== 'undefined' && window.DEVOLUCOES_RM && window.DEVOLUCOES_RM.length > 0) ? window.DEVOLUCOES_RM : []);
+    const saidas = typeof SAIDAS !== 'undefined' ? SAIDAS : [];
+    return filtrarDevolucoesRM(lista, saidas, escopoCarteira);
+}
+if (typeof window !== 'undefined') {
+    window.obterVendasReaisRM = obterVendasReaisRM;
+    window.obterDevolucoesReaisRM = obterDevolucoesReaisRM;
+}
+
+function renderCommandDeckOverview(R) {
+    const deck = document.getElementById('overviewCommandDeck');
+    if (!deck) return;
+
+    const refDia = (typeof REF !== 'undefined' && REF ? isoLocal(REF) : null) || hojeISO();
+    const mAtual = (refDia || '').slice(0, 7) || mesAtual();
+
+    // ── CARD 1: VENDAS DA SEMANA & MÊS (RevendaMais / Bento) ──
+    const elVendas = document.getElementById('bentoVendasSemana');
+    if (elVendas) {
+        const listaRM = obterVendasReaisRM();
+        const devolucoesRM = obterDevolucoesReaisRM();
+        const usarRM = !escopoCarteira && listaRM.length > 0;
+        const refDiaRM = usarRM ? ((D.estoque?.fontes?.alertas_ate) || (listaRM[0]?.data) || refDia) : refDia;
+
+        // Período do filtro do topo (7, 30, 90 dias, datas ou Tudo); sem data inicial, desde a primeira venda
+        const baseConversasVendas = escopoCarteira ? filaRows() : D.conversas;   // respeita escopoCarteira
+        const dataConf = c => dataDaVenda(c) || c._dia;
+        const noIntervalo = (d, a, b) => Boolean(d) && d >= a && d <= b;
+        const fimPer = G.ate || (refDia > refDiaRM ? refDia : refDiaRM);   // o fim do filtro, igual ao das conversas
+        const primeiraData = (usarRM ? listaRM.map(v => v.data) : baseConversasVendas.filter(c => c._vendaStatus === 'confirmada').map(dataConf))
+            .filter(Boolean).sort()[0];
+        const iniPer = G.de || (primeiraData && primeiraData < fimPer ? primeiraData : fimPer);
+        const nDias = Math.round((new Date(fimPer + 'T12:00:00') - new Date(iniPer + 'T12:00:00')) / 86400000) + 1;
+        const anterior = intervaloAnterior(iniPer, fimPer, G.dias) || { ini: somarDias(iniPer, -nDias), fim: somarDias(iniPer, -1) };
+        const antIni = anterior.ini, antFim = anterior.fim;
+        const temAnterior = Boolean(G.de);   // em "Tudo" não há período anterior para comparar
+        const rotuloPeriodo = rotuloPeriodoG();
+        const confirmadasEm = (a, b) => baseConversasVendas.filter(c => c._vendaStatus === 'confirmada' && noIntervalo(dataConf(c), a, b)).length;
+        const vendasPerRM = listaRM.filter(v => noIntervalo(v.data, iniPer, fimPer)).length;
+        const vendasAntRM = listaRM.filter(v => noIntervalo(v.data, antIni, antFim)).length;
+        const confirmadasPer = confirmadasEm(iniPer, fimPer);
+        const confirmadasAnt = confirmadasEm(antIni, antFim);
+
+        // Mês de referência: a meta é mensal, então o selo do mês não muda com o filtro
+        const mRef = (refDiaRM || '').slice(0, 7) || mAtual;
+        const vendasMesRM = listaRM.filter(v => (v.data || '').startsWith(mRef)).length;
+        const devolucoesMesRM = devolucoesRM.filter(d => (d.data || '').startsWith(mRef)).length;
+        const confirmadasMes = baseConversasVendas.filter(c => c._vendaStatus === 'confirmada' && (dataConf(c) || '').startsWith(mRef)).length;
+
+        const pendentes = contarVendasAConferir(filaRows(), vendaAConferir);
+        const vendasPerExibidas = usarRM ? vendasPerRM : confirmadasPer;
+        const vendasAntExibidas = usarRM ? vendasAntRM : confirmadasAnt;
+        const totalVendasExibidas = usarRM ? vendasMesRM : confirmadasMes;
+        const infoMeta = resumoMetaMes(totalVendasExibidas, typeof metas !== 'undefined' ? metas : null, mRef, pendentes);
+
+        let tickHtml = '';
+        if (infoMeta.temMeta) {
+            const rowsTipMeta = usarRM
+                ? `No mês (RevendaMais): ${vendasMesRM} | Vendas confirmadas (time): ${confirmadasMes} | Sugeridas (IA) pendentes: ${pendentes} | Faltam para meta: ${infoMeta.faltam}`
+                : `Vendas confirmadas pelo time no mês: ${confirmadasMes} | Sugeridas (IA) pendentes: ${pendentes} | Faltam para meta: ${infoMeta.faltam}`;
+            const footTipMeta = usarRM ? 'Fonte: RevendaMais + confirmações do time' : 'Fonte: confirmações do time no painel';
+            tickHtml = `<div class="tick-bar" role="meter" aria-valuenow="${totalVendasExibidas}" aria-valuemin="0" aria-valuemax="${infoMeta.meta}"
+                data-tip-title="Meta Mensal de Vendas"
+                data-tip-hero="${totalVendasExibidas} de ${infoMeta.meta} (${infoMeta.percentual}%)"
+                data-tip-badge="${totalVendasExibidas >= infoMeta.meta ? 'Meta atingida' : 'Em andamento'}"
+                data-tip-rows="${esc(rowsTipMeta)}"
+                data-tip-foot="${esc(footTipMeta)}">`;
+            for (let i = 0; i < infoMeta.blocosVerdes; i++) tickHtml += '<div class="tick-seg filled-success"></div>';
+            for (let i = 0; i < infoMeta.blocosLaranja; i++) tickHtml += '<div class="tick-seg filled-warning"></div>';
+            for (let i = 0; i < infoMeta.blocosVazios; i++) tickHtml += '<div class="tick-seg"></div>';
+            tickHtml += '</div>';
+        } else {
+            tickHtml = `<div class="tick-bar tick-bar--empty" aria-label="Sem meta definida para este mês">
+                ${Array.from({ length: 24 }, () => '<div class="tick-seg"></div>').join('')}
+            </div>`;
+        }
+
+        // Barras do período: por dia, semana ou mês, conforme o tamanho do filtro (baldesDoPeriodo)
+        const MESES_CURTOS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+        const baldes = baldesDoPeriodo(iniPer, fimPer);
+        const statsBaldes = baldes.map(b => {
+            const vRM = usarRM ? listaRM.filter(v => noIntervalo(v.data, b.ini, b.fim)) : [];
+            return {
+                ...b,
+                rotulo: b.tipo === 'dia' ? b.ini.slice(8, 10) : b.tipo === 'semana' ? formatDia(b.ini).slice(0, 5) : MESES_CURTOS[+b.ini.slice(5, 7) - 1],
+                titulo: b.ini === b.fim ? formatDia(b.ini) : `${formatDia(b.ini).slice(0, 5)} a ${formatDia(b.fim).slice(0, 5)}`,
+                vendasRM: vRM.length,
+                devRM: usarRM ? devolucoesRM.filter(v => noIntervalo(v.data, b.ini, b.fim)).length : 0,
+                nomesRM: vRM.map(x => x.nome || x.veiculo).filter(Boolean),
+                leads: baseConversasVendas.filter(c => noIntervalo(c._dia, b.ini, b.fim)).length,
+                vendasConf: confirmadasEm(b.ini, b.fim),
+            };
+        });
+
+        const maxBarVal = Math.max(1, ...statsBaldes.map(x => usarRM ? x.vendasRM : (x.vendasConf || x.leads)));
+
+        let miniBarsHtml = `<div class="mini-day-bars${statsBaldes.length > 8 ? ' muitas' : ''}">`;   // muitas barras: rótulo em uma sim, outra não
+        statsBaldes.forEach((item, idx) => {
+            const hasVendaRM = usarRM && item.vendasRM > 0;
+            const hasVendaConf = item.vendasConf > 0;
+            const val = usarRM ? item.vendasRM : (item.vendasConf || item.leads);
+            const hPct = val > 0 ? Math.max(20, Math.round((val / maxBarVal) * 100)) : 12;
+            const barToneCls = hasVendaRM ? 'has-sales' : (hasVendaConf ? 'fill-tone-info' : (item.leads > 0 ? 'has-leads' : ''));
+            const nomesCurtos = item.nomesRM.length > 6 ? `${item.nomesRM.slice(0, 6).join(', ')} e mais ${item.nomesRM.length - 6}` : item.nomesRM.join(', ');
+            const heroText = usarRM ? `${item.vendasRM} venda(s) RevendaMais` : `${item.vendasConf} venda(s) confirmada(s) pelo time`;
+            const rowsText = usarRM
+                ? `${nomesCurtos ? `Modelos: ${nomesCurtos} | ` : ''}Vendas RevendaMais: ${item.vendasRM} | Devoluções: ${item.devRM} | Confirmadas (time): ${item.vendasConf} | Leads recebidos: ${item.leads}`
+                : `Leads: ${item.leads} | Vendas confirmadas pelo time: ${item.vendasConf}`;
+
+            miniBarsHtml += `<div class="bento-day-col"
+                data-tip-title="${esc(item.titulo)}"
+                data-tip-hero="${esc(heroText)}"
+                data-tip-badge="${hasVendaRM ? 'RevendaMais' : (hasVendaConf ? 'Time' : 'Movimento')}"
+                data-tip-rows="${esc(rowsText)}"
+                data-tip-foot="Passe o mouse nas outras barras para comparar">
+                <div class="bento-day-bar-wrap">`
+                + `<div class="bento-day-bar ${barToneCls}" style="height:${hPct}%"></div>` // estilo inline dinâmico: altura calculada em tempo real
+                + `</div>
+                <span class="bento-day-lbl${idx === statsBaldes.length - 1 ? ' is-today' : ''}">${esc(item.rotulo)}</span>
+            </div>`;
+        });
+        miniBarsHtml += '</div>';
+
+        // Comparação com o período anterior de mesmo tamanho (não existe em "Tudo")
+        const difPer = vendasPerExibidas - vendasAntExibidas;
+        const pctDifPer = vendasAntExibidas > 0 ? Math.round((difPer / vendasAntExibidas) * 100) : 0;
+        const deltaPerHtml = temAnterior && vendasAntExibidas > 0 && pctDifPer !== 0
+            ? `<span class="cmd-hero-delta ${difPer >= 0 ? 'text-tone-success' : 'text-tone-danger'}" title="${esc(`${fmt(vendasAntExibidas)} no período anterior (${formatDia(antIni)} a ${formatDia(antFim)})`)}">${formatarVariacaoSeta(pctDifPer)} vs período anterior</span>`
+            : '';
+
+        const rotuloFontePer = usarRM ? `Vendas RevendaMais (${rotuloPeriodo})` : `Vendas confirmadas pelo time (${rotuloPeriodo})`;
+        const rotuloMesFonte = usarRM
+            ? `No mês (RevendaMais): ${fmt(vendasMesRM)}${infoMeta.temMeta ? `/${fmt(infoMeta.meta)}` : ''}`
+            : `No mês (time): ${fmt(confirmadasMes)}${infoMeta.temMeta ? `/${fmt(infoMeta.meta)}` : ''}`;
+        const blocoMetaHtml = infoMeta.temMeta
+            ? `<div class="cmd-sub-note">${infoMeta.percentual}% da meta${usarRM && devolucoesMesRM > 0 ? ` · ${devolucoesMesRM} dev.` : ''}</div>`
+            : `<div class="cmd-sub-note">
+                <span>${esc(infoMeta.rotulo)}${usarRM && devolucoesMesRM > 0 ? ` · ${devolucoesMesRM} dev.` : ''}</span>
+                <button type="button" class="btn-link cmd-foot-cta" id="cmdBtnDefinirMeta">${esc(infoMeta.acao)} →</button>
+               </div>`;
+
+        elVendas.innerHTML = `
+            <div class="cmd-card-head">
+                <div>
+                    <span class="cmd-card-kicker">${ic('trophy')} ${esc(rotuloFontePer)}</span>
+                    <div class="cmd-hero-row">
+                        <span class="cmd-hero-val">${fmt(vendasPerExibidas)}</span>
+                        <span class="cmd-hero-unit">${usarRM ? 'vendas no RevendaMais' : 'confirmadas'}</span>
+                        ${deltaPerHtml}
+                    </div>
+                </div>
+                <div>
+                    <span class="badge ${infoMeta.temMeta && totalVendasExibidas >= infoMeta.meta ? 'badge-success' : 'badge-neutral'}">${esc(rotuloMesFonte)}</span>
+                    ${blocoMetaHtml}
+                </div>
+            </div>
+            <div class="cmd-tick-section">${tickHtml}</div>
+            <div class="cmd-mini-days-section">${miniBarsHtml}</div>
+            <div class="cmd-card-foot">
+                ${pendentes > 0 ? `<button type="button" class="btn-link cmd-foot-cta text-tone-warning" id="cmdBtnConfirmarVendas">${ic('zap')} Conferir ${fmt(pendentes)} vendas sugeridas (IA) →</button>` : `<span class="text-tone-muted">✔ Todas indicações conferidas</span>`}
+                <button type="button" class="btn-link cmd-foot-cta" id="cmdBtnVerVendas">${usarRM ? 'RevendaMais →' : 'Ver confirmadas →'}</button>
+            </div>
+        `;
+        document.getElementById('cmdBtnDefinirMeta')?.addEventListener('click', () => {
+            MOSTRAR_METAS = true;
+            editandoMetas = true;
+            showTab('sellers');
+            const cardMetas = document.getElementById('cardMetas');
+            if (cardMetas) {
+                cardMetas.hidden = false;
+                renderMetas();
+                cardMetas.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+        });
+        document.getElementById('cmdBtnConfirmarVendas')?.addEventListener('click', () => {
+            const buscaEl = document.getElementById('oppBusca');
+            if (buscaEl) buscaEl.value = '';
+            filtroIdsFila = null;
+            showTab('opportunities');
+            aplicarFiltroFila('confirmar');
+        });
+        document.getElementById('cmdBtnVerVendas')?.addEventListener('click', () => {
+            const cardLoja = document.getElementById('cardVendasLoja');
+            if (usarRM && cardLoja && !cardLoja.hidden) {
+                cardLoja.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            } else {
+                drillTo('vendas confirmadas pelo time', c => c._vendaStatus === 'confirmada');
+            }
+        });
+    }
+
+    // ── CARD 2: TAREFAS & FILA DO DIA (mesma base filaRows() e mesma janela em todos os 4 itens) ──
+    const elTarefas = document.getElementById('bentoTarefasHoje');
+    if (elTarefas) {
+        const janelaFila = document.getElementById('oppJanela')?.value ?? '7';
+        const tarefas = tarefasDaFila(filaDaTela(), { janela: janelaFila, prios: ['alta', 'media'] });   // = "Fila de hoje" da fila
+        const { paraHoje, feitasHoje, totalTarefas, pctProgresso, quentes: nQuentes, followups: nFollows, plantao: nPlantao, match: nMatch } = tarefas;
+        const rotuloJanela = janelaFila ? `${janelaFila} dias` : 'todas as datas';
+
+        elTarefas.innerHTML = `
+            <div class="cmd-card-head">
+                <div>
+                    <span class="cmd-card-kicker">${ic('zap')} Tarefas &amp; Fila do Dia</span>
+                    <div class="cmd-hero-row">
+                        <span class="cmd-hero-val">${fmt(paraHoje)}</span>
+                        <span class="cmd-hero-unit--reg">leads nas 4 filas abaixo (${esc(rotuloJanela)})</span>
+                    </div>
+                </div>
+                <span class="badge ${feitasHoje > 0 ? 'badge-success' : 'badge-neutral'}" title="Retomadas registradas na data de referência da base (${esc(formatDia(refDia))})">✔ ${fmt(feitasHoje)} feitas</span>
+            </div>
+            <div class="cmd-prog-section">
+                <div class="cmd-prog-track"
+                    data-tip-title="Progresso da Fila do Dia"
+                    data-tip-hero="${pctProgresso}% das tarefas concluídas"
+                    data-tip-badge="${feitasHoje} de ${totalTarefas} tarefas"
+                    data-tip-rows="Concluídas na data da base (${formatDia(refDia)}): ${feitasHoje} | Pendentes nas 4 filas (${rotuloJanela}): ${paraHoje}">`
+                    + `<div class="cmd-prog-fill fill-tone-primary" style="width:${pctProgresso}%"></div>` // estilo inline dinâmico: largura calculada em tempo real
+                + `</div>
+            </div>
+            <div class="task-prog-list">
+                <div class="task-prog-item" id="cmdTaskQuentes" role="button" tabindex="0"
+                    data-tip-title="Esperando resposta"
+                    data-tip-hero="${fmt(nQuentes)} leads esperando"
+                    data-tip-badge="Prioridade Máxima"
+                    data-tip-rows="Critério: Lead esperando resposta em horário comercial | Janela: ${esc(rotuloJanela)}"
+                    data-tip-foot="Clique para abrir exatamente estes leads na fila">
+                    <span class="task-prog-label">${ic('flame')} <strong class="text-tone-danger">Esperando resposta</strong></span>
+                    <span class="task-prog-val">${fmt(nQuentes)}</span>
+                </div>
+                <div class="task-prog-item" id="cmdTaskFollows" role="button" tabindex="0"
+                    data-tip-title="Follow-ups do Dia"
+                    data-tip-hero="${fmt(nFollows)} clientes para retomar"
+                    data-tip-badge="Follow-up"
+                    data-tip-rows="Critério: Retomadas agendadas para hoje ou vencidas | Janela: ${esc(rotuloJanela)}"
+                    data-tip-foot="Clique para abrir exatamente estes leads na fila">
+                    <span class="task-prog-label">${ic('repeat')} <strong class="text-tone-primary">Follow-ups do dia</strong></span>
+                    <span class="task-prog-val">${fmt(nFollows)}</span>
+                </div>
+                <div class="task-prog-item" id="cmdTaskPlantao" role="button" tabindex="0"
+                    data-tip-title="Plantão Fora de Horário"
+                    data-tip-hero="${fmt(nPlantao)} leads sem retorno"
+                    data-tip-badge="Plantão"
+                    data-tip-rows="Critério: Chegaram fora do expediente e aguardam retorno | Janela: ${esc(rotuloJanela)}"
+                    data-tip-foot="Clique para abrir exatamente estes leads na fila">
+                    <span class="task-prog-label">${ic('moon')} <strong class="text-tone-primary">Plantão fora de hora</strong></span>
+                    <span class="task-prog-val">${fmt(nPlantao)}</span>
+                </div>
+                <div class="task-prog-item" id="cmdTaskMatch" role="button" tabindex="0"
+                    data-tip-title="Match de Estoque"
+                    data-tip-hero="${fmt(nMatch)} oportunidades de aviso"
+                    data-tip-badge="Match Estoque"
+                    data-tip-rows="Critério: Moto desejada entrou no estoque ou está na loja sem anúncio | Janela: ${esc(rotuloJanela)}"
+                    data-tip-foot="Clique para abrir exatamente estes leads na fila">
+                    <span class="task-prog-label">${ic('moto')} <strong class="text-tone-primary">Match de estoque</strong></span>
+                    <span class="task-prog-val">${fmt(nMatch)}</span>
+                </div>
+            </div>
+        `;
+        const abrirItemTarefa = (grupo, itens) => {
+            showTab('opportunities');
+            document.getElementById('oppJanela').value = janelaFila;
+            document.getElementById('oppBusca').value = '';
+            aplicarFiltroFila(grupo, 'alta,media', itens.map(c => c.id));
+        };
+        document.getElementById('cmdTaskQuentes')?.addEventListener('click', () => abrirItemTarefa('aguardando', tarefas.itens.quentes));
+        document.getElementById('cmdTaskFollows')?.addEventListener('click', () => abrirItemTarefa('followups', tarefas.itens.followups));
+        document.getElementById('cmdTaskPlantao')?.addEventListener('click', () => abrirItemTarefa('aguardando', tarefas.itens.plantao));
+        document.getElementById('cmdTaskMatch')?.addEventListener('click', () => abrirItemTarefa('chegou', tarefas.itens.match));
+    }
+
+    // ── CARD 3: VELOCÍMETRO SLA & GAUGE (4 Faixas de 1ª Resposta) ──
+    const elSla = document.getElementById('bentoSlaGauge');
+    if (elSla) {
+        const semAtend = R.filter(c => c.funil === 'sem_atendimento');
+        const t1rUtil = R.map(c => c.tempo_1a_resposta_util).filter(t => t != null && t >= 0);
+        const t1rFora = R.filter(c => c._fora === true).map(c => c.tempo_1a_resposta).filter(t => t != null && t >= 0);
+
+        // 4 faixas de tempo de 1ª resposta útil
+        const n15 = t1rUtil.filter(x => x <= 15).length;
+        const n60 = t1rUtil.filter(x => x > 15 && x <= 60).length;
+        const nMais1h = t1rUtil.filter(x => x > 60).length;
+        const nSemHumano = semAtend.length;
+        const totLeads = R.length || 1;
+
+        const pctRapido = t1rUtil.length ? Math.round((n15 / t1rUtil.length) * 100) : 0;
+        const corGauge = pctRapido >= 70 ? 'var(--accent-success)' : pctRapido >= 40 ? 'var(--accent-warning)' : 'var(--accent-danger)';
+        const nAbandonos = R.filter(c => c.gargalo_cod === 'VEND_NAO_SEGUIU' || c.gargalo_cod === 'SEM_RESPOSTA_VEND').length;
+
+        elSla.innerHTML = `
+            <div class="cmd-card-head">
+                <span class="cmd-card-kicker">${ic('timer')} SLA &amp; Atendimento</span>
+                <span class="cmd-sub-note">Útil: <strong>${t1rUtil.length ? formatMinutes(median(t1rUtil)) : '—'}</strong></span>
+            </div>
+            <div class="sla-gauge-row">
+                <div class="sla-gauge-svg-wrap">
+                    <svg viewBox="0 0 120 68" class="sla-gauge-svg">
+                        <path d="M 15,60 A 45,45 0 0 1 105,60" fill="none" stroke="var(--border-color)" stroke-width="9" stroke-linecap="round"/>
+                        <path d="M 15,60 A 45,45 0 0 1 105,60" fill="none" stroke="${corGauge}" stroke-width="9" stroke-linecap="round" stroke-dasharray="141.37" stroke-dashoffset="${(141.37 * (1 - pctRapido / 100)).toFixed(1)}"/>
+                        <text x="60" y="50" text-anchor="middle" font-size="15" font-weight="700" fill="currentColor">${pctRapido}%</text>
+                        <text x="60" y="63" text-anchor="middle" font-size="8" fill="var(--text-muted)">≤15 min útil</text>
+                    </svg>
+                </div>
+                <div class="sla-gauge-copy">
+                    <div class="cmd-sub-note">
+                        <strong>${pctRapido}%</strong> respondidos em até 15 min de expediente útil.
+                    </div>
+                    <div class="cmd-sub-note text-tone-muted">
+                        Fora de hora: <strong>${t1rFora.length ? formatMinutes(median(t1rFora)) : '—'}</strong>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Barra empilhada horizontal das 4 faixas com hover rico -->
+            <div class="sla-bar-section">
+                <div class="sla-stacked-bar" role="meter" aria-label="Distribuição do tempo de resposta"
+                    data-tip-title="Distribuição do Tempo de 1ª Resposta"
+                    data-tip-hero="${fmt(totLeads)} leads analisados"
+                    data-tip-badge="SLA Comercial"
+                    data-tip-rows="≤15 min: ${fmt(n15)} (${pct(n15, totLeads)}) | 15–60 min: ${fmt(n60)} (${pct(n60, totLeads)}) | >1h útil: ${fmt(nMais1h)} (${pct(nMais1h, totLeads)}) | Sem atendimento humano: ${fmt(nSemHumano)} (${pct(nSemHumano, totLeads)})"
+                    data-tip-foot="Clique nas opções abaixo para filtrar a lista">`
+                    + `<div class="sla-seg-fast" style="flex:${Math.max(1, n15)}"></div>` // estilo inline dinâmico: proporção flex calculada em tempo real
+                    + `<div class="sla-seg-mid" style="flex:${Math.max(1, n60)}"></div>` // estilo inline dinâmico: proporção flex calculada em tempo real
+                    + `<div class="fill-tone-orange" style="flex:${Math.max(1, nMais1h)}"></div>` // estilo inline dinâmico: proporção flex calculada em tempo real
+                    + `<div class="sla-seg-slow" style="flex:${Math.max(1, nSemHumano)}"></div>` // estilo inline dinâmico: proporção flex calculada em tempo real
+                + `</div>
+            </div>
+
+            <!-- Grade 2x2 de pílulas compactas e legíveis -->
+            <div class="sla-faixas-grid">
+                <div class="sla-faixa-row" id="cmdSla15" role="button" tabindex="0"
+                    data-tip-title="Tempo Útil ≤ 15 min"
+                    data-tip-hero="${fmt(n15)} leads (${pct(n15, totLeads)})"
+                    data-tip-badge="Excelente"
+                    data-tip-rows="Critério: 1ª resposta humana em até 15 min úteis | Performance: Alta chance de conversão"
+                    data-tip-foot="Clique para ver estes leads na lista">
+                    <span class="sla-faixa-label"><span class="dot dot-success"></span> ≤15 min</span>
+                    <strong class="sla-faixa-val">${fmt(n15)}</strong>
+                </div>
+                <div class="sla-faixa-row" id="cmdSla60" role="button" tabindex="0"
+                    data-tip-title="Tempo Útil 15 a 60 min"
+                    data-tip-hero="${fmt(n60)} leads (${pct(n60, totLeads)})"
+                    data-tip-badge="Atenção"
+                    data-tip-rows="Critério: Esperaram de 15 a 60 min de expediente"
+                    data-tip-foot="Clique para ver estes leads na lista">
+                    <span class="sla-faixa-label"><span class="dot dot-warning"></span> 15–60m</span>
+                    <strong class="sla-faixa-val">${fmt(n60)}</strong>
+                </div>
+                <div class="sla-faixa-row" id="cmdSlaMais1h" role="button" tabindex="0"
+                    data-tip-title="Tempo Útil Maior que 1 Hora"
+                    data-tip-hero="${fmt(nMais1h)} leads (${pct(nMais1h, totLeads)})"
+                    data-tip-badge="Gargalo"
+                    data-tip-rows="Critério: Demora superior a 60 min úteis | Risco: Perda de interesse"
+                    data-tip-foot="Clique para ver estes leads na lista">
+                    <span class="sla-faixa-label"><span class="dot dot-orange"></span> &gt;1h útil</span>
+                    <strong class="sla-faixa-val">${fmt(nMais1h)}</strong>
+                </div>
+                <div class="sla-faixa-row" id="cmdSlaSemHumano" role="button" tabindex="0"
+                    data-tip-title="Sem Atendimento Humano"
+                    data-tip-hero="${fmt(nSemHumano)} leads (${pct(nSemHumano, totLeads)})"
+                    data-tip-badge="Crítico"
+                    data-tip-rows="Critério: Apenas mensagem do robô ou lead abandonado"
+                    data-tip-foot="Clique para ver leads sem atendimento humano">
+                    <span class="sla-faixa-label"><span class="dot dot-danger"></span> S/ humano</span>
+                    <strong class="sla-faixa-val text-tone-danger">${fmt(nSemHumano)}</strong>
+                </div>
+            </div>
+
+            <div class="cmd-card-foot--compact">
+                <span>Horário útil: <strong>08h às 18h</strong></span>
+                <span id="cmdDrillAbandDeck" class="cmd-foot-cta text-tone-warning"
+                    data-tip-title="Leads com Abandono / Sem Retorno"
+                    data-tip-hero="${fmt(nAbandonos)} perdas registradas"
+                    data-tip-badge="Vendedor não seguiu"
+                    data-tip-rows="Critério: Conversas onde o cliente sumiu após falta de retorno do time"
+                    data-tip-foot="Clique para ver na lista">${ic('zap')} Abandonos: <strong>${fmt(nAbandonos)}</strong></span>
+            </div>
+        `;
+        document.getElementById('cmdSla15')?.addEventListener('click', () => drillTo('respondidos em até 15 min úteis', c => c.tempo_1a_resposta_util != null && c.tempo_1a_resposta_util <= 15));
+        document.getElementById('cmdSla60')?.addEventListener('click', () => drillTo('respondidos entre 15 e 60 min úteis', c => c.tempo_1a_resposta_util != null && c.tempo_1a_resposta_util > 15 && c.tempo_1a_resposta_util <= 60));
+        document.getElementById('cmdSlaMais1h')?.addEventListener('click', () => drillTo('esperaram mais de 1h por resposta útil', c => c.tempo_1a_resposta_util != null && c.tempo_1a_resposta_util > 60));
+        document.getElementById('cmdSlaSemHumano')?.addEventListener('click', () => drillTo('leads sem atendimento humano', null, { filterFunnel: 'sem_atendimento' }));
+        document.getElementById('cmdDrillAbandDeck')?.addEventListener('click', () => drillTo('loja não respondeu / não deu seguimento', c => c.gargalo_cod === 'VEND_NAO_SEGUIU' || c.gargalo_cod === 'SEM_RESPOSTA_VEND'));
+    }
+
+    // ── CARD 4: PULSO DO ESTOQUE & DEMANDA (Clawback / Scout) ──
+    const elEstoque = document.getElementById('bentoEstoquePulso');
+    if (elEstoque) {
+        const rapido = ESTOQUE.filter(it => diasNaLoja(it) <= 15).length;
+        const normal = ESTOQUE.filter(it => diasNaLoja(it) > 15 && diasNaLoja(it) < 30).length;
+        const paradas = ESTOQUE.filter(motoParada).length;
+
+        const dossies = typeof dossieAprovado === 'function' ? ESTOQUE.filter(dossieAprovado).length : 0;
+        const semAn = (typeof SEM_ANUNCIO !== 'undefined' ? SEM_ANUNCIO.length : 0);
+        const espSemAn = filaDaTela().filter(esperaSemAnuncio).length;
+        const reduzidas = ESTOQUE.filter(it => reducaoPreco(it) > 0).length;
+
+        elEstoque.innerHTML = `
+            <div class="cmd-card-head">
+                <div>
+                    <span class="cmd-card-kicker">${ic('package')} Pulso do Estoque</span>
+                    <div class="cmd-hero-row">
+                        <span class="cmd-hero-val">${fmt(ESTOQUE.length)}</span>
+                        <span class="cmd-hero-unit">motos no site</span>
+                    </div>
+                </div>
+                <button type="button" class="btn-link cmd-foot-cta" id="cmdBtnVerEstoque">Ver estoque →</button>
+            </div>
+            <div class="stock-mix-section">
+                <div class="stock-mix-bar"
+                    data-tip-title="Composição e Giro do Estoque"
+                    data-tip-hero="${fmt(ESTOQUE.length)} motos cadastradas"
+                    data-tip-badge="Pulso da Loja"
+                    data-tip-rows="Giro Rápido (≤15d): ${rapido} motos (${pct(rapido, ESTOQUE.length || 1)}) | Giro Normal (16–29d): ${normal} motos (${pct(normal, ESTOQUE.length || 1)}) | Paradas (≥30d): ${paradas} motos (${pct(paradas, ESTOQUE.length || 1)})"
+                    data-tip-foot="Clique para abrir a aba de estoque">`
+                    + `<div class="stock-seg-active" style="flex:${Math.max(1, rapido)}"></div>` // estilo inline dinâmico: proporção flex calculada em tempo real
+                    + `<div class="stock-seg-new" style="flex:${Math.max(1, normal)}"></div>` // estilo inline dinâmico: proporção flex calculada em tempo real
+                    + `<div class="fill-tone-danger" style="flex:${Math.max(1, paradas)}"></div>` // estilo inline dinâmico: proporção flex calculada em tempo real
+                + `</div>
+                <div class="cmd-tick-meta">
+                    <span><span class="dot dot-success"></span> ${rapido} rápido</span>
+                    <span><span class="dot dot-info"></span> ${normal} normal</span>
+                    <span><span class="dot dot-danger"></span> ${paradas} paradas</span>
+                </div>
+            </div>
+            <div class="task-prog-list">
+                <div class="task-prog-item" id="cmdStockDossie" role="button" tabindex="0"
+                    data-tip-title="Dossiês Aprovados"
+                    data-tip-hero="${fmt(dossies)} de ${fmt(ESTOQUE.length)} motos"
+                    data-tip-badge="${Math.round((dossies / (ESTOQUE.length || 1)) * 100)}% do estoque"
+                    data-tip-rows="Motos com PDF de vistoria e histórico gerados e aprovados para envio"
+                    data-tip-foot="Clique para abrir a aba de estoque">
+                    <span class="task-prog-label">${ic('file-text')} Dossiês aprovados</span>
+                    <span class="task-prog-val">${fmt(dossies)} / ${fmt(ESTOQUE.length)}</span>
+                </div>
+                <div class="task-prog-item" id="cmdStockSemAnuncio" role="button" tabindex="0"
+                    data-tip-title="Motos na Loja sem Anúncio"
+                    data-tip-hero="${fmt(semAn)} motos fisicamente na loja"
+                    data-tip-badge="${fmt(espSemAn)} na fila"
+                    data-tip-rows="Entradas na loja que ainda não estão publicadas no site | Oportunidade: avisar clientes antes da publicação"
+                    data-tip-foot="Clique para abrir o estoque">
+                    <span class="task-prog-label">${ic('zap')} Na loja s/ anúncio</span>
+                    <span class="task-prog-val">${fmt(semAn)} (${fmt(espSemAn)} fila)</span>
+                </div>
+                <div class="task-prog-item" id="cmdStockReduzidas" role="button" tabindex="0"
+                    data-tip-title="Motos com Preço Reduzido"
+                    data-tip-hero="${fmt(reduzidas)} motos em oportunidade"
+                    data-tip-badge="Preço Baixou"
+                    data-tip-rows="Motos com desconto recente no site | Oportunidade de reativar leads antigos"
+                    data-tip-foot="Clique para abrir motos com desconto no estoque">
+                    <span class="task-prog-label">${ic('tag')} Preço reduzido / Oportunidade</span>
+                    <span class="task-prog-val">${fmt(reduzidas)} motos</span>
+                </div>
+            </div>
+        `;
+        document.getElementById('cmdBtnVerEstoque')?.addEventListener('click', () => showTab('stock'));
+        document.getElementById('cmdStockDossie')?.addEventListener('click', () => showTab('stock'));
+        document.getElementById('cmdStockSemAnuncio')?.addEventListener('click', () => showTab('stock'));
+        document.getElementById('cmdStockReduzidas')?.addEventListener('click', () => showTab('stock'));
+    }
+}
+
 function renderOverview(R) {
     renderVendasLoja();
+    renderCommandDeckOverview(R);
     const vendidos = R.filter(c => c._vendaStatus === 'confirmada');
     const confirmadas = vendidos.length;
     const sugeridas = R.filter(c => c._vendaStatus === 'sugerida').length;
@@ -1029,26 +1868,26 @@ function renderOverview(R) {
     const taxaProp = rows => rows.length ? rows.filter(c => c._proposta).length / rows.length : null;
     const medT1R = rows => { const t = rows.map(c => c.tempo_1a_resposta).filter(x => x != null && x >= 0); return t.length ? median(t) : null; };
 
-    const vendasRMPeriodo = !escopoCarteira ? VENDAS_RM.filter(v => (!G.de || v.data >= G.de) && (!G.ate || v.data <= G.ate)) : [];
+    const vendasRMPeriodo = obterVendasReaisRM().filter(v => (!G.de || v.data >= G.de) && (!G.ate || v.data <= G.ate));
     const cobTexto = vendasRMPeriodo.length ? ` • ${fmt(confirmadas)} de ${fmt(vendasRMPeriodo.length)} vendas da loja (${pct(confirmadas, vendasRMPeriodo.length)} no WhatsApp)` : '';
 
     document.getElementById('kpiGrid').innerHTML = [
-        kpi('💬', fmt(R.length) + delta(R.length, A && A.length, {}, ant), 'Leads no período', `${fmt(Math.round(R.length / nDias))} por dia com atividade`, 'kpi-primary',
+        kpi('message', fmt(R.length) + delta(R.length, A && A.length, {}, ant), 'Leads no período', `${fmt(Math.round(R.length / nDias))} por dia com atividade`, 'kpi-primary',
             'Explorar todos', () => drillTo('todos os leads do filtro', null)),
-        kpi('✅', fmt(confirmadas) + delta(confirmadas, A && A.filter(c => c._vendaStatus === 'confirmada').length, {}, ant), 'Vendas confirmadas',
+        kpi('check-circle', fmt(confirmadas) + delta(confirmadas, A && A.filter(c => c._vendaStatus === 'confirmada').length, {}, ant), 'Vendas confirmadas (time)',
             `${fmt(sugeridas)} indicações da IA aguardam conferência`
                 + (compradores.length && !vendasRMPeriodo.length ? ` • ${pct(confirmadas, compradores.length)} dos compradores` : '')
                 + cobTexto, 'kpi-success',
             'Ver confirmadas', () => drillTo('vendas confirmadas pelo time', c => c._vendaStatus === 'confirmada')),
-        kpi('📄', pct(R.filter(c => c._proposta).length, R.length) + delta(taxaProp(R), A && taxaProp(A), { pontos: true, fmtAnt: pctN }, ant), 'Chegaram a proposta',
+        kpi('file-text', pct(R.filter(c => c._proposta).length, R.length) + delta(taxaProp(R), A && taxaProp(A), { pontos: true, fmtAnt: pctN }, ant), 'Chegaram a proposta',
             `${fmt(R.filter(c => c._proposta).length)} leads receberam valor/condição`, 'kpi-warning',
             'Ver', () => drillTo('leads que chegaram a proposta ou além', c => c._proposta)),
-        kpi('⚠️', fmt(semAtend.length) + delta(semAtend.length, A && A.filter(c => c.funil === 'sem_atendimento').length, { menorMelhor: true }, ant),
+        kpi('alert', fmt(semAtend.length) + delta(semAtend.length, A && A.filter(c => c.funil === 'sem_atendimento').length, { menorMelhor: true }, ant),
             'Sem atendimento humano', `${pct(semAtend.length, R.length)} — só mensagem automática ou nada`, 'kpi-danger',
             'Ver', () => drillTo('leads sem atendimento humano', null, { filterFunnel: 'sem_atendimento' })),
-        kpi('⏱️', (t1r.length ? formatMinutes(median(t1r)) : '—') + delta(medT1R(R), A && medT1R(A), { menorMelhor: true, fmtAnt: formatMinutes }, ant), 'Mediana da 1ª resposta',
+        kpi('timer', (t1r.length ? formatMinutes(median(t1r)) : '—') + delta(medT1R(R), A && medT1R(A), { menorMelhor: true, fmtAnt: formatMinutes }, ant), 'Mediana da 1ª resposta',
             `em horário útil ${t1rUtil.length ? formatMinutes(median(t1rUtil)) : '—'} • lead fora do horário espera ${t1rFora.length ? formatMinutes(median(t1rFora)) : '—'}`, 'kpi-cyan'),
-        kpi('🔥', fmt(quentes.length), 'Quentes aguardando', 'prioridade alta, cliente esperando resposta', 'kpi-accent',
+        kpi('flame', fmt(quentes.length), 'Quentes aguardando', 'prioridade alta, cliente esperando resposta', 'kpi-accent',
             'Abrir fila', abrirQuentes),
     ].join('');
     bindKpiActions('kpiGrid');
@@ -1056,27 +1895,30 @@ function renderOverview(R) {
     if (nota) {
         const comparou = !!ant && !!document.querySelector('#kpiGrid .kpi-delta');
         nota.hidden = !comparou;
-        nota.textContent = comparou ? `▲▼ comparam com ${ant.dias === 1 ? 'o dia anterior' : `os ${ant.dias} dias anteriores`} (${formatDia(ant.de)} a ${formatDia(ant.ate)}).` : '';
+        nota.textContent = comparou ? `▲▼ comparam com ${ant.mes ? 'o mesmo trecho do mês anterior' : ant.dias === 1 ? 'o dia anterior' : `os ${ant.dias} dias anteriores`} (${formatDia(ant.de)} a ${formatDia(ant.ate)}).` : '';
     }
 
     renderInsights(R);
     renderWeekly(R);
     renderSafras(R);
+    renderOverviewFunnelBento(R);
+    renderOverviewTopMotosBento(R);
+    renderOverviewGargalosFinBento(R);
+    renderCanais(R);
     renderHeatmap(R);
     renderT1RHour(R);
-    renderCanais(R);
 }
 
-// Mesmo tamanho de janela, imediatamente antes do período escolhido (só quando há data inicial)
+
+// Período anterior para os ▲▼ (só quando há data inicial): regra em intervaloAnterior (operacao.js)
 function periodoAnterior() {
     if (!G.de) return null;
     const dia = d => new Date(d + 'T12:00:00');
-    const iso = isoLocal;
     const fim = G.ate || D.conversas.reduce((m, c) => (c._dia > m ? c._dia : m), '');
-    const dias = Math.round((dia(fim) - dia(G.de)) / 86400000) + 1;
-    const antFim = dia(G.de); antFim.setDate(antFim.getDate() - 1);
-    const antIni = new Date(antFim); antIni.setDate(antIni.getDate() - dias + 1);
-    return { de: iso(antIni), ate: iso(antFim), dias, rows: baseRows(iso(antIni), iso(antFim)) };
+    const ant = intervaloAnterior(G.de, fim, G.dias);
+    if (!ant) return null;
+    const dias = Math.round((dia(ant.fim) - dia(ant.ini)) / 86400000) + 1;
+    return { de: ant.ini, ate: ant.fim, dias, mes: G.dias === 'mes', rows: baseRows(ant.ini, ant.fim) };
 }
 
 // ▲▼ contra o período anterior. pontos = diferença em pontos percentuais (para taxas)
@@ -1085,13 +1927,13 @@ function delta(atual, anterior, { menorMelhor = false, pontos = false, fmtAnt = 
     let txt, dif;
     if (pontos) {
         dif = (atual - anterior) * 100;
-        if (Math.abs(dif) < 0.5) return `<span class="kpi-delta neutral" title="${esc(tituloAnt(ant, fmtAnt(anterior)))}">= </span>`;
-        txt = `${dif > 0 ? '▲' : '▼'} ${Math.abs(dif).toFixed(0)} p.p.`;
+        txt = formatarVariacaoSeta(dif, { sufixo: ' p.p.', casas: 0, limiar: 0.5 });
+        if (txt === '=') return `<span class="kpi-delta neutral" title="${esc(tituloAnt(ant, fmtAnt(anterior)))}">= </span>`;
     } else {
         if (!anterior) return '';
         dif = (atual - anterior) / anterior * 100;
-        if (Math.abs(dif) < 1) return `<span class="kpi-delta neutral" title="${esc(tituloAnt(ant, fmtAnt(anterior)))}">=</span>`;
-        txt = `${dif > 0 ? '▲' : '▼'} ${Math.abs(dif).toFixed(0)}%`;
+        txt = formatarVariacaoSeta(dif, { sufixo: '%', casas: 0, limiar: 1 });
+        if (txt === '=') return `<span class="kpi-delta neutral" title="${esc(tituloAnt(ant, fmtAnt(anterior)))}">=</span>`;
     }
     const bom = menorMelhor ? dif < 0 : dif > 0;
     return `<span class="kpi-delta ${bom ? 'good' : 'bad'}" title="${esc(tituloAnt(ant, fmtAnt(anterior)))}">${txt}</span>`;
@@ -1104,6 +1946,8 @@ function tituloAnt(ant, valor) {
 const kpiActions = {};
 let kpiSeq = 0;
 
+let insightsExpandidos = false;
+
 // Com ação, o cartão inteiro é clicável (mouse e teclado); actionLabel vira só uma dica visual.
 // ativo = o filtro do cartão é o que está aplicado agora.
 function kpi(icon, value, label, sub, cls, actionLabel, action, ativo = false) {
@@ -1114,14 +1958,15 @@ function kpi(icon, value, label, sub, cls, actionLabel, action, ativo = false) {
         attrs = ` data-kpi="${id}" role="button" tabindex="0" aria-pressed="${ativo}" title="${esc(ativo ? 'Filtro aplicado (clique para voltar)' : 'Clique para ver na lista')}"`;
         if (actionLabel) dica = `<span class="kpi-action">${esc(actionLabel)} →</span>`;
     }
-    return `<div class="kpi-card ${cls}${action ? ' kpi-clickable' : ''}${ativo ? ' kpi-active' : ''}"${attrs}>
-        <div class="kpi-icon">${icon}</div>
-        <div class="kpi-details">
-            <span class="kpi-value">${value}</span>
-            <span class="kpi-label">${esc(label)}</span>
-            ${sub ? `<span class="kpi-sub">${esc(sub)}</span>` : ''}
-            ${dica}
-        </div>
+    const cleanVal = stripHtml(value);
+    const cleanSub = stripHtml(sub);
+    const tipAttrs = ` data-tip-title="${esc(label)}" data-tip-hero="${esc(cleanVal)}" data-tip-badge="${esc(actionLabel || 'KPI')}" data-tip-rows="${esc(cleanSub)}" data-tip-foot="${action ? 'Clique para explorar leads detalhados' : ''}"`;
+
+    return `<div class="kpi-card ${cls}${action ? ' kpi-clickable' : ''}${ativo ? ' kpi-active' : ''}"${attrs}${tipAttrs}>
+        <div class="kpi-head"><span class="kpi-icon">${ic(icon)}</span><span class="kpi-label">${esc(label)}</span></div>
+        <span class="kpi-value">${value}</span>
+        ${sub ? `<span class="kpi-sub">${esc(sub)}</span>` : ''}
+        ${dica}
     </div>`;
 }
 
@@ -1139,35 +1984,37 @@ function bindKpiActions(containerId) {
 
 function renderInsights(R) {
     const grid = document.getElementById('insightsGrid');
+    if (!grid) return;
+    const btnToggle = document.getElementById('btnToggleInsights');
     const out = [];
-    if (!R.length) { grid.innerHTML = '<p class="empty">Nenhum lead no filtro atual.</p>'; return; }
+    if (!R.length) {
+        grid.innerHTML = '<p class="empty">Nenhum lead no filtro atual.</p>';
+        if (btnToggle) btnToggle.hidden = true;
+        return;
+    }
 
     const quentes = quentesAguardando();
     if (quentes.length) out.push({
-        type: 'critical', title: '🔥 Clientes quentes sem resposta', metric: fmt(quentes.length),
-        body: `Leads com prioridade alta em que a última mensagem é do cliente. ${fmt(quentes.filter(c => c._diasParado <= 2).length)} deles escreveram nos últimos 2 dias.`,
+        type: 'critical', title: 'Clientes quentes sem resposta', metric: fmt(quentes.length),
+        body: `${fmt(quentes.filter(c => c._diasParado <= 2).length)} escreveram nos últimos 2 dias e aguardam vendedor.`,
         action: ['Abrir fila de follow-up', abrirQuentes],
     });
 
-    // Lista de tarefas: vale para toda a base, como a fila
-    const aConfirmar = filaRows().filter(vendaAConferir);
+    // Lista de tarefas: mesma base da fila (segue o período pela última mensagem), para o clique mostrar o mesmo número
+    const aConfirmar = filaDaTela().filter(vendaAConferir);
     if (aConfirmar.length) out.push({
-        type: 'warning', title: '✅ Vendas para confirmar', metric: fmt(aConfirmar.length),
-        body: 'clientes que a IA indica que compraram, ou que negociavam uma moto cuja venda foi lançada no RevendaMais, sem confirmação do time. Confirme na ficha (moto, valor e data) ou marque "não comprou": é o que torna os números de venda confiáveis.',
+        type: 'warning', title: 'Vendas para confirmar', metric: fmt(aConfirmar.length),
+        body: 'Leads indicados pela IA ou RevendaMais aguardando conferência do time.',
         action: ['Abrir lista', () => { showTab('opportunities'); aplicarFiltroFila('confirmar'); }],
     });
 
-    // Acerto da IA medido pelo que o time já conferiu: vendas que ela indicou (confirmadas × negadas) e
-    // vendas confirmadas que ela não tinha visto. Vale para a base toda, como a lista "Vendas a confirmar"
     const conferidas = filaRows().filter(c => vendas[c.id] && c.funil === 'fechamento' && (!c.tipo_negocio || c.tipo_negocio === 'compra' || c.tipo_negocio === 'troca'));
     const acertos = conferidas.filter(c => vendas[c.id].status === 'confirmada').length;
     const naoViu = filaRows().filter(c => vendas[c.id] && vendas[c.id].status === 'confirmada' && c.funil !== 'fechamento').length;
     if (conferidas.length || naoViu) out.push({
-        type: conferidas.length && acertos / conferidas.length < 0.8 ? 'warning' : 'success', title: '🎯 Acerto da IA nas vendas',
+        type: conferidas.length && acertos / conferidas.length < 0.8 ? 'warning' : 'success', title: 'Acerto da IA nas vendas',
         metric: conferidas.length ? pct(acertos, conferidas.length) : '—',
-        body: (conferidas.length ? `das ${fmt(conferidas.length)} vendas indicadas pela IA que o time conferiu foram confirmadas (${fmt(conferidas.length - acertos)} negadas). ` : '')
-            + (naoViu ? `${fmt(naoViu)} venda(s) confirmada(s) pelo time a IA não tinha visto. ` : '')
-            + 'Quanto mais o time confere, mais confiável fica o número de vendas.',
+        body: `${fmt(acertos)} confirmadas de ${fmt(conferidas.length)} indicadas pelo time` + (naoViu ? ` (${fmt(naoViu)} não vistas pela IA)` : '') + '.',
         action: aConfirmar.length ? ['Conferir as que faltam', () => { showTab('opportunities'); aplicarFiltroFila('confirmar'); }] : null,
     });
 
@@ -1176,9 +2023,8 @@ function renderInsights(R) {
         const porVend = contar(naoSeguiu.filter(c => c.gargalo_cod === 'VEND_NAO_SEGUIU'), c => c.vendedor_principal);
         const top = porVend[0];
         out.push({
-            type: 'critical', title: '🙋 Perdas por falta de retorno da loja', metric: pct(naoSeguiu.length, R.length),
-            body: `${fmt(naoSeguiu.length)} leads pararam porque a loja não respondeu ou não deu seguimento.`
-                + (top ? ` Quem mais deixou conversas sem seguimento: ${shortName(top[0])} (${fmt(top[1])}).` : ''),
+            type: 'critical', title: 'Perdas por falta de retorno da loja', metric: pct(naoSeguiu.length, R.length),
+            body: `${fmt(naoSeguiu.length)} leads pararam sem resposta da loja.` + (top ? ` Principal: ${shortName(top[0])} (${fmt(top[1])}).` : ''),
             action: ['Ver conversas', () => drillTo('loja não respondeu / não deu seguimento', c => c.gargalo_cod === 'VEND_NAO_SEGUIU' || c.gargalo_cod === 'SEM_RESPOSTA_VEND')],
         });
     }
@@ -1188,35 +2034,35 @@ function renderInsights(R) {
     const tDentro = comHora.filter(c => !c._fora).map(c => c.tempo_1a_resposta).filter(t => t != null && t >= 0);
     const tFora = fora.map(c => c.tempo_1a_resposta).filter(t => t != null && t >= 0);
     if (fora.length && tDentro.length && tFora.length) out.push({
-        type: 'warning', title: '🌙 Leads fora do horário comercial', metric: pct(fora.length, comHora.length),
-        body: `chegam fora de seg–sex 8h–18h / sáb 8h–12h. A mediana da 1ª resposta é ${formatMinutes(median(tFora))} para eles, contra ${formatMinutes(median(tDentro))} no horário. Uma mensagem automática melhor ou um plantão pode segurar esses leads.`,
+        type: 'warning', title: 'Leads fora do horário comercial', metric: pct(fora.length, comHora.length),
+        body: `Espera mediana de ${formatMinutes(median(tFora))} vs ${formatMinutes(median(tDentro))} em horário útil.`,
         action: ['Ver leads fora do horário', () => drillTo('leads que chegaram fora do horário comercial', c => c._fora === true)],
     });
 
-    const chegouQuem = filaRows().filter(querChegou);   // como a fila: vale o que está pendente hoje
+    const chegouQuem = filaDaTela().filter(querChegou);
     if (chegouQuem.length) {
         const top = contar(chegouQuem, c => c._estoque.find(chegouAgora).nome).slice(0, 3);
         out.push({
-            type: 'success', title: '🆕 Chegou moto que clientes procuravam', metric: fmt(chegouQuem.length),
-            body: `cliente(s) pediram modelos que entraram no site nos últimos ${DIAS_CHEGOU} dias e ainda não compraram: ${top.map(([n, q]) => `${n} (${q})`).join(', ')}. Avise enquanto a moto está disponível.`,
+            type: 'success', title: 'Chegou moto que clientes procuravam', metric: fmt(chegouQuem.length),
+            body: `Entraram no site nos últimos ${DIAS_CHEGOU} dias: ${top.map(([n, q]) => `${n} (${q})`).join(', ')}.`,
             action: ['Ver quem avisar', () => { showTab('opportunities'); aplicarFiltroFila('chegou'); }],
         });
     }
 
-    const naLojaQuem = filaRows().filter(esperaSemAnuncio);
+    const naLojaQuem = filaDaTela().filter(esperaSemAnuncio);
     if (naLojaQuem.length) {
         const top = contar(naLojaQuem, c => c._semAnuncio[0].nome).slice(0, 3);
         out.push({
-            type: 'success', title: '📦 Já está na loja, falta o anúncio', metric: fmt(naLojaQuem.length),
-            body: `cliente(s) procuram motos que entraram no estoque e ainda não foram para o site: ${top.map(([n, q]) => `${n} (${q})`).join(', ')}. Dá para avisar já, e vale publicar primeiro as mais pedidas.`,
+            type: 'success', title: 'Já está na loja, falta o anúncio', metric: fmt(naLojaQuem.length),
+            body: `Entraram no estoque e ainda não estão no site: ${top.map(([n, q]) => `${n} (${q})`).join(', ')}.`,
             action: ['Ver quem avisar', () => { showTab('opportunities'); aplicarFiltroFila('semanuncio'); }],
         });
     }
 
     const paradas = ESTOQUE.filter(motoParada);
     if (paradas.length) out.push({
-        type: 'warning', title: `🧊 Motos paradas há ${DIAS_PARADA}+ dias`, metric: fmt(paradas.length),
-        body: `motos no site há mais de ${DIAS_PARADA} dias com no máximo 1 lead no último mês. Capital parado: reveja preço, fotos e anúncio, ou impulsione.`,
+        type: 'warning', title: `Motos paradas há ${DIAS_PARADA}+ dias`, metric: fmt(paradas.length),
+        body: `Motos com ≤1 lead no último mês. Capital parado pedindo revisão de preço ou anúncio.`,
         action: ['Ver na aba Motos', () => { showTab('products'); aplicarFiltroEstoque('paradas'); }],
     });
 
@@ -1224,8 +2070,8 @@ function renderInsights(R) {
     if (voltouEstoque.length) {
         const top = contar(voltouEstoque, c => c._estoque[0].nome).slice(0, 3);
         out.push({
-            type: 'success', title: '🏍️ A moto que eles queriam chegou', metric: fmt(voltouEstoque.length),
-            body: `leads desistiram por falta da moto que hoje está no estoque do site. Mais procuradas: ${top.map(([n, q]) => `${n} (${q})`).join(', ')}.`,
+            type: 'success', title: 'A moto que queriam voltou ao estoque', metric: fmt(voltouEstoque.length),
+            body: `Desistiram por falta da moto que agora está no site: ${top.map(([n, q]) => `${n} (${q})`).join(', ')}.`,
             action: ['Ver quem chamar', () => { showTab('opportunities'); aplicarFiltroFila('estoque'); }],
         });
     }
@@ -1234,15 +2080,15 @@ function renderInsights(R) {
     const reatResp = R.reduce((s, c) => s + (c.reativacoes_respondidas || 0), 0);
     const semFollowUp = R.filter(c => c._proposta && sumiuAposVendedor(c) && (c.toques_apos_cliente || 0) < 2);
     if (reat >= 10 && semFollowUp.length) out.push({
-        type: 'critical', title: '🔁 Follow-up funciona e quase não é feito', metric: pct(reatResp, reat),
-        body: `dos templates de retomada tiveram resposta do cliente. Mesmo assim, ${fmt(semFollowUp.length)} leads que já tinham recebido proposta sumiram e ninguém voltou a chamar.`,
+        type: 'critical', title: 'Follow-up gera resposta e falta fazer', metric: pct(reatResp, reat),
+        body: `Taxa de resposta em retomadas. ${fmt(semFollowUp.length)} leads com proposta sumiram sem novo contato.`,
         action: ['Ver quem retomar', () => drillTo('receberam proposta, sumiram e não tiveram follow-up', c => c._proposta && sumiuAposVendedor(c) && (c.toques_apos_cliente || 0) < 2)],
     });
 
     const semEstoque = contar(R.filter(c => c.gargalo_cod === 'SEM_ESTOQUE' && c._mk), c => c._mk).slice(0, 3);
     if (semEstoque.length) out.push({
-        type: 'warning', title: '📦 Procuradas e sem estoque', metric: fmt(R.filter(c => c.gargalo_cod === 'SEM_ESTOQUE').length),
-        body: `leads perdidos por falta da moto. Mais pedidas: ${semEstoque.map(([k, n]) => `${nomeModelo(k)} (${n})`).join(', ')}. Bom ponto de partida para compra/avaliação de estoque.`,
+        type: 'warning', title: 'Procuradas e sem estoque', metric: fmt(R.filter(c => c.gargalo_cod === 'SEM_ESTOQUE').length),
+        body: `Leads perdidos por falta de estoque. Principais: ${semEstoque.map(([k, n]) => `${nomeModelo(k)} (${n})`).join(', ')}.`,
         action: ['Ver na aba Motos', () => showTab('products')],
     });
 
@@ -1262,16 +2108,16 @@ function renderInsights(R) {
     const fin = R.filter(c => c.fin_tentou);
     const finRep = fin.filter(c => c.fin_aprovado === false);
     if (fin.length >= 5) out.push({
-        type: 'warning', title: '🏦 Crédito reprovado', metric: pct(finRep.length, fin.length),
-        body: `de ${fmt(fin.length)} conversas com financiamento terminaram em reprovação. Alternativas: mais financeiras parceiras, entrada maior com moto de menor valor, ou oferecer consórcio.`,
+        type: 'warning', title: 'Crédito reprovado', metric: pct(finRep.length, fin.length),
+        body: `De ${fmt(fin.length)} propostas com financiamento, terminaram reprovadas.`,
         action: ['Ver reprovados', () => drillTo('financiamento reprovado', c => c.fin_tentou && c.fin_aprovado === false)],
     });
 
     const modelos = agruparModelos(R).filter(m => m.leads >= 10);
     const melhor = modelos.sort((a, b) => (b.proposta / b.leads) - (a.proposta / a.leads))[0];
     if (melhor) out.push({
-        type: 'success', title: '🏍️ Modelo que mais avança', metric: nomeModelo(melhor.key),
-        body: `${pct(melhor.proposta, melhor.leads)} dos ${fmt(melhor.leads)} leads chegaram a proposta ou além, com ${fmt(melhor.vendas)} venda(s). Mostra interesse forte; para decidir estoque, pese também as vendas, a margem e o tempo parado.`,
+        type: 'success', title: 'Modelo que mais avança', metric: nomeModelo(melhor.key),
+        body: `${pct(melhor.proposta, melhor.leads)} dos ${fmt(melhor.leads)} leads receberam proposta (${fmt(melhor.vendas)} vendas).`,
         action: ['Ver leads do modelo', () => drillTo(`modelo ${nomeModelo(melhor.key)}`, c => c._mk === melhor.key)],
     });
 
@@ -1279,22 +2125,50 @@ function renderInsights(R) {
         .map(([canal, n]) => ({ canal, n, taxa: R.filter(c => c.canal === canal && c._proposta).length / n }))
         .sort((a, b) => b.taxa - a.taxa);
     if (canais.length >= 2) out.push({
-        type: 'success', title: '📣 Canal com mais propostas', metric: canais[0].canal,
-        body: `${pct(canais[0].taxa * canais[0].n, canais[0].n)} dos leads chegam a proposta, contra ${pct(canais[canais.length - 1].taxa * canais[canais.length - 1].n, canais[canais.length - 1].n)} em ${canais[canais.length - 1].canal}. Proposta não é venda: confira a coluna Vendas na tabela de canais.`,
+        type: 'success', title: 'Canal com mais propostas', metric: canais[0].canal,
+        body: `${pct(canais[0].taxa * canais[0].n, canais[0].n)} dos leads chegam a proposta (vs ${pct(canais[canais.length - 1].taxa * canais[canais.length - 1].n, canais[canais.length - 1].n)} em ${canais[canais.length - 1].canal}).`,
     });
 
-    // Mais urgente primeiro (crítico, atenção, informativo); dentro de cada grupo, a ordem de sempre
+    // Ordenação: crítico > atenção > informativo
     const URGENCIA = { critical: 0, warning: 1, success: 2 };
     out.forEach((ins, i) => { ins.ordem = i; });
     out.sort((a, b) => (URGENCIA[a.type] ?? 3) - (URGENCIA[b.type] ?? 3) || a.ordem - b.ordem);
 
-    grid.innerHTML = out.map((ins, i) => `
-        <div class="insight-card ${ins.type}">
+    // Controle de expansão
+    if (btnToggle) {
+        if (out.length > 4) {
+            btnToggle.hidden = false;
+            btnToggle.textContent = insightsExpandidos ? 'Recolher' : `Ver todos (${out.length})`;
+            btnToggle.onclick = () => {
+                insightsExpandidos = !insightsExpandidos;
+                renderInsights(R);
+            };
+        } else {
+            btnToggle.hidden = true;
+            insightsExpandidos = false;
+        }
+    }
+
+    grid.innerHTML = out.map((ins, i) => {
+        const ocultar = (!insightsExpandidos && i >= 4);
+        const stripeMod = ins.type === 'critical' ? 'insight-stripe--critical' : ins.type === 'warning' ? 'insight-stripe--warning' : 'insight-stripe--success';
+        const tipBadge = ins.type === 'critical' ? 'Alerta Crítico' : ins.type === 'warning' ? 'Atenção' : 'Oportunidade';
+        const tipFoot = ins.action ? ins.action[0] : '';
+        return `
+        <div class="insight-card ${ins.type}${ocultar ? ' insight-hidden' : ''}"
+            data-tip-title="${esc(ins.title)}"
+            data-tip-hero="${esc(ins.metric)}"
+            data-tip-badge="${esc(tipBadge)}"
+            data-tip-rows="${esc(ins.body)}"
+            ${tipFoot ? `data-tip-foot="${esc(tipFoot)}"` : ''}>
+            <div class="insight-stripe ${stripeMod}"></div>
             <div class="insight-title">${esc(ins.title)}</div>
             <span class="insight-metric">${esc(ins.metric)}</span>
             <div class="insight-body">${esc(ins.body)}</div>
             ${ins.action ? `<button type="button" class="insight-action" data-i="${i}">${esc(ins.action[0])} →</button>` : ''}
-        </div>`).join('');
+        </div>`;
+    }).join('');
+
     grid.querySelectorAll('.insight-action').forEach(b => b.addEventListener('click', () => out[b.dataset.i].action[1]()));
 }
 
@@ -1320,12 +2194,52 @@ function renderWeekly(R) {
     const tracejado = { borderDash: ctx => emAndamento(semanas[ctx.p1DataIndex]) ? [6, 4] : undefined };
     // RevendaMais: o que a loja de fato lançou, pela semana da operação (não do 1º contato). Não depende da
     // análise da IA nem dos filtros de leads; quem só vê a própria carteira não tem a loja toda para comparar.
-    const comRM = !escopoCarteira && (VENDAS_RM.length > 0 || DEVOLUCOES_RM.length > 0);
+    const listaVendasRM = obterVendasReaisRM();
+    const listaDevsRM = obterDevolucoesReaisRM();
+    const comRM = !escopoCarteira && (listaVendasRM.length > 0 || listaDevsRM.length > 0);
     const porSemanaRM = lista => {
         const n = {};
         lista.forEach(v => { const s = inicioSemana(v.data); n[s] = (n[s] || 0) + 1; });
         return semanas.map(s => n[s] || 0);
     };
+    const vendasRMSem = porSemanaRM(listaVendasRM);
+    const devsRMSem = porSemanaRM(listaDevsRM);
+
+    // Preenche badges resumidos em #weeklySummaryPills com 2 pílulas executivas e hover rico
+    const elPills = document.getElementById('weeklySummaryPills');
+    if (elPills) {
+        const totalLeads = R.length;
+        const totalProp = R.filter(c => c._proposta).length;
+        const totalConf = R.filter(c => c._vendaStatus === 'confirmada').length;
+        // Totais do selo no período do filtro do topo (antes somavam a lista inteira do RevendaMais)
+        const noPeriodoRM = x => (!G.de || (x.data || '') >= G.de) && (!G.ate || (x.data || '') <= G.ate);
+        const totalRM = comRM ? listaVendasRM.filter(noPeriodoRM).length : 0;
+        const totalDevRM = comRM ? listaDevsRM.filter(noPeriodoRM).length : 0;
+
+        let pillsHtml = `<span class="badge badge-primary badge-interactive"
+            data-tip-title="Síntese Comercial do Período"
+            data-tip-hero="${fmt(totalLeads)} leads analisados"
+            data-tip-badge="${pct(totalProp, totalLeads || 1)} proposta"
+            data-tip-rows="Total de leads: ${fmt(totalLeads)} | Chegaram a proposta: ${fmt(totalProp)} (${pct(totalProp, totalLeads || 1)}) | Vendas confirmadas (time): ${fmt(totalConf)} (${pct(totalConf, totalLeads || 1)})"
+            data-tip-foot="Clique nas semanas do gráfico para filtrar">${ic('message')} <strong>${fmt(totalLeads)}</strong> leads · <strong>${fmt(totalConf)}</strong> confirmadas (time)</span>`;
+
+        if (!escopoCarteira && totalRM > 0) {
+            pillsHtml += ` <span class="badge badge-success badge-interactive"
+                data-tip-title="Movimentação RevendaMais"
+                data-tip-hero="${fmt(totalRM)} vendas RevendaMais"
+                data-tip-badge="Saldo líq: ${fmt(totalRM - totalDevRM)}"
+                data-tip-rows="Vendas RevendaMais: ${fmt(totalRM)} | Devoluções: ${fmt(totalDevRM)} | Saldo líquido no período: ${fmt(totalRM - totalDevRM)} motos"
+                data-tip-foot="Fonte: estoque RevendaMais">${ic('cart')} <strong>${fmt(totalRM)}</strong> RevendaMais${totalDevRM > 0 ? ` · <span class="text-tone-rose">${fmt(totalDevRM)} dev.</span>` : ''}</span>`;
+        } else {
+            pillsHtml += ` <span class="badge badge-warning badge-interactive"
+                data-tip-title="Propostas Comerciais"
+                data-tip-hero="${fmt(totalProp)} propostas"
+                data-tip-badge="${pct(totalProp, totalLeads || 1)}"
+                data-tip-rows="Clientes que receberam condições comerciais e valores no período">${ic('file-text')} <strong>${fmt(totalProp)}</strong> propostas (${pct(totalProp, totalLeads || 1)})</span>`;
+        }
+        elPills.innerHTML = pillsHtml;
+    }
+
     const datasets = [
         { type: 'bar', label: 'Leads', data: semanas.map(s => por(s).length), backgroundColor: semanas.map(s => cor('rgba(99,102,241,0.55)', s)), borderRadius: 4, order: 3 },
         { type: 'bar', label: 'Chegaram a proposta', data: semanas.map(s => por(s).filter(c => c._proposta).length), backgroundColor: semanas.map(s => cor('rgba(245,158,11,0.75)', s)), borderRadius: 4, order: 2 },
@@ -1333,9 +2247,9 @@ function renderWeekly(R) {
           segment: tracejado },
     ];
     if (comRM) datasets.push(
-        { type: 'line', label: 'Vendas reais (RevendaMais)', _rm: true, data: porSemanaRM(VENDAS_RM), borderColor: '#22d3ee', backgroundColor: '#22d3ee',
+        { type: 'line', label: 'Vendas reais (RevendaMais)', _rm: true, data: vendasRMSem, borderColor: '#22d3ee', backgroundColor: '#22d3ee',
           yAxisID: 'y2', tension: 0.15, order: 0, borderWidth: 2.5, pointStyle: 'rectRot', pointRadius: 5, segment: tracejado },
-        { type: 'line', label: 'Devoluções (RevendaMais)', _rm: true, data: porSemanaRM(DEVOLUCOES_RM), borderColor: '#f43f5e', backgroundColor: '#f43f5e',
+        { type: 'line', label: 'Devoluções (RevendaMais)', _rm: true, data: devsRMSem, borderColor: '#f43f5e', backgroundColor: '#f43f5e',
           yAxisID: 'y2', tension: 0.15, order: 0, borderWidth: 2, pointStyle: 'triangle', pointRadius: 5, segment: tracejado },
     );
     const ajuda = document.getElementById('chartWeeklyHelp');
@@ -1349,8 +2263,44 @@ function renderWeekly(R) {
         },
         options: {
             responsive: true,
+            maintainAspectRatio: false,
             interaction: { mode: 'index', intersect: false },
-            plugins: { legend: { position: 'top', labels: { usePointStyle: true } }, tooltip: { callbacks: { title: items => 'Semana de ' + formatDia(semanas[items[0].dataIndex]) + (emAndamento(semanas[items[0].dataIndex]) ? ' (em andamento)' : '') } } },
+            plugins: {
+                legend: {
+                    position: 'top',
+                    labels: {
+                        usePointStyle: true,
+                        boxWidth: 7,
+                        boxHeight: 7,
+                        padding: 10,
+                        font: { size: 11 }
+                    }
+                },
+                tooltip: {
+                    callbacks: {
+                        title: items => 'Semana de ' + formatDia(semanas[items[0].dataIndex]) + (emAndamento(semanas[items[0].dataIndex]) ? ' (em andamento)' : ''),
+                        afterBody: items => {
+                            const idx = items[0].dataIndex;
+                            const s = semanas[idx];
+                            const leadsSem = por(s).length;
+                            const propSem = por(s).filter(c => c._proposta).length;
+                            const confSem = por(s).filter(c => c._vendaStatus === 'confirmada').length;
+                            const vRMSem = comRM ? (vendasRMSem[idx] || 0) : 0;
+                            const dRMSem = comRM ? (devsRMSem[idx] || 0) : 0;
+                            const out = [];
+                            if (leadsSem > 0) {
+                                out.push(`Taxa de proposta: ${pct(propSem, leadsSem)} (${propSem} leads)`);
+                                out.push(`Conversão confirmada: ${pct(confSem, leadsSem)}`);
+                            }
+                            if (comRM) {
+                                const saldo = vRMSem - dRMSem;
+                                out.push(`Saldo líquido RM: ${saldo >= 0 ? '+' : ''}${saldo} motos`);
+                            }
+                            return out;
+                        }
+                    }
+                }
+            },
             scales: {
                 y: { beginAtZero: true, title: { display: true, text: 'Leads' } },
                 y2: { beginAtZero: true, position: 'right', grid: { display: false }, title: { display: true, text: comRM ? 'Vendas / devoluções' : 'Vendas' }, ticks: { precision: 0 } },
@@ -1382,7 +2332,11 @@ function renderSafras(R) {
         return { semana: s, leads: rows.length, v14: idade >= 14 ? ate(14) / rows.length : null, n14: ate(14),
                  v30: idade >= 30 ? ate(30) / rows.length : null, n30: ate(30), idade };
     });
-    const celula = (taxa, n, r, dias) => taxa == null ? `<span class="cell-sub" title="A semana ainda não completou ${dias} dias">em maturação (${fmt(n)} até agora)</span>` : `${pctN(taxa)} <small class="amostra">(${fmt(n)})</small>`;
+    const celula = (taxa, n, r, dias) => taxa == null
+        ? `<span class="cell-sub" title="A semana ainda não completou ${dias} dias">em maturação (${fmt(n)} até agora)</span>`
+        : `<div class="safra-cell-wrap"><span>${pctN(taxa)} <small class="amostra">(${fmt(n)})</small></span><div class="safra-bar">`
+          + `<i class="safra-bar-fill safra-bar-fill--${dias}" style="width:${Math.min(100, Math.round(taxa * 100 * 3))}%"></i>` // estilo inline dinâmico: largura calculada em tempo real
+          + `</div></div>`;
     renderDataTable('tblSafras', [
         { key: 'semana', label: 'Semana do 1º contato', fmt: v => 'semana de ' + formatDia(v) },
         { key: 'leads', label: 'Compradores', num: true, fmt: fmt },
@@ -1391,7 +2345,355 @@ function renderSafras(R) {
     ], linhas, { sort: 'semana', onRow: r => drillTo(`compradores da semana de ${formatDia(r.semana)}`, c => c._semana === r.semana) });
 }
 
+const DESFECHO_TONE_CLASS = {
+    vendido: 'fill-tone-success',
+    aberto: 'fill-tone-primary',
+    estoque: 'fill-tone-danger',
+    dinheiro: 'fill-tone-warning',
+    silencio: 'fill-tone-muted',
+    outros: 'fill-tone-purple',
+};
+
+function renderOverviewFunnelBento(R) {
+    const el = document.getElementById('overviewFunnelBento');
+    if (!el) return;
+    if (!R.length) {
+        el.innerHTML = '<p class="empty bento-empty-msg">Nenhum lead no filtro atual.</p>';
+        return;
+    }
+
+    const etapas = FUNNEL_ORDER.slice(1);
+    const total = R.length;
+    const chegou = s => R.filter(c => STAGE_IDX[c.funil] >= STAGE_IDX[s]).length;
+    const semAt = R.filter(c => c.funil === 'sem_atendimento').length;
+
+    let maxPerda = -1, maxEtapa = null;
+    let tempAnt = total - semAt;
+    etapas.forEach((s, i) => {
+        const n = chegou(s);
+        if (i > 0 && tempAnt > 0) {
+            const conv = Math.round((n / tempAnt) * 100);
+            const perda = 100 - conv;
+            if (perda > maxPerda) {
+                maxPerda = perda;
+                maxEtapa = s;
+            }
+        }
+        tempAnt = n;
+    });
+
+    let html = '<div class="bento-funnel-stages">';
+    let anterior = total - semAt;
+    etapas.forEach((s, i) => {
+        const n = chegou(s);
+        const conv = i === 0 ? null : (anterior ? Math.round((n / anterior) * 100) : 0);
+        const isMax = (s === maxEtapa && maxPerda > 0);
+        const wPct = Math.max(2, Math.round((n / total) * 100));
+        const rotulo = FUNNEL_LABELS[s] || s;
+
+        html += `<div class="bento-funnel-row" data-stage="${s}" role="button" tabindex="0"
+            data-tip-title="Etapa do Funil: ${esc(rotulo)}"
+            data-tip-hero="${fmt(n)} leads (${pct(n, total)})"
+            data-tip-badge="${conv != null ? `${conv}% da etapa anterior` : 'Etapa inicial'}"
+            data-tip-rows="Avançaram até aqui: ${fmt(n)} leads | Retenção da etapa anterior: ${conv != null ? conv + '%' : '100%'}${isMax ? ` | Maior queda do funil: ${formatarVariacaoSeta(-maxPerda)}` : ''}"
+            data-tip-foot="Clique para explorar os leads desta etapa">
+            <div class="bento-funnel-row-head">
+                <span class="bento-funnel-stage-name">
+                    <span class="bento-funnel-stage-dot funnel-stage-fill-${s}"></span>
+                    ${esc(rotulo)}
+                    ${isMax ? `<span class="badge badge-danger bento-moto-badge-sm">${formatarVariacaoSeta(-maxPerda)}</span>` : ''}
+                </span>
+                <span class="bento-funnel-stage-stats"><strong>${fmt(n)}</strong> <small class="bento-funnel-stage-pct">(${pct(n, total)})</small></span>
+            </div>
+            <div class="bento-funnel-track">`
+                + `<div class="bento-funnel-fill funnel-stage-fill-${s}" style="width:${wPct}%"></div>` // estilo inline dinâmico: largura calculada em tempo real
+            + `</div>
+        </div>`;
+        anterior = n;
+    });
+    html += '</div>';
+
+    // ── PARTE INFERIOR: COMO TERMINARAM AS CONVERSAS (DESFECHOS) ──
+    const desfechosContagem = DESFECHOS.map(d => ({
+        ...d,
+        count: R.filter(c => c._desfecho === d.key).length,
+    }));
+
+    html += '<div class="bento-section-divider">';
+    html += '<div class="desfechos-header">'
+        + '<span class="desfechos-title">Como terminaram as conversas (Desfechos)</span>'
+        + `<span>${fmt(total)} conversas</span>`
+        + '</div>';
+
+    // Barra multicor empilhada de desfechos com hover rico
+    html += '<div class="desfechos-stacked-bar" role="meter" aria-label="Distribuição dos desfechos">';
+    desfechosContagem.forEach(d => {
+        if (d.count > 0) {
+            const toneCls = DESFECHO_TONE_CLASS[d.key] || 'fill-tone-primary';
+            html += `<div class="${toneCls}" style="flex:${d.count}"` // estilo inline dinâmico: proporção flex calculada em tempo real
+                + ` data-tip-title="Desfecho: ${esc(d.label)}"
+                data-tip-hero="${fmt(d.count)} conversas (${pct(d.count, total)})"
+                data-tip-badge="Desfecho"
+                data-tip-foot="Clique no desfecho abaixo para filtrar conversas"></div>`;
+        }
+    });
+    html += '</div>';
+
+    // Grade de desfechos clicáveis e hover rico
+    html += '<div class="desfechos-grid">';
+    desfechosContagem.forEach(d => {
+        const toneCls = DESFECHO_TONE_CLASS[d.key] || 'fill-tone-primary';
+        html += `<div class="bento-desfecho-item" data-desfecho="${esc(d.key)}" role="button" tabindex="0"
+            data-tip-title="${esc(d.label)}"
+            data-tip-hero="${fmt(d.count)} conversas"
+            data-tip-badge="${pct(d.count, total)} do período"
+            data-tip-foot="Clique para abrir conversas deste desfecho">
+            <div class="bento-desfecho-head">
+                <span class="status-dot-xs ${toneCls}"></span>
+                <span class="text-truncate">${esc(d.label.split(' (')[0].replace('Perdido: ', ''))}</span>
+            </div>
+            <div class="bento-desfecho-val">${fmt(d.count)} <small class="bento-desfecho-pct">(${pct(d.count, total)})</small></div>
+        </div>`;
+    });
+    html += '</div></div>';
+
+    el.innerHTML = html;
+    el.querySelectorAll('.bento-funnel-row').forEach(row => {
+        const s = row.dataset.stage;
+        const handler = () => {
+            const ids = new Set(R.filter(c => STAGE_IDX[c.funil] >= STAGE_IDX[s]).map(c => c.id));
+            drillTo(`chegaram a ${FUNNEL_LABELS[s] || s} ou além`, c => ids.has(c.id));
+        };
+        row.addEventListener('click', handler);
+        row.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handler(); } });
+    });
+    el.querySelectorAll('.bento-desfecho-item').forEach(item => {
+        const k = item.dataset.desfecho;
+        const dObj = DESFECHOS.find(x => x.key === k);
+        const label = dObj ? dObj.label : k;
+        const handler = () => drillTo(`desfecho: ${label.toLowerCase()}`, c => c._desfecho === k);
+        item.addEventListener('click', handler);
+        item.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handler(); } });
+    });
+}
+
+function renderOverviewTopMotosBento(R) {
+    const el = document.getElementById('overviewTopMotosBento');
+    if (!el) return;
+    const top = agruparModelos(R).sort((a, b) => b.leads - a.leads).slice(0, 6);
+    if (!top.length) {
+        el.innerHTML = '<p class="empty bento-empty-msg">Nenhum lead com modelo identificado no período.</p>';
+        return;
+    }
+    const maxLeads = top[0].leads || 1;
+    let html = '<div class="bento-motos-list">';
+    top.forEach((m, idx) => {
+        const pctBar = Math.max(3, Math.round((m.leads / maxLeads) * 100));
+        const unEstoque = ESTOQUE.filter(it => m.key.length >= 3 && /[A-Z]/.test(m.key) && modeloKey(it.nome).includes(m.key)).length;
+        const badgeEstoque = unEstoque > 0
+            ? `<span class="badge badge-success bento-moto-badge-sm"><span class="dot dot-success"></span> ${unEstoque} no site</span>`
+            : `<span class="badge badge-danger bento-moto-badge-sm"><span class="dot dot-danger"></span> 0 no site${m.estoque ? ` — ${m.estoque} perdidos` : ''}</span>`;
+        const tipBadge = unEstoque > 0 ? `${unEstoque} disponíveis no site` : 'Sem estoque no site';
+        const tipRows = `Chegaram a proposta: ${fmt(m.proposta)} (${pct(m.proposta, m.leads)}) | Unidades no site: ${unEstoque}${m.estoque ? ` | Perdidos por falta de estoque: ${m.estoque}` : ''}`;
+        html += `<div class="bento-moto-row" data-mk="${esc(m.key)}" role="button" tabindex="0"
+            data-tip-title="${esc(m.nome)}"
+            data-tip-hero="${fmt(m.leads)} leads interessados"
+            data-tip-badge="${esc(tipBadge)}"
+            data-tip-rows="${esc(tipRows)}"
+            data-tip-foot="Clique para filtrar conversas deste modelo">
+            <div class="bento-moto-head">
+                <span class="bento-moto-name-wrap" title="${esc(m.nome)}"><span class="bento-moto-rank">#${idx + 1}</span>${esc(m.nome)}</span>
+                <span class="bento-moto-badges">${badgeEstoque}</span>
+            </div>
+            <div class="bento-moto-bars">
+                <div class="bento-moto-track">`
+                    + `<div class="bento-moto-fill-prop" style="width:${pctBar}%"></div>` // estilo inline dinâmico: largura calculada em tempo real
+                + `</div>
+                <span class="bento-moto-prop-pct"><strong class="bento-moto-leads">${fmt(m.leads)}</strong> leads · <strong>${pct(m.proposta, m.leads)}</strong> prop.</span>
+            </div>
+        </div>`;
+    });
+    html += '</div>';
+    el.innerHTML = html;
+    el.querySelectorAll('.bento-moto-row').forEach(row => {
+        const handler = () => {
+            const mk = row.dataset.mk;
+            drillTo(`modelo ${nomeModelo(mk)}`, c => c._mk === mk);
+        };
+        row.addEventListener('click', handler);
+        row.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handler(); } });
+    });
+}
+
+function renderOverviewGargalosFinBento(R) {
+    const el = document.getElementById('overviewGargalosFinBento');
+    if (!el) return;
+    if (!R.length) {
+        el.innerHTML = '<p class="empty bento-empty-msg">Nenhum lead no filtro atual.</p>';
+        return;
+    }
+
+    const total = R.length;
+
+    // 1. TOP 5 GARGALOS DO PERÍODO
+    const perdas = R.filter(c => c.gargalo_cod && c.gargalo_cod !== 'VENDA_FECHADA');
+    const motivos = contar(perdas, c => c.gargalo_cod).slice(0, 5);
+
+    let html = '<div class="bento-stack-col">';
+
+    html += '<div>';
+    html += '<div class="desfechos-header">'
+        + '<span class="desfechos-title">Top 5 Gargalos do Período</span>'
+        + `<span class="text-tone-danger">${fmt(perdas.length)} perdas</span>`
+        + '</div>';
+
+    if (motivos.length) {
+        html += '<div class="bento-gargalos-list">';
+        motivos.forEach(([k, n]) => {
+            const rotulo = BOTTLENECK_LABELS[k] || k;
+            const toneCls = MOTIVOS_SILENCIO.has(k) ? 'fill-tone-muted' : MOTIVOS_DINHEIRO.has(k) ? 'fill-tone-warning' : k === 'SEM_ESTOQUE' ? 'fill-tone-danger' : 'fill-tone-purple';
+            const wG = Math.max(3, Math.round((n / (perdas.length || 1)) * 100));
+            html += `<div class="bento-gargalo-row" data-gargalo="${esc(k)}" role="button" tabindex="0"
+                data-tip-title="Gargalo: ${esc(rotulo)}"
+                data-tip-hero="${fmt(n)} perdas (${pct(n, total)})"
+                data-tip-badge="${pct(n, perdas.length || 1)} dos gargalos"
+                data-tip-rows="Ocorrências no período: ${fmt(n)} leads | Impacto relativo: ${pct(n, perdas.length || 1)} de todas as perdas"
+                data-tip-foot="Clique para abrir conversas com este gargalo">
+                <div class="bento-gargalo-head">
+                    <span class="bento-gargalo-name"><span class="status-dot-xs ${toneCls}"></span>${esc(rotulo)}</span>
+                    <span class="bento-gargalo-stats"><strong>${fmt(n)}</strong> <small class="bento-gargalo-pct">(${pct(n, total)})</small></span>
+                </div>
+                <div class="bento-gargalo-track">`
+                    + `<div class="bento-gargalo-fill ${toneCls}" style="width:${wG}%"></div>` // estilo inline dinâmico: largura calculada em tempo real
+                + `</div>
+            </div>`;
+        });
+        html += '</div>';
+    } else {
+        html += '<div class="bento-empty-msg">Nenhum gargalo identificado no período.</div>';
+    }
+    html += '</div>';
+
+    // 2. RAIO-X DE FINANCIAMENTO, TROCA E À VISTA
+    const fin = R.filter(c => c.fin_tentou || c.forma_pagto === 'Financiamento');
+    const finAprov = fin.filter(c => c.fin_aprovado === true).length;
+    const finRepr = fin.filter(c => c.fin_aprovado === false).length;
+    const taxaAprovFin = (finAprov + finRepr) > 0 ? finAprov / (finAprov + finRepr) : null;
+
+    const trocaLeads = R.filter(c => c.tipo_negocio === 'troca' || c.forma_pagto === 'Troca');
+    const trocaProp = trocaLeads.filter(c => c._proposta).length;
+    const trocaVendas = trocaLeads.filter(c => c._vendaStatus === 'confirmada').length;
+
+    const aVistaLeads = R.filter(c => c.forma_pagto === 'À vista' || c.forma_pagto === 'A vista' || c.forma_pagto === 'Dinheiro / PIX');
+    const nFin = fin.length;
+    const nTroca = trocaLeads.length;
+    const nAVista = aVistaLeads.length;
+    const nOutros = Math.max(0, total - nFin - nTroca - nAVista);
+
+    html += '<div class="bento-section-divider">';
+    html += '<div class="bento-pagto-head"><span>Raio-X de Financiamento &amp; Troca</span></div>';
+
+    html += '<div class="bento-fin-grid bento-fin-grid--2col">';
+
+    // Card Financiamento com hover rico
+    html += `<div class="bento-fin-item" data-tipo="fin" role="button" tabindex="0"
+        data-tip-title="Simulações e Financiamentos"
+        data-tip-hero="${fmt(nFin)} leads com financiamento"
+        data-tip-badge="${taxaAprovFin != null ? `${pctN(taxaAprovFin)} aprovados` : 'Em análise'}"
+        data-tip-rows="Aprovados: ${fmt(finAprov)} | Reprovados: ${fmt(finRepr)} | Taxa efetiva de aprovação: ${taxaAprovFin != null ? pctN(taxaAprovFin) : '—'}"
+        data-tip-foot="Clique para ver os leads com financiamento">
+        <div class="bento-fin-label">${ic('bank')} Financiamento</div>
+        <div class="bento-fin-val">${fmt(nFin)}</div>
+        <div class="bento-fin-pct">
+            ${taxaAprovFin != null ? `<span class="dot dot-success"></span> <strong>${pctN(taxaAprovFin)}</strong> aprov. (${fmt(finAprov)})` : `${fmt(finAprov)} aprov.`}
+            ${finRepr > 0 ? ` · ${fmt(finRepr)} repr.` : ''}
+        </div>
+    </div>`;
+
+    // Card Troca com hover rico
+    html += `<div class="bento-fin-item" data-tipo="troca" role="button" tabindex="0"
+        data-tip-title="Leads com Moto na Troca"
+        data-tip-hero="${fmt(nTroca)} leads com troca"
+        data-tip-badge="${pct(trocaProp, nTroca)} receberam proposta"
+        data-tip-rows="Chegaram a proposta: ${fmt(trocaProp)} (${pct(trocaProp, nTroca)}) | Vendas confirmadas com troca: ${fmt(trocaVendas)}"
+        data-tip-foot="Clique para ver os leads com moto na troca">
+        <div class="bento-fin-label">${ic('refresh')} Moto na Troca</div>
+        <div class="bento-fin-val">${fmt(nTroca)}</div>
+        <div class="bento-fin-pct">
+            <strong>${pct(trocaProp, nTroca)}</strong> proposta${trocaVendas > 0 ? ` · <strong>${fmt(trocaVendas)}</strong> vendas` : ''}
+        </div>
+    </div>`;
+
+    html += '</div>';
+
+    // Barra de distribuição das modalidades com hover rico
+    html += '<div class="bento-pagto-bar">'
+        + `<div class="fill-tone-primary" style="flex:${Math.max(1, nFin)}"` // estilo inline dinâmico: proporção flex calculada em tempo real
+            + ` data-tip-title="Modalidade: Financiamento"
+            data-tip-hero="${fmt(nFin)} leads (${pct(nFin, total)})"
+            data-tip-badge="Financiamento"
+            data-tip-rows="Leads que tentaram ou citaram financiamento bancário"></div>`
+        + `<div class="fill-tone-purple" style="flex:${Math.max(1, nTroca)}"` // estilo inline dinâmico: proporção flex calculada em tempo real
+            + ` data-tip-title="Modalidade: Moto na Troca"
+            data-tip-hero="${fmt(nTroca)} leads (${pct(nTroca, total)})"
+            data-tip-badge="Troca"
+            data-tip-rows="Clientes que pretendem dar moto usada como parte do pagamento"></div>`
+        + `<div class="fill-tone-success" style="flex:${Math.max(1, nAVista)}"` // estilo inline dinâmico: proporção flex calculada em tempo real
+            + ` data-tip-title="Modalidade: À vista / PIX"
+            data-tip-hero="${fmt(nAVista)} leads (${pct(nAVista, total)})"
+            data-tip-badge="À vista"
+            data-tip-rows="Clientes com pagamento à vista ou PIX"></div>`
+        + `<div class="fill-tone-muted" style="flex:${Math.max(1, nOutros)}"` // estilo inline dinâmico: proporção flex calculada em tempo real
+            + ` data-tip-title="Modalidade: Outros / Não informado"
+            data-tip-hero="${fmt(nOutros)} leads (${pct(nOutros, total)})"
+            data-tip-badge="Sem detalhe"
+            data-tip-rows="Forma de pagamento não especificada na conversa"></div>`
+        + '</div>';
+
+    html += '<div class="bento-pagto-legend">'
+        + `<span class="bento-pagto-chip"><span class="status-dot-xs fill-tone-primary"></span><span class="bento-pagto-chip-name">Fin: <strong>${fmt(nFin)}</strong></span></span>`
+        + `<span class="bento-pagto-chip"><span class="status-dot-xs fill-tone-purple"></span><span class="bento-pagto-chip-name">Troca: <strong>${fmt(nTroca)}</strong></span></span>`
+        + `<span class="bento-pagto-chip"><span class="status-dot-xs fill-tone-success"></span><span class="bento-pagto-chip-name">À vista: <strong>${fmt(nAVista)}</strong></span></span>`
+        + '</div>';
+
+    html += '</div></div>';
+
+    el.innerHTML = html;
+
+    el.querySelectorAll('.bento-gargalo-row').forEach(row => {
+        const k = row.dataset.gargalo;
+        const handler = () => drillTo(`gargalo: ${BOTTLENECK_LABELS[k] || k}`, c => c.gargalo_cod === k);
+        row.addEventListener('click', handler);
+        row.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handler(); } });
+    });
+
+    el.querySelectorAll('.bento-fin-item').forEach(item => {
+        const tipo = item.dataset.tipo;
+        if (tipo === 'fin') {
+            const handler = () => drillTo('financiamento (tentaram ou citaram)', c => c.fin_tentou || c.forma_pagto === 'Financiamento');
+            item.addEventListener('click', handler);
+            item.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handler(); } });
+        } else if (tipo === 'troca') {
+            const handler = () => drillTo('com moto na troca', c => c.tipo_negocio === 'troca' || c.forma_pagto === 'Troca');
+            item.addEventListener('click', handler);
+            item.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handler(); } });
+        }
+    });
+}
+
+
 function renderHeatmap(R) {
+    const comHora = R.filter(c => c._fora != null);
+    const nComercial = comHora.filter(c => !c._fora).length;
+    const nFora = comHora.filter(c => c._fora).length;
+    const elHeatBadges = document.getElementById('heatmapSummaryBadges');
+    if (elHeatBadges) {
+        elHeatBadges.innerHTML = `
+            <span class="badge badge-success" title="Dentro do horário comercial">${ic('sun')} ${fmt(nComercial)} comercial (${pct(nComercial, comHora.length || 1)})</span>
+            <span class="badge badge-warning" title="Fora do horário comercial (noite / domingo)">${ic('moon')} ${fmt(nFora)} fora (${pct(nFora, comHora.length || 1)})</span>
+        `;
+    }
+
     const m = Array.from({ length: 7 }, () => Array(24).fill(0));
     R.forEach(c => { if (c.dia_semana != null && c.hora_contato != null) m[c.dia_semana][c.hora_contato]++; });
     const max = Math.max(1, ...m.flat());
@@ -1400,8 +2702,17 @@ function renderHeatmap(R) {
         html += `<div class="hm-row"><span class="hm-label">${DIAS_SEMANA[d]}</span>` + linha.map((n, h) => {
             const comercial = foraDoHorario({ dia_semana: d, hora_contato: h }) === false;
             const a = n ? 0.12 + 0.88 * (n / max) : 0.04;
-            return `<button type="button" class="hm-cell${comercial ? ' hm-biz' : ''}" style="background:rgba(99,102,241,${a.toFixed(2)})"
-                data-d="${d}" data-h="${h}" title="${DIAS_SEMANA[d]} ${h}h: ${n} lead(s)" aria-label="${DIAS_SEMANA[d]} ${h}h: ${n} leads"></button>`;
+            const tipTitle = `${DIAS_SEMANA[d]} às ${h}h`;
+            const tipBadge = comercial ? 'Horário comercial' : 'Fora do horário';
+            const tipRows = `Volume: ${n} lead(s) iniciado(s) | Horário: ${comercial ? 'Expediente comercial útil' : 'Noite, madrugada ou domingo'}`;
+            return `<button type="button" class="hm-cell${comercial ? ' hm-biz' : ''}" style="background:rgba(99,102,241,${a.toFixed(2)})"` // estilo inline dinâmico: opacidade do heatmap calculada em tempo real
+                + ` data-d="${d}" data-h="${h}"
+                data-tip-title="${tipTitle}"
+                data-tip-hero="${n} lead(s)"
+                data-tip-badge="${tipBadge}"
+                data-tip-rows="${tipRows}"
+                data-tip-foot="Clique para ver os leads deste horário"
+                aria-label="${DIAS_SEMANA[d]} ${h}h: ${n} leads"></button>`;
         }).join('') + '</div>';
     });
     const el = document.getElementById('heatmap');
@@ -1413,6 +2724,16 @@ function renderHeatmap(R) {
 }
 
 function renderT1RHour(R) {
+    const t1rUtil = R.map(c => c.tempo_1a_resposta_util).filter(t => t != null && t >= 0);
+    const t1rFora = R.filter(c => c._fora === true).map(c => c.tempo_1a_resposta).filter(t => t != null && t >= 0);
+    const elT1rBadges = document.getElementById('t1rHourBadges');
+    if (elT1rBadges) {
+        elT1rBadges.innerHTML = `
+            <span class="badge badge-primary" title="Mediana em horário comercial útil">${ic('timer')} Útil: <strong>${t1rUtil.length ? formatMinutes(median(t1rUtil)) : '—'}</strong></span>
+            <span class="badge badge-neutral" title="Mediana de espera fora do horário comercial">${ic('moon')} Fora: <strong>${t1rFora.length ? formatMinutes(median(t1rFora)) : '—'}</strong></span>
+        `;
+    }
+
     const horas = Array.from({ length: 24 }, (_, h) => h);
     const t = h => R.filter(c => c.hora_contato === h).map(c => c.tempo_1a_resposta).filter(x => x != null && x >= 0);
     mkChart('chartT1RHour', {
@@ -1427,6 +2748,7 @@ function renderT1RHour(R) {
         },
         options: {
             responsive: true,
+            maintainAspectRatio: false,
             interaction: { mode: 'index', intersect: false },
             plugins: { legend: { position: 'top' }, tooltip: { callbacks: { label: ctx => ctx.datasetIndex === 0 ? `Mediana: ${formatMinutes(ctx.raw)}` : `Leads: ${ctx.raw}` } } },
             scales: {
@@ -1438,18 +2760,33 @@ function renderT1RHour(R) {
     });
 }
 
+const CANAL_CORES_MAP = {
+    'WhatsApp': '#10b981',
+    'Instagram': '#ec4899',
+    'Facebook': '#3b82f6',
+    'Site': '#6366f1',
+    'Web': '#6366f1',
+    'OLX': '#f97316',
+    'Telefone': '#8b5cf6',
+    'Balcão': '#14b8a6',
+    'Indicação': '#f59e0b',
+};
+
 function renderCanais(R) {
+    const totalLeads = R.length || 1;
     const linhas = contar(R, c => c.canal).map(([canal, n]) => {
         const rows = R.filter(c => c.canal === canal);
         const t = rows.map(c => c.tempo_1a_resposta).filter(x => x != null && x >= 0);
         return {
-            canal, leads: n, share: n / R.length,
+            canal, leads: n, share: n / totalLeads,
             proposta: rows.filter(c => c._proposta).length / n,
             vendas: rows.filter(c => c._vendaStatus === 'confirmada').length,
             semAtend: rows.filter(c => c.funil === 'sem_atendimento').length / n,
             t1r: t.length ? median(t) : null,
         };
     });
+
+    // 1. Tabela de Canais (preserva 100% dos contratos)
     renderDataTable('tblCanais', [
         { key: 'canal', label: 'Canal' },
         { key: 'leads', label: 'Leads', num: true, fmt: fmt },
@@ -1459,7 +2796,105 @@ function renderCanais(R) {
         { key: 'semAtend', label: 'Sem atendimento humano', num: true, fmt: v => pctN(v), bad: v => v > 0.1 },
         { key: 't1r', label: 'Mediana 1ª resposta', num: true, fmt: v => v == null ? '—' : formatMinutes(v) },
     ], linhas, { sort: 'leads', onRow: r => drillTo(`canal ${r.canal}`, c => c.canal === r.canal) });
+
+    // 2. Gráfico de Rosca (Donut) no canvas #chartCanaisDonut
+    const cvDonut = document.getElementById('chartCanaisDonut');
+    if (cvDonut) {
+        const topCanais = linhas.slice(0, 5);
+        const outrosLeads = linhas.slice(5).reduce((s, r) => s + r.leads, 0);
+        const donutLabels = topCanais.map(r => r.canal);
+        const donutData = topCanais.map(r => r.leads);
+        const palette = ['#10b981', '#ec4899', '#6366f1', '#f59e0b', '#3b82f6', '#8b5cf6'];
+        const donutColors = topCanais.map((r, i) => CANAL_CORES_MAP[r.canal] || palette[i % palette.length]);
+        if (outrosLeads > 0) {
+            donutLabels.push('Outros');
+            donutData.push(outrosLeads);
+            donutColors.push('#64748b');
+        }
+
+        const corBordaCanvas = (document.documentElement.dataset.theme === 'light') ? '#ffffff' : '#12151e';
+
+        // Números de cada fatia ("Outros" soma os canais fora do top 5)
+        const outrasLinhas = linhas.slice(5);
+        const somaOutros = k => outrasLinhas.reduce((s, r) => s + (r[k] || 0), 0);
+        const linhaDaFatia = i => donutLabels[i] === 'Outros'
+            ? { canal: 'Outros', leads: outrosLeads, share: outrosLeads / (totalLeads || 1), vendas: somaOutros('vendas'),
+                proposta: outrosLeads ? outrasLinhas.reduce((s, r) => s + r.proposta * r.leads, 0) / outrosLeads : 0, t1r: null }
+            : topCanais[i];
+        const elDonutCenter = document.getElementById('canaisDonutCenter');
+        const centroTotal = () => { if (elDonutCenter) elDonutCenter.innerHTML = `<strong>${fmt(R.length)}</strong><small>leads</small>`; };
+        const centroFatia = i => {
+            const r = linhaDaFatia(i);
+            if (elDonutCenter && r) elDonutCenter.innerHTML = `<span class="canais-donut-canal">${esc(r.canal)}</span>`
+                + `<strong>${fmt(r.leads)}</strong><small>${pctN(r.share)} dos leads</small>`
+                + `<span class="canais-donut-extra">Proposta ${pctN(r.proposta)} · ${fmt(r.vendas)} venda(s)</span>`
+                + (r.t1r != null ? `<span class="canais-donut-extra">1ª resposta ${formatMinutes(r.t1r)}</span>` : '');
+        };
+
+        mkChart('chartCanaisDonut', {
+            type: 'doughnut',
+            data: {
+                labels: donutLabels,
+                datasets: [{
+                    data: donutData,
+                    backgroundColor: donutColors,
+                    borderWidth: 2,
+                    borderColor: corBordaCanvas,
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                cutout: '70%',
+                plugins: {
+                    legend: { display: false },
+                    tooltip: { enabled: false },   // os valores aparecem no centro do gráfico ao passar o mouse
+                },
+                ...onChartClick(i => {
+                    const cNome = donutLabels[i];
+                    if (cNome === 'Outros') drillTo('outros canais', c => !donutLabels.slice(0, 5).includes(c.canal));
+                    else drillTo(`canal ${cNome}`, c => c.canal === cNome);
+                }),
+                // Depois do onChartClick, que também define onHover (cursor): aqui o centro mostra o canal sob o mouse
+                onHover: (evt, ativos) => {
+                    evt.native.target.style.cursor = ativos.length ? 'pointer' : 'default';
+                    if (ativos.length) centroFatia(ativos[0].index); else centroTotal();
+                },
+            }
+        });
+
+        centroTotal();
+        cvDonut.onmouseleave = centroTotal;
+
+        // Legenda: só cor e nome (os números ficam no gráfico, ao passar o mouse, e na aba Tabela)
+        const legenda = document.getElementById('canaisLegenda');
+        if (legenda) {
+            legenda.innerHTML = donutLabels.map((nome, i) => `<li><button type="button" class="canais-legenda-item" data-i="${i}">`
+                + `<span class="canais-legenda-cor" style="background:${donutColors[i]}"></span>${esc(nome)}</button></li>`).join('');   // estilo inline dinâmico: cor do canal
+            legenda.querySelectorAll('.canais-legenda-item').forEach(b => {
+                const i = +b.dataset.i;
+                const grafico = Chart.getChart('chartCanaisDonut');
+                const realcar = ativo => {
+                    if (!grafico) return;
+                    grafico.setActiveElements(ativo ? [{ datasetIndex: 0, index: i }] : []);
+                    grafico.update();
+                    if (ativo) centroFatia(i); else centroTotal();
+                };
+                b.addEventListener('mouseenter', () => realcar(true));
+                b.addEventListener('mouseleave', () => realcar(false));
+                b.addEventListener('focus', () => realcar(true));
+                b.addEventListener('blur', () => realcar(false));
+                b.addEventListener('click', () => {
+                    const nome = donutLabels[i];
+                    if (nome === 'Outros') drillTo('outros canais', c => !donutLabels.slice(0, 5).includes(c.canal));
+                    else drillTo(`canal ${nome}`, c => c.canal === nome);
+                });
+            });
+        }
+    }
+
 }
+
 
 
 // ═══════════════════════════════════════════════
@@ -1473,16 +2908,16 @@ function renderCanais(R) {
 // O que aconteceu na retomada. prazo = dias até o próximo contato sugerido; data = o vendedor informa
 // a data; encerra = sai da fila até o cliente escrever de novo
 const RESULTADOS = {
-    tentativa: { icone: '📤', label: 'Chamei, ainda sem resposta', prazo: 2 },
-    respondeu: { icone: '💬', label: 'Respondeu, conversa andando', prazo: 1 },
-    proposta: { icone: '📄', label: 'Proposta enviada', prazo: 2 },
-    visita: { icone: '🏍️', label: 'Visita ou test ride agendado', data: 'Data da visita' },
-    retorno: { icone: '📅', label: 'Pediu para chamar depois', data: 'Chamar de novo em' },
-    perdido: { icone: '✋', label: 'Sem interesse / comprou em outro lugar', encerra: true },
-    comprou: { icone: '✅', label: 'Comprou com a gente', encerra: true },
+    tentativa: { icone: 'send', label: 'Chamei, ainda sem resposta', prazo: 2 },
+    respondeu: { icone: 'message', label: 'Respondeu, conversa andando', prazo: 1 },
+    proposta: { icone: 'file-text', label: 'Proposta enviada', prazo: 2 },
+    visita: { icone: 'moto', label: 'Visita ou test ride agendado', data: 'Data da visita' },
+    retorno: { icone: 'calendar', label: 'Pediu para chamar depois', data: 'Chamar de novo em' },
+    perdido: { icone: 'x-circle', label: 'Sem interesse / comprou em outro lugar', encerra: true },
+    comprou: { icone: 'check-circle', label: 'Comprou com a gente', encerra: true },
     // Não encerra: o cliente pode tentar de novo (outro banco, mais entrada, avalista). Sem data, sai da
     // fila até ele escrever; com data, volta nela. Fica por último para não mexer nas teclas 1–7 do Atender.
-    fin_negado: { icone: '🚫', label: 'Financiamento negado' },
+    fin_negado: { icone: 'ban', label: 'Financiamento negado' },
 };
 
 const VENDEDORES = [...new Set(D.conversas.flatMap(c => [c.vendedor_principal, ...(c.vendedores || [])]))].filter(v => v && v !== 'Sem vendedor').sort();
@@ -1574,7 +3009,7 @@ function retornoDevido(c) {
 
 function descricaoRetomada(r, curta = false) {
     const o = RESULTADOS[r.resultado] || { icone: '✔', label: r.resultado };
-    return `${o.icone} ${o.label} — ${r.por || 'sem nome'} em ${formatDate(r.em)}`
+    return `${o.label} — ${r.por || 'sem nome'} em ${formatDate(r.em)}`
         + (r.proximo_em ? ` • ${curta ? 'volta' : 'próximo contato'} ${formatDia(r.proximo_em)}` : '')
         + (r.obs && !curta ? ` • ${r.obs}` : '');
 }
@@ -1589,10 +3024,11 @@ async function sincronizar() {
         vendedorAtual = quem.vendedor || '';
         escopoCarteira = quem.escopo === 'carteira';
         ehGerenteAtual = quem.gerente === true;   // o servidor responde com a regra dele (_eh_gerente)
-        document.getElementById('tab-history').hidden = !gerenteNoPainel();
-        document.getElementById('mobileHistory').hidden = !gerenteNoPainel();
-        document.getElementById('mobileHistory').disabled = !gerenteNoPainel();
-        if (!gerenteNoPainel() && currentTab === 'history') showTab('overview');
+        const verHistorico = historicoDisponivel();
+        document.getElementById('tab-history').hidden = !verHistorico;
+        document.getElementById('mobileHistory').hidden = !verHistorico;
+        document.getElementById('mobileHistory').disabled = !verHistorico;
+        if (!verHistorico && currentTab === 'history') showTab('overview');
         document.getElementById('btnSair').hidden = quem.usuario === 'local';
         if (!(await buscarRegistros())) { if (estadoConexao !== 'expirada') definirConexao('offline'); return; }
         modoServidor = true;
@@ -1676,14 +3112,15 @@ function avisoVigiaAtual(st, agora = Date.now()) {
 
 function acompanharAtualizacao() {
     const el = document.getElementById('headerUpdate');
-    const checar = async () => {
+    // jaBuscou: na abertura o sincronizar() acabou de buscar os registros; a 1ª checagem não repete a busca
+    const checar = async (jaBuscou = false) => {
         let st;
         let situacao;
         try {
             const r = await fetch('/api/status', { signal: AbortSignal.timeout(10000) });
             if (!r.ok) { definirConexao(r.status === 401 ? 'expirada' : 'offline'); return; }
             st = await r.json();
-            if (!(await buscarRegistros())) return;
+            if (jaBuscou !== true && !(await buscarRegistros())) return;
             definirConexao('compartilhado');
             situacao = renderEstadoAtualizacao(st);
         } catch (e) { definirConexao('offline'); return; }
@@ -1691,21 +3128,21 @@ function acompanharAtualizacao() {
         const concluido = horario ? new Date(horario) : null;
         if (st.em_andamento) {
             el.hidden = false; el.className = 'header-update';
-            el.textContent = `⏳ Processando nova exportação (${(st.arquivos || []).length} arquivo(s))…`;
+            el.textContent = `Processando nova exportação (${(st.arquivos || []).length} arquivo(s))…`;
         } else if (concluido && concluido > CARREGADO_EM) {
             el.hidden = false; el.className = 'header-update ' + (falhou ? 'erro' : avisos.length ? 'aviso' : 'ok');
             el.innerHTML = falhou
-                ? '⚠️ A atualização falhou. Abra Atualizações e pendências.'
-                : `✅ Dados novos às ${esc(formatDate(horario.slice(0, 16)))}.${avisos.length ? ' Há pendências; confira em Atualizações.' : ''} <button type="button" class="btn-link" data-recarregar>Recarregar</button>`;
+                ? 'A atualização falhou. Abra Atualizações e pendências.'
+                : `${ic('check-circle')} Dados novos às ${esc(formatDate(horario.slice(0, 16)))}.${avisos.length ? ' Há pendências; confira em Atualizações.' : ''} <button type="button" class="btn-link" data-recarregar>Recarregar</button>`;
         } else if (avisos.length || falhou) {
             el.hidden = false; el.className = 'header-update ' + (falhou ? 'erro' : 'aviso');
-            el.textContent = '⚠️ Há pendências na última atualização. Abra Atualizações e pendências.';
+            el.textContent = 'Há pendências na última atualização. Abra Atualizações e pendências.';
         } else {
             el.hidden = true;
         }
     };
-    checar();
-    if (!intervaloAtualizacao) intervaloAtualizacao = setInterval(checar, 60000);
+    checar(true);
+    if (!intervaloAtualizacao) intervaloAtualizacao = setInterval(() => checar(), 60000);
 }
 
 async function postJSON(url, corpo) {
@@ -1848,7 +3285,7 @@ function historicoHTML(c, limite = 0) {
     const itens = (limite ? lista.slice(0, limite) : lista).map((r, i) => {
         const o = RESULTADOS[r.resultado] || { icone: '✔', label: r.resultado };
         return `<li class="${i === 0 && ativa ? '' : 'antigo'}">
-            <span class="hist-resultado">${o.icone} ${esc(o.label)}</span>
+            <span class="hist-resultado">${ic(o.icone)} ${esc(o.label)}</span>
             <span class="hist-meta">${esc(r.por || '—')} • ${esc(formatDate(r.em))}${r.proximo_em ? ` • próximo contato ${esc(formatDia(r.proximo_em))}` : ''}</span>
             ${r.obs ? `<span class="hist-obs">${esc(r.obs)}</span>` : ''}
         </li>`;
@@ -1869,7 +3306,7 @@ function abrirRetomada(id) {
     document.getElementById('rTitulo').textContent = `Retomada — ${c.nome}`;
     document.getElementById('rSub').textContent = `${sugestaoMoto(c) || 'Moto não identificada'} • última mensagem ${c.ultima_msg || '—'} (${c.ultimo_autor === 'lead' ? 'do cliente' : 'do vendedor'})`;
     document.getElementById('rOpcoes').innerHTML = '<legend>O que aconteceu?</legend>' + Object.entries(RESULTADOS).map(([k, o]) => `
-        <label class="retomada-opcao"><input type="radio" name="resultado" value="${k}"><span>${o.icone} ${esc(o.label)}</span></label>`).join('');
+        <label class="retomada-opcao"><input type="radio" name="resultado" value="${k}"><span>${ic(o.icone)} ${esc(o.label)}</span></label>`).join('');
     document.getElementById('rObs').value = '';
     document.getElementById('rData').value = '';
     document.getElementById('rDataCampo').hidden = true;
@@ -2009,7 +3446,7 @@ function renderVendaFicha(c, editando = false) {
     if (editando) {
         box.className = 'venda-box editando';
         box.innerHTML = `<form id="mVendaForm" class="venda-form">
-            <div class="venda-titulo">✅ Confirmar venda</div>
+            <div class="venda-titulo">${ic('check-circle')} Confirmar venda</div>
             <div class="venda-campos">${camposVendaHTML(c, v && v.status === 'confirmada' ? v : {})}
                 <label class="campo campo-largo"><span>Observação (opcional)</span>
                     <input type="text" name="obs" maxlength="300" value="${esc(v && v.status === 'confirmada' ? v.obs || '' : '')}"></label>
@@ -2026,7 +3463,7 @@ function renderVendaFicha(c, editando = false) {
     if (st === 'confirmada' && !v && c.compra_rm) {
         const rm = c.compra_rm;
         box.className = 'venda-box confirmada';
-        box.innerHTML = `<div class="venda-titulo">✅ Venda lançada no RevendaMais</div>
+        box.innerHTML = `<div class="venda-titulo">${ic('check-circle')} Venda lançada no RevendaMais</div>
             <p>${esc([rm.veiculo, rm.ano].filter(Boolean).join(' '))} • ${esc(formatDia(rm.data))}${rm.vendedor ? ` • ${esc(rm.vendedor)}` : ''}</p>
             <p class="venda-quem">Reconhecida pelo telefone do comprador, que é o desta conversa. Valor e pagamento ficam no RevendaMais.</p>
             <div class="form-acoes">
@@ -2035,7 +3472,7 @@ function renderVendaFicha(c, editando = false) {
             </div>`;
     } else if (st === 'confirmada') {
         box.className = 'venda-box confirmada';
-        box.innerHTML = `<div class="venda-titulo">✅ Venda confirmada</div>
+        box.innerHTML = `<div class="venda-titulo">${ic('check-circle')} Venda confirmada</div>
             <p>${esc(v.moto)}${v.valor != null ? ` • <strong>${esc(fmtReais(v.valor))}</strong>` : ''} • ${esc(formatDia(v.data))}${v.vendedor ? ` • ${esc(shortName(v.vendedor))}` : ''}</p>
             <p class="venda-quem">Registrada por ${esc(v.por || '—')} em ${esc(formatDate(v.em))}${v.obs ? ` — ${esc(v.obs)}` : ''}</p>
             <div class="form-acoes">
@@ -2052,27 +3489,27 @@ function renderVendaFicha(c, editando = false) {
             </div>`;
     } else if (st === 'sugerida') {
         box.className = 'venda-box sugerida';
-        box.innerHTML = `<div class="venda-titulo">🤔 A IA indica que este cliente comprou</div>
+        box.innerHTML = `<div class="venda-titulo">${ic('help')} A IA indica que este cliente comprou</div>
             <p>Confirme com moto, valor e data para contar como venda, ou marque que não comprou.</p>
             <div class="form-acoes">
-                <button type="button" class="btn-export" data-venda="editar">✅ Confirmar venda</button>
+                <button type="button" class="btn-export" data-venda="editar">${ic('check-circle')} Confirmar venda</button>
                 <button type="button" class="btn-secondary" data-venda="negar">✗ Não comprou</button>
             </div>`;
     } else if (c._vendaRM) {
         box.className = 'venda-box sugerida';
-        box.innerHTML = `<div class="venda-titulo">🧾 O RevendaMais lançou a venda de uma ${esc(c._vendaRM.nome)} em ${esc(formatDia(c._vendaRM.data))}</div>
+        box.innerHTML = `<div class="venda-titulo">${ic('receipt')} O RevendaMais lançou a venda de uma ${esc(c._vendaRM.nome)} em ${esc(formatDia(c._vendaRM.data))}</div>
             <p>Este cliente negociava esse modelo perto da data. Se foi ele quem comprou, confirme com valor e vendedor; se não foi, marque para ele sair da lista.</p>
             <div class="form-acoes">
-                <button type="button" class="btn-export" data-venda="editar">✅ Foi este cliente</button>
+                <button type="button" class="btn-export" data-venda="editar">${ic('check-circle')} Foi este cliente</button>
                 <button type="button" class="btn-secondary" data-venda="negar">✗ Não foi este cliente</button>
             </div>`;
     } else {
         const antes = c.compra_rm && c.compra_rm.pos_venda
-            ? `<p class="venda-quem">🧾 Este telefone já tinha comprado uma ${esc(c.compra_rm.veiculo || 'moto')} em ${esc(formatDia(c.compra_rm.data))} (RevendaMais), antes desta conversa.</p>` : '';
+            ? `<p class="venda-quem">${ic('receipt')} Este telefone já tinha comprado uma ${esc(c.compra_rm.veiculo || 'moto')} em ${esc(formatDia(c.compra_rm.data))} (RevendaMais), antes desta conversa.</p>` : '';
         box.className = 'venda-box';
-        box.innerHTML = `<div class="venda-titulo">💰 Venda</div>${antes}
+        box.innerHTML = `<div class="venda-titulo">${ic('dollar')} Venda</div>${antes}
             <div class="venda-linha"><span>Fechou negócio com este cliente?</span>
-                <button type="button" class="btn-action" data-venda="editar">✅ Confirmar venda</button></div>`;
+                <button type="button" class="btn-action" data-venda="editar">${ic('check-circle')} Confirmar venda</button></div>`;
     }
 }
 
@@ -2128,22 +3565,50 @@ function initRegistros() {
     document.getElementById('mVenda').addEventListener('submit', onVendaSubmit);
 }
 
-// ── Fila ──
+let oppViewMode = 'lista';
+let filtroIdsFila = null;
+
 function initOpportunities() {
     ['oppGrupo', 'oppPrioridade', 'oppJanela', 'oppOcultarFeitos'].forEach(id =>
-        document.getElementById(id).addEventListener('change', () => { oppPage = 1; renderOpportunities(filaRows()); }));
-    document.getElementById('oppBusca').addEventListener('input', debounce(() => { oppPage = 1; renderOpportunities(filaRows()); }, 250));
+        document.getElementById(id).addEventListener('change', () => { filtroIdsFila = null; oppPage = 1; renderOpportunities(filaDaTela()); }));
+    document.getElementById('oppBusca').addEventListener('input', debounce(() => { oppPage = 1; renderOpportunities(filaDaTela()); }, 250));
     document.getElementById('oppBody').addEventListener('click', e => {
         const b = e.target.closest('.opp-reg');
         if (b) return abrirRetomada(b.dataset.reg);
         onLeadActionClick(e);
     });
+    const oppKanbanEl = document.getElementById('oppKanban');
+    if (oppKanbanEl) {
+        oppKanbanEl.addEventListener('click', e => {
+            const b = e.target.closest('.opp-reg');
+            if (b) return abrirRetomada(b.dataset.reg);
+            onLeadActionClick(e);
+        });
+    }
+    const btnLista = document.getElementById('btnViewLista');
+    const btnKanban = document.getElementById('btnViewKanban');
+    if (btnLista) {
+        btnLista.addEventListener('click', () => {
+            oppViewMode = 'lista';
+            btnLista.classList.add('active');
+            btnKanban?.classList.remove('active');
+            renderOpportunities(filaDaTela());
+        });
+    }
+    if (btnKanban) {
+        btnKanban.addEventListener('click', () => {
+            oppViewMode = 'kanban';
+            btnKanban.classList.add('active');
+            btnLista?.classList.remove('active');
+            renderOpportunities(filaDaTela());
+        });
+    }
     document.getElementById('btnExportFila').addEventListener('click', exportarFila);
 }
 
 // Mesma ordem da tela; serve para distribuir a fila do dia por vendedor
 function exportarFila() {
-    const lista = ordenarFila(filtrarOportunidades(filaRows()));
+    const lista = ordenarFila(filtrarOportunidades(filaDaTela()));
     const headers = ['Prioridade', 'Situacao / proximo toque', 'Janela 24h', 'Cliente', 'Telefone', 'Link WhatsApp', 'Link ChatGuru',
         'Moto', 'Etapa', 'Ultima mensagem', 'Quem falou por ultimo', 'Vendedor', 'Ultima retomada registrada', 'Proximo passo', 'Resumo'];
     const semEmoji = t => t.replace(/^[^\p{L}\p{N}]+/u, '');
@@ -2168,7 +3633,7 @@ function ordenarFila(lista) {
 }
 
 function baixarCSV(linhas, nome) {
-    const blob = new Blob(['﻿' + linhas.join('\n') + '\n'], { type: 'text/csv;charset=utf-8;' });
+    const blob = new Blob(['﻿' + linhas.join('\n') + '\n'], { type: 'text/csv;charset-utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
     link.download = nome;
@@ -2191,30 +3656,30 @@ function cadencia(c) {
         return {
             estado: atraso >= 1 ? 'vencido' : 'hoje', retorno: true,
             desde: new Date(devido.proximo_em + 'T00:00:00').getTime(),
-            texto: `${o.icone} ${o.label}: retorno combinado ${atraso >= 1 ? `para ${formatDia(devido.proximo_em).slice(0, 5)} (atrasado ${atraso} dia(s))` : 'para hoje'}`,
+            texto: `${o.label}: retorno combinado ${atraso >= 1 ? `para ${formatDia(devido.proximo_em).slice(0, 5)} (atrasado ${atraso} dia(s))` : 'para hoje'}`,
         };
     }
     if (c.envio_falhou_iso) {
         return {
             estado: 'falhou', desde: new Date(c.envio_falhou_iso).getTime(),
-            texto: `⚠️ Envio falhou em ${formatDate(c.envio_falhou_iso)}: o cliente não recebeu`
+            texto: `Envio falhou em ${formatDate(c.envio_falhou_iso)}: o cliente não recebeu`
                 + (c.ultimo_autor === 'lead' ? ` e espera há ${duracaoDesde(c.ult_msg_cliente_iso)}` : ''),
         };
     }
     if (c.ultimo_autor === 'lead' || !c.ult_msg_vendedor_iso) {
         const desde = c.ult_msg_cliente_iso || c.ultima_msg_iso;
-        return { estado: 'responder', desde: desde ? new Date(desde).getTime() : null, texto: `⏳ cliente aguardando há ${duracaoDesde(desde)}` };
+        return { estado: 'responder', desde: desde ? new Date(desde).getTime() : null, texto: `cliente aguardando há ${duracaoDesde(desde)}` };
     }
     const toques = Math.max(1, c.toques_apos_cliente || 0);
     if (toques > CADENCIA_INTERVALO_DIAS.length) {
-        return { estado: 'encerrada', desde: new Date(c.ultima_msg_iso).getTime(), texto: `✋ cadência encerrada (${toques - 1} follow-ups sem resposta)` };
+        return { estado: 'encerrada', desde: new Date(c.ultima_msg_iso).getTime(), texto: `cadência encerrada (${toques - 1} follow-ups sem resposta)` };
     }
     const vence = new Date(c.ult_msg_vendedor_iso).getTime() + CADENCIA_INTERVALO_DIAS[toques - 1] * 86400000;
     const dias = (Date.now() - vence) / 86400000;
     const n = `${toques}º follow-up`;
-    if (dias >= 1) return { estado: 'vencido', desde: vence, texto: `🔁 ${n} atrasado ${Math.floor(dias)} dia(s)` };
-    if (dias >= 0) return { estado: 'hoje', desde: vence, texto: `🔁 ${n}: fazer hoje` };
-    return { estado: 'futuro', desde: null, texto: `📅 ${n} em ${Math.ceil(-dias)} dia(s)` };
+    if (dias >= 1) return { estado: 'vencido', desde: vence, texto: `${n} atrasado ${Math.floor(dias)} dia(s)` };
+    if (dias >= 0) return { estado: 'hoje', desde: vence, texto: `${n}: fazer hoje` };
+    return { estado: 'futuro', desde: null, texto: `${n} em ${Math.ceil(-dias)} dia(s)` };
 }
 
 // Há quantos dias a pendência está parada (0 = ainda não venceu)
@@ -2229,9 +3694,9 @@ function janela24h(c) {
     const fecha = new Date(c.ult_msg_cliente_iso).getTime() + 24 * 3600000;
     if (Date.now() < fecha) {
         const h = new Date(fecha);
-        return `💬 janela aberta: escreva livre até ${String(h.getHours()).padStart(2, '0')}:${String(h.getMinutes()).padStart(2, '0')}`;
+        return `janela aberta: escreva livre até ${String(h.getHours()).padStart(2, '0')}:${String(h.getMinutes()).padStart(2, '0')}`;
     }
-    return '📨 fora da janela de 24h: use template';
+    return 'fora da janela de 24h: use template';
 }
 
 function duracaoDesde(iso) {
@@ -2240,12 +3705,13 @@ function duracaoDesde(iso) {
     return min < 60 ? `${Math.max(1, Math.round(min))} min` : min < 2880 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} dias`;
 }
 
-function aplicarFiltroFila(grupo, prio) {
+function aplicarFiltroFila(grupo, prio, idsEspecificos = null) {
+    filtroIdsFila = Array.isArray(idsEspecificos) ? new Set(idsEspecificos) : null;
     document.getElementById('oppGrupo').value = grupo;
     if (prio) document.getElementById('oppPrioridade').value = prio;
     if (grupo !== 'retomados') document.getElementById('oppOcultarFeitos').checked = true;  // os cartões não contam retomados
     oppPage = 1;
-    renderOpportunities(filaRows());
+    renderOpportunities(filaDaTela());
     // No celular os cartões empilham e empurram a lista para baixo: rola até ela
     const alvo = document.querySelector('#content-opportunities .results-bar');
     const topo = alvo.getBoundingClientRect().top;
@@ -2263,16 +3729,22 @@ function lerFiltrosFila() {
         janela: document.getElementById('oppJanela').value,
         ocultar: document.getElementById('oppOcultarFeitos').checked,
         busca: document.getElementById('oppBusca').value.toLowerCase().trim(),
+        ids: filtroIdsFila,
     };
 }
 
 // Os cartões chamam com filtros próprios: o número do cartão é sempre o tamanho da lista que ele abre
 function filtrarOportunidades(R, f = lerFiltrosFila()) {
-    const { grupo, prios, janela, ocultar, busca } = f;
+    const { grupo, prios, janela, ocultar, busca, ids } = f;
     const casaBusca = c => !busca || `${c.nome} ${c.marca} ${c.modelo} ${c.proximo_passo} ${c.resumo}`.toLowerCase().includes(busca);
+    if (ids instanceof Set) return R.filter(c => ids.has(c.id) && !(ocultar && isRetomado(c)) && casaBusca(c));
+    if (grupo === 'fila_hoje') {
+        const daFila = new Set(tarefasDaFila(R, { janela, prios }).itens.todos.map(c => c.id));
+        return R.filter(c => daFila.has(c.id) && casaBusca(c));
+    }
     // Listas especiais: ignoram prioridade e janela
     if (grupo === 'retomados') return R.filter(c => retomadaAtiva(c) && casaBusca(c));
-    if (grupo === 'confirmar') return R.filter(c => vendaAConferir(c) && casaBusca(c));
+    if (grupo === 'confirmar') return listarVendasAConferir(R, vendaAConferir, busca);
     // Quem desistiu por falta da moto costuma ter prioridade baixa na IA ("nada a oferecer")
     if (grupo === 'estoque') return R.filter(c => perdeuPorFaltaTemAgora(c) && !(ocultar && isRetomado(c)) && casaBusca(c));
     if (grupo === 'chegou') return R.filter(c => querChegou(c) && !(ocultar && isRetomado(c)) && casaBusca(c));
@@ -2297,30 +3769,81 @@ function renderOpportunities(R) {
     const resumoFiltros = document.querySelector('#queueFilters > summary');
     resumoFiltros.textContent = `Prioridade e janela • ${document.querySelector('#oppPrioridade option:checked').textContent} • ${document.querySelector('#oppJanela option:checked').textContent}`;
     const f = lerFiltrosFila();
-    const base = { ...f, ocultar: true, busca: '' };
+    const base = { ...f, ids: null, ocultar: true, busca: '' };
     const conta = (grupo, prios = f.prios) => filtrarOportunidades(R, { ...base, grupo, prios }).length;
     const registradas = R.filter(c => retomadaAtiva(c));
     const agendadas = registradas.filter(c => isRetomado(c) && !RESULTADOS[retomadaAtiva(c).resultado]?.encerra).length;
     document.getElementById('oppPeriodoNota').hidden = !(G.de || G.ate);
 
+    // Segmented Queue Pills
+    const pillsBar = document.getElementById('oppPillsBar');
+    if (pillsBar) {
+        const OPP_PILLS = [
+            { id: 'fila_hoje', icone: 'zap', label: 'Fila de hoje' },
+            { id: 'aguardando', icone: 'flame', label: 'Aguardando' },
+            { id: 'followups', icone: 'repeat', label: 'Follow-ups' },
+            { id: 'esfriando', icone: 'snowflake', label: 'Esfriando' },
+            { id: 'finreprovado', icone: 'ban', label: 'Fin. Reprovado' },
+            { id: 'chegou', label: 'Chegou' },
+            { id: 'semanuncio', icone: 'package', label: 'Sem Anúncio' },
+            { id: 'estoque', icone: 'moto', label: 'Estoque' },
+            { id: 'confirmar', icone: 'check-circle', label: 'Confirmar' },
+            { id: 'retomados', icone: 'pen', label: 'Retomados' },
+            { id: 'todas', icone: 'globe', label: 'Todas' },
+        ];
+        pillsBar.innerHTML = OPP_PILLS.map(p => {
+            const qtd = conta(p.id);
+            const active = f.grupo === p.id && !f.ids ? 'active' : '';
+            return `<button type="button" class="opp-pill ${active}" data-pill-grupo="${p.id}">
+                ${p.icone ? ic(p.icone) : ''}<span>${p.label}</span>
+                <span class="opp-pill-count">${fmt(qtd)}</span>
+            </button>`;
+        }).join('');
+        pillsBar.querySelectorAll('.opp-pill').forEach(b => {
+            b.addEventListener('click', () => {
+                filtroIdsFila = null;
+                document.getElementById('oppGrupo').value = b.dataset.pillGrupo;
+                oppPage = 1;
+                renderOpportunities(filaDaTela());
+            });
+        });
+    }
+
+    // Banner "Chegaram fora do horário"
+    const overnightBanner = document.getElementById('oppOvernightBanner');
+    if (overnightBanner) {
+        const leadsFora = R.filter(c => c._fora && c.ultimo_autor === 'lead' && !c._fechado && !isRetomado(c));
+        if (leadsFora.length > 0) {
+            overnightBanner.hidden = false;
+            overnightBanner.innerHTML = `<span>${ic('moon')} <strong>${fmt(leadsFora.length)}</strong> cliente(s) escreveram fora do horário comercial e aguardam retorno</span>
+                <button type="button" class="btn-action" id="btnAtenderForaHorario">Atender plantão →</button>`;
+            document.getElementById('btnAtenderForaHorario')?.addEventListener('click', () => {
+                window.atenderListaEspecifica(leadsFora.map(c => c.id), 'Plantão / Fora do Horário');
+            });
+        } else {
+            overnightBanner.hidden = true;
+            overnightBanner.innerHTML = '';
+        }
+    }
+
     // Cada cartão aplica o filtro que reproduz exatamente o número dele; clicar de novo volta ao padrão
     const prioSel = f.prios.join(',');
-    const ativo = (g, p) => f.grupo === g && (!p || prioSel === p);
-    const filtro = (g, p) => () => ativo(g, p) ? aplicarFiltroFila('hoje', 'alta') : aplicarFiltroFila(g, p);
+    const ativo = (g, p) => !f.ids && f.grupo === g && (!p || prioSel === p);
+    const filtro = (g, p) => () => ativo(g, p) ? aplicarFiltroFila('fila_hoje', 'alta,media') : aplicarFiltroFila(g, p);
     document.getElementById('oppKpis').innerHTML = [
-        kpi('🔥', fmt(conta('aguardando', ['alta'])), 'Aguardando resposta — alta', 'cliente escreveu por último', 'kpi-danger',
+        kpi('flame', fmt(conta('aguardando', ['alta'])), 'Aguardando resposta — alta', 'cliente escreveu por último', 'kpi-danger',
             null, filtro('aguardando', 'alta'), ativo('aguardando', 'alta')),
-        kpi('⏳', fmt(conta('aguardando', ['media'])), 'Aguardando resposta — média', 'cliente escreveu por último', 'kpi-warning',
+        kpi('hourglass', fmt(conta('aguardando', ['media'])), 'Aguardando resposta — média', 'cliente escreveu por último', 'kpi-warning',
             null, filtro('aguardando', 'media'), ativo('aguardando', 'media')),
-        kpi('🧊', fmt(conta('esfriando', ['alta'])), 'Esfriando — alta', 'vendedor falou por último e o cliente sumiu', 'kpi-cyan',
+        kpi('snowflake', fmt(conta('esfriando', ['alta'])), 'Esfriando — alta', 'vendedor falou por último e o cliente sumiu', 'kpi-cyan',
             null, filtro('esfriando', 'alta'), ativo('esfriando', 'alta')),
-        kpi('🚫', fmt(conta('finreprovado')), 'Financiamento reprovado', 'gargalo "Financ. Reprovado" • qualquer prioridade', 'kpi-danger',
+        kpi('ban', fmt(conta('finreprovado')), 'Financiamento reprovado', 'gargalo "Financ. Reprovado" • qualquer prioridade', 'kpi-danger',
             null, filtro('finreprovado'), ativo('finreprovado')),
-        kpi('🔁', fmt(conta('followups')), 'Follow-ups para hoje', `cadência D+1 a D+21 e retornos combinados • prioridade ${f.prios.map(p => PRIORITY_LABELS[p].toLowerCase()).join('/')}`, 'kpi-accent',
+        kpi('repeat', fmt(conta('followups')), 'Follow-ups para hoje', `cadência D+1 a D+21 e retornos combinados • prioridade ${f.prios.map(p => PRIORITY_LABELS[p].toLowerCase()).join('/')}`, 'kpi-accent',
             null, filtro('followups'), ativo('followups')),
-        kpi('📝', fmt(registradas.length), 'Retomadas registradas', `${fmt(agendadas)} com retorno marcado • ${modoServidor ? 'time todo' : 'neste navegador'}`, 'kpi-success',
+        kpi('pen', fmt(registradas.length), 'Retomadas registradas', `${fmt(agendadas)} com retorno marcado • ${modoServidor ? 'time todo' : 'neste navegador'}`, 'kpi-success',
             null, filtro('retomados'), ativo('retomados')),
-        kpi('✅', fmt(conta('confirmar')), 'Vendas a confirmar', 'a IA ou o RevendaMais indicam venda e ninguém confirmou', 'kpi-warning',
+        kpi('check-circle', fmt(conta('confirmar')), 'Vendas a confirmar', 'a IA ou o RevendaMais indicam venda e ninguém confirmou', 'kpi-warning',
             null, filtro('confirmar'), ativo('confirmar')),
     ].join('');
     bindKpiActions('oppKpis');
@@ -2337,15 +3860,15 @@ function renderOpportunities(R) {
         const r = retomadaAtiva(c);
         const novo = f.grupo === 'chegou' && c._estoque.find(chegouAgora);
         const naLoja = f.grupo === 'semanuncio' && c._semAnuncio[0];
-        const est = f.grupo === 'confirmar' ? { estado: 'confirmar', texto: c._vendaStatus === 'sugerida' ? '🤔 A IA indica que comprou: confirme na ficha'
-                : `🧾 O RevendaMais lançou a venda de uma ${c._vendaRM.nome} em ${formatDia(c._vendaRM.data)}: foi este cliente? Confira na ficha` }
-            : novo ? { estado: 'hoje', texto: `🆕 Chegou ${novo.nome}${novo.preco_texto ? ' — ' + novo.preco_texto : ''} (há ${diasNoSite(novo)} dia(s))` }
-            : naLoja ? { estado: 'hoje', texto: `📦 Chegou ${naLoja.nome}: na loja desde ${formatDia(naLoja.entrada)}, ainda sem anúncio` }
+        const est = f.grupo === 'confirmar' ? { estado: 'confirmar', texto: c._vendaStatus === 'sugerida' ? 'A IA indica que comprou: confirme na ficha'
+                : `O RevendaMais lançou a venda de uma ${c._vendaRM.nome} em ${formatDia(c._vendaRM.data)}: foi este cliente? Confira na ficha` }
+            : novo ? { estado: 'hoje', texto: `Chegou ${novo.nome}${novo.preco_texto ? ' — ' + novo.preco_texto : ''} (há ${diasNoSite(novo)} dia(s))` }
+            : naLoja ? { estado: 'hoje', texto: `Chegou ${naLoja.nome}: na loja desde ${formatDia(naLoja.entrada)}, ainda sem anúncio` }
             : cadencia(c);
         const comDossie = dossieDoLead(c);
         const veiculo = [c.marca !== 'N/I' ? c.marca : '', c.modelo !== 'N/I' ? c.modelo : '', c.ano !== 'N/I' ? c.ano : ''].filter(Boolean).join(' ') || 'Moto não identificada';
         const botao = r
-            ? `<button type="button" class="opp-reg feito" data-reg="${esc(c.id)}" title="${esc(descricaoRetomada(r) + ' — clique para registrar de novo')}" aria-label="Registrar nova retomada de ${esc(c.nome)}">${RESULTADOS[r.resultado]?.icone || '✔'}</button>`
+            ? `<button type="button" class="opp-reg feito" data-reg="${esc(c.id)}" title="${esc(descricaoRetomada(r) + ' — clique para registrar de novo')}" aria-label="Registrar nova retomada de ${esc(c.nome)}">${RESULTADOS[r.resultado] ? ic(RESULTADOS[r.resultado].icone) : '✔'}</button>`
             : `<button type="button" class="opp-reg" data-reg="${esc(c.id)}" title="Registrar retomada" aria-label="Registrar retomada de ${esc(c.nome)}">✔</button>`;
         return `<tr class="${isRetomado(c) ? 'row-done' : ''}" data-ficha="${esc(c.id)}" title="Clique para ver a Ficha Completa do Lead">
             <td>${botao}</td>
@@ -2353,28 +3876,99 @@ function renderOpportunities(R) {
             <td data-label="Cliente">
                 <div><strong>${esc(c.nome)}</strong></div>
                 <div class="cell-phone"><span>${esc(c.telefone)}</span>
-                    <button type="button" class="btn-icon" data-action="copy" data-id="${esc(c.id)}" title="Copiar telefone" aria-label="Copiar o telefone de ${esc(c.nome)}">📋</button></div>
+                    <button type="button" class="btn-icon" data-action="copy" data-id="${esc(c.id)}" title="Copiar telefone" aria-label="Copiar o telefone de ${esc(c.nome)}">${ic('clipboard')}</button></div>
             </td>
             <td data-label="Moto / etapa"><div><strong>${esc(veiculo)}</strong></div>
                 <span class="badge badge-funnel-${c.funil}">${FUNNEL_LABELS[c.funil]}</span>${tagEstoque(c)}</td>
             <td class="cell-date cadencia-${est.estado}" data-label="Situação / próximo toque">
                 <div>${esc(est.texto)}</div>
-                ${r ? `<div class="cell-sub cell-reg" title="${esc(descricaoRetomada(r))}">📝 ${esc(descricaoRetomada(r, true))}</div>` : ''}
+                ${r ? `<div class="cell-sub cell-reg" title="${esc(descricaoRetomada(r))}">${ic('pen')} ${esc(descricaoRetomada(r, true))}</div>` : ''}
                 <div class="cell-sub">${esc(janela24h(c))}</div>
             </td>
             <td data-label="Vendedor">${esc(shortName(c.vendedor_principal))}${desligado(c.vendedor_principal) ? ' <span class="tag-mini tag-parada" title="Vendedor desligado: lead para outro vendedor assumir">desligado</span>' : ''}</td>
             <td class="cell-next" data-label="Próximo passo">${esc(c.proximo_passo || '—')}</td>
             <td class="cell-actions">
-                <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir conversa no ChatGuru" aria-label="Abrir a conversa de ${esc(c.nome)} no ChatGuru">💬</a>
-                <a class="btn-icon btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener" title="Abrir no WhatsApp" aria-label="Abrir ${esc(c.nome)} no WhatsApp">📱</a>
-                ${mensagemSugerida(c) ? `<button type="button" class="btn-icon" data-action="msg" data-id="${esc(c.id)}" title="${esc('Copiar mensagem sugerida:\n' + mensagemSugerida(c))}" aria-label="Copiar a mensagem sugerida para ${esc(c.nome)}">✉️</button>` : ''}
-                ${comDossie ? `<a class="btn-icon" href="${esc(linkDossiePdf(comDossie))}" target="_blank" rel="noopener" title="${esc('Abrir o dossiê aprovado (PDF) da ' + comDossie.nome)}" aria-label="${esc('Abrir o dossiê aprovado (PDF) da ' + comDossie.nome)}">📄</a>` : ''}
+                <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir conversa no ChatGuru" aria-label="Abrir a conversa de ${esc(c.nome)} no ChatGuru">${ic('message')}</a>
+                <a class="btn-icon btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener" title="Abrir no WhatsApp" aria-label="Abrir ${esc(c.nome)} no WhatsApp">${ic('phone')}</a>
+                ${mensagemSugerida(c) ? `<button type="button" class="btn-icon" data-action="msg" data-id="${esc(c.id)}" title="${esc('Copiar mensagem sugerida:\n' + mensagemSugerida(c))}" aria-label="Copiar a mensagem sugerida para ${esc(c.nome)}">${ic('mail')}</button>` : ''}
+                ${comDossie ? `<a class="btn-icon" href="${esc(linkDossiePdf(comDossie))}" target="_blank" rel="noopener" title="${esc('Abrir o dossiê aprovado (PDF) da ' + comDossie.nome)}" aria-label="${esc('Abrir o dossiê aprovado (PDF) da ' + comDossie.nome)}">${ic('file-text')}</a>` : ''}
                 <button type="button" class="btn-view-lead" data-ficha="${esc(c.id)}">Ficha</button>
             </td>
         </tr>`;
     }).join('') : '<tr><td colspan="8" class="empty">Nenhum cliente com estes filtros. Amplie o grupo, a prioridade ou a janela para conferir outras pendências.</td></tr>';
 
-    renderPager('oppPagination', oppPage, pages, p => { oppPage = p; renderOpportunities(filaRows()); });
+    renderPager('oppPagination', oppPage, pages, p => { oppPage = p; renderOpportunities(filaDaTela()); });
+
+    // Alternância Lista vs Kanban (Decisão d: mesma lista filtrada, 1 coluna por lead, aviso mostrando 50 de N)
+    const tabWrap = document.querySelector('#content-opportunities .table-wrapper');
+    const pagin = document.getElementById('oppPagination');
+    const kanbanEl = document.getElementById('oppKanban');
+
+    if (oppViewMode === 'kanban') {
+        if (tabWrap) tabWrap.hidden = true;
+        if (pagin) pagin.hidden = true;
+        if (kanbanEl) {
+            kanbanEl.hidden = false;
+            const colunasKanban = distribuirFilaKanban(lista, f.grupo, {
+                vendaAConferir,
+                finReprovado,
+                querChegou,
+                esperaSemAnuncio,
+                perdeuPorFaltaTemAgora,
+                retomadaAtiva,
+                isRetomado,
+                cadencia,
+            }, 50);
+            kanbanEl.innerHTML = colunasKanban.map(col => {
+                return `<div class="opp-kanban-col" data-col="${col.key}">
+                    <div class="opp-kanban-header">
+                        ${col.icone ? ic(col.icone) : ''}<span>${col.label}</span>
+                        <div class="opp-kanban-card-actions">
+                            ${col.truncado ? `<span class="opp-kanban-truncado text-tone-muted">${esc(col.avisoTruncado)}</span>` : ''}
+                            <span class="badge badge-sub">${fmt(col.total)}</span>
+                        </div>
+                    </div>
+                    <div class="opp-kanban-list">
+                        ${col.visiveis.length ? col.visiveis.map(c => {
+                            const r = retomadaAtiva(c);
+                            const est = cadencia(c);
+                            const sla = duracaoDesde(c.ult_msg_cliente_iso || c.ultima_msg_iso);
+                            const veiculo = [c.marca !== 'N/I' ? c.marca : '', c.modelo !== 'N/I' ? c.modelo : '', c.ano !== 'N/I' ? c.ano : ''].filter(Boolean).join(' ') || 'Moto não identificada';
+                            const alerta = c.gargalo_desc || est.texto || 'Aguardando';
+                            const botao = r
+                                ? `<button type="button" class="opp-reg feito" data-reg="${esc(c.id)}" title="${esc(descricaoRetomada(r) + ' — clique para registrar de novo')}">${RESULTADOS[r.resultado] ? ic(RESULTADOS[r.resultado].icone) : '✔'}</button>`
+                                : `<button type="button" class="opp-reg" data-reg="${esc(c.id)}" title="Registrar retomada">✔</button>`;
+                            return `<div class="opp-kanban-card ${isRetomado(c) ? 'row-done' : ''}" data-ficha="${esc(c.id)}">
+                                <div class="opp-kanban-card-head">
+                                    <span class="badge badge-prio-${c.prioridade}">${PRIORITY_LABELS[c.prioridade]}</span>
+                                    <span class="opp-card-sla opp-card-sla--muted" title="Tempo desde a última mensagem">${ic('timer')} ${sla}</span>
+                                </div>
+                                <div class="opp-kanban-card-name">${esc(c.nome)}</div>
+                                <div class="opp-kanban-card-moto">
+                                    <strong>${esc(veiculo)}</strong> ${tagEstoque(c)}
+                                </div>
+                                <div class="opp-sla-banner">
+                                    <span>${esc(alerta)}</span>
+                                </div>
+                                <div class="opp-kanban-card-foot">
+                                    <div class="opp-kanban-card-seller">${esc(shortName(c.vendedor_principal))}</div>
+                                    <div class="opp-kanban-card-actions">
+                                        ${botao}
+                                        <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir ChatGuru">${ic('message')}</a>
+                                        <button type="button" class="btn-view-lead drawer-c2b-btn" data-ficha="${esc(c.id)}">Ficha</button>
+                                    </div>
+                                </div>
+                            </div>`;
+                        }).join('') + (col.truncado ? `<div class="opp-kanban-truncado-foot text-tone-muted">${esc(col.avisoTruncado)}</div>` : '') : `<p class="empty">Nenhum lead nesta etapa</p>`}
+                    </div>
+                </div>`;
+            }).join('');
+        }
+    } else {
+        if (tabWrap) tabWrap.hidden = false;
+        if (pagin) pagin.hidden = false;
+        if (kanbanEl) kanbanEl.hidden = true;
+    }
 
     // Pendências por vendedor (todos os grupos)
     const abertas = filtrarOportunidades(R, { ...f, grupo: 'todas', busca: '' });
@@ -2483,7 +4077,6 @@ function statsVendedor(rows, primeiras = rows) {
 // não faz ninguém o melhor ou o pior do time.
 const MIN_CONVERSAS_RANKING = 20;
 const CRITERIOS_NOTA = [['score_cordialidade', 'Cordialidade'], ['score_proatividade', 'Proatividade'], ['score_clareza', 'Clareza']];
-const MEDALHAS = ['🥇', '🥈', '🥉'];
 
 function renderRankingNotas() {
     // Compara pessoas: ignora o filtro de vendedor (período, canal e tipo de negócio continuam valendo)
@@ -2503,34 +4096,42 @@ function renderRankingNotas() {
     const fora = ativos.filter(l => l.n < MIN_CONVERSAS_RANKING).sort((a, b) => b.n - a.n);
     const saidos = linhas.filter(l => desligado(l.vendedor)).sort((a, b) => b.n - a.n);
 
-    document.getElementById('rankingInfo').textContent = R.length
-        ? `Média das notas da IA (0–10) das conversas da carteira atual, para cordialidade, proatividade e clareza. A nota inclui todos os participantes e não isola desempenho individual. `
-          + `Entra na posição quem tem ${MIN_CONVERSAS_RANKING} ou mais conversas avaliadas no período; os demais ficam abaixo, sem posição. `
-          + 'Vale o período, o canal e o tipo de negócio escolhidos no topo (o filtro de vendedor não se aplica: aqui todos se comparam).'
-          + (saidos.length ? ' Quem saiu da loja aparece no fim, sem posição, e não entra na média do time.' : '')
-        : 'Nenhuma conversa com resposta do vendedor neste filtro.';
-
     const cor = v => v >= 7 ? 'cell-good' : v < 5 ? 'cell-bad' : '';
     const nota1 = v => v == null ? '—' : v.toFixed(1).replace('.', ',');
+    const badgeMedia = document.getElementById('rankingMediaBadge');
+    if (badgeMedia) {
+        badgeMedia.textContent = notaTime != null ? `Média time: ${nota1(notaTime)}` : 'Sem nota';
+    }
+
+    document.getElementById('rankingInfo').textContent = R.length
+        ? `Média 0–10 da carteira atual (cordialidade, proatividade e clareza). Entra na posição quem tem ${MIN_CONVERSAS_RANKING}+ conversas avaliadas.`
+          + (saidos.length ? ' Ex-vendedores ficam no fim e fora da média.' : '')
+        : 'Nenhuma conversa com resposta do vendedor neste filtro.';
+
     const diff = l => {
         if (notaTime == null || desligado(l.vendedor)) return '—';
         const d = l.nota - notaTime;
         return Math.abs(d) < 0.05 ? '=' : `${d > 0 ? '▲' : '▼'} ${nota1(Math.abs(d))}`;
     };
     const linha = (l, pos) => `<tr class="clickable ${pos ? '' : 'rank-fora'} ${l.vendedor === vendedorAtual ? 'rank-voce' : ''}" data-vendedor="${esc(l.vendedor)}"
-            title="Ver os atendimentos de ${esc(shortName(l.vendedor))}">
-        <td class="rank-pos">${pos ? (MEDALHAS[pos - 1] || pos + 'º') : '—'}</td>
+            data-tip-title="${esc(shortName(l.vendedor))}"
+            data-tip-hero="Nota IA: ${nota1(l.nota)} / 10"
+            data-tip-badge="${pos ? `${pos}º no ranking` : 'Fora do ranking'}"
+            data-tip-rows="Cordialidade: ${nota1(l.score_cordialidade)} | Proatividade: ${nota1(l.score_proatividade)} | Clareza: ${nota1(l.score_clareza)} | Conversas avaliadas: ${fmt(l.n)} | Diferença vs. time: ${diff(l)}"
+            data-tip-foot="Clique para abrir os atendimentos deste vendedor">
+        <td class="rank-pos">${pos ? (pos <= 3 ? `<span class="rank-medal rank-${pos}">${pos}º</span>` : pos + 'º') : '—'}</td>
         <td><strong>${esc(shortName(l.vendedor))}</strong>${l.vendedor === vendedorAtual ? ' <span class="tag-mini tag-novo">você</span>' : ''}${desligado(l.vendedor) ? ' <span class="tag-mini tag-parada">desligado</span>' : ''}
-            ${pos ? '' : `<div class="cell-sub">${desligado(l.vendedor) ? 'ex-vendedor, fora do ranking' : `amostra pequena: menos de ${MIN_CONVERSAS_RANKING} conversas`}</div>`}</td>
+            ${pos ? '' : `<div class="cell-sub">${desligado(l.vendedor) ? 'ex-vendedor, fora do ranking' : `< ${MIN_CONVERSAS_RANKING} conversas`}</div>`}</td>
         <td class="num ${cor(l.nota)}"><div class="rank-nota"><strong>${nota1(l.nota)}</strong>
-            <span class="rank-barra"><i style="width:${Math.max(0, Math.min(100, l.nota * 10))}%"></i></span></div></td>
+            <span class="rank-barra"><i style="width:${Math.max(0, Math.min(100, l.nota * 10))}%"></i></span></div></td>` + // estilo inline dinâmico: largura calculada em tempo real
+        `
         ${CRITERIOS_NOTA.map(([campo]) => `<td class="num ${cor(l[campo])}">${nota1(l[campo])}</td>`).join('')}
         <td class="num" title="Conversas em que o vendedor respondeu e a IA avaliou">${fmt(l.n)}</td>
         <td class="num" title="Diferença para a média do time (${nota1(notaTime)})">${diff(l)}</td>
     </tr>`;
     document.getElementById('tblRanking').innerHTML = linhas.length
         ? `<thead><tr><th>#</th><th>Vendedor</th><th class="num">Nota</th>${CRITERIOS_NOTA.map(([, nome]) => `<th class="num">${nome}</th>`).join('')}
-            <th class="num">Conversas avaliadas</th><th class="num" title="Diferença para a média do time">vs. time</th></tr></thead>
+            <th class="num">Avaliadas</th><th class="num" title="Diferença para a média do time">vs. time</th></tr></thead>
            <tbody>${ranqueados.map((l, i) => linha(l, i + 1)).join('')}${fora.map(l => linha(l, 0)).join('')}${saidos.map(l => linha(l, 0)).join('')}</tbody>
            <tfoot><tr><td></td><td>Média do time</td><td class="num">${nota1(notaTime)}</td>
             ${CRITERIOS_NOTA.map(([campo]) => `<td class="num">${atuais.length ? nota1(media(atuais, campo)) : '—'}</td>`).join('')}<td class="num">${fmt(atuais.length)}</td><td></td></tr></tfoot>`
@@ -2544,6 +4145,7 @@ function renderRankingNotas() {
         }
     };
     renderGerenciarVendedores();
+    return { ranqueados, notaTime, atuais };
 }
 
 // ── Vendedores que saíram: o gerente desliga, todos os logins passam a ver a mesma lista ──
@@ -2562,7 +4164,7 @@ function renderGerenciarVendedores() {
     // Quem está na loja primeiro, do contato mais recente para o mais antigo (quem sumiu fica no fim dos ativos)
     nomes.sort((a, b) => desligado(a) - desligado(b) || (ultima[b] || '').localeCompare(ultima[a] || '') || a.localeCompare(b));
     const nDesligados = nomes.filter(desligado).length;
-    document.getElementById('gerenciarResumo').textContent = `⚙️ Vendedores na loja${nDesligados ? ` (${nDesligados} desligado${nDesligados > 1 ? 's' : ''})` : ''}`;
+    document.getElementById('gerenciarResumo').textContent = `Vendedores na loja${nDesligados ? ` (${nDesligados} desligado${nDesligados > 1 ? 's' : ''})` : ''}`;
     const quando = v => {
         if (!ultima[v]) return '—';
         const d = diasEntre(ultima[v].slice(0, 10), hojeISO());
@@ -2631,7 +4233,7 @@ function onMostrarInativos(e) {
 
 // ── Metas do mês (vendas): valem para o mês corrente, independente do período do topo ──
 // Oculto por enquanto: troque para true para o cartão voltar (dados e API de metas seguem funcionando)
-const MOSTRAR_METAS = false;
+let MOSTRAR_METAS = false;
 let editandoMetas = false;
 const podeEditarMetas = () => !modoServidor || gerenteNoPainel();   // vendedor comum só vê
 
@@ -2677,7 +4279,7 @@ function renderMetas() {
         + (m.por ? ` Definidas por ${m.por} em ${formatDate(m.em)}.` : '');
     document.getElementById('metasAcoes').innerHTML = !podeEditarMetas() ? ''
         : editandoMetas ? '<button type="button" class="btn-export" data-metas="salvar">Salvar metas</button> <button type="button" class="btn-secondary" data-metas="cancelar">Cancelar</button>'
-        : '<button type="button" class="btn-secondary" data-metas="editar">✏️ Definir metas</button>';
+        : '<button type="button" class="btn-secondary" data-metas="editar">' + ic('pen') + ' Definir metas</button>';
     const campoMeta = (nome, valor) => editandoMetas
         ? `<input type="number" min="0" max="10000" step="1" class="meta-input" data-nome="${esc(nome)}" value="${valor ?? ''}" aria-label="Meta de ${esc(shortName(nome))}">`
         : (valor == null ? '—' : fmt(valor));
@@ -2719,6 +4321,7 @@ async function onMetasClick(e) {
             metas = novas;
         }
         editandoMetas = false;
+        dirtyTabs.add('overview');
         renderMetas();
     } catch (err) {
         alert(`Não foi possível salvar as metas: ${err.message}.`);
@@ -2726,35 +4329,394 @@ async function onMetasClick(e) {
     }
 }
 
+function abrirDrawerDesafogarVendedor(vendedorAlvo, vendedoresLista) {
+    const leadsDesafogar = quentesAguardando().filter(c => c.vendedor_principal === vendedorAlvo);
+    const outrosVendedores = (vendedoresLista || VENDEDORES).filter(v => v !== vendedorAlvo && !desligado(v));
+    window.abrirDrawerCampanha({
+        tag: 'Gestão de Carteira • Desafogar',
+        titulo: `Desafogar: ${shortName(vendedorAlvo)}`,
+        sub: `<strong>${leadsDesafogar.length}</strong> lead(s) quentes parados aguardando resposta. Transfira para reequilibrar o atendimento.`,
+        html: `
+            <div class="drawer-lead-list">
+                ${leadsDesafogar.map(c => `
+                    <div class="drawer-lead-card" data-desafogar-card="${esc(c.id)}">
+                        <div class="drawer-lead-head">
+                            <strong class="opp-kanban-card-name">${esc(c.nome)}</strong>
+                            <span class="badge badge-prio-${c.prioridade}">${PRIORITY_LABELS[c.prioridade]}</span>
+                        </div>
+                        <div class="drawer-lead-sub">
+                            ${esc(c.modelo || 'Moto não identificada')} • parada há ${c._diasParado ?? 0}d • ${esc(c.telefone)}
+                        </div>
+                        <div class="drawer-lead-actions">
+                            <select class="desafogar-select drawer-transfer-select" data-lead-id="${esc(c.id)}">
+                                <option value="">Transferir para...</option>
+                                ${outrosVendedores.map(v => `<option value="${esc(v)}">${esc(shortName(v))}</option>`).join('')}
+                            </select>
+                            <button type="button" class="btn-action desafogar-btn drawer-action-btn" data-lead-id="${esc(c.id)}">Transferir</button>
+                        </div>
+                    </div>
+                `).join('')}
+            </div>
+        `,
+        onMount: el => {
+            el.querySelectorAll('.desafogar-btn').forEach(b => {
+                b.addEventListener('click', async () => {
+                    const cid = b.dataset.leadId;
+                    const sel = el.querySelector(`.desafogar-select[data-lead-id="${cid}"]`);
+                    const novoVendedor = sel ? sel.value : '';
+                    if (!novoVendedor) return mostrarAviso('Selecione o vendedor de destino.');
+                    b.disabled = true;
+                    b.textContent = 'Transferindo...';
+                    try {
+                        const res = await postJSON('/api/ajustes', { id: cid, vendedor: novoVendedor, campos: { responsavel: novoVendedor } });
+                        if (res && res.erro) {
+                            mostrarAviso('Não foi possível transferir: ' + res.erro);
+                            b.disabled = false;
+                            b.textContent = 'Transferir';
+                            return;
+                        }
+                        if (!ajustesLeads[cid]) ajustesLeads[cid] = { campos: {} };
+                        ajustesLeads[cid].campos.responsavel = novoVendedor;
+                        const leadObj = D.conversas.find(x => x.id === cid);
+                        if (leadObj) leadObj.vendedor_principal = novoVendedor;
+                        const card = el.querySelector(`[data-desafogar-card="${cid}"]`);
+                        if (card) {
+                            card.classList.add('row-done');
+                            card.innerHTML = `<span class="drawer-transfer-ok">${ic('check-circle')} Transferido para ${esc(shortName(novoVendedor))}!</span>`;
+                        }
+                        aoMudarRegistros();
+                    } catch (err) {
+                        mostrarAviso('Erro ao transferir: ' + err.message);
+                        b.disabled = false;
+                        b.textContent = 'Transferir';
+                    }
+                });
+            });
+        }
+    });
+}
+
+function renderSellersCommandDeck(resumo, R, vendedores) {
+    const notaFmt = v => v == null ? '—' : Number(v).toFixed(1).replace('.', ',');
+
+    // Card 1: Pulso de Qualidade IA
+    const elQual = document.getElementById('bentoSellersQualidade');
+    if (elQual) {
+        const q = resumo.qualidade;
+        const pctCord = q.cordialidade != null ? Math.round(q.cordialidade * 10) : 0;
+        const pctProat = q.proatividade != null ? Math.round(q.proatividade * 10) : 0;
+        const pctClar = q.clareza != null ? Math.round(q.clareza * 10) : 0;
+        const liderTxt = q.lider ? `${shortName(q.lider.vendedor)} (${notaFmt(q.lider.nota)})` : 'Sem líder no filtro';
+
+        elQual.innerHTML = `
+            <div class="cmd-card-head">
+                <div>
+                    <span class="cmd-card-kicker">${ic('star')} Qualidade da conversa (IA)</span>
+                    <div class="cmd-hero-row">
+                        <span class="cmd-hero-val">${notaFmt(q.notaTime)}</span>
+                        <span class="cmd-hero-unit">/ 10 no time</span>
+                    </div>
+                </div>
+                <span class="badge ${q.notaTime >= 7 ? 'badge-success' : q.notaTime != null && q.notaTime < 5 ? 'badge-danger' : 'badge-primary'}">${esc(liderTxt)}</span>
+            </div>
+            <div class="task-prog-list">
+                <div class="sla-faixa-row"
+                     data-tip-title="Cordialidade (IA)"
+                     data-tip-hero="${notaFmt(q.cordialidade)} / 10"
+                     data-tip-rows="Avaliadas: ${fmt(q.avaliadas)} conversas com resposta humana"
+                     data-tip-foot="Média dos vendedores ativos no período">
+                    <span class="sla-faixa-label"><span class="status-dot-sm fill-tone-success"></span>Cordialidade</span>
+                    <div class="sellers-pilar-bar-wrap">
+                        <div class="bento-gargalo-track"><div class="bento-gargalo-fill fill-tone-success" style="width:${pctCord}%"></div></div>` + // estilo inline dinâmico: largura calculada em tempo real
+                        `<strong class="sla-faixa-val">${notaFmt(q.cordialidade)}</strong>
+                    </div>
+                </div>
+                <div class="sla-faixa-row"
+                     data-tip-title="Proatividade (IA)"
+                     data-tip-hero="${notaFmt(q.proatividade)} / 10"
+                     data-tip-rows="Mede condução para visita, simulação, troca e próximo passo"
+                     data-tip-foot="Clique nos pontos de atenção abaixo para ver onde falhou">
+                    <span class="sla-faixa-label"><span class="status-dot-sm fill-tone-primary"></span>Proatividade</span>
+                    <div class="sellers-pilar-bar-wrap">
+                        <div class="bento-gargalo-track"><div class="bento-gargalo-fill fill-tone-primary" style="width:${pctProat}%"></div></div>` + // estilo inline dinâmico: largura calculada em tempo real
+                        `<strong class="sla-faixa-val">${notaFmt(q.proatividade)}</strong>
+                    </div>
+                </div>
+                <div class="sla-faixa-row"
+                     data-tip-title="Clareza (IA)"
+                     data-tip-hero="${notaFmt(q.clareza)} / 10"
+                     data-tip-rows="Objetividade nas condições, valores e respostas às dúvidas"
+                     data-tip-foot="Média de ${fmt(q.avaliadas)} conversas avaliadas">
+                    <span class="sla-faixa-label"><span class="status-dot-sm fill-tone-info"></span>Clareza</span>
+                    <div class="sellers-pilar-bar-wrap">
+                        <div class="bento-gargalo-track"><div class="bento-gargalo-fill fill-tone-info" style="width:${pctClar}%"></div></div>` + // estilo inline dinâmico: largura calculada em tempo real
+                        `<strong class="sla-faixa-val">${notaFmt(q.clareza)}</strong>
+                    </div>
+                </div>
+            </div>
+            <div class="cmd-card-foot">
+                <span>${fmt(q.avaliadas)} conversas avaliadas</span>
+                ${q.lider ? `<button type="button" class="btn-link cmd-foot-cta" data-sellers-drill="${esc(q.lider.vendedor)}">Ver líder →</button>` : '<span>—</span>'}
+            </div>
+        `;
+    }
+
+    // Card 2: Velocidade Comercial (1ª resposta)
+    const elVel = document.getElementById('bentoSellersVelocidade');
+    if (elVel) {
+        const v = resumo.velocidade;
+        const rowsAtivas = R.filter(c => naEquipe(c.primeiro_responsavel) && !desligado(c.primeiro_responsavel));
+        const tot = rowsAtivas.length || 1;
+        const nFast = rowsAtivas.filter(c => c.tempo_1a_resposta != null && c.tempo_1a_resposta <= 15).length;
+        const nMid = rowsAtivas.filter(c => c.tempo_1a_resposta > 15 && c.tempo_1a_resposta <= 60).length;
+        const nSlow = Math.max(0, rowsAtivas.length - nFast - nMid);
+        const pFast = Math.round((nFast / tot) * 100);
+        const pMid = Math.round((nMid / tot) * 100);
+        const pSlow = Math.max(0, 100 - pFast - pMid);
+
+        elVel.innerHTML = `
+            <div class="cmd-card-head">
+                <div>
+                    <span class="cmd-card-kicker">${ic('zap')} 1ª Resposta (horário útil)</span>
+                    <div class="cmd-hero-row">
+                        <span class="cmd-hero-val">${v.t1rUtil == null ? '—' : formatMinutes(v.t1rUtil)}</span>
+                        <span class="cmd-hero-unit">mediana útil</span>
+                    </div>
+                </div>
+                <span class="badge ${v.pctRapido15m >= 50 ? 'badge-success' : v.pctRapido15m >= 30 ? 'badge-warning' : 'badge-danger'}">${v.pctRapido15m}% ≤ 15 min</span>
+            </div>
+            <div class="sla-bar-section"
+                 data-tip-title="Distribuição da 1ª Resposta"
+                 data-tip-hero="${v.pctRapido15m}% até 15 min"
+                 data-tip-rows="Até 15 min: ${fmt(nFast)} (${pFast}%) | 15 a 60 min: ${fmt(nMid)} (${pMid}%) | Acima de 1h ou s/ resp.: ${fmt(nSlow)} (${pSlow}%) | Mediana corrida: ${v.t1rCorrido == null ? '—' : formatMinutes(v.t1rCorrido)}"
+                 data-tip-foot="Base: ${fmt(rowsAtivas.length)} atendimentos iniciados pelo time">
+                <div class="sla-bar-meta">
+                    <span>Rápido ≤15m (${pFast}%)</span>
+                    <span>15–60m (${pMid}%)</span>
+                    <span>>1h (${pSlow}%)</span>
+                </div>
+                <div class="sla-stacked-bar">
+                    <div class="sla-seg-fast" style="width:${pFast}%"></div>` + // estilo inline dinâmico: largura calculada em tempo real
+                    `<div class="sla-seg-mid" style="width:${pMid}%"></div>` + // estilo inline dinâmico: largura calculada em tempo real
+                    `<div class="sla-seg-slow" style="width:${pSlow}%"></div>` + // estilo inline dinâmico: largura calculada em tempo real
+                `</div>
+            </div>
+            <div class="sla-faixas-grid cmd-tick-section">
+                <div class="bento-desfecho-item"
+                     data-tip-title="Tempo Corrido (Mediana)"
+                     data-tip-hero="${v.t1rCorrido == null ? '—' : formatMinutes(v.t1rCorrido)}"
+                     data-tip-rows="Inclui noites e domingos | Horário útil: ${v.t1rUtil == null ? '—' : formatMinutes(v.t1rUtil)}">
+                    <div class="bento-desfecho-head">Mediana corrida</div>
+                    <div class="bento-desfecho-val">${v.t1rCorrido == null ? '—' : formatMinutes(v.t1rCorrido)}</div>
+                </div>
+                <div class="bento-desfecho-item"
+                     data-tip-title="Vendedor mais rápido (horário útil)"
+                     data-tip-hero="${v.maisRapido ? `${shortName(v.maisRapido.vendedor)} (${formatMinutes(v.maisRapido.t1rUtil)})` : '—'}"
+                     data-tip-rows="Entre vendedores ativos com pelo menos 3 leads no filtro">
+                    <div class="bento-desfecho-head">Mais ágil (útil)</div>
+                    <div class="bento-desfecho-val text-tone-success">${v.maisRapido ? esc(shortName(v.maisRapido.vendedor)) : '—'}</div>
+                </div>
+            </div>
+            <div class="cmd-card-foot">
+                <span>${ v.maisRapido ? `Destaque: ${esc(shortName(v.maisRapido.vendedor))} (${formatMinutes(v.maisRapido.t1rUtil)})` : 'Sem base suficiente' }</span>
+                ${v.maisRapido ? `<button type="button" class="btn-link cmd-foot-cta" data-sellers-drill="${esc(v.maisRapido.vendedor)}">Ver leads →</button>` : '<span>—</span>'}
+            </div>
+        `;
+    }
+
+    // Card 3: Eficiência de Funil & Seguimento
+    const elConv = document.getElementById('bentoSellersConversao');
+    if (elConv) {
+        const cv = resumo.conversao;
+        elConv.innerHTML = `
+            <div class="cmd-card-head">
+                <div>
+                    <span class="cmd-card-kicker">${ic('target')} Evolução p/ Proposta</span>
+                    <div class="cmd-hero-row">
+                        <span class="cmd-hero-val">${cv.pctProposta}%</span>
+                        <span class="cmd-hero-unit">chegaram a proposta</span>
+                    </div>
+                </div>
+                <span class="badge badge-success">${fmt(cv.vendas)} venda(s) conf.</span>
+            </div>
+            <div class="task-prog-list">
+                <div class="task-prog-item" data-sellers-filter-prop="1"
+                     data-tip-title="Chegaram a Proposta / Negociação"
+                     data-tip-hero="${cv.pctProposta}% da carteira ativa"
+                     data-tip-rows="Leads que receberam condição comercial, simulação aprovada ou avançaram ao fechamento"
+                     data-tip-foot="Clique para listar as conversas que chegaram a proposta">
+                    <span class="task-prog-label"><span class="status-dot-sm fill-tone-success"></span>Com proposta enviada</span>
+                    <span class="task-prog-val text-tone-success">${cv.pctProposta}%</span>
+                </div>
+                <div class="task-prog-item" data-sellers-filter-aband="1"
+                     data-tip-title="Vendedor Não Deu Seguimento (IA)"
+                     data-tip-hero="${cv.pctNaoSeguiu}% de abandono"
+                     data-tip-rows="Conversas em que o cliente demonstrou interesse mas o vendedor parou de acompanhar"
+                     data-tip-foot="Clique para auditar as conversas sem seguimento">
+                    <span class="task-prog-label"><span class="status-dot-sm fill-tone-danger"></span>Não deu seguimento</span>
+                    <span class="task-prog-val text-tone-danger">${cv.pctNaoSeguiu}%</span>
+                </div>
+            </div>
+            <div class="cmd-card-foot">
+                <span>${cv.liderProposta ? `Maior taxa: ${esc(shortName(cv.liderProposta.vendedor))} (${cv.liderProposta.pct}%)` : `Carteira: ${fmt(cv.leads)} leads`}</span>
+                <button type="button" class="btn-link cmd-foot-cta" id="cmdBtnSellersMetas">${ic('target')} Metas do mês →</button>
+            </div>
+        `;
+    }
+
+    // Card 4: Carga & Fila Quente por Vendedor
+    const elCarga = document.getElementById('bentoSellersCarga');
+    if (elCarga) {
+        const cg = resumo.carga;
+        const top3 = cg.vendedoresComQuentes.slice(0, 3);
+        const maxQ = Math.max(1, ...top3.map(x => x.quentes));
+        elCarga.innerHTML = `
+            <div class="cmd-card-head">
+                <div>
+                    <span class="cmd-card-kicker">${ic('flame')} Quentes esperando agora</span>
+                    <div class="cmd-hero-row">
+                        <span class="cmd-hero-val">${fmt(cg.quentesTotal)}</span>
+                        <span class="cmd-hero-unit">clientes aguardando</span>
+                    </div>
+                </div>
+                <span class="badge ${cg.quentesTotal > 10 ? 'badge-danger' : cg.quentesTotal > 0 ? 'badge-warning' : 'badge-success'}">${cg.vendedoresComQuentes.length} vendedor(es)</span>
+            </div>
+            <div class="task-prog-list">
+                ${top3.length ? top3.map(item => {
+                    const wPct = Math.max(12, Math.round((item.quentes / maxQ) * 100));
+                    return `<div class="sla-faixa-row" data-sellers-desafogar="${esc(item.vendedor)}"
+                        data-tip-title="Fila quente de ${esc(shortName(item.vendedor))}"
+                        data-tip-hero="${fmt(item.quentes)} lead(s) quente(s) esperando"
+                        data-tip-rows="Carteira no filtro: ${fmt(item.leads)} leads | Prioridade alta aguardando resposta"
+                        data-tip-foot="${gerenteNoPainel() ? 'Clique para desafogar / transferir leads deste vendedor' : 'Clique para ver os leads quentes deste vendedor'}">
+                        <span class="sla-faixa-label"><span class="status-dot-sm fill-tone-warning"></span>${esc(shortName(item.vendedor))}</span>
+                        <div class="sellers-pilar-bar-wrap">
+                            <div class="bento-gargalo-track"><div class="bento-gargalo-fill fill-tone-warning" style="width:${wPct}%"></div></div>` + // estilo inline dinâmico: largura calculada em tempo real
+                            `<strong class="sla-faixa-val text-tone-warning">${fmt(item.quentes)}</strong>
+                        </div>
+                    </div>`;
+                }).join('') : '<div class="cmd-sub-note">' + ic('sparkles') + ' Nenhum lead quente parado aguardando resposta dos vendedores ativos.</div>'}
+            </div>
+            <div class="cmd-card-foot">
+                <span>${cg.maiorFila ? `Mais carregado: ${esc(shortName(cg.maiorFila.vendedor))} (${cg.maiorFila.quentes})` : 'Fila em dia'}</span>
+                ${cg.maiorFila && gerenteNoPainel()
+                    ? `<button type="button" class="btn-link cmd-foot-cta text-tone-warning" data-sellers-desafogar="${esc(cg.maiorFila.vendedor)}">${ic('zap')} Desafogar →</button>`
+                    : `<button type="button" class="btn-link cmd-foot-cta" id="cmdBtnSellersVerFila">Abrir Fila do Dia →</button>`}
+            </div>
+        `;
+    }
+
+    // Bind de ações do Command Deck de Atendimento
+    const deck = document.getElementById('sellersCommandDeck');
+    if (deck && !deck._bound) {
+        deck._bound = true;
+        deck.addEventListener('click', e => {
+            const btnDrill = e.target.closest('[data-sellers-drill]');
+            if (btnDrill) {
+                const v = btnDrill.dataset.sellersDrill;
+                return drillTo(`atendimentos de ${shortName(v)}`, c => c.vendedor_principal === v);
+            }
+            const btnProp = e.target.closest('[data-sellers-filter-prop]');
+            if (btnProp) {
+                return drillTo('conversas que chegaram a proposta', c => naEquipe(c.vendedor_principal) && c._proposta);
+            }
+            const btnAband = e.target.closest('[data-sellers-filter-aband]');
+            if (btnAband) {
+                return drillTo('conversas em que o vendedor não deu seguimento', c => naEquipe(c.vendedor_principal) && c.gargalo_cod === 'VEND_NAO_SEGUIU');
+            }
+            const btnDesafogar = e.target.closest('[data-sellers-desafogar]');
+            if (btnDesafogar) {
+                const v = btnDesafogar.dataset.sellersDesafogar;
+                if (gerenteNoPainel()) return abrirDrawerDesafogarVendedor(v, VENDEDORES);
+                return drillTo(`leads quentes aguardando ${shortName(v)}`, c => c.vendedor_principal === v && c.prioridade === 'alta' && c.ultimo_autor === 'lead');
+            }
+            if (e.target.closest('#cmdBtnSellersMetas')) {
+                MOSTRAR_METAS = true;
+                const cardMetas = document.getElementById('cardMetas');
+                if (cardMetas) {
+                    cardMetas.hidden = false;
+                    renderMetas();
+                    cardMetas.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }
+            }
+            if (e.target.closest('#cmdBtnSellersVerFila')) {
+                showTab('opportunities');
+            }
+        });
+    }
+}
+
 function renderSellers(R) {
     document.getElementById('cardMetas').hidden = !MOSTRAR_METAS;
     if (MOSTRAR_METAS && !editandoMetas) renderMetas();
-    renderRankingNotas();
+    const infoRank = renderRankingNotas() || { ranqueados: [], notaTime: null, atuais: [] };
     // Quem saiu da loja fica de fora (a menos que a pessoa peça para ver): placar, boas práticas, roteiro e gráficos
     const vendedores = [...new Set(R.flatMap(c => [c.vendedor_principal, c.primeiro_responsavel]).filter(naEquipe))].sort();
     // "Quentes esperando" é a pendência de hoje: conta como a fila, sem o período
     const quentes = quentesAguardando();
-    const linhas = vendedores.map(v => ({ vendedor: v, ...statsVendedor(R.filter(c => c.vendedor_principal === v), R.filter(c => c.primeiro_responsavel === v)),
-        quentes: quentes.filter(c => c.vendedor_principal === v).length }));
-    const time = { ...statsVendedor(R.filter(c => naEquipe(c.vendedor_principal))),
-        quentes: quentes.filter(c => naEquipe(c.vendedor_principal)).length };
+    const linhas = vendedores.map(v => ({
+        vendedor: v,
+        desligado: desligado(v),
+        ...statsVendedor(R.filter(c => c.vendedor_principal === v), R.filter(c => c.primeiro_responsavel === v)),
+        quentes: quentes.filter(c => c.vendedor_principal === v).length,
+    }));
+    const time = {
+        ...statsVendedor(R.filter(c => naEquipe(c.vendedor_principal))),
+        quentes: quentes.filter(c => naEquipe(c.vendedor_principal)).length,
+    };
+
+    const resumoExec = resumoAtendimentoTime(linhas, time, infoRank.ranqueados, infoRank.atuais);
+    renderSellersCommandDeck(resumoExec, R, vendedores);
+
+    const btnToggleMetas = document.getElementById('btnToggleMetasSellers');
+    if (btnToggleMetas && !btnToggleMetas._bound) {
+        btnToggleMetas._bound = true;
+        btnToggleMetas.addEventListener('click', () => {
+            MOSTRAR_METAS = !MOSTRAR_METAS;
+            const cardMetas = document.getElementById('cardMetas');
+            if (cardMetas) {
+                cardMetas.hidden = !MOSTRAR_METAS;
+                if (MOSTRAR_METAS) {
+                    renderMetas();
+                    cardMetas.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                }
+            }
+        });
+    }
 
     renderDataTable('tblVendedores', [
-        { key: 'vendedor', label: 'Vendedor', html: r => esc(shortName(r.vendedor)) + (desligado(r.vendedor) ? ' <span class="tag-mini tag-parada">desligado</span>' : '') },
+        { key: 'vendedor', label: 'Vendedor', html: r => `<strong>${esc(shortName(r.vendedor))}</strong>` + (desligado(r.vendedor) ? ' <span class="tag-mini tag-parada">desligado</span>' : '') },
         { key: 'leads', label: 'Leads', num: true, fmt: fmt, title: 'Carteira atual: responsável definido pelo gerente ou último atendimento humano entregue' },
-        { key: 't1r', label: '1ª resposta (mediana)', num: true, fmt: v => v == null ? '—' : formatMinutes(v), bad: v => v != null && v > 60, good: v => v != null && v <= 15, title: 'Tempo corrido entre a 1ª mensagem do cliente e a 1ª resposta humana do vendedor (mensagens automáticas e com erro não contam)' },
-        { key: 'rapido', label: 'Resp. ≤ 15 min', num: true, html: r => pctComN(r.rapido, r.primeiras), good: v => v >= 0.5, title: '% dos atendimentos iniciados por esse vendedor respondidos em até 15 minutos' },
-        { key: 't1rUtil', label: '1ª resposta (horário útil)', num: true, fmt: v => v == null ? '—' : formatMinutes(v), bad: v => v != null && v > 30, good: v => v != null && v <= 10, title: 'Mediana contando só o tempo dentro do horário comercial: lead das 22h respondido às 8h05 conta 5 min. É a comparação justa entre vendedores.' },
-        { key: 'naoSeguiu', label: 'Não deu seguimento', num: true, html: r => pctComN(r.naoSeguiu, r.leads), bad: v => v > time.naoSeguiu * 1.3, title: '% dos leads em que a IA apontou que o vendedor abandonou a conversa' },
-        { key: 'proposta', label: 'Chegou a proposta', num: true, html: r => pctComN(r.proposta, r.leads), good: v => v > time.proposta * 1.15, title: '% dos leads que receberam valor/condição ou foram além (entre parênteses, quantos leads)' },
+        { key: 't1r', label: '1ª resp. (med.)', num: true, fmt: v => v == null ? '—' : formatMinutes(v), bad: v => v != null && v > 60, good: v => v != null && v <= 15, title: 'Tempo corrido entre a 1ª mensagem do cliente e a 1ª resposta humana do vendedor (mensagens automáticas e com erro não contam)' },
+        { key: 'rapido', label: 'Resp. ≤ 15 min', num: true, html: r => pctComBarra(r.rapido, r.primeiras, 'success'), good: v => v >= 0.5, title: '% dos atendimentos iniciados por esse vendedor respondidos em até 15 minutos' },
+        { key: 't1rUtil', label: '1ª resp. (útil)', num: true, fmt: v => v == null ? '—' : formatMinutes(v), bad: v => v != null && v > 30, good: v => v != null && v <= 10, title: 'Mediana contando só o tempo dentro do horário comercial: lead das 22h respondido às 8h05 conta 5 min. É a comparação justa entre vendedores.' },
+        { key: 'naoSeguiu', label: 'Sem seguimento', num: true, html: r => pctComBarra(r.naoSeguiu, r.leads, 'danger'), bad: v => v > time.naoSeguiu * 1.3, title: '% dos leads em que a IA apontou que o vendedor abandonou a conversa' },
+        { key: 'proposta', label: 'Chegou a proposta', num: true, html: r => pctComBarra(r.proposta, r.leads, 'primary'), good: v => v > time.proposta * 1.15, title: '% dos leads que receberam valor/condição ou foram além (entre parênteses, quantos leads)' },
         { key: 'vendas', label: 'Vendas', num: true, fmt: fmt },
-        { key: 'nota', label: 'Nota da conversa', num: true, fmt: v => v == null ? '—' : v.toFixed(1), bad: v => v != null && v < 5, good: v => v != null && v >= 7, title: 'Média de cordialidade, proatividade e clareza (IA, 0–10)' },
-        { key: 'quentes', label: '🔥 Quentes esperando', num: true, fmt: fmt, bad: v => v >= 5, title: 'Prioridade alta com o cliente aguardando resposta há até 30 dias, fora os já retomados (independe do período escolhido)' },
+        { key: 'nota', label: 'Nota IA', num: true, fmt: v => v == null ? '—' : v.toFixed(1), bad: v => v != null && v < 5, good: v => v != null && v >= 7, title: 'Média de cordialidade, proatividade e clareza (IA, 0–10)' },
+        { key: 'quentes', label: 'Quentes', num: true, html: r => {
+            const num = fmt(r.quentes);
+            const desafogar = (r.quentes > 0 && gerenteNoPainel())
+                ? ` <button type="button" class="btn-link" data-desafogar="${esc(r.vendedor)}" title="Reatribuir leads quentes parados para outro vendedor">${ic('zap')} Desafogar</button>`
+                : '';
+            return `${num}${desafogar}`;
+        }, bad: v => v >= 5, title: 'Prioridade alta com o cliente aguardando resposta há até 30 dias, fora os já retomados (independe do período escolhido)' },
     ], linhas, {
         sort: 'leads',
         onRow: r => drillTo(`atendimentos de ${shortName(r.vendedor)}`, c => c.vendedor_principal === r.vendedor),
         footer: { vendedor: mostrarInativos ? 'Time (com desligados)' : 'Time', ...time },
     });
+
+    const tblVend = document.getElementById('tblVendedores');
+    if (tblVend && !tblVend._desafogarBound) {
+        tblVend._desafogarBound = true;
+        tblVend.addEventListener('click', e => {
+            const btn = e.target.closest('[data-desafogar]');
+            if (!btn) return;
+            e.stopPropagation();
+            abrirDrawerDesafogarVendedor(btn.dataset.desafogar, vendedores);
+        });
+    }
 
     renderPraticas(R, vendedores);
     renderRoteiro(R, vendedores);
@@ -2797,29 +4759,59 @@ function renderSellers(R) {
         options: { responsive: true, indexAxis: 'y', plugins: { legend: { position: 'top' } }, scales: { x: { beginAtZero: true, max: 10 } } },
     });
 
-    // Pontos de atenção: onde o vendedor falhou em leads que valiam a pena
-    const atencao = R.filter(c => naEquipe(c.vendedor_principal) && c.msgs_vendedor > 0 && c.comentario_atendimento
+    renderVendedoresAtencao(R);
+}
+
+// Pontos de atenção: onde o vendedor falhou em leads que valiam a pena
+const ATENCAO_POR_PAGINA = 9;
+let atencaoPagina = 1;
+function renderVendedoresAtencao(R) {
+    const atencaoAll = R.filter(c => naEquipe(c.vendedor_principal) && c.msgs_vendedor > 0 && c.comentario_atendimento
             && (c.gargalo_cod === 'VEND_NAO_SEGUIU' || c.score_proatividade <= 3)
             && (c.prioridade === 'alta' || c.prioridade === 'media'))
-        .sort((a, b) => (PRIORITY_WEIGHT[a.prioridade] - PRIORITY_WEIGHT[b.prioridade]) || (b.ultima_msg_iso || '').localeCompare(a.ultima_msg_iso || ''))
-        .slice(0, 24);
+        .sort((a, b) => (PRIORITY_WEIGHT[a.prioridade] - PRIORITY_WEIGHT[b.prioridade]) || (b.ultima_msg_iso || '').localeCompare(a.ultima_msg_iso || ''));
+    const badgeAtencao = document.getElementById('attentionCountBadge');
+    if (badgeAtencao) {
+        badgeAtencao.textContent = `${fmt(atencaoAll.length)} caso${atencaoAll.length === 1 ? '' : 's'}`;
+        badgeAtencao.className = `badge ${atencaoAll.length > 0 ? 'badge-warning' : 'badge-success'}`;
+    }
+    // Paginado como as respostas de Objeções, ao lado: a lista não estica o card
+    const paginasAtencao = Math.max(1, Math.ceil(atencaoAll.length / ATENCAO_POR_PAGINA));
+    atencaoPagina = Math.min(atencaoPagina, paginasAtencao);
+    const atencao = atencaoAll.slice((atencaoPagina - 1) * ATENCAO_POR_PAGINA, atencaoPagina * ATENCAO_POR_PAGINA);
+    renderPager('atencaoPager', atencaoPagina, paginasAtencao, p => { atencaoPagina = p; renderVendedoresAtencao(R); });
     const box = document.getElementById('attentionList');
-    box.innerHTML = atencao.length ? atencao.map(c => `
-        <button type="button" class="attention-item" data-ficha="${esc(c.id)}">
+    box.innerHTML = atencao.length ? atencao.map(c => {
+        const motoTxt = [c.marca !== 'N/I' ? c.marca : '', c.modelo !== 'N/I' ? c.modelo : ''].join(' ').trim() || 'moto não identificada';
+        return `
+        <button type="button" class="attention-item" data-ficha="${esc(c.id)}"
+            data-tip-title="${esc(c.nome)}"
+            data-tip-hero="Atendido por ${esc(shortName(c.vendedor_principal))}"
+            data-tip-badge="${esc(PRIORITY_LABELS[c.prioridade] || c.prioridade)}"
+            data-tip-rows="Interesse: ${esc(motoTxt)} | Nota Proatividade: ${c.score_proatividade ?? '—'}/10 | Gargalo: ${esc(BOTTLENECK_LABELS[c.gargalo_cod] || c.gargalo_cod)}"
+            data-tip-foot="Clique para abrir a ficha completa e ouvir/ler a conversa">
             <div class="attention-head">
                 <strong>${esc(shortName(c.vendedor_principal))}</strong>
                 <span class="badge badge-prio-${c.prioridade}">${PRIORITY_LABELS[c.prioridade]}</span>
                 <span class="cell-sub">${esc(formatDate(c.ultima_msg_iso))}</span>
             </div>
-            <div class="attention-lead">${esc(c.nome)} — ${esc([c.marca !== 'N/I' ? c.marca : '', c.modelo !== 'N/I' ? c.modelo : ''].join(' ').trim() || 'moto não identificada')}</div>
+            <div class="attention-lead">${esc(c.nome)} — ${esc(motoTxt)}</div>
             <div class="attention-text">${esc(c.comentario_atendimento)}</div>
-        </button>`).join('') : '<p class="empty">Nenhum ponto de atenção no filtro atual.</p>';
+        </button>`;
+    }).join('') : '<p class="empty">Nenhum ponto de atenção no filtro atual.</p>';
 }
 
 
 // Percentual com o tamanho da amostra: "72% (18)" — evita tirar conclusão de 3 conversas
 function pctComN(v, n) {
     return v == null ? '—' : `${pctN(v)} <small class="amostra">(${fmt(n)})</small>`;
+}
+
+function pctComBarra(v, n, tone = 'primary') {
+    if (v == null) return '—';
+    const w = Math.max(0, Math.min(100, Math.round(v * 100)));
+    return `<div class="cell-bar-wrap"><span>${pctN(v)} <small class="amostra">(${fmt(n)})</small></span>`
+        + `<span class="cell-micro-bar"><i class="fill-tone-${tone}" style="width:${w}%"></i></span></div>`; // estilo inline dinâmico: largura calculada em tempo real
 }
 
 // O que o vendedor fez em cada conversa, segundo a IA (v3). Só conta onde o item se aplica
@@ -2837,13 +4829,13 @@ function renderRoteiro(R, vendedores) {
     const time = stats(com.filter(c => naEquipe(c.vendedor_principal)));
     const linhas = vendedores.map(v => ({ vendedor: v, ...stats(com.filter(c => c.vendedor_principal === v)) })).filter(l => l.n);
     document.getElementById('roteiroInfo').textContent = com.length
-        ? `A IA confere em cada conversa se o vendedor fez cada passo (só conta onde ele se aplica; entre parênteses, em quantas conversas). ${fmt(com.length)} de ${fmt(R.length)} conversas do filtro já têm essa análise. Verde/vermelho: bem acima/abaixo do time. Clique no vendedor para ver as conversas.`
+        ? `${fmt(com.length)} de ${fmt(R.length)} conversas avaliadas no filtro. Só conta onde o passo se aplica. Clique no vendedor para listar.`
         : 'Aparece quando a IA reclassificar as conversas com a versão nova (v3).';
     renderDataTable('tblRoteiro', [
         { key: 'vendedor', label: 'Vendedor', fmt: shortName },
-        { key: 'n', label: 'Conversas', num: true, fmt: fmt },
+        { key: 'n', label: 'Avaliadas', num: true, fmt: fmt },
         ...ROTEIRO.map(([k, label]) => ({
-            key: k, label, num: true, html: r => pctComN(r[k], r[k + '_n']),
+            key: k, label, num: true, html: r => pctComBarra(r[k], r[k + '_n'], 'info'),
             good: v => v != null && time[k] != null && v >= time[k] * 1.15, bad: v => v != null && time[k] != null && v <= time[k] * 0.85,
         })),
     ], linhas, {
@@ -2870,26 +4862,33 @@ function renderObjecoes(R) {
                  melhor: porVend.length ? `${shortName(porVend[0][0])} — ${pctN(porVend[0][1])} de ${porVend[0][2]}` : '—' };
     });
     document.getElementById('objecoesInfo').textContent = com.length
-        ? '"Contornada" = depois da resposta do vendedor, o cliente seguiu (pediu proposta, simulação, visita, fez contraproposta ou fechou). Abaixo, respostas reais da loja para a objeção escolhida, primeiro as que funcionaram: material de treino.'
+        ? '"Contornada" = o cliente avançou após a resposta. Clique numa objeção para ver abaixo os argumentos reais que mais converteram.'
         : 'Aparece quando a IA reclassificar as conversas com a versão nova (v3).';
     renderDataTable('tblObjecoes', [
         { key: 'objecao', label: 'Objeção do cliente' },
-        { key: 'vezes', label: 'Conversas', num: true, fmt: fmt },
-        { key: 'taxa', label: 'Contornadas', num: true, html: r => pctComN(r.taxa, r.vezes) },
-        { key: 'melhor', label: 'Quem mais contorna (3+ conversas)' },
+        { key: 'vezes', label: 'Casos', num: true, fmt: fmt },
+        { key: 'taxa', label: 'Contornadas', num: true, html: r => pctComBarra(r.taxa, r.vezes, 'success') },
+        { key: 'melhor', label: 'Destaque (3+ casos)' },
     ], linhas, { sort: 'vezes', onRow: r => { sel.value = r.k; renderRespostas(com); } });
     renderRespostas(com);
 }
 
+const RESPOSTAS_POR_PAGINA = 4;
+let respostasPagina = 1, respostasObjecao = '';
 function renderRespostas(com) {
     const k = document.getElementById('objecaoSel').value;
-    const exemplos = com.filter(c => c.objecao === k && c.resposta_objecao)
-        .sort((a, b) => (b.objecao_ok - a.objecao_ok) || (STAGE_IDX[b.funil] - STAGE_IDX[a.funil])).slice(0, 8);
+    if (k !== respostasObjecao) { respostasObjecao = k; respostasPagina = 1; }
+    const todos = com.filter(c => c.objecao === k && c.resposta_objecao)
+        .sort((a, b) => (b.objecao_ok - a.objecao_ok) || (STAGE_IDX[b.funil] - STAGE_IDX[a.funil]));
+    const paginas = Math.max(1, Math.ceil(todos.length / RESPOSTAS_POR_PAGINA));
+    respostasPagina = Math.min(respostasPagina, paginas);
+    const exemplos = todos.slice((respostasPagina - 1) * RESPOSTAS_POR_PAGINA, respostasPagina * RESPOSTAS_POR_PAGINA);
+    renderPager('respostasPager', respostasPagina, paginas, p => { respostasPagina = p; renderRespostas(com); });
     document.getElementById('respostasLista').innerHTML = exemplos.map(c => `
         <button type="button" class="resposta-item ${c.objecao_ok ? 'ok' : ''}" data-ficha="${esc(c.id)}">
             <span class="resposta-texto">“${esc(c.resposta_objecao)}”</span>
             <span class="resposta-meta">${esc(shortName(c.vendedor_principal))} • ${esc(c.nome)} • chegou a ${esc(FUNNEL_LABELS[c.funil] || c.funil)}
-                • ${c.objecao_ok ? '✅ cliente seguiu' : '✗ cliente parou'}</span>
+                • ${c.objecao_ok ? 'cliente seguiu' : '✗ cliente parou'}</span>
         </button>`).join('');
 }
 
@@ -3041,8 +5040,8 @@ function renderEstoque(R) {
         + 'Clique numa moto para ver quem procurou.';
     renderDataTable('tblEstoque', [
         { key: 'nome', label: 'Moto', html: l => `<a href="${esc(l.it.url)}" target="_blank" rel="noopener">${esc(l.nome)} ↗</a>`
-            + (chegouAgora(l.it) ? ' <span class="tag-mini tag-novo">🆕 chegou</span>' : '')
-            + (motoParada(l.it) ? ' <span class="tag-mini tag-parada">🧊 parada</span>' : '') },
+            + (chegouAgora(l.it) ? ' <span class="tag-mini tag-novo">' + ic('sparkles') + ' chegou</span>' : '')
+            + (motoParada(l.it) ? ' <span class="tag-mini tag-parada">' + ic('snowflake') + ' parada</span>' : '') },
         { key: 'preco', label: 'Preço', num: true, html: l => `<div>${l.preco == null ? '—' : 'R$ ' + fmt(Math.round(l.preco))}</div>`
             + (l.reducao ? `<div class="cell-sub" title="${esc(historicoPrecos(l.it))}">▼ R$ ${fmt(Math.round(l.reducao))} desde que entrou</div>` : '') },
         { key: 'dias', label: 'Na loja há', num: true, fmt: (v, l) => l ? tempoNaLojaTexto(l.it) : v, bad: v => v != null && v >= DIAS_PARADA,
@@ -3052,7 +5051,7 @@ function renderEstoque(R) {
         { key: 'perdidos', label: 'Perderam por falta dela', num: true, fmt: fmt, good: v => v > 0, title: 'Leads cujo motivo de perda foi "sem estoque" para este modelo: agora dá para chamar de volta' },
         { key: 'abertos', label: 'Interessados em aberto', num: true, fmt: fmt, title: 'Prioridade alta/média, não fechados, com mensagem nos últimos 60 dias' },
         { key: 'total', label: 'Procura total', num: true, fmt: fmt, title: 'Todos os leads que pediram este modelo no período do filtro' },
-    ], linhas, {
+    ], linhas, { porPagina: 25,
         sort: 'perdidos',
         onRow: l => drillTo(`quem procurou ${l.nome}`, c => c._estoque.includes(l.it)),
     });
@@ -3084,15 +5083,15 @@ function renderRadarEstoque() {
     const filtro = document.getElementById('estoqueFiltro').value;
     const semHistorico = !D.estoque.inicio_historico;
     document.getElementById('estoqueKpis').innerHTML = [
-        kpi('🏍️', fmt(ESTOQUE.length), 'Motos no site', idades.length ? `idade mediana ${Math.round(median(idades))} dias` : 'idade: histórico começa na próxima leitura',
+        kpi('moto', fmt(ESTOQUE.length), 'Motos no site', idades.length ? `idade mediana ${Math.round(median(idades))} dias` : 'idade: histórico começa na próxima leitura',
             'kpi-primary', 'ver com fotos', () => showTab('stock')),
-        kpi('🧊', fmt(paradas.length), `Paradas há ${DIAS_PARADA}+ dias`, 'no máximo 1 lead nos últimos 30 dias: rever preço, fotos ou anúncio',
+        kpi('snowflake', fmt(paradas.length), `Paradas há ${DIAS_PARADA}+ dias`, 'no máximo 1 lead nos últimos 30 dias: rever preço, fotos ou anúncio',
             'kpi-danger', null, () => aplicarFiltroEstoque('paradas'), filtro === 'paradas'),
-        kpi('🏷️', fmt(reduzidas.length), 'Com preço reduzido', reduzidas.length ? `redução média R$ ${fmt(Math.round(reduzidas.reduce((s, it) => s + reducaoPreco(it), 0) / reduzidas.length))}` : 'desde a entrada no site',
+        kpi('tag', fmt(reduzidas.length), 'Com preço reduzido', reduzidas.length ? `redução média R$ ${fmt(Math.round(reduzidas.reduce((s, it) => s + reducaoPreco(it), 0) / reduzidas.length))}` : 'desde a entrada no site',
             'kpi-warning', null, () => aplicarFiltroEstoque('reduzidas'), filtro === 'reduzidas'),
-        kpi('🆕', fmt(chegaram.length), `Chegaram (${DIAS_CHEGOU} dias)`, `${fmt(interessados.length)} cliente(s) procuravam — abrir na fila`,
+        kpi('sparkles', fmt(chegaram.length), `Chegaram (${DIAS_CHEGOU} dias)`, `${fmt(interessados.length)} cliente(s) procuravam — abrir na fila`,
             'kpi-success', null, () => { showTab('opportunities'); aplicarFiltroFila('chegou'); }),
-        kpi('💨', fmt(saidas30.length), 'Saíram do site (30 dias)', tempoSaida.length ? `${devolvidas30 ? `${devolvidas30} foram devolução • ` : ''}levaram ${Math.round(median(tempoSaida))} dias até sair (mediana, ${GIRO.length} saídas sem devolução)` : (semHistorico ? 'aparece com o histórico' : 'nenhuma saída ainda'),
+        kpi('log-out', fmt(saidas30.length), 'Saíram do site (30 dias)', tempoSaida.length ? `${devolvidas30 ? `${devolvidas30} foram devolução • ` : ''}levaram ${Math.round(median(tempoSaida))} dias até sair (mediana, ${GIRO.length} saídas sem devolução)` : (semHistorico ? 'aparece com o histórico' : 'nenhuma saída ainda'),
             'kpi-cyan', null, () => { abrirPainelDe('tblSaidas'); document.getElementById('tblSaidas').scrollIntoView({ behavior: 'smooth', block: 'center' }); }),
     ].join('');
     bindKpiActions('estoqueKpis');
@@ -3121,7 +5120,7 @@ function renderSaidas(R) {
         { key: 'inicial', label: 'Preço ao entrar', num: true, fmt: v => v == null ? '—' : 'R$ ' + fmt(Math.round(v)) },
         { key: 'final', label: 'Último preço', num: true, fmt: v => v == null ? '—' : 'R$ ' + fmt(Math.round(v)) },
         { key: 'procura', label: 'Leads do modelo', num: true, fmt: fmt, title: 'Leads do período que pediram este modelo' },
-    ], linhas, {
+    ], linhas, { porPagina: 25,
         sort: 'saiu',
         onRow: l => drillTo(`quem procurou ${l.nome}`, c => c._mk && l.it._chaves.includes(c._mk)),
     });
@@ -3137,8 +5136,7 @@ function motoOferecida(c) {
     return null;
 }
 
-// Captação: quem quer vender/consignar/dar na troca × quem procura o mesmo modelo (compra guiada pela demanda)
-function renderCaptacao() {
+function obterLinhasCaptacao() {
     const compradores = D.conversas.filter(c => c._mk && !c._fechado && !c._venda && c.tipo_negocio !== 'venda_para_loja'
         && c.tipo_negocio !== 'consignacao' && c._diasParado != null && c._diasParado <= 90);
     // Vários clientes oferecem o mesmo modelo: cada modelo é contado uma vez só por desenho da tabela
@@ -3161,17 +5159,22 @@ function renderCaptacao() {
         });
         return unidades.size;
     });
-    const linhas = filaRows().filter(c => !c._fechado && c._diasParado != null && c._diasParado <= 180 && motoOferecida(c)).map(c => {
+    return filaRows().filter(c => !c._fechado && c._diasParado != null && c._diasParado <= 180 && motoOferecida(c)).map(c => {
         const m = motoOferecida(c);
         const procura = procuraDe(modeloKey(m.modelo)), naLoja = naLojaDe(m.modelo);
         return {
             c, cliente: c.nome, moto: [m.marca, m.modelo, m.ano].filter(Boolean).join(' '), km: m.km ?? null,
-            pede: m.valor_pedido ?? null, negocio: NEGOCIO_CURTO[c.tipo_negocio] || '—', procura, naLoja,
-            sinal: procura > 0 && !naLoja ? '🟢 procura e nenhuma na loja' : procura > 0 ? `já temos ${naLoja}` : '',
+            pede: m.valor_pedido ?? null, oferecido: m.valor_oferecido_loja ?? null, negocio: NEGOCIO_CURTO[c.tipo_negocio] || '—', procura, naLoja,
+            sinal: procura > 0 && !naLoja ? 'procura e nenhuma na loja' : procura > 0 ? `já temos ${naLoja}` : '',
             ordem: procura > 0 && !naLoja ? 100000 + procura : procura,   // primeiro o que tem comprador e falta na loja
             dias: c._diasParado, vendedor: c.vendedor_principal,
         };
     });
+}
+
+// Captação: quem quer vender/consignar/dar na troca × quem procura o mesmo modelo (compra guiada pela demanda)
+function renderCaptacao() {
+    const linhas = obterLinhasCaptacao();
     const comProcura = linhas.filter(l => l.procura > 0).length;
     const faltando = linhas.filter(l => l.procura > 0 && !l.naLoja).length;
     document.getElementById('captacaoInfo').textContent = linhas.length
@@ -3183,12 +5186,68 @@ function renderCaptacao() {
         { key: 'negocio', label: 'Quer' },
         { key: 'km', label: 'Km', num: true, fmt: v => v == null ? '—' : fmt(v) },
         { key: 'pede', label: 'Pede', num: true, fmt: reais },
-        { key: 'procura', label: 'Compradores procurando', num: true, fmt: fmt, good: v => v > 0, title: 'Leads comprando o mesmo modelo, sem compra, com conversa nos últimos 90 dias' },
+        { key: 'oferecido', label: 'Loja ofereceu', num: true, fmt: reais },
+        { key: 'procura', label: 'Compradores procurando', num: true, html: l => {
+            if (!l.procura) return '—';
+            return `<button type="button" class="btn-action drawer-c2b-btn" data-captacao-id="${esc(l.c.id)}">${ic('zap')} Match C2B2C (${fmt(l.procura)})</button>`;
+        }, good: l => l.procura > 0, title: 'Leads comprando o mesmo modelo, sem compra, com conversa nos últimos 90 dias' },
         { key: 'naLoja', label: 'Na loja agora', num: true, fmt: fmt, title: 'Unidades do mesmo modelo que a loja já tem: anunciadas no site ou já na loja aguardando anúncio' },
         { key: 'ordem', label: 'Sinal', fmt: (v, l) => l ? l.sinal : '', title: 'Verde: há comprador procurando e a loja não tem nenhuma unidade do modelo' },
         { key: 'dias', label: 'Última conversa', num: true, fmt: v => v == null ? '—' : v <= 0 ? 'hoje' : `há ${v} dia(s)` },
         { key: 'vendedor', label: 'Vendedor', fmt: shortName },
-    ], linhas, { sort: 'ordem', onRow: l => openLeadModal(l.c.id) });
+    ], linhas, { sort: 'ordem', porPagina: 25, onRow: l => openLeadModal(l.c.id) });
+
+    const tblCap = document.getElementById('tblCaptacao');
+    if (tblCap && !tblCap._matchBound) {
+        tblCap._matchBound = true;
+        tblCap.addEventListener('click', e => {
+            const btn = e.target.closest('[data-captacao-id]');
+            if (!btn) return;
+            e.stopPropagation();
+            const cid = btn.dataset.captacaoId;
+            const c = D.conversas.find(x => x.id === cid);
+            if (!c) return;
+            const m = motoOferecida(c);
+            if (!m) return;
+            const k = modeloKey(m.modelo);
+            const matches = compradores.filter(comp => comp._mk === k
+                || (k.length >= 4 && comp._mk.length >= 4 && (comp._mk.includes(k) || k.includes(comp._mk))));
+
+            window.abrirDrawerCampanha({
+                tag: 'Match C2B2C • Radar de Compradores',
+                titulo: `${m.modelo || 'Moto Oferecida'} (${matches.length} interessados)`,
+                sub: `Fornecedor/Troca: <strong>${esc(c.nome)}</strong> (${esc(c.telefone)}) • Pede: <strong>${reais(m.valor_pedido)}</strong> • Loja ofereceu: <strong>${reais(m.valor_oferecido_loja)}</strong>`,
+                html: `
+                    <div class="drawer-lead-list">
+                        <div class="drawer-c2b-card">
+                            <div>
+                                <div class="opp-kanban-card-name">Compradores com demanda ativa</div>
+                                <div class="drawer-c2b-meta">${matches.length} cliente(s) procurando este modelo</div>
+                            </div>
+                            <button type="button" class="btn-export drawer-action-btn" id="btnAtenderCompradores">▶ Atender Compradores</button>
+                        </div>
+                        ${matches.map(comp => `
+                            <div class="drawer-c2b-card">
+                                <div>
+                                    <div class="opp-kanban-card-name">${esc(comp.nome)}</div>
+                                    <div class="drawer-c2b-meta">${esc(comp.telefone)} • ${esc(shortName(comp.vendedor_principal))} • parada há ${comp._diasParado ?? 0}d</div>
+                                </div>
+                                <div class="drawer-c2b-actions">
+                                    <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(comp.id)}" href="${esc(chatguruUrl(comp.id) || '#')}" target="_blank" rel="noopener">${ic('message')}</a>
+                                    <button type="button" class="btn-view-lead drawer-c2b-btn" data-ficha="${esc(comp.id)}">Ficha</button>
+                                </div>
+                            </div>
+                        `).join('')}
+                    </div>
+                `,
+                onMount: el => {
+                    el.querySelector('#btnAtenderCompradores')?.addEventListener('click', () => {
+                        window.atenderListaEspecifica(matches.map(x => x.id), `Compradores ${m.modelo}`);
+                    });
+                }
+            });
+        });
+    }
 }
 
 const FAIXAS_PRECO = [[0, 20000, 'até R$ 20 mil'], [20000, 35000, 'R$ 20–35 mil'], [35000, 50000, 'R$ 35–50 mil'],
@@ -3233,8 +5292,8 @@ function renderGiro(R) {
         // Grupo desconhecido é falha de identificação (modelo do site sem lead parecido), não sinal de compra
         if (mediaPorMoto == null || ['Não identificada', 'sem preço', '—'].includes(l.grupo)) return;
         const procuraAlta = l.porMoto != null ? l.porMoto >= mediaPorMoto * 1.5 : l.leads >= 5;
-        if (procuraAlta && (l.giro == null || giroMedio == null || l.giro <= giroMedio)) l.sinal = '🟢 comprar mais';
-        else if ((l.porMoto != null && l.porMoto <= mediaPorMoto * 0.6) || (l.noSite >= 2 && l.paradas / l.noSite >= 0.5)) l.sinal = '🔴 segurar / rever preço';
+        if (procuraAlta && (l.giro == null || giroMedio == null || l.giro <= giroMedio)) l.sinal = 'comprar mais';
+        else if ((l.porMoto != null && l.porMoto <= mediaPorMoto * 0.6) || (l.noSite >= 2 && l.paradas / l.noSite >= 0.5)) l.sinal = 'segurar / rever preço';
     });
     renderDataTable('tblGiro', [
         { key: 'grupo', label: { categoria: 'Categoria', marca: 'Marca', preco: 'Faixa de preço' }[por] },
@@ -3249,10 +5308,208 @@ function renderGiro(R) {
     ], linhas, { sort: 'leads' });
 }
 
+function renderProductsCommandDeck(resumo, R, modelos) {
+    // 1. Demanda de Modelos
+    const elDemanda = document.getElementById('bentoProdDemanda');
+    if (elDemanda) {
+        const d = resumo.demanda;
+        const totLeads = d.totalLeadsComModelo || 0;
+        const liderNome = d.lider ? (d.lider.nome || d.lider.modelo) : '—';
+        const liderLeads = d.lider ? d.lider.leads : 0;
+        const top3Rows = d.top3.map(m => {
+            const mNome = m.nome || m.modelo;
+            const pctShare = totLeads > 0 ? Math.round((m.leads / totLeads) * 100) : 0;
+            return `<div class="sla-faixa-row"
+                         data-tip-title="${esc(mNome)}"
+                         data-tip-hero="${fmt(m.leads)} leads (${pctShare}% da procura)"
+                         data-tip-rows="Vendas confirmadas: ${m.vendas || 0} | Propostas: ${m.propostas || 0} | Sem estoque: ${m.estoque || 0}"
+                         data-tip-foot="Clique para filtrar na tabela de modelos">
+                        <span class="sla-faixa-label"><span class="status-dot-sm fill-tone-primary"></span>${esc(mNome)}</span>
+                        <div class="sellers-pilar-bar-wrap">
+                            <div class="bento-gargalo-track"><div class="bento-gargalo-fill fill-tone-primary" style="width:${pctShare}%"></div></div>` + // estilo inline dinâmico: largura calculada em tempo real
+                            `<strong class="sla-faixa-val">${fmt(m.leads)}</strong>
+                        </div>
+                    </div>`;
+        }).join('');
+
+        elDemanda.innerHTML = `
+            <div class="cmd-card-head">
+                <div>
+                    <span class="cmd-card-kicker">${ic('moto')} Demanda de modelos</span>
+                    <div class="cmd-hero-row">
+                        <span class="cmd-hero-val">${fmt(totLeads)}</span>
+                        <span class="cmd-hero-unit">leads no período</span>
+                    </div>
+                </div>
+                <span class="badge badge-primary">${d.totalModelos} modelos pedidos</span>
+            </div>
+            <div class="task-prog-list">
+                ${top3Rows || '<p class="empty-inline">Sem demanda no período</p>'}
+            </div>
+            <div class="cmd-card-foot">
+                <span>Líder: <strong>${esc(liderNome)}</strong> (${fmt(liderLeads)})</span>
+                <button type="button" class="btn-link cmd-foot-cta" id="btnScrollModelos">Ver ranking →</button>
+            </div>
+        `;
+    }
+
+    // 2. Gargalo de Compra / Sem Estoque
+    const elFalta = document.getElementById('bentoProdSemEstoque');
+    if (elFalta) {
+        const s = resumo.semEstoque;
+        const totPerdidos = s.totalPerdidos || 0;
+        const topFaltaRows = s.top3Falta.map(m => {
+            const mNome = m.nome || m.modelo;
+            const pctFalta = totPerdidos > 0 ? Math.round((m.estoque / totPerdidos) * 100) : 0;
+            return `<div class="sla-faixa-row"
+                         data-tip-title="${esc(mNome)}"
+                         data-tip-hero="${fmt(m.estoque)} leads perdidos por falta"
+                         data-tip-rows="Total de procura: ${fmt(m.leads)} leads | Sugestão: comprar para estoque"
+                         data-tip-foot="Clique para ver no gráfico o que comprar">
+                        <span class="sla-faixa-label"><span class="status-dot-sm fill-tone-danger"></span>${esc(mNome)}</span>
+                        <div class="sellers-pilar-bar-wrap">
+                            <div class="bento-gargalo-track"><div class="bento-gargalo-fill fill-tone-danger" style="width:${pctFalta}%"></div></div>` + // estilo inline dinâmico: largura calculada em tempo real
+                            `<strong class="sla-faixa-val">${fmt(m.estoque)}</strong>
+                        </div>
+                    </div>`;
+        }).join('');
+
+        elFalta.innerHTML = `
+            <div class="cmd-card-head">
+                <div>
+                    <span class="cmd-card-kicker">${ic('alert')} Perdidos sem estoque</span>
+                    <div class="cmd-hero-row">
+                        <span class="cmd-hero-val">${fmt(totPerdidos)}</span>
+                        <span class="cmd-hero-unit">perdas por falta</span>
+                    </div>
+                </div>
+                <span class="badge ${totPerdidos > 0 ? 'badge-danger' : 'badge-success'}">${s.modelosFaltaCount} modelos com falta</span>
+            </div>
+            <div class="task-prog-list">
+                ${topFaltaRows || '<p class="empty-inline">Nenhuma perda por estoque registrada</p>'}
+            </div>
+            <div class="cmd-card-foot">
+                <span>Principal: <strong>${s.principalFalta ? esc(s.principalFalta.nome || s.principalFalta.modelo) : 'Nenhum'}</strong></span>
+                <button type="button" class="btn-link cmd-foot-cta" id="btnScrollSemEstoque">O que comprar →</button>
+            </div>
+        `;
+    }
+
+    // 3. Saúde & Giro do Estoque
+    const elGiro = document.getElementById('bentoProdGiro');
+    if (elGiro) {
+        const g = resumo.giro;
+        const totSite = g.totalNoSite || 1;
+        const pChegou = Math.round((g.chegaramCount / totSite) * 100);
+        const pParadas = Math.round((g.paradasCount / totSite) * 100);
+        const pAtivas = Math.max(0, 100 - pChegou - pParadas);
+
+        elGiro.innerHTML = `
+            <div class="cmd-card-head">
+                <div>
+                    <span class="cmd-card-kicker">${ic('snowflake')} Saúde & giro do estoque</span>
+                    <div class="cmd-hero-row">
+                        <span class="cmd-hero-val">${g.pctSaudavel}%</span>
+                        <span class="cmd-hero-unit">estoque ativo (&lt;45d)</span>
+                    </div>
+                </div>
+                <span class="badge ${g.pctSaudavel >= 70 ? 'badge-success' : 'badge-warning'}">${g.totalNoSite} motos no site</span>
+            </div>
+            <div class="sla-bar-section"
+                 data-tip-title="Composição e Idade do Estoque"
+                 data-tip-hero="${g.pctSaudavel}% saudável"
+                 data-tip-rows="Novas (≤7d): ${g.chegaramCount} (${pChegou}%) | Ativas (8–44d): ${Math.max(0, g.totalNoSite - g.chegaramCount - g.paradasCount)} (${pAtivas}%) | Paradas (≥45d): ${g.paradasCount} (${pParadas}%) | Preço reduzido: ${g.reduzidasCount} motos"
+                 data-tip-foot="Giro mediano: ${g.medianaDiasGiro ? g.medianaDiasGiro + ' dias' : 'em cálculo'}">
+                <div class="sla-bar-meta">
+                    <span>Novas (${pChegou}%)</span>
+                    <span>Ativas (${pAtivas}%)</span>
+                    <span>Paradas (${pParadas}%)</span>
+                </div>
+                <div class="sla-stacked-bar">
+                    <div class="sla-seg-fast" style="width:${pChegou}%"></div>` + // estilo inline dinâmico: largura calculada em tempo real
+                    `<div class="sla-seg-mid" style="width:${pAtivas}%"></div>` + // estilo inline dinâmico: largura calculada em tempo real
+                    `<div class="sla-seg-slow" style="width:${pParadas}%"></div>` + // estilo inline dinâmico: largura calculada em tempo real
+                `</div>
+            </div>
+            <div class="cmd-tick-section">
+                <div class="sla-faixa-row">
+                    <span class="sla-faixa-label">${ic('sparkles')} Chegaram (≤7d): <strong>${g.chegaramCount}</strong></span>
+                    <span class="sla-faixa-label">${ic('tag')} Reduzidas: <strong>${g.reduzidasCount}</strong></span>
+                    <span class="sla-faixa-label">${ic('snowflake')} Paradas (≥45d): <strong>${g.paradasCount}</strong></span>
+                </div>
+            </div>
+            <div class="cmd-card-foot">
+                <span>Giro mediano: <strong>${g.medianaDiasGiro ? g.medianaDiasGiro + ' dias' : '—'}</strong></span>
+                <button type="button" class="btn-link cmd-foot-cta" id="btnScrollGiro">Análise de giro →</button>
+            </div>
+        `;
+    }
+
+    // 4. Captação C2B2C / Match de Compra
+    const elCap = document.getElementById('bentoProdCaptacao');
+    if (elCap) {
+        const c = resumo.captacao;
+        const topMatch = c.topMatch;
+
+        elCap.innerHTML = `
+            <div class="cmd-card-head">
+                <div>
+                    <span class="cmd-card-kicker">${ic('users')} Radar Captação C2B2C</span>
+                    <div class="cmd-hero-row">
+                        <span class="cmd-hero-val">${fmt(c.faltamNaLojaCount)}</span>
+                        <span class="cmd-hero-unit">em falta na loja</span>
+                    </div>
+                </div>
+                <span class="badge ${c.faltamNaLojaCount > 0 ? 'badge-success' : 'badge-primary'}">${c.comProcuraCount} com procura</span>
+            </div>
+            <div class="captacao-top-match-card"
+                 data-tip-title="Oportunidade Imediata de Captação"
+                 data-tip-hero="${topMatch ? esc(topMatch.moto) : 'Sem match ativo'}"
+                 data-tip-rows="Clientes aguardando: ${topMatch ? topMatch.procura : 0} | Motos oferecidas no total: ${fmt(c.totalOferecidas)}"
+                 data-tip-foot="Comprar do cliente que ofereceu para abastecer quem procura">
+                <div class="captacao-top-match-title">${ic('flame')} Maior Oportunidade C2B2C</div>
+                <div class="captacao-top-match-desc">${topMatch ? `<strong>${esc(topMatch.moto)}</strong> — ${topMatch.procura} cliente(s) procurando` : 'Nenhum match pendente no momento'}</div>
+            </div>
+            <div class="cmd-card-foot">
+                <span>Total ofertadas: <strong>${fmt(c.totalOferecidas)} motos</strong></span>
+                <button type="button" class="btn-link cmd-foot-cta" id="btnScrollCaptacao">Ver captação →</button>
+            </div>
+        `;
+    }
+
+    document.getElementById('btnScrollModelos')?.addEventListener('click', () => {
+        abrirPainelDe('tblModelos');
+        document.getElementById('tblModelos')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    document.getElementById('btnScrollSemEstoque')?.addEventListener('click', () => {
+        document.getElementById('chartSemEstoque')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    document.getElementById('btnScrollGiro')?.addEventListener('click', () => {
+        abrirPainelDe('tblGiro');
+        document.getElementById('tblGiro')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    document.getElementById('btnScrollCaptacao')?.addEventListener('click', () => {
+        abrirPainelDe('tblCaptacao');
+        document.getElementById('tblCaptacao')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+}
+
 function renderProducts(R) {
+    const modelos = agruparModelos(R).sort((a, b) => b.leads - a.leads);
+    const estoqueAdaptado = ESTOQUE.map(it => ({
+        ...it,
+        dias: diasNaLoja(it),
+        reducao: reducaoPreco(it),
+        _parada: motoParada(it),
+        _chegouAgora: chegouAgora(it),
+    }));
+    const giroAdaptado = GIRO.map(it => ({ ...it, giro: diasNaLoja(it) }));
+    const captacaoLinhas = obterLinhasCaptacao();
+    const resumo = resumoProdutosEstoque(modelos, estoqueAdaptado, SAIDAS, giroAdaptado, captacaoLinhas);
+    renderProductsCommandDeck(resumo, R, modelos);
+
     renderEstoque(R);
     renderCaptacao();
-    const modelos = agruparModelos(R).sort((a, b) => b.leads - a.leads);
     const top = modelos.slice(0, 15);
 
     mkChart('chartModelOutcome', {
@@ -3347,7 +5604,7 @@ function renderModelTable(R) {
         { key: 'marca', label: 'Marca' },
         { key: 'categoria', label: 'Categoria' },
         { key: 'leads', label: 'Leads', num: true, fmt: fmt },
-        { key: 'taxa', label: 'Chegou a proposta', num: true, html: r => r.leads ? pctComN(r.taxa, r.leads) : '<span class="cell-sub">—</span>', good: v => v >= 0.5, title: '% dos leads do modelo que receberam valor/condição ou foram além (entre parênteses, quantos leads)' },
+        { key: 'taxa', label: 'Chegou a proposta', num: true, html: r => r.leads ? pctComBarra(r.taxa, r.leads, 'primary') : '<span class="cell-sub">—</span>', good: v => v >= 0.5, title: '% dos leads do modelo que receberam valor/condição ou foram além (entre parênteses, quantos leads)' },
         { key: 'vendas', label: 'Vendas (WhatsApp)', num: true, fmt: fmt, good: v => v > 0, title: 'Vendas confirmadas originadas no WhatsApp' },
     ];
     if (comRM) cols.push(
@@ -3359,7 +5616,7 @@ function renderModelTable(R) {
         { key: 'finRep', label: 'Crédito reprovado', num: true, fmt: fmt },
         { key: 'abertos', label: 'Em aberto (alta/média)', num: true, fmt: fmt, title: 'Leads com prioridade alta/média e atividade nos últimos 30 dias' },
     );
-    renderDataTable('tblModelos', cols, linhas, { sort: 'leads', onRow: m => drillTo(`modelo ${nomeModelo(m.key)}`, c => c._mk === m.key) });
+    renderDataTable('tblModelos', cols, linhas, { sort: 'leads', porPagina: 25, onRow: m => drillTo(`modelo ${nomeModelo(m.key)}`, c => c._mk === m.key) });
 }
 
 
@@ -3367,50 +5624,201 @@ function renderModelTable(R) {
 // FUNIL & GARGALOS
 // ═══════════════════════════════════════════════
 
+
+// Cores dos grupos de motivo (mesmas da legenda do card "Por que não vendeu")
+const COR_MOTIVO = { silencio: '#64748b', dinheiro: '#f59e0b', estoque: '#ef4444', outros: '#a855f7' };
+const grupoDoMotivo = k => MOTIVOS_SILENCIO.has(k) ? 'silencio' : MOTIVOS_DINHEIRO.has(k) ? 'dinheiro' : k === 'SEM_ESTOQUE' ? 'estoque' : 'outros';
+
+// Painel de resumo da aba Funil & Gargalos (números de resumoFunil, em operacao.js)
+function renderFunilDeck(rs, R) {
+    const pctN0 = v => v == null ? '—' : `${Math.round(v * 100)}%`;
+    const item = (acao, tom, rotulo, valor, dica = '') => `<div class="task-prog-item" data-funil-acao="${acao}" role="button" tabindex="0"${dica ? ` title="${esc(dica)}"` : ''}>
+            <span class="task-prog-label"><span class="status-dot-sm fill-tone-${tom}"></span>${esc(rotulo)}</span>
+            <span class="task-prog-val text-tone-${tom}">${valor}</span>
+        </div>`;
+
+    const etapa = s => rs.etapas.find(e => e.etapa === s) || { n: 0 };
+    document.getElementById('bentoFunilConversao').innerHTML = `
+        <div class="cmd-card-head">
+            <div>
+                <span class="cmd-card-kicker">${ic('target')} Funil</span>
+                <div class="cmd-hero-row"><span class="cmd-hero-val">${pctN0(rs.pctProposta)}</span><span class="cmd-hero-unit">chegaram à proposta</span></div>
+            </div>
+            <span class="badge badge-success">${fmt(rs.fechamento)} no fechamento</span>
+        </div>
+        <div class="task-prog-list">
+            ${['sondagem', 'simulacao', 'proposta', 'fechamento'].map(s => item(`etapa:${s}`, s === 'fechamento' ? 'success' : 'primary',
+                FUNNEL_LABELS[s], `${pct(etapa(s).n, rs.total)}`, `${fmt(etapa(s).n)} de ${fmt(rs.total)} leads chegaram a ${FUNNEL_LABELS[s]} ou além`)).join('')}
+        </div>
+        <div class="cmd-card-foot">
+            <span>${rs.maiorQueda ? `Maior queda: <strong class="text-tone-danger">${esc(FUNNEL_LABELS[rs.maiorQueda.etapa])} (−${Math.round(rs.maiorQueda.queda * 100)}%)</strong>` : '—'}</span>
+            <button type="button" class="btn-link cmd-foot-cta" data-funil-acao="ver:funnelVisual">Ver funil →</button>
+        </div>`;
+
+    const top = rs.perdas.motivos.slice(0, 3);
+    const lider = top[0];
+    document.getElementById('bentoFunilMotivos').innerHTML = `
+        <div class="cmd-card-head">
+            <div>
+                <span class="cmd-card-kicker">${ic('alert')} Por que não vendeu</span>
+                <div class="cmd-hero-row"><span class="cmd-hero-val">${lider ? pctN0(lider.share) : '—'}</span><span class="cmd-hero-unit">${lider ? esc(BOTTLENECK_LABELS[lider.cod] || lider.cod) : 'sem perdas no filtro'}</span></div>
+            </div>
+            <span class="badge badge-neutral">${fmt(rs.perdas.total)} perdas</span>
+        </div>
+        <div class="task-prog-list">
+            ${top.map(m => item(`motivo:${m.cod}`, { silencio: 'muted', dinheiro: 'warning', estoque: 'danger', outros: 'primary' }[grupoDoMotivo(m.cod)],
+                BOTTLENECK_LABELS[m.cod] || m.cod, `${fmt(m.n)} <small>(${pctN0(m.share)})</small>`)).join('')}
+        </div>
+        <div class="cmd-card-foot">
+            <span>${fmt(rs.perdas.motivos.length)} motivos diferentes</span>
+            <button type="button" class="btn-link cmd-foot-cta" data-funil-acao="ver:chartMotivos">Ver todos →</button>
+        </div>`;
+
+    const p = rs.perdas;
+    document.getElementById('bentoFunilEvitaveis').innerHTML = `
+        <div class="cmd-card-head">
+            <div>
+                <span class="cmd-card-kicker">${ic('repeat')} Perdas evitáveis</span>
+                <div class="cmd-hero-row"><span class="cmd-hero-val">${p.total ? pctN0(p.silencio / p.total) : '—'}</span><span class="cmd-hero-unit">das perdas por falta de retorno</span></div>
+            </div>
+        </div>
+        <div class="task-prog-list">
+            ${item('grupo:silencio', 'muted', 'Falta de retorno', `${fmt(p.silencio)} <small>(${pct(p.silencio, p.total)})</small>`, 'Lead parou de responder, vendedor não seguiu ou não respondeu')}
+            ${item('grupo:dinheiro', 'warning', 'Dinheiro', `${fmt(p.dinheiro)} <small>(${pct(p.dinheiro, p.total)})</small>`, 'Preço, entrada, condição de pagamento, crédito reprovado, avaliação da troca')}
+            ${item('grupo:estoque', 'danger', 'Sem estoque', `${fmt(p.estoque)} <small>(${pct(p.estoque, p.total)})</small>`)}
+        </div>
+        <div class="cmd-card-foot">
+            <span>Falta de retorno se resolve com cadência de retomada</span>
+            <button type="button" class="btn-link cmd-foot-cta" data-funil-acao="grupo:silencio">Ver conversas →</button>
+        </div>`;
+
+    const f = rs.financiamento;
+    document.getElementById('bentoFunilFinanciamento').innerHTML = `
+        <div class="cmd-card-head">
+            <div>
+                <span class="cmd-card-kicker">${ic('bank')} Financiamento</span>
+                <div class="cmd-hero-row"><span class="cmd-hero-val">${pctN0(f.taxa)}</span><span class="cmd-hero-unit">de aprovação</span></div>
+            </div>
+            <span class="badge badge-neutral">${fmt(f.tentou)} pedidos</span>
+        </div>
+        <div class="task-prog-list">
+            ${item('fin:aprovado', 'success', 'Aprovados', fmt(f.aprovados))}
+            ${item('fin:reprovado', 'danger', 'Reprovados', fmt(f.reprovados))}
+            ${item('fin:sem', 'muted', 'Sem resposta', fmt(f.semResposta))}
+        </div>
+        <div class="cmd-card-foot">
+            <span>${f.melhor ? `Melhor: <strong>${esc(f.melhor.nome)}</strong> (${pctN0(f.melhor.taxa)} de ${fmt(f.melhor.decididos)})` : 'Nenhum banco com 3+ respostas'}</span>
+            <button type="button" class="btn-link cmd-foot-cta" data-funil-acao="ver:tblFinanceiras">Bancos →</button>
+        </div>`;
+
+    const deck = document.getElementById('funilCommandDeck');
+    if (deck._ligado) return;
+    deck._ligado = true;
+    const agir = alvo => {
+        const [tipo, valor] = alvo.dataset.funilAcao.split(':');
+        const base = funilRowsAtual;
+        if (tipo === 'ver') return document.getElementById(valor)?.closest('.chart-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (tipo === 'etapa') {
+            const ids = new Set(base.filter(c => STAGE_IDX[c.funil] >= STAGE_IDX[valor]).map(c => c.id));
+            return drillTo(`chegaram a ${FUNNEL_LABELS[valor]} ou avançaram além`, c => ids.has(c.id));
+        }
+        if (tipo === 'motivo') return drillTo(`motivo: ${BOTTLENECK_LABELS[valor] || valor}`, null, { filterBottleneck: valor });
+        if (tipo === 'grupo') {
+            const nomes = { silencio: 'perdas por falta de retorno', dinheiro: 'perdas por dinheiro', estoque: 'perdas por falta de estoque' };
+            return drillTo(nomes[valor], c => c.gargalo_cod && c.gargalo_cod !== 'VENDA_FECHADA' && grupoDoMotivo(c.gargalo_cod) === valor);
+        }
+        if (tipo === 'fin') {
+            const teste = { aprovado: c => c.fin_aprovado === true, reprovado: c => c.fin_aprovado === false, sem: c => c.fin_aprovado == null }[valor];
+            return drillTo(`financiamento: ${{ aprovado: 'aprovado', reprovado: 'reprovado', sem: 'sem resposta' }[valor]}`, c => c.fin_tentou && teste(c));
+        }
+    };
+    deck.addEventListener('click', e => { const a = e.target.closest('[data-funil-acao]'); if (a) agir(a); });
+    deck.addEventListener('keydown', e => {
+        const a = e.target.closest('[data-funil-acao][role="button"]');
+        if (a && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); agir(a); }
+    });
+}
+let funilRowsAtual = [];
+
 function renderBottlenecks(R) {
+    funilRowsAtual = R;
+    const resumo = resumoFunil(R, FUNNEL_ORDER, { silencio: MOTIVOS_SILENCIO, dinheiro: MOTIVOS_DINHEIRO });
+    renderFunilDeck(resumo, R);
+    document.getElementById('funilPerdasBadge').textContent = `${fmt(resumo.perdas.total)} perdas`;
+    document.getElementById('funilFinBadge').textContent = resumo.financiamento.taxa == null ? 'sem respostas'
+        : `${Math.round(resumo.financiamento.taxa * 100)}% aprovados`;
+
     // Funil cumulativo: quem chegou em cada etapa ou além
     const etapas = FUNNEL_ORDER.slice(1);
     const chegou = s => R.filter(c => STAGE_IDX[c.funil] >= STAGE_IDX[s]).length;
     const total = R.length || 1;
     const semAt = R.filter(c => c.funil === 'sem_atendimento').length;
     let anterior = R.length - semAt;
-    let html = `<div class="funnel-stage funnel-head" data-stage=""><span class="funnel-stage-label">Leads</span>
-        <div class="funnel-track"><div class="funnel-stage-bar" style="width:calc(100% - 64px);background:#334155"></div><span class="funnel-stage-value">${fmt(R.length)}</span></div>
-        <span class="funnel-stage-pct">${semAt ? `${fmt(semAt)} sem atendimento` : ''}</span></div>`;
+
+    let maxPerda = -1, maxEtapa = null;
+    let tempAnt = R.length - semAt;
+    etapas.forEach((s, i) => {
+        const n = chegou(s);
+        if (i > 0 && tempAnt > 0) {
+            const conv = Math.round(n / tempAnt * 100);
+            const perda = 100 - conv;
+            if (perda > maxPerda) {
+                maxPerda = perda;
+                maxEtapa = s;
+            }
+        }
+        tempAnt = n;
+    });
+
+    // Uma linha por etapa: nome | barra proporcional ao total, com o número | % do total e da etapa anterior.
+    // A etapa com a maior queda leva o selo na coluna da direita (não cobre a barra).
+    const barra = (cls, n) => `<span class="funil-trilha"><span class="funil-barra ${cls}" style="width:calc((100% - 56px) * ${(n / total).toFixed(4)})"></span>`   // estilo inline dinâmico: largura proporcional ao total
+        + `<span class="funil-num">${fmt(n)}</span></span>`;
+    let html = `<div class="funil-linha funil-cabeca"><span class="funil-rotulo">Leads</span>${barra('funil-barra-total', R.length)}
+        <span class="funil-taxa">${semAt ? `<small>${fmt(semAt)} sem atendimento</small>` : ''}</span></div>`;
     etapas.forEach((s, i) => {
         const n = chegou(s);
         const conv = i === 0 ? null : (anterior ? Math.round(n / anterior * 100) : 0);
-        html += `<button type="button" class="funnel-stage" data-stage="${s}" title="Clique para ver quem chegou a ${FUNNEL_LABELS[s]} ou avançou além">
-            <span class="funnel-stage-label">${FUNNEL_LABELS[s]}</span>
-            <div class="funnel-track"><div class="funnel-stage-bar" style="width:calc((100% - 64px) * ${(n / total).toFixed(4)});background:${FUNNEL_COLORS[s]}"></div>
-                <span class="funnel-stage-value">${fmt(n)}</span></div>
-            <span class="funnel-stage-pct">${pct(n, total)}${conv == null ? '' : ` <small>(${conv}% da etapa anterior)</small>`}</span>
+        const isMaxPerda = s === maxEtapa && maxPerda > 0;
+        html += `<button type="button" class="funil-linha" data-stage="${s}" title="Clique para ver quem chegou a ${FUNNEL_LABELS[s]} ou avançou além">
+            <span class="funil-rotulo">${FUNNEL_LABELS[s]}</span>
+            ${barra(`funnel-stage-fill-${s}`, n)}
+            <span class="funil-taxa"><strong>${pct(n, total)}</strong>${conv == null ? '<small>do total</small>' : `<small>${conv}% da etapa anterior</small>`}
+                ${isMaxPerda ? `<span class="badge badge-danger funil-perda">Maior queda (−${maxPerda}%)</span>` : ''}</span>
         </button>`;
         anterior = n;
     });
     const fv = document.getElementById('funnelVisual');
     fv.innerHTML = html;
-    fv.querySelectorAll('button.funnel-stage').forEach(b => b.addEventListener('click', () => {
+    fv.querySelectorAll('button.funil-linha').forEach(b => b.addEventListener('click', () => {
         const ids = new Set(R.filter(c => STAGE_IDX[c.funil] >= STAGE_IDX[b.dataset.stage]).map(c => c.id));
         drillTo(`chegaram a ${FUNNEL_LABELS[b.dataset.stage]} ou avançaram além`, c => ids.has(c.id));
     }));
 
     const perdas = R.filter(c => c.gargalo_cod !== 'VENDA_FECHADA');
     const motivos = contar(perdas, c => c.gargalo_cod);
+    // Os 9 maiores e o resto somado em "Outros motivos", para as barras caberem legíveis no card
+    const principais = motivos.slice(0, 9);
+    const resto = motivos.slice(9);
+    const barras = resto.length ? [...principais, ['__outros', resto.reduce((s, [, n]) => s + n, 0)]] : principais;
     mkChart('chartMotivos', {
         type: 'bar',
         data: {
-            labels: motivos.map(([k]) => BOTTLENECK_LABELS[k] || k),
+            labels: barras.map(([k]) => k === '__outros' ? `Outros motivos (${resto.length})` : BOTTLENECK_LABELS[k] || k),
             datasets: [{
-                data: motivos.map(([, n]) => n), borderRadius: 5,
-                backgroundColor: motivos.map(([k]) => MOTIVOS_SILENCIO.has(k) ? '#64748b' : MOTIVOS_DINHEIRO.has(k) ? '#f59e0b' : k === 'SEM_ESTOQUE' ? '#ef4444' : '#a855f7'),
+                data: barras.map(([, n]) => n), borderRadius: 5, maxBarThickness: 22,
+                backgroundColor: barras.map(([k]) => k === '__outros' ? '#94a3b8' : COR_MOTIVO[grupoDoMotivo(k)]),
             }],
         },
         options: {
-            responsive: true, indexAxis: 'y',
+            responsive: true, maintainAspectRatio: false, indexAxis: 'y',
             plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => `${fmt(ctx.raw)} leads (${pct(ctx.raw, perdas.length)})` } } },
             scales: { x: { beginAtZero: true } },
-            ...onChartClick(i => drillTo(`motivo: ${BOTTLENECK_LABELS[motivos[i][0]] || motivos[i][0]}`, null, { filterBottleneck: motivos[i][0] })),
+            ...onChartClick(i => {
+                const k = barras[i][0];
+                if (k === '__outros') { const resto9 = new Set(resto.map(([c]) => c)); return drillTo('outros motivos de perda', c => resto9.has(c.gargalo_cod)); }
+                drillTo(`motivo: ${BOTTLENECK_LABELS[k] || k}`, null, { filterBottleneck: k });
+            }),
         },
     });
 
@@ -3425,7 +5833,7 @@ function renderBottlenecks(R) {
             })),
         },
         options: {
-            responsive: true, indexAxis: 'y',
+            responsive: true, maintainAspectRatio: false, indexAxis: 'y',
             plugins: { legend: { position: 'top' } },
             scales: { x: { stacked: true, beginAtZero: true }, y: { stacked: true } },
             ...onChartClick((i, ds) => {
@@ -3448,7 +5856,7 @@ function renderBottlenecks(R) {
         type: 'doughnut',
         data: { labels: finGrupos.map(g => g[0]), datasets: [{ data: finGrupos.map(g => fin.filter(g[1]).length), backgroundColor: finGrupos.map(g => g[2]) }] },
         options: {
-            responsive: true, cutout: '55%', plugins: { legend: { position: 'right' } },
+            responsive: true, maintainAspectRatio: false, cutout: '62%', plugins: { legend: { position: 'bottom' } },
             ...onChartClick(i => drillTo(`financiamento: ${finGrupos[i][0].toLowerCase()}`, c => c.fin_tentou && finGrupos[i][1](c))),
         },
     });
@@ -3458,7 +5866,7 @@ function renderBottlenecks(R) {
         type: 'bar',
         data: { labels: pag.map(([k]) => k), datasets: [{ data: pag.map(([, n]) => n), backgroundColor: PALETTE, borderRadius: 5 }] },
         options: {
-            responsive: true, indexAxis: 'y', plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true } },
+            responsive: true, maintainAspectRatio: false, indexAxis: 'y', plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true } },
             ...onChartClick(i => drillTo(`pagamento: ${pag[i][0]}`, c => c.forma_pagto === pag[i][0])),
         },
     });
@@ -3497,8 +5905,8 @@ function renderMotivoVendedor(R, motivos) {
         html += `<tr><td>${esc(BOTTLENECK_LABELS[k] || k)}</td>` + vendedores.map(v => {
             const n = R.filter(c => c.vendedor_principal === v && c.gargalo_cod === k).length;
             const p = tot[v] ? n / tot[v] : 0;
-            return `<td class="num heat" style="background:rgba(239,68,68,${Math.min(0.85, p * 2.2).toFixed(2)})"
-                data-v="${esc(v)}" data-k="${k}" title="${fmt(n)} de ${fmt(tot[v])} leads">${n ? pctN(p) : '—'}</td>`;
+            return `<td class="num heat" style="background:rgba(239,68,68,${Math.min(0.85, p * 2.2).toFixed(2)})"` + // estilo inline dinâmico: opacidade proporcional à taxa de perda
+                ` data-v="${esc(v)}" data-k="${k}" title="${fmt(n)} de ${fmt(tot[v])} leads">${n ? pctN(p) : '—'}</td>`;
         }).join('') + '</tr>';
     });
     tbl.innerHTML = html + '</tbody>';
@@ -3513,8 +5921,10 @@ function renderMotivoVendedor(R, motivos) {
 
 const tableState = {};
 
+// opts.porPagina: tabela grande desenha só uma página por vez (paginador logo abaixo dela). Antes, a tabela de
+// captação da aba Motos desenhava 1.149 linhas (16,9 mil elementos) de uma vez.
 function renderDataTable(id, cols, rows, opts = {}) {
-    const st = tableState[id] = tableState[id] || { sort: opts.sort, dir: 'desc' };
+    const st = tableState[id] = tableState[id] || { sort: opts.sort, dir: 'desc', pagina: 1 };
     const tbl = document.getElementById(id);
     const sorted = [...rows].sort((a, b) => {
         const va = a[st.sort], vb = b[st.sort];
@@ -3524,6 +5934,10 @@ function renderDataTable(id, cols, rows, opts = {}) {
         const r = typeof va === 'string' ? va.localeCompare(vb) : va - vb;
         return st.dir === 'asc' ? r : -r;
     });
+    const porPagina = opts.porPagina || 0;
+    const paginas = porPagina ? Math.max(1, Math.ceil(sorted.length / porPagina)) : 1;
+    st.pagina = Math.min(st.pagina || 1, paginas);
+    const visiveis = porPagina ? sorted.slice((st.pagina - 1) * porPagina, st.pagina * porPagina) : sorted;
     const cell = (col, r) => {
         const v = r[col.key];
         const cls = [col.num ? 'num' : '', col.bad && col.bad(v) ? 'cell-bad' : '', col.good && col.good(v) ? 'cell-good' : ''].filter(Boolean).join(' ');
@@ -3532,22 +5946,34 @@ function renderDataTable(id, cols, rows, opts = {}) {
     };
     let html = '<thead><tr>' + cols.map(c => `<th class="sortable ${c.num ? 'num' : ''} ${st.sort === c.key ? 'sort-' + st.dir : ''}"
         data-key="${c.key}" ${c.title ? `title="${esc(c.title)}"` : ''}>${esc(c.label)}</th>`).join('') + '</tr></thead><tbody>';
-    html += sorted.length ? sorted.map((r, i) => `<tr data-i="${i}" class="${opts.onRow ? 'clickable' : ''}">${cols.map(c => cell(c, r)).join('')}</tr>`).join('')
+    html += visiveis.length ? visiveis.map((r, i) => `<tr data-i="${i}" class="${opts.onRow ? 'clickable' : ''}">${cols.map(c => cell(c, r)).join('')}</tr>`).join('')
         : `<tr><td colspan="${cols.length}" class="empty">Sem dados no filtro atual.</td></tr>`;
     html += '</tbody>';
     if (opts.footer) html += '<tfoot><tr>' + cols.map(c => cell({ ...c, bad: null, good: null }, opts.footer)).join('') + '</tr></tfoot>';
     tbl.innerHTML = html;
     prepararTabelasAcessiveis(tbl);
+    if (porPagina) {
+        const caixa = tbl.closest('.table-wrapper') || tbl;
+        let pager = document.getElementById(id + 'Pager');
+        if (!pager) {
+            pager = document.createElement('div');
+            pager.id = id + 'Pager';
+            pager.className = 'pagination pagination-card';
+            caixa.after(pager);
+        }
+        renderPager(pager.id, st.pagina, paginas, p => { st.pagina = p; renderDataTable(id, cols, rows, opts); caixa.scrollTop = 0; });
+    }
 
     tbl.querySelectorAll('th.sortable').forEach(th => th.addEventListener('click', () => {
         st.dir = st.sort === th.dataset.key && st.dir === 'desc' ? 'asc' : 'desc';
         st.sort = th.dataset.key;
+        st.pagina = 1;
         renderDataTable(id, cols, rows, opts);
         tbl.querySelector(`th[data-key="${st.sort}"] button`)?.focus();
     }));
     if (opts.onRow) tbl.querySelectorAll('tbody tr.clickable').forEach(tr => {
         tr.tabIndex = 0;
-        tr.addEventListener('click', e => { if (!e.target.closest('a')) { tr.focus(); opts.onRow(sorted[tr.dataset.i]); } });
+        tr.addEventListener('click', e => { if (!e.target.closest('a, button, select, input')) { tr.focus(); opts.onRow(visiveis[tr.dataset.i]); } });
     });
 }
 
@@ -3563,6 +5989,18 @@ function initLeads() {
     populateFilter('filterBrand', getUnique(D.conversas, 'marca').filter(v => v !== 'N/I'));
 
     LEAD_FILTER_IDS.forEach(id => document.getElementById(id).addEventListener('change', applyFilters));
+    // Painel de filtros (abre e fecha pelo botão) e chips dos filtros ativos (clique tira o filtro)
+    const botaoFiltros = document.getElementById('btnLeadsFiltros'), painelFiltros = document.getElementById('leadsFiltros');
+    botaoFiltros.addEventListener('click', () => {
+        painelFiltros.hidden = !painelFiltros.hidden;
+        botaoFiltros.setAttribute('aria-expanded', String(!painelFiltros.hidden));
+    });
+    document.getElementById('leadsChips').addEventListener('click', e => {
+        const chip = e.target.closest('[data-limpar-filtro]');
+        if (!chip) return;
+        document.getElementById(chip.dataset.limparFiltro).value = '';
+        applyFilters();
+    });
     document.getElementById('filterSearch').addEventListener('input', debounce(applyFilters, 300));
 
     document.querySelectorAll('#leadsTable th.sortable').forEach(th => {
@@ -3591,10 +6029,20 @@ function initModal() {
     document.getElementById('btnCloseModal').addEventListener('click', closeLeadModal);
     const modalEl = document.getElementById('leadModal');
     modalEl.addEventListener('click', e => { if (e.target === modalEl) closeLeadModal(); });
-    // Teclado: Esc fecha só a janela de cima (retomada > ficha > busca > atendimento); Ctrl+K ou / abre a
+
+    document.getElementById('btnFecharDrawerCampanha')?.addEventListener('click', () => window.fecharDrawerCampanha());
+    const backdropDrawer = document.getElementById('drawerCampanhaBackdrop');
+    if (backdropDrawer) {
+        backdropDrawer.addEventListener('click', e => {
+            if (e.target === backdropDrawer) window.fecharDrawerCampanha();
+        });
+    }
+
+    // Teclado: Esc fecha só a janela de cima (gaveta > retomada > ficha > busca > atendimento); Ctrl+K ou / abre a
     // busca; no modo atendimento, atalhos de uma tecla (fora de campos de texto)
     document.addEventListener('keydown', e => {
         if (e.key === 'Escape') {
+            if (drawerCampanhaAberta()) return window.fecharDrawerCampanha();
             if (retomadaAberta()) return fecharRetomada();
             if (fichaAberta()) return closeLeadModal();
             if (buscaAberta()) return fecharBusca();
@@ -3607,16 +6055,18 @@ function initModal() {
             return;
         }
         const digitando = e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]');
-        if (digitando || e.ctrlKey || e.metaKey || e.altKey || retomadaAberta() || fichaAberta() || buscaAberta() || dialogosAtivos.at(-1) === 'systemModal') return;
+        if (digitando || e.ctrlKey || e.metaKey || e.altKey || drawerCampanhaAberta() || retomadaAberta() || fichaAberta() || buscaAberta() || dialogosAtivos.at(-1) === 'systemModal') return;
         if (atenderAberto()) return atTecla(e);
         if (e.key === '/') { e.preventDefault(); abrirBusca(); }
     });
     document.getElementById('mLinkChatguru').addEventListener('click', onLeadActionClick);
     document.getElementById('mCopyPhone').addEventListener('click', onLeadActionClick);
     document.getElementById('mCopiarMsg').addEventListener('click', e => copyText(document.getElementById('mMensagem').textContent, e.currentTarget));
-    // Um só ouvinte para tudo que abre ficha (data-ficha) — sem onclick no HTML, o servidor pode
-    // proibir script embutido na página (Content-Security-Policy)
+
+    // Ouvinte para scripts de objeção e tudo que abre ficha (data-ficha)
     document.addEventListener('click', e => {
+        const btnScript = e.target.closest('[data-usar-script]');
+        if (btnScript) return copyText(btnScript.dataset.usarScript, btnScript);
         if (e.target.closest('[data-recarregar]')) return location.reload();
         const alvo = e.target.closest('[data-ficha]');
         if (!alvo) return;
@@ -3668,8 +6118,21 @@ function applyFilters() {
 
     currentPage = 1;
     renderDrillBar();
+    renderLeadsChips();
     renderTable();
     renderPagination();
+}
+
+// Um chip por filtro ativo ("Funil: Sondagem ×") e a contagem no botão "Filtros"
+function renderLeadsChips() {
+    const ativos = LEAD_FILTER_IDS.map(id => document.getElementById(id)).filter(el => el && el.value);
+    document.getElementById('leadsFiltrosN').textContent = ativos.length ? String(ativos.length) : '';
+    document.getElementById('leadsChips').innerHTML = ativos.map(el => {
+        const rotulo = document.querySelector(`label[for="${el.id}"]`)?.textContent.trim() || '';
+        const valor = el.options[el.selectedIndex]?.textContent.trim() || el.value;
+        return `<button type="button" class="leads-chip" data-limpar-filtro="${el.id}" aria-label="Tirar o filtro ${esc(rotulo)}: ${esc(valor)}">`
+            + `<span>${esc(rotulo)}: <strong>${esc(valor)}</strong></span>${ic('x')}</button>`;
+    }).join('');
 }
 
 function renderTable() {
@@ -3684,9 +6147,9 @@ function renderTable() {
         const urgClass = urgencyClass(c.urgencia);
         const veiculo = c.marca !== 'N/I' ? `${c.marca} ${c.modelo}` : c.modelo;
         const retomar = c.prioridade === 'alta'
-            ? `<span class="priority-tag" title="${esc(c.proximo_passo || '')}">🔥 retomar</span>` : '';
+            ? `<span class="priority-tag" title="${esc(c.proximo_passo || '')}">${ic('flame')} retomar</span>` : '';
         const aguardando = c.ultimo_autor === 'lead'
-            ? `<span class="waiting-tag" title="Última mensagem foi do cliente">⏳ aguardando vendedor</span>` : '';
+            ? `<span class="waiting-tag" title="Última mensagem foi do cliente">${ic('hourglass')} aguardando vendedor</span>` : '';
         const anoStr = c.ano && c.ano !== 'N/I' ? ` <span class="cell-sub">(${esc(c.ano)})</span>` : '';
 
         return `<tr data-ficha="${esc(c.id)}" tabindex="0" title="Abrir ficha do cliente (Enter)">
@@ -3698,11 +6161,11 @@ function renderTable() {
                 <div><strong>${esc(c.nome)}</strong></div>
                 <div class="cell-phone">
                     <span>${esc(c.telefone)}</span>
-                    <button type="button" class="btn-icon" data-action="copy" data-id="${esc(c.id)}" title="Copiar telefone" aria-label="Copiar o telefone de ${esc(c.nome)}">📋</button>
+                    <button type="button" class="btn-icon" data-action="copy" data-id="${esc(c.id)}" title="Copiar telefone" aria-label="Copiar o telefone de ${esc(c.nome)}">${ic('clipboard')}</button>
                 </div>
                 ${retomar}${aguardando}${tagEstoque(c)}
             </td>
-            <td><span class="cell-loc">📍 ${esc(c.localizacao)}</span></td>
+            <td><span class="cell-loc">${ic('pin')} ${esc(c.localizacao)}</span></td>
             <td><strong>${esc(veiculo)}</strong>${anoStr}</td>
             <td><span class="badge badge-funnel-${c.funil}">${FUNNEL_LABELS[c.funil] || c.funil}</span></td>
             <td><span class="badge badge-gargalo">${BOTTLENECK_LABELS[c.gargalo_cod] || c.gargalo_cod}</span></td>
@@ -3711,8 +6174,8 @@ function renderTable() {
             <td>${esc(shortName(c.vendedor_principal))}</td>
             <td>${esc(c.canal)}</td>
             <td class="cell-actions">
-                <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir conversa no ChatGuru" aria-label="Abrir a conversa de ${esc(c.nome)} no ChatGuru">💬</a>
-                <a class="btn-icon btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener" title="Abrir no WhatsApp" aria-label="Abrir ${esc(c.nome)} no WhatsApp">📱</a>
+                <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir conversa no ChatGuru" aria-label="Abrir a conversa de ${esc(c.nome)} no ChatGuru">${ic('message')}</a>
+                <a class="btn-icon btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener" title="Abrir no WhatsApp" aria-label="Abrir ${esc(c.nome)} no WhatsApp">${ic('phone')}</a>
                 <button type="button" class="btn-view-lead" data-ficha="${esc(c.id)}">Ficha</button>
             </td>
         </tr>`;
@@ -3759,7 +6222,7 @@ function openLeadModal(leadId) {
     set('mGargalo', `${c.gargalo_desc} (${BOTTLENECK_LABELS[c.gargalo_cod] || c.gargalo_cod})`);
     let finStatus = 'Não solicitou financiamento';
     if (c.fin_tentou) {
-        finStatus = c.fin_aprovado === true ? 'Aprovado ✅' : c.fin_aprovado === false ? 'Reprovado ❌' : 'Pendente / Em análise ⏳';
+        finStatus = c.fin_aprovado === true ? 'Aprovado ' : c.fin_aprovado === false ? 'Reprovado ' : 'Pendente / Em análise ';
     }
     set('mFinStatus', finStatus);
     set('mDuracao', `${c.duracao_dias} dia(s) (${c.primeira_msg || ''} a ${c.ultima_msg || ''})`);
@@ -3769,28 +6232,29 @@ function openLeadModal(leadId) {
     set('mVendedor', c.vendedor_principal + (outros.length ? ` (participaram também: ${outros.join(', ')})` : ''));
     const scoreEl = document.getElementById('mScoreGeral');
     scoreEl.textContent = `${c.score_geral} / 10`;
-    scoreEl.style.background = c.score_geral >= 7 ? '#10b981' : c.score_geral >= 5 ? '#f59e0b' : '#ef4444';
+    scoreEl.classList.remove('score-badge-high', 'score-badge-mid', 'score-badge-low');
+    scoreEl.classList.add(c.score_geral >= 7 ? 'score-badge-high' : c.score_geral >= 5 ? 'score-badge-mid' : 'score-badge-low');
 
     set('mT1RVal', c.tempo_1a_resposta != null ? formatMinutes(c.tempo_1a_resposta) : 'Sem resposta');
     [['Tempo', 'score_tempo'], ['Cordialidade', 'score_cordialidade'], ['Proatividade', 'score_proatividade'], ['Clareza', 'score_clareza']].forEach(([nome, k]) => {
         set('mScore' + nome, `${c[k]}/10`);
-        document.getElementById('bar' + nome).style.width = `${Math.min(100, c[k] * 10)}%`;
+        document.getElementById('bar' + nome).style.width = `${Math.min(100, c[k] * 10)}%`; // estilo inline dinâmico: largura calculada em tempo real
     });
 
     set('mResumo', c.resumo || 'Sem resumo disponível.');
-    document.getElementById('mIaExtra').style.display = c.fonte === 'ia' ? '' : 'none';
+    document.getElementById('mIaExtra').hidden = c.fonte !== 'ia';
     set('mProximoPasso', c.proximo_passo || '—');
     set('mComentario', c.comentario_atendimento || '—');
     const msg = mensagemSugerida(c);
     document.getElementById('mMensagemBox').hidden = !msg;
     set('mMensagem', msg);
-    set('mMensagemNota', c.ult_msg_cliente_iso ? janela24h(c) + (janela24h(c).startsWith('📨') ? ' — mande o template e, quando o cliente responder, esta mensagem.' : '') : '');
+    set('mMensagemNota', c.ult_msg_cliente_iso ? janela24h(c) + (janela24h(c).startsWith('') ? ' — mande o template e, quando o cliente responder, esta mensagem.' : '') : '');
     document.getElementById('mIaV3').innerHTML = detalhesV3(c);
     const ev = document.getElementById('mEvidencia');
     ev.hidden = !c.evidencia;
     ev.textContent = c.evidencia ? `Base na conversa: “${c.evidencia}”` : '';
     set('mFonte', c.fonte === 'ia'
-        ? `${c.validade_ia?.estado === 'desatualizada' ? '⚠️ Análise desatualizada: há alterações posteriores. Confira a conversa antes de agir.' : 'Classificado por IA'} • análise de ${formatDate(c.validade_ia?.em) || 'data não disponível'} • prioridade hoje: ${PRIORITY_LABELS[c.prioridade] || '—'}`
+        ? `${c.validade_ia?.estado === 'desatualizada' ? 'Análise desatualizada: há alterações posteriores. Confira a conversa antes de agir.' : 'Classificado por IA'} • análise de ${formatDate(c.validade_ia?.em) || 'data não disponível'} • prioridade hoje: ${PRIORITY_LABELS[c.prioridade] || '—'}`
         : 'Classificado por regras de palavras-chave (sem análise de IA)');
     renderAjustesFicha(c);
     set('mCidadeLead', c.cidade_lead || '—');
@@ -3808,20 +6272,23 @@ function renderEstoqueFicha(c) {
     const box = document.getElementById('mEstoqueBox');
     const exatas = c._estoque, naLoja = exatas.length ? [] : c._semAnuncio, alternativas = alternativasEstoque(c);
     const itens = exatas.length ? exatas : alternativas;
-    box.hidden = !itens.length && !naLoja.length;
+    const preco = (itens[0] && itens[0].preco) || (c.criterios && c.criterios.orcamento_max) || null;
+    const alternativasCredito = alternativasCreditoHTML(c, preco);
+    box.hidden = !itens.length && !naLoja.length && !alternativasCredito;
     if (box.hidden) return;
     document.getElementById('mEstoqueTitulo').textContent = exatas.length
-        ? `A moto que ${c.nome.split(' ')[0]} procurou está no estoque`
-        : naLoja.length ? `A moto que ${c.nome.split(' ')[0]} procurou já está na loja, ainda sem anúncio`
-        : `Não temos a moto pedida — parecidas no estoque (${c.categoria})`;
+        ? `A moto que ${primeiroNome(c) || 'o cliente'} procurou está no estoque`
+        : naLoja.length ? `A moto que ${primeiroNome(c) || 'o cliente'} procurou já está na loja, ainda sem anúncio`
+        : itens.length ? `Não temos a moto pedida — parecidas no estoque (${c.categoria})`
+        : 'Opções no estoque';
     // Entrou pelo RevendaMais e ainda não foi para o site: sem foto nem link, e a disponibilidade se confirma na loja
     const semAnuncio = naLoja.map(s => `
         <div class="estoque-item estoque-sem-anuncio">
-            <span class="estoque-nome">📦 ${esc(s.nome)}</span>
+            <span class="estoque-nome">${ic('package')} ${esc(s.nome)}</span>
             <span class="estoque-km">${esc([s.cor && s.cor.toLowerCase(), s.km != null && `${fmt(s.km)} km`, `na loja desde ${formatDia(s.entrada)}`].filter(Boolean).join(' • '))}</span>
             <span class="estoque-dossie-estado">Confirme na loja antes de oferecer.</span>
         </div>`).join('');
-    document.getElementById('mEstoque').innerHTML = semAnuncio + itens.map(it => `
+    const itensHtml = itens.map(it => `
         <div class="estoque-item">
             <a class="estoque-link" href="${esc(linkDoSite(it.url))}" target="_blank" rel="noopener">
                 ${fotoDoSite(it.imagem) ? `<img src="${esc(it.imagem)}" alt="" loading="lazy">` : ''}
@@ -3831,6 +6298,7 @@ function renderEstoqueFicha(c) {
             </a>
             ${acoesDossie(it)}
         </div>`).join('');
+    document.getElementById('mEstoque').innerHTML = semAnuncio + itensHtml + alternativasCredito;
 }
 
 // mensagens.js (~5 MB) só é baixado na primeira vez que alguém abre uma ficha
@@ -3896,7 +6364,7 @@ function renderConversa(c) {
 // Uma mensagem da conversa: [quando, autor ('' = cliente), tipo legível, texto, 1 = áudio transcrito, 1 = não entregue]
 function mensagemHTML([quando, autor, tipo, texto, transcrito, erro], c) {
     const lado = autor ? 'msg-vendedor' : 'msg-cliente';
-    const etiqueta = transcrito ? '🎙️ áudio transcrito' : tipo;
+    const etiqueta = transcrito ? 'áudio transcrito' : tipo;
     return `<div class="msg ${lado}${tipo === 'mensagem automática' ? ' msg-auto' : ''}">
         <div class="msg-head"><strong>${esc(autor ? shortName(autor) : c.nome)}</strong> <span>${esc(quando)}</span>
             ${etiqueta ? `<span class="msg-tag">${esc(etiqueta)}</span>` : ''}${erro ? '<span class="msg-tag msg-erro">não entregue</span>' : ''}</div>
@@ -3916,6 +6384,71 @@ function closeLeadModal() {
 
 window.openLeadModal = openLeadModal;
 window.closeLeadModal = closeLeadModal;
+
+function drawerCampanhaAberta() {
+    const el = document.getElementById('drawerCampanhaBackdrop');
+    return el && !el.hidden;
+}
+
+window.abrirDrawerCampanha = function(opts = {}) {
+    const { tag, tagClass, titulo, sub, subHtml, html, bodyHtml, onMount } = opts;
+    const backdrop = document.getElementById('drawerCampanhaBackdrop');
+    const drawer = document.getElementById('drawerCampanhaEstoque');
+    if (!backdrop || !drawer) return;
+    const tagEl = document.getElementById('drawerCampanhaTag');
+    const tituloEl = document.getElementById('drawerCampanhaTitulo');
+    const subEl = document.getElementById('drawerCampanhaSub');
+    const bodyEl = document.getElementById('drawerCampanhaBody');
+
+    if (tagEl) {
+        tagEl.className = 'badge' + (tagClass ? ' ' + tagClass : '');
+        if (tag) { tagEl.textContent = tag; tagEl.hidden = false; }
+        else { tagEl.hidden = true; }
+    }
+    if (tituloEl) tituloEl.textContent = titulo || 'Campanha / Match';
+    const subContent = sub !== undefined ? sub : subHtml;
+    if (subEl) {
+        if (subContent) { subEl.innerHTML = subContent; subEl.hidden = false; }
+        else { subEl.innerHTML = ''; subEl.hidden = true; }
+    }
+    const bodyContent = html !== undefined ? html : bodyHtml;
+    if (bodyEl) {
+        bodyEl.innerHTML = bodyContent || '';
+    }
+    backdrop.hidden = false;
+    backdrop.classList.add('open', 'active');
+    drawer.classList.add('open', 'active');
+    document.body.style.overflow = 'hidden';
+    abrirDialogo('drawerCampanhaEstoque', 'btnFecharDrawerCampanha');
+    if (typeof onMount === 'function') {
+        try { onMount(bodyEl); } catch (e) { console.error('Erro em onMount do drawerCampanha:', e); }
+    }
+};
+
+window.fecharDrawerCampanha = function() {
+    const backdrop = document.getElementById('drawerCampanhaBackdrop');
+    const drawer = document.getElementById('drawerCampanhaEstoque');
+    if (!backdrop || backdrop.hidden) return;
+    backdrop.classList.remove('open', 'active');
+    if (drawer) drawer.classList.remove('open', 'active');
+    backdrop.hidden = true;
+    fecharDialogo('drawerCampanhaEstoque');
+    document.body.style.overflow = (fichaAberta() || atenderAberto()) ? 'hidden' : 'auto';
+};
+
+window.atenderListaEspecifica = function(ids, rotulo) {
+    if (!ids || !ids.length) return mostrarAviso('Nenhum cliente para atender nesta lista.');
+    if (atSalvando.size) return mostrarAviso('Aguarde a confirmação do registro em andamento.');
+    if (atenderAberto()) guardarRascunhoAtender();
+    if (drawerCampanhaAberta()) window.fecharDrawerCampanha();
+    atLista = [...ids];
+    atIdx = 0;
+    atConcluidos = 0;
+    document.getElementById('atender').hidden = false;
+    document.body.style.overflow = 'hidden';
+    renderAtender();
+    abrirDialogo('atender', 'atFechar');
+};
 
 function renderPagination() {
     const totalPages = Math.ceil(filteredLeads.length / PAGE_SIZE);
@@ -4134,7 +6667,7 @@ function alternarTema() {
 function atualizarBotaoTema() {
     const claro = document.documentElement.dataset.theme === 'light';
     const b = document.getElementById('btnTema');
-    b.textContent = claro ? '🌙' : '☀️';
+    b.innerHTML = ic(claro ? 'moon' : 'sun');
     b.title = claro ? 'Usar tema escuro' : 'Usar tema claro';
 }
 
@@ -4207,6 +6740,17 @@ function guardarRascunhoAtender() {
 function controlesAtender(salvando) {
     document.getElementById('atCorpo').setAttribute('aria-busy', String(salvando));
     document.querySelectorAll('#atCorpo [data-resultado],#atCorpo [data-dias],#atCorpo [data-at="pular"],#atData,#atObs,#atAnterior,#atProximo').forEach(el => { el.disabled = salvando; });
+    if (!salvando) navegacaoAtender();
+}
+
+// Posição, barra de progresso e setas: na primeira não há anterior, na última não há próximo
+function navegacaoAtender() {
+    const total = atLista.length;
+    document.getElementById('atPosicao').textContent = total ? `${fmt(atIdx + 1)} de ${fmt(total)}` : '';
+    document.getElementById('atProgresso').style.width = total ? `${((atIdx + 1) / total) * 100}%` : '0';
+    document.getElementById('atFeitos').textContent = atConcluidos ? `${fmt(atConcluidos)} registrado(s)` : '';
+    document.getElementById('atAnterior').disabled = indiceVizinho(atIdx, -1, total) === null;
+    document.getElementById('atProximo').disabled = indiceVizinho(atIdx, 1, total) === null;
 }
 
 function atenderAberto() {
@@ -4215,7 +6759,7 @@ function atenderAberto() {
 
 // A lista que o Modo atendimento percorre: a fila com os filtros que estão na aba Oportunidades
 function filaDoAtender() {
-    return ordenarFila(filtrarOportunidades(filaRows()));
+    return ordenarFila(filtrarOportunidades(filaDaTela()));
 }
 
 // O número no botão é o tamanho dessa mesma lista. Fora da aba Oportunidades basta contar (sem ordenar),
@@ -4224,7 +6768,7 @@ function atualizarBotaoAtender(lista = null) {
     const botao = document.getElementById('btnAtender');
     const contagem = document.getElementById('atenderContagem');
     if (!botao || !contagem) return;
-    const total = lista ? lista.length : filtrarOportunidades(filaRows()).length;
+    const total = lista ? lista.length : filtrarOportunidades(filaDaTela()).length;
     contagem.textContent = total ? fmt(total) : '';
     botao.setAttribute('aria-label', total ? `Atender a fila: ${fmt(total)} cliente(s)` : 'Atender a fila: nenhum cliente com os filtros atuais');
     if (lista) dicaDoAtender(lista);
@@ -4268,8 +6812,10 @@ function atAtual() {
 
 function atMover(passo) {
     if (!atLista.length || atSalvando.has(atAtual()?.id)) return;
+    const novo = indiceVizinho(atIdx, passo, atLista.length);
+    if (novo === null) return;
     guardarRascunhoAtender();
-    atIdx = (atIdx + passo + atLista.length) % atLista.length;
+    atIdx = novo;
     renderAtender();
 }
 
@@ -4287,9 +6833,10 @@ function atSincronizar(forcar = false) {
 function renderAtender() {
     atResultado = null;
     const corpo = document.getElementById('atCorpo');
-    document.getElementById('atPosicao').textContent = atLista.length ? `${atIdx + 1} de ${atLista.length}` : '';
+    document.getElementById('atender').scrollTop = 0;   // cada cliente começa do topo
     const c = atAtual();
     if (!c) {
+        navegacaoAtender();
         corpo.innerHTML = `<div class="at-fim"><h2 id="atNome">${atConcluidos ? 'Atendimentos desta fila registrados' : 'Nenhum cliente neste filtro'}</h2>
             <p>${atConcluidos ? `${atConcluidos} contato(s) registrado(s) nesta sessão. ` : ''}Confira o grupo, a prioridade e a janela em Oportunidades para ver outras pendências.</p>
             <button type="button" class="btn-export" data-at="sair">Voltar ao painel</button></div>`;
@@ -4299,54 +6846,76 @@ function renderAtender() {
     const moto = [c.marca, c.modelo, c.ano].filter(v => v && v !== 'N/I').join(' ') || 'Moto não identificada';
     const msg = mensagemSugerida(c);
     const r = ultimaRetomada(c);
+    const raioX = detalhesV3(c, { comMotivo: false });
+    const alternativasCredito = alternativasCreditoHTML(c, (c._estoque?.[0] && c._estoque[0].preco) || (c.criterios && c.criterios.orcamento_max));
+    const dossie = dossieNoAtendimento(c);
+    const ultimo = atIdx === atLista.length - 1;
+    // Mesmo esqueleto para todo cliente, nesta ordem: cliente, Resumo, Últimas mensagens, Mensagem sugerida,
+    // Contexto e, por último, o registro (em tela cheia ele fica fixo na coluna da direita)
     corpo.innerHTML = `
-        <div class="at-situacao cadencia-${esc(est.estado)}">${esc(est.texto)}</div>
-        <div class="at-cabeca">
-            <span class="badge badge-prio-${esc(c.prioridade)}">${esc(PRIORITY_LABELS[c.prioridade] || '—')}</span>
-            <h2 id="atNome">${esc(c.nome)}</h2>
-            <div class="at-sub">${esc(c.telefone)} • ${esc(shortName(c.vendedor_principal))}${c.cidade_lead ? ' • ' + esc(c.cidade_lead) : ''}</div>
+        <div class="at-principal">
+            <section class="at-cartao at-cliente">
+                <div class="at-situacao cadencia-${esc(est.estado)}">${esc(est.texto)}</div>
+                <div class="at-cabeca">
+                    <h2 id="atNome">${esc(c.nome)}</h2>
+                    <span class="badge badge-prio-${esc(c.prioridade)}">${esc(PRIORITY_LABELS[c.prioridade] || '—')}</span>
+                </div>
+                <div class="at-sub">${esc(c.telefone)} • ${esc(shortName(c.vendedor_principal))}${c.cidade_lead ? ' • ' + esc(c.cidade_lead) : ''}</div>
+                <div class="at-moto">${ic('moto')} <strong>${esc(moto)}</strong> <span class="badge badge-funnel-${esc(c.funil)}">${esc(FUNNEL_LABELS[c.funil] || c.funil)}</span> ${tagEstoque(c)}</div>
+                <div class="at-acoes">
+                    <a class="btn-action btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener">${ic('message')} ChatGuru <kbd>O</kbd></a>
+                    <a class="btn-action btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener">${ic('phone')} WhatsApp</a>
+                    <button type="button" class="btn-action" data-action="copy" data-id="${esc(c.id)}">${ic('clipboard')} Telefone</button>
+                    <button type="button" class="btn-action" data-ficha="${esc(c.id)}">${ic('file-text')} Ficha</button>
+                </div>
+            </section>
+            <section class="at-cartao at-resumo">
+                <h3 class="at-secao-titulo">${ic('file-text')} Resumo da conversa</h3>
+                <p class="at-bloco">${esc(c.resumo || '—')}</p>
+                <p class="at-bloco"><strong>Próximo passo:</strong> ${esc(c.proximo_passo || '—')}</p>
+            </section>
+            <section class="at-cartao at-ultimas" id="atUltimas"><p class="empty-inline">Carregando as últimas mensagens…</p></section>
+            ${msg ? `<section class="at-cartao mensagem-box">
+                <div class="mensagem-head"><h3 class="at-secao-titulo">${ic('message')} Mensagem sugerida</h3>
+                    <button type="button" class="btn-action" data-at="copiar">${ic('clipboard')} Copiar <kbd>C</kbd></button></div>
+                <p class="mensagem-texto">${esc(msg)}</p>
+                ${c.ult_msg_cliente_iso ? `<p class="mensagem-nota">${esc(janela24h(c))}</p>` : ''}
+            </section>` : ''}
+            ${raioX || dossie || alternativasCredito ? `<section class="at-contexto">
+                <h3 class="at-secao-titulo">${ic('user')} Contexto do cliente</h3>
+                ${dossie}
+                ${raioX}
+                ${alternativasCredito}
+            </section>` : ''}
         </div>
-        <div class="at-moto"><strong>${esc(moto)}</strong> <span class="badge badge-funnel-${esc(c.funil)}">${esc(FUNNEL_LABELS[c.funil] || c.funil)}</span> ${tagEstoque(c)}</div>
-        <div class="at-acoes">
-            <a class="btn-action btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener">💬 ChatGuru <kbd>O</kbd></a>
-            <a class="btn-action btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener">📱 WhatsApp</a>
-            <button type="button" class="btn-action" data-action="copy" data-id="${esc(c.id)}">📋 Telefone</button>
-            <button type="button" class="btn-action" data-ficha="${esc(c.id)}">📄 Ficha</button>
-        </div>
-        ${dossieNoAtendimento(c)}
-        ${msg ? `<div class="mensagem-box">
-            <div class="mensagem-head"><strong>💬 Mensagem sugerida</strong>
-                <button type="button" class="btn-action" data-at="copiar">📋 Copiar <kbd>C</kbd></button></div>
-            <p class="mensagem-texto">${esc(msg)}</p>
-            ${c.ult_msg_cliente_iso ? `<p class="mensagem-nota">${esc(janela24h(c))}</p>` : ''}
-        </div>` : ''}
-        <p class="at-bloco"><strong>Resumo:</strong> ${esc(c.resumo || '—')}</p>
-        <p class="at-bloco"><strong>Próximo passo:</strong> ${esc(c.proximo_passo || '—')}</p>
-        <dl class="ia-detalhes">${detalhesV3(c)}</dl>
-        <div class="at-ultimas" id="atUltimas"><p class="empty-inline">Carregando as últimas mensagens…</p></div>
-        <div class="at-registro">
-            <div class="at-registro-titulo">O que aconteceu? <span class="at-dica">teclas 1–${AT_TECLAS.length}</span></div>
-            <div class="at-resultados">${AT_TECLAS.map((k, i) => `<button type="button" class="at-resultado" data-resultado="${k}">
-                <kbd>${i + 1}</kbd> ${RESULTADOS[k].icone} ${esc(RESULTADOS[k].label)}</button>`).join('')}</div>
-            <div class="at-data" id="atDataBox" hidden>
-                <span id="atDataLabel">Quando?</span>
-                <button type="button" class="btn-secondary" data-dias="1">Amanhã</button>
-                <button type="button" class="btn-secondary" data-dias="3">Em 3 dias</button>
-                <button type="button" class="btn-secondary" data-dias="7">Em 7 dias</button>
-                <input type="date" id="atData" min="${hojeISO()}" aria-label="Outra data">
+        <aside class="at-lateral">
+            <div class="at-cartao at-registro">
+                <h3 class="at-secao-titulo">${ic('check-circle')} O que aconteceu? <span class="at-dica">teclas 1–${AT_TECLAS.length}</span></h3>
+                <div class="at-resultados">${AT_TECLAS.map((k, i) => `<button type="button" class="at-resultado" data-resultado="${k}">
+                    <kbd>${i + 1}</kbd> ${ic(RESULTADOS[k].icone)} <span>${esc(RESULTADOS[k].label)}</span></button>`).join('')}</div>
+                <div class="at-data" id="atDataBox" hidden>
+                    <span id="atDataLabel">Quando?</span>
+                    <button type="button" class="btn-secondary" data-dias="1">Amanhã</button>
+                    <button type="button" class="btn-secondary" data-dias="3">Em 3 dias</button>
+                    <button type="button" class="btn-secondary" data-dias="7">Em 7 dias</button>
+                    <input type="date" id="atData" min="${hojeISO()}" aria-label="Outra data">
+                </div>
+                <input type="text" id="atObs" maxlength="300" aria-label="Observação (opcional)" value="${esc(atRascunhos.get(c.id) || '')}" placeholder="Observação (opcional): ex.: vai ver com a esposa">
+                <p class="form-erro" id="atErro" role="alert" hidden></p>
+                ${r ? `<p class="at-ultimo-registro">Último registro: ${esc(descricaoRetomada(r))}</p>` : ''}
             </div>
-            <input type="text" id="atObs" maxlength="300" aria-label="Observação (opcional)" value="${esc(atRascunhos.get(c.id) || '')}" placeholder="Observação (opcional): ex.: vai ver com a esposa">
-            <p class="form-erro" id="atErro" role="alert" hidden></p>
-            ${r ? `<p class="at-ultimo-registro">Último registro: ${esc(descricaoRetomada(r))}</p>` : ''}
-        </div>
-        <button type="button" class="btn-link at-pular" data-at="pular">Pular por agora → <kbd>J</kbd></button>`;
+            ${ultimo ? '<p class="at-ultimo-registro at-fim-fila">Este é o último cliente da fila.</p>'
+                : '<button type="button" class="btn-secondary at-pular" data-at="pular">Pular por agora <kbd>J</kbd></button>'}
+        </aside>`;
     controlesAtender(atSalvando.has(c.id));
     mensagensDe(c.id).then(todas => {
         if (atLista[atIdx] !== c.id) return;
         const msgs = todas.slice(-4);
-        document.getElementById('atUltimas').innerHTML = msgs.length
-            ? `<div class="at-ultimas-titulo">Últimas mensagens</div>${msgs.map(m => mensagemHTML(m, c)).join('')}` : '';
-    }).catch(() => { const el = document.getElementById('atUltimas'); if (el) el.innerHTML = ''; });
+        const caixa = document.getElementById('atUltimas');
+        caixa.innerHTML = msgs.length
+            ? `<h3 class="at-secao-titulo">${ic('message')} Últimas mensagens</h3>${msgs.map(m => mensagemHTML(m, c)).join('')}` : '';
+        caixa.hidden = !msgs.length;
+    }).catch(() => { const el = document.getElementById('atUltimas'); if (el) el.hidden = true; });
 }
 
 function onAtenderClick(e) {

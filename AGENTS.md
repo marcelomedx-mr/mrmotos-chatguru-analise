@@ -25,6 +25,9 @@ Fluxo: `raw/` → `scripts/00a` (junta enviadas + recebidas) → `00_audios` (tr
    rascunhos e páginas de teste) fica visível na hora para a equipe. Mudanças em Python só valem
    depois de reiniciar, e reiniciar desloga todo mundo: peça ao dono antes. Nunca suba um segundo
    `servidor.py` na 8080; para testar, use o preview `painel-servidor-teste` (porta 8766).
+   A interface nova nasce em `sandbox_painel/` (preview `sandbox-dados-reais`, porta 8767) e vai para
+   `dashboard/` só por `python scripts/publicar_painel.py --confirmar`, quando o dono pedir: o script
+   guarda a versão anterior e `--voltar` a devolve.
 3. **IA paga.** Não rode `atualizar.py`, `02_classificar_ia.py` nem `00_audios.py` com a IA de
    verdade sem o dono pedir. Mudar `VERSAO_PROMPT`, o modelo ou o texto enviado reclassifica
    conversas; acima de 500 pendentes sai um lote pago sem confirmação.

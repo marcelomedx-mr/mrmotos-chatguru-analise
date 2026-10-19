@@ -19,5 +19,3 @@ contagem da conta "Análise de Chats por IA" como atendente). Fica só como regi
 ## Pendências para decidir (dono)
 
 - Prazo de guarda das conversas de clientes (LGPD): quanto tempo manter antes de apagar ou anonimizar.
-- Passo de publicação entre o preview (8766) e a produção (8080), para que edições em `dashboard/`
-  não apareçam para a equipe antes de prontas.
