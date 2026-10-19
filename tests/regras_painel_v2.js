@@ -390,6 +390,14 @@ vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), contexto);
     assert.ok(!/<dl[^>]*id="mIaV3"/.test(html), 'a ficha recebe detalhesV3 num <div>, não num <dl>');
     const corpo = app.slice(app.indexOf('function detalhesV3('), app.indexOf('function alternativasCreditoHTML('));
     assert.ok(!/<dt>/.test(corpo), 'detalhesV3 não gera <dt>/<dd>');
+
+    // Um número por nome (decisão de 2026-10-19): a fila abre em "Fila de hoje", alta + média, até 7 dias —
+    // os mesmos parâmetros do cartão Tarefas — e "Quentes" usa a mesma janela de 7 dias
+    assert.ok(/<option value="fila_hoje" selected>/.test(html), 'a fila abre em "Fila de hoje"');
+    assert.ok(/<option value="alta,media" selected>/.test(html), 'prioridade padrão da fila: alta + média');
+    assert.ok(/<select id="oppJanela">[\s\S]*?<option value="7" selected>/.test(html), 'janela padrão da fila: 7 dias');
+    assert.ok(/tarefasDaFila\(filaDaTela\(\), \{ janela: janelaFila, prios: \['alta', 'media'\] \}\)/.test(app), 'o cartão usa a mesma função da fila');
+    assert.ok(/grupo: 'aguardando', prios: \['alta'\], janela: '7'/.test(app), 'Quentes: alta, até 7 dias');
 }
 
 console.log('Regras do painel v2: meta, carteira s/ RM, tarefas do dia, vendas a conferir, Kanban, setas, atendimento, produtos e navegação do Modo atendimento verificados.');

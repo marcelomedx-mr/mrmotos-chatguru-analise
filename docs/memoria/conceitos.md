@@ -28,7 +28,13 @@ Vocabulário do negócio e onde cada termo aparece no código.
 
 ## Atendimento
 
-- **Fila de oportunidades / Atender fila**: as conversas que pedem ação agora. Ignora o período do topo.
+- **Fila de oportunidades / Atender fila**: as conversas que pedem ação agora. Na produção ignora o período do
+  topo; no redesign segue o período pela última mensagem (`filaDaTela`).
+- **Fila de hoje** (redesign): os 4 grupos do cartão Tarefas — esperando resposta em horário, plantão fora do
+  horário, follow-ups de hoje/vencidos e moto que chegou —, prioridade alta e média, até 7 dias
+  (`tarefasDaFila`). É o padrão da fila e o número do botão Atender.
+- **Quentes** (redesign): cliente esperando resposta, prioridade alta, até 7 dias, sem retomada registrada
+  (`quentesAguardando`). Selo do menu e indicador da Visão Geral.
 - **Retomada**: contato do vendedor para reabrir uma conversa parada. O resultado é registrado pela
   equipe no painel.
 - **Template de retomada**: mensagem de retomada repetida (enviada depois de mais de 20 horas de

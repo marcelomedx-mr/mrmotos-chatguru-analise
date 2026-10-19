@@ -495,7 +495,15 @@ let assinaturaEstoque = '';
 let ultimaBuscaEstoque = 0;
 let intervaloEstoque = null;
 
-async function buscarEstoque(forcar = false) {
+// Duas telas pedindo o estoque ao mesmo tempo (abertura do painel na aba Estoque) usam a mesma leitura
+let estoqueEmCurso = null;
+function buscarEstoque(forcar = false) {
+    if (estoqueEmCurso) return estoqueEmCurso;
+    estoqueEmCurso = buscarEstoqueAgora(forcar).finally(() => { estoqueEmCurso = null; });
+    return estoqueEmCurso;
+}
+
+async function buscarEstoqueAgora(forcar = false) {
     if (!location.protocol.startsWith('http') || (!forcar && Date.now() - ultimaBuscaEstoque < 30000)) return;
     ultimaBuscaEstoque = Date.now();
     if (!intervaloEstoque) intervaloEstoque = setInterval(() => { if (!document.hidden) buscarEstoque(); }, 5 * 60000);
@@ -775,13 +783,33 @@ function inicioSemana(dia) {
 
 // Clientes "quentes": prioridade alta esperando resposta há até 30 dias, fora os já retomados.
 // É exatamente a lista que abrirQuentes() mostra na fila, então o número bate com o que se vê ao clicar.
+// "Fila de hoje" (decisão do dono, 2026-10-19): os 4 grupos do cartão Tarefas — cliente esperando em horário,
+// plantão fora do horário, follow-ups de hoje/vencidos e moto que chegou —, com a prioridade e a janela da fila.
+// É o padrão da tela de Oportunidades e do Atender, para os três mostrarem o mesmo número.
+function tarefasDaFila(R, { janela = '7', prios = ['alta', 'media'] } = {}) {
+    return calcularTarefasFilaDia(R, {
+        janela,
+        prios,
+        refDiaISO: (typeof REF !== 'undefined' && REF ? isoLocal(REF) : null) || hojeISO(),
+        retomadas,
+        conversasTodas: escopoCarteira ? filaRows() : D.conversas,
+        isRetomado,
+        finReprovado,
+        cadencia,
+        diasPendente: est => diasPendente(est),
+        querChegou,
+        esperaSemAnuncio,
+        perdeuPorFaltaTemAgora,
+    });
+}
+
 function quentesAguardando() {
-    return filtrarOportunidades(filaDaTela(), { grupo: 'aguardando', prios: ['alta'], janela: '30', ocultar: true, busca: '' });
+    return filtrarOportunidades(filaDaTela(), { grupo: 'aguardando', prios: ['alta'], janela: '7', ocultar: true, busca: '' });
 }
 
 function abrirQuentes() {
     showTab('opportunities');
-    document.getElementById('oppJanela').value = '30';
+    document.getElementById('oppJanela').value = '7';
     aplicarFiltroFila('aguardando', 'alta');
 }
 
@@ -1554,20 +1582,7 @@ function renderCommandDeckOverview(R) {
     const elTarefas = document.getElementById('bentoTarefasHoje');
     if (elTarefas) {
         const janelaFila = document.getElementById('oppJanela')?.value ?? '7';
-        const tarefas = calcularTarefasFilaDia(filaDaTela(), {   // mesma base da fila: o clique mostra o mesmo número
-            janela: janelaFila,
-            prios: ['alta', 'media'],
-            refDiaISO: refDia,
-            retomadas,
-            conversasTodas: escopoCarteira ? filaRows() : D.conversas,
-            isRetomado,
-            finReprovado,
-            cadencia,
-            diasPendente: est => diasPendente(est),
-            querChegou,
-            esperaSemAnuncio,
-            perdeuPorFaltaTemAgora,
-        });
+        const tarefas = tarefasDaFila(filaDaTela(), { janela: janelaFila, prios: ['alta', 'media'] });   // = "Fila de hoje" da fila
         const { paraHoje, feitasHoje, totalTarefas, pctProgresso, quentes: nQuentes, followups: nFollows, plantao: nPlantao, match: nMatch } = tarefas;
         const rotuloJanela = janelaFila ? `${janelaFila} dias` : 'todas as datas';
 
@@ -1593,12 +1608,12 @@ function renderCommandDeckOverview(R) {
             </div>
             <div class="task-prog-list">
                 <div class="task-prog-item" id="cmdTaskQuentes" role="button" tabindex="0"
-                    data-tip-title="Leads Quentes Aguardando"
-                    data-tip-hero="${fmt(nQuentes)} leads prioritários"
+                    data-tip-title="Esperando resposta"
+                    data-tip-hero="${fmt(nQuentes)} leads esperando"
                     data-tip-badge="Prioridade Máxima"
                     data-tip-rows="Critério: Lead esperando resposta em horário comercial | Janela: ${esc(rotuloJanela)}"
                     data-tip-foot="Clique para abrir exatamente estes leads na fila">
-                    <span class="task-prog-label">${ic('flame')} <strong class="text-tone-danger">Quentes aguardando</strong></span>
+                    <span class="task-prog-label">${ic('flame')} <strong class="text-tone-danger">Esperando resposta</strong></span>
                     <span class="task-prog-val">${fmt(nQuentes)}</span>
                 </div>
                 <div class="task-prog-item" id="cmdTaskFollows" role="button" tabindex="0"
@@ -3097,14 +3112,15 @@ function avisoVigiaAtual(st, agora = Date.now()) {
 
 function acompanharAtualizacao() {
     const el = document.getElementById('headerUpdate');
-    const checar = async () => {
+    // jaBuscou: na abertura o sincronizar() acabou de buscar os registros; a 1ª checagem não repete a busca
+    const checar = async (jaBuscou = false) => {
         let st;
         let situacao;
         try {
             const r = await fetch('/api/status', { signal: AbortSignal.timeout(10000) });
             if (!r.ok) { definirConexao(r.status === 401 ? 'expirada' : 'offline'); return; }
             st = await r.json();
-            if (!(await buscarRegistros())) return;
+            if (jaBuscou !== true && !(await buscarRegistros())) return;
             definirConexao('compartilhado');
             situacao = renderEstadoAtualizacao(st);
         } catch (e) { definirConexao('offline'); return; }
@@ -3125,8 +3141,8 @@ function acompanharAtualizacao() {
             el.hidden = true;
         }
     };
-    checar();
-    if (!intervaloAtualizacao) intervaloAtualizacao = setInterval(checar, 60000);
+    checar(true);
+    if (!intervaloAtualizacao) intervaloAtualizacao = setInterval(() => checar(), 60000);
 }
 
 async function postJSON(url, corpo) {
@@ -3722,6 +3738,10 @@ function filtrarOportunidades(R, f = lerFiltrosFila()) {
     const { grupo, prios, janela, ocultar, busca, ids } = f;
     const casaBusca = c => !busca || `${c.nome} ${c.marca} ${c.modelo} ${c.proximo_passo} ${c.resumo}`.toLowerCase().includes(busca);
     if (ids instanceof Set) return R.filter(c => ids.has(c.id) && !(ocultar && isRetomado(c)) && casaBusca(c));
+    if (grupo === 'fila_hoje') {
+        const daFila = new Set(tarefasDaFila(R, { janela, prios }).itens.todos.map(c => c.id));
+        return R.filter(c => daFila.has(c.id) && casaBusca(c));
+    }
     // Listas especiais: ignoram prioridade e janela
     if (grupo === 'retomados') return R.filter(c => retomadaAtiva(c) && casaBusca(c));
     if (grupo === 'confirmar') return listarVendasAConferir(R, vendaAConferir, busca);
@@ -3759,7 +3779,7 @@ function renderOpportunities(R) {
     const pillsBar = document.getElementById('oppPillsBar');
     if (pillsBar) {
         const OPP_PILLS = [
-            { id: 'hoje', icone: 'zap', label: 'Hoje' },
+            { id: 'fila_hoje', icone: 'zap', label: 'Fila de hoje' },
             { id: 'aguardando', icone: 'flame', label: 'Aguardando' },
             { id: 'followups', icone: 'repeat', label: 'Follow-ups' },
             { id: 'esfriando', icone: 'snowflake', label: 'Esfriando' },
@@ -3809,7 +3829,7 @@ function renderOpportunities(R) {
     // Cada cartão aplica o filtro que reproduz exatamente o número dele; clicar de novo volta ao padrão
     const prioSel = f.prios.join(',');
     const ativo = (g, p) => !f.ids && f.grupo === g && (!p || prioSel === p);
-    const filtro = (g, p) => () => ativo(g, p) ? aplicarFiltroFila('hoje', 'alta') : aplicarFiltroFila(g, p);
+    const filtro = (g, p) => () => ativo(g, p) ? aplicarFiltroFila('fila_hoje', 'alta,media') : aplicarFiltroFila(g, p);
     document.getElementById('oppKpis').innerHTML = [
         kpi('flame', fmt(conta('aguardando', ['alta'])), 'Aguardando resposta — alta', 'cliente escreveu por último', 'kpi-danger',
             null, filtro('aguardando', 'alta'), ativo('aguardando', 'alta')),

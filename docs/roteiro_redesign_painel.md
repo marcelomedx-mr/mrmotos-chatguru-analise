@@ -54,12 +54,12 @@ Medido com os dados reais no sandbox (8767), 1280×800, todas as abas abertas.
 1. **[Resolvido em 2026-10-19: tabelas paginadas, a aba caiu para 1,8 mil elementos.] Aba Motos desenha 22,9 mil elementos.** A tabela de captação tem 1.149 linhas (16,9 mil elementos) e a de
    modelos 257, todas na página, dentro de caixas com rolagem. Em computador fraco da loja isso trava. Paginar
    (25 por página) ou mostrar as 50 primeiras com busca.
-2. **Os testes de regra do painel não rodam no CI.** `tests/regras_painel_v2.js` só roda à mão; nenhum teste do
+2. **[Resolvido em 2026-10-19: tests/test_regras_painel.py.] Os testes de regra do painel não rodam no CI.** `tests/regras_painel_v2.js` só roda à mão; nenhum teste do
    pytest nem o `.github/workflows/testes.yml` o chama. Um teste em pytest que execute `node tests/regras_painel_v2.js`
    resolve.
-3. **Um número por nome (passo 3 do roteiro).** A fila ainda aparece como 166 (selo do menu, só quentes), 252
+3. **[Resolvido em 2026-10-19: "Fila de hoje" e "Quentes", ver conceitos.md.] Um número por nome (passo 3 do roteiro).** A fila ainda aparece como 166 (selo do menu, só quentes), 252
    (Atender, Oportunidades) e 332 (Tarefas do dia). Precisa da decisão do dono sobre o que cada um conta.
-4. **Chamadas repetidas ao abrir.** retomadas, vendas, metas, vendedores, ajustes e estoque vão duas vezes ao
+4. **[Resolvido em 2026-10-19: uma chamada de cada ao abrir.] Chamadas repetidas ao abrir.** retomadas, vendas, metas, vendedores, ajustes e estoque vão duas vezes ao
    servidor no carregamento.
 5. **Ordem para levar à produção.** A branch `redesign/painel-saas` saiu de `codex/analise-incremental`, que tem
    commits ainda fora da `main`. Juntar primeiro essa base, depois o redesign.

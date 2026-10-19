@@ -110,6 +110,11 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
 - **2026-10-19 · Card de vendas da Visão Geral acompanha o filtro de período** (barras por dia, semana ou mês,
   `baldesDoPeriodo`); o selo do mês e a meta continuam mensais. Canais: só o gráfico, valores no centro ao passar o mouse.
 - **2026-10-19 · Ranking (nota da IA) e Placar operacional ficam num card só, com seletor, Ranking primeiro.**
+- **2026-10-19 · Dois números para a fila, um por nome:** "Fila de hoje" (cartão Tarefas, botão Atender e visão
+  padrão da fila: alta e média, até 7 dias, 4 grupos) e "Quentes" (selo do menu e indicador: esperando resposta,
+  alta, até 7 dias). Antes eram 166, 213 e 332 para coisas parecidas. Definições em `conceitos.md`.
+- **2026-10-19 · Todo card com tabela ou gráfico tem botão de tela cheia** (`initTelaCheia` em `interface.js`); Esc,
+  clique fora ou o botão voltam o card ao lugar.
 - **2026-10-19 · Sem simulador de financiamento (Tabela Price) no painel:** taxa e entrada eram inventadas. Na ficha
   e no atendimento fica só a sugestão de motos mais baratas do estoque quando o crédito foi reprovado.
 - **2026-10-19 · A ordem da fila só muda pela "chance de compra" depois de passar no teste de volta no tempo**

@@ -189,6 +189,88 @@ function initInterface() {
     vigiarTabelas();
     initShell();
     initDesempenhoTime();
+    initTelaCheia();
+}
+
+// Tela cheia para cards com tabela ou gráfico: o card sai da grade para uma camada por cima da página (mesmo
+// elemento, então cliques, ordenação e paginação continuam) e volta ao lugar ao sair (Esc, clique fora ou o botão)
+function initTelaCheia() {
+    const cards = [...document.querySelectorAll('.chart-card')].filter(c =>
+        !c.closest('.overview-command-deck') && c.querySelector('.table-wrapper, canvas') && c.querySelector('.bento-card-head, .card-head'));
+    cards.forEach(card => {
+        const cabeca = card.querySelector('.bento-card-head, .card-head');
+        if (cabeca.querySelector('.card-tela-cheia-btn')) return;
+        const botao = document.createElement('button');
+        botao.type = 'button';
+        botao.className = 'btn-tool btn-icone card-tela-cheia-btn';
+        botao.title = 'Ver em tela cheia';
+        botao.setAttribute('aria-label', 'Ver este painel em tela cheia');
+        botao.innerHTML = ic('maximize');
+        botao.addEventListener('click', () => (card.closest('#cardTelaCheia') ? fecharTelaCheia() : abrirTelaCheia(card)));
+        cabeca.append(botao);
+    });
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && document.getElementById('cardTelaCheia') && dialogosAtivos.at(-1) === 'cardTelaCheia') {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            fecharTelaCheia();
+        }
+    }, true);
+}
+
+let telaCheiaLugar = null;
+function abrirTelaCheia(card) {
+    if (document.getElementById('cardTelaCheia')) fecharTelaCheia();
+    if (card.classList.contains('recolhido') && typeof recolherPainel === 'function') recolherPainel(card, false, false);
+    const fundo = document.createElement('div');
+    fundo.id = 'cardTelaCheia';
+    fundo.className = 'card-tela-cheia-fundo';
+    fundo.setAttribute('role', 'dialog');
+    fundo.setAttribute('aria-modal', 'true');
+    fundo.setAttribute('aria-label', card.querySelector('.chart-title')?.textContent.trim() || 'Painel em tela cheia');
+    fundo.addEventListener('click', e => { if (e.target === fundo) fecharTelaCheia(); });
+    telaCheiaLugar = document.createComment('lugar do painel em tela cheia');
+    card.before(telaCheiaLugar);
+    fundo.append(card);
+    document.body.append(fundo);
+    document.body.style.overflow = 'hidden';
+    trocarBotaoTelaCheia(card, true);
+    redimensionarGraficos(card);
+    abrirDialogo('cardTelaCheia', null);
+    card.querySelector('.card-tela-cheia-btn')?.focus();
+}
+
+function fecharTelaCheia() {
+    const fundo = document.getElementById('cardTelaCheia');
+    if (!fundo) return;
+    const card = fundo.querySelector('.chart-card');
+    if (card && telaCheiaLugar?.isConnected) telaCheiaLugar.replaceWith(card);
+    telaCheiaLugar = null;
+    fundo.remove();
+    document.body.style.overflow = '';
+    fecharDialogo('cardTelaCheia');
+    if (card) {
+        trocarBotaoTelaCheia(card, false);
+        redimensionarGraficos(card);
+        card.querySelector('.card-tela-cheia-btn')?.focus();
+    }
+}
+
+function trocarBotaoTelaCheia(card, aberto) {
+    const botao = card.querySelector('.card-tela-cheia-btn');
+    if (!botao) return;
+    botao.innerHTML = ic(aberto ? 'minimize' : 'maximize');
+    botao.title = aberto ? 'Sair da tela cheia (Esc)' : 'Ver em tela cheia';
+    botao.setAttribute('aria-label', aberto ? 'Sair da tela cheia' : 'Ver este painel em tela cheia');
+}
+
+// O tamanho que o Chart.js grava no canvas estica o contêiner (que tem flex: 1): limpa já, antes do navegador
+// refazer o layout no lugar novo, e mede de novo logo depois, com o layout pronto. Sem isso o gráfico
+// ficava com a altura antiga ao entrar e ao sair da tela cheia
+function redimensionarGraficos(card) {
+    const graficos = [...card.querySelectorAll('canvas')].map(cv => [cv, typeof Chart !== 'undefined' && Chart.getChart(cv)]).filter(([, g]) => g);
+    graficos.forEach(([cv, g]) => { g.stop(); cv.style.height = ''; cv.style.width = ''; });
+    setTimeout(() => graficos.forEach(([, g]) => g.resize()), 60);   // setTimeout, não rAF: rAF para com a aba em segundo plano
 }
 
 // Card "Desempenho do time": Ranking (nota da IA) e Placar operacional no mesmo lugar, um de cada vez
