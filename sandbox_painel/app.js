@@ -838,7 +838,7 @@ function inicioSemana(dia) {
 // Clientes "quentes": prioridade alta esperando resposta há até 30 dias, fora os já retomados.
 // É exatamente a lista que abrirQuentes() mostra na fila, então o número bate com o que se vê ao clicar.
 function quentesAguardando() {
-    return filtrarOportunidades(filaRows(), { grupo: 'aguardando', prios: ['alta'], janela: '30', ocultar: true, busca: '' });
+    return filtrarOportunidades(filaDaTela(), { grupo: 'aguardando', prios: ['alta'], janela: '30', ocultar: true, busca: '' });
 }
 
 function abrirQuentes() {
@@ -869,10 +869,16 @@ function baseRows(de = G.de, ate = G.ate, { semVendedor = false } = {}) {
     });
 }
 
-// A fila de oportunidades é operacional: vale o que está pendente hoje, não a data do 1º contato.
-// Por isso ignora o período (vendedor, canal e negócio continuam valendo).
+// Base operacional: todas as conversas pendentes, sem período (vendedor, canal e negócio valem).
+// Usada nos cartões da Visão Geral (tarefas, quentes, vendas a conferir), que olham o que está pendente hoje.
 function filaRows() {
     return baseRows('', '');
+}
+
+// A fila que a tela Oportunidades, o Modo atendimento e a exportação mostram: segue o período do topo
+// pela data da última mensagem (ultimaMsgNoPeriodo, em operacao.js)
+function filaDaTela() {
+    return filaRows().filter(c => ultimaMsgNoPeriodo(c, G.de, G.ate));
 }
 
 // Lista do filtro de vendedor: quem está na loja primeiro; os desligados ao fim, marcados (dá para
@@ -1173,7 +1179,7 @@ function renderTab(name) {
     const rows = baseRows();
     ({
         overview: renderOverview,
-        opportunities: () => renderOpportunities(filaRows()),
+        opportunities: () => renderOpportunities(filaDaTela()),
         stock: renderEstoqueAgora,
         sellers: renderSellers,
         products: renderProducts,
@@ -1610,7 +1616,7 @@ function renderCommandDeckOverview(R) {
     const elTarefas = document.getElementById('bentoTarefasHoje');
     if (elTarefas) {
         const janelaFila = document.getElementById('oppJanela')?.value ?? '7';
-        const tarefas = calcularTarefasFilaDia(filaRows(), {
+        const tarefas = calcularTarefasFilaDia(filaDaTela(), {   // mesma base da fila: o clique mostra o mesmo número
             janela: janelaFila,
             prios: ['alta', 'media'],
             refDiaISO: refDia,
@@ -1821,7 +1827,7 @@ function renderCommandDeckOverview(R) {
 
         const dossies = typeof dossieAprovado === 'function' ? ESTOQUE.filter(dossieAprovado).length : 0;
         const semAn = (typeof SEM_ANUNCIO !== 'undefined' ? SEM_ANUNCIO.length : 0);
-        const espSemAn = filaRows().filter(esperaSemAnuncio).length;
+        const espSemAn = filaDaTela().filter(esperaSemAnuncio).length;
         const reduzidas = ESTOQUE.filter(it => reducaoPreco(it) > 0).length;
 
         elEstoque.innerHTML = `
@@ -2041,8 +2047,8 @@ function renderInsights(R) {
         action: ['Abrir fila de follow-up', abrirQuentes],
     });
 
-    // Lista de tarefas: vale para toda a base, como a fila
-    const aConfirmar = filaRows().filter(vendaAConferir);
+    // Lista de tarefas: mesma base da fila (segue o período pela última mensagem), para o clique mostrar o mesmo número
+    const aConfirmar = filaDaTela().filter(vendaAConferir);
     if (aConfirmar.length) out.push({
         type: 'warning', title: 'Vendas para confirmar', metric: fmt(aConfirmar.length),
         body: 'Leads indicados pela IA ou RevendaMais aguardando conferência do time.',
@@ -2080,7 +2086,7 @@ function renderInsights(R) {
         action: ['Ver leads fora do horário', () => drillTo('leads que chegaram fora do horário comercial', c => c._fora === true)],
     });
 
-    const chegouQuem = filaRows().filter(querChegou);
+    const chegouQuem = filaDaTela().filter(querChegou);
     if (chegouQuem.length) {
         const top = contar(chegouQuem, c => c._estoque.find(chegouAgora).nome).slice(0, 3);
         out.push({
@@ -2090,7 +2096,7 @@ function renderInsights(R) {
         });
     }
 
-    const naLojaQuem = filaRows().filter(esperaSemAnuncio);
+    const naLojaQuem = filaDaTela().filter(esperaSemAnuncio);
     if (naLojaQuem.length) {
         const top = contar(naLojaQuem, c => c._semAnuncio[0].nome).slice(0, 3);
         out.push({
@@ -3608,8 +3614,8 @@ let filtroIdsFila = null;
 
 function initOpportunities() {
     ['oppGrupo', 'oppPrioridade', 'oppJanela', 'oppOcultarFeitos'].forEach(id =>
-        document.getElementById(id).addEventListener('change', () => { filtroIdsFila = null; oppPage = 1; renderOpportunities(filaRows()); }));
-    document.getElementById('oppBusca').addEventListener('input', debounce(() => { oppPage = 1; renderOpportunities(filaRows()); }, 250));
+        document.getElementById(id).addEventListener('change', () => { filtroIdsFila = null; oppPage = 1; renderOpportunities(filaDaTela()); }));
+    document.getElementById('oppBusca').addEventListener('input', debounce(() => { oppPage = 1; renderOpportunities(filaDaTela()); }, 250));
     document.getElementById('oppBody').addEventListener('click', e => {
         const b = e.target.closest('.opp-reg');
         if (b) return abrirRetomada(b.dataset.reg);
@@ -3630,7 +3636,7 @@ function initOpportunities() {
             oppViewMode = 'lista';
             btnLista.classList.add('active');
             btnKanban?.classList.remove('active');
-            renderOpportunities(filaRows());
+            renderOpportunities(filaDaTela());
         });
     }
     if (btnKanban) {
@@ -3638,7 +3644,7 @@ function initOpportunities() {
             oppViewMode = 'kanban';
             btnKanban.classList.add('active');
             btnLista?.classList.remove('active');
-            renderOpportunities(filaRows());
+            renderOpportunities(filaDaTela());
         });
     }
     document.getElementById('btnExportFila').addEventListener('click', exportarFila);
@@ -3646,7 +3652,7 @@ function initOpportunities() {
 
 // Mesma ordem da tela; serve para distribuir a fila do dia por vendedor
 function exportarFila() {
-    const lista = ordenarFila(filtrarOportunidades(filaRows()));
+    const lista = ordenarFila(filtrarOportunidades(filaDaTela()));
     const headers = ['Prioridade', 'Situacao / proximo toque', 'Janela 24h', 'Cliente', 'Telefone', 'Link WhatsApp', 'Link ChatGuru',
         'Moto', 'Etapa', 'Ultima mensagem', 'Quem falou por ultimo', 'Vendedor', 'Ultima retomada registrada', 'Proximo passo', 'Resumo'];
     const semEmoji = t => t.replace(/^[^\p{L}\p{N}]+/u, '');
@@ -3749,7 +3755,7 @@ function aplicarFiltroFila(grupo, prio, idsEspecificos = null) {
     if (prio) document.getElementById('oppPrioridade').value = prio;
     if (grupo !== 'retomados') document.getElementById('oppOcultarFeitos').checked = true;  // os cartões não contam retomados
     oppPage = 1;
-    renderOpportunities(filaRows());
+    renderOpportunities(filaDaTela());
     // No celular os cartões empilham e empurram a lista para baixo: rola até ela
     const alvo = document.querySelector('#content-opportunities .results-bar');
     const topo = alvo.getBoundingClientRect().top;
@@ -3838,7 +3844,7 @@ function renderOpportunities(R) {
                 filtroIdsFila = null;
                 document.getElementById('oppGrupo').value = b.dataset.pillGrupo;
                 oppPage = 1;
-                renderOpportunities(filaRows());
+                renderOpportunities(filaDaTela());
             });
         });
     }
@@ -3931,7 +3937,7 @@ function renderOpportunities(R) {
         </tr>`;
     }).join('') : '<tr><td colspan="8" class="empty">Nenhum cliente com estes filtros. Amplie o grupo, a prioridade ou a janela para conferir outras pendências.</td></tr>';
 
-    renderPager('oppPagination', oppPage, pages, p => { oppPage = p; renderOpportunities(filaRows()); });
+    renderPager('oppPagination', oppPage, pages, p => { oppPage = p; renderOpportunities(filaDaTela()); });
 
     // Alternância Lista vs Kanban (Decisão d: mesma lista filtrada, 1 coluna por lead, aviso mostrando 50 de N)
     const tabWrap = document.querySelector('#content-opportunities .table-wrapper');
@@ -6618,7 +6624,7 @@ function atenderAberto() {
 
 // A lista que o Modo atendimento percorre: a fila com os filtros que estão na aba Oportunidades
 function filaDoAtender() {
-    return ordenarFila(filtrarOportunidades(filaRows()));
+    return ordenarFila(filtrarOportunidades(filaDaTela()));
 }
 
 // O número no botão é o tamanho dessa mesma lista. Fora da aba Oportunidades basta contar (sem ordenar),
@@ -6627,7 +6633,7 @@ function atualizarBotaoAtender(lista = null) {
     const botao = document.getElementById('btnAtender');
     const contagem = document.getElementById('atenderContagem');
     if (!botao || !contagem) return;
-    const total = lista ? lista.length : filtrarOportunidades(filaRows()).length;
+    const total = lista ? lista.length : filtrarOportunidades(filaDaTela()).length;
     contagem.textContent = total ? fmt(total) : '';
     botao.setAttribute('aria-label', total ? `Atender a fila: ${fmt(total)} cliente(s)` : 'Atender a fila: nenhum cliente com os filtros atuais');
     if (lista) dicaDoAtender(lista);

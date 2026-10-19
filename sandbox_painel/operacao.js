@@ -514,6 +514,16 @@ function intervaloAnterior(ini, fim, modo) {
     return { ini: mais(ini, -dias), fim: mais(ini, -1) };
 }
 
+// Fila de Oportunidades e Modo atendimento seguem o período do topo pela data da ÚLTIMA mensagem (decisão do
+// dono em 2026-10-19, no lugar da de 23/09 que ignorava o período): "7 dias" = quem conversou nos últimos 7 dias,
+// mesmo com primeiro contato antigo. Sem período ("Tudo"), entra todo mundo.
+function ultimaMsgNoPeriodo(c, de, ate) {
+    if (!de && !ate) return true;
+    const dia = ((c && (c.ultima_msg_iso || c.primeira_msg_iso)) || '').slice(0, 10);
+    if (!dia) return false;
+    return (!de || dia >= de) && (!ate || dia <= ate);
+}
+
 // Modo atendimento: anda pela fila sem dar a volta (da primeira não salta para a última).
 // Devolve o novo índice, ou null quando não há para onde ir.
 function indiceVizinho(idx, passo, total) {
@@ -525,6 +535,7 @@ function indiceVizinho(idx, passo, total) {
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
         indiceVizinho,
+        ultimaMsgNoPeriodo,
         baldesDoPeriodo,
         intervaloAnterior,
         negocioDeCompra,

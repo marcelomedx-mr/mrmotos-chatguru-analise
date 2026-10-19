@@ -28,8 +28,10 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   vendas para importar. Ficam em `dados/vendas.json`; resultados de retomada em `dados/retomadas.json`.
 - **Venda = compra ou troca confirmada por uma pessoa.** Consignação e venda para a loja não contam.
   O que a IA indica fica em "Vendas a confirmar" até alguém confirmar (`COMO_USAR.md`).
-- **2026-09-23 · A fila de oportunidades ignora o período escolhido no topo, de propósito**, para
-  não esconder lead quente antigo.
+- **2026-10-19 · A fila de oportunidades segue o período do topo pela data da última mensagem** (no
+  redesign; substitui a de 23/09, que ignorava o período). "7 dias" mostra quem conversou nos últimos 7 dias,
+  mesmo com primeiro contato antigo; "Tudo" mostra a fila inteira. Os cartões da Visão Geral que abrem a
+  fila contam na mesma base. A produção (`dashboard/`) segue a regra antiga até a migração.
 - **Mesmo segundo: a mensagem do cliente vem antes da do vendedor** ao juntar enviadas e recebidas
   (`00a_juntar_exportacoes.py`). Pedido do dono.
 - **2026-10-14 · "🚫 Financiamento negado" é um resultado de retomada que não encerra o atendimento.**

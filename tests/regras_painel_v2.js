@@ -321,6 +321,18 @@ vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), contexto);
     assert.equal(contexto.intervaloAnterior('', '2026-10-18', 'mes'), null);
 }
 
+// Fila de Oportunidades segue o período do topo pela última mensagem (2026-10-19; antes ignorava o período)
+{
+    const lead = (ultima, primeira = '2025-12-01T10:00') => ({ ultima_msg_iso: ultima, primeira_msg_iso: primeira });
+    assert.equal(contexto.ultimaMsgNoPeriodo(lead('2026-10-17T15:00'), '2026-10-12', ''), true, 'conversou na semana');
+    assert.equal(contexto.ultimaMsgNoPeriodo(lead('2026-10-17T15:00', '2025-01-05T09:00'), '2026-10-12', ''), true,
+        'primeiro contato antigo não tira da fila quem voltou a escrever');
+    assert.equal(contexto.ultimaMsgNoPeriodo(lead('2026-09-30T15:00'), '2026-10-12', ''), false);
+    assert.equal(contexto.ultimaMsgNoPeriodo(lead('2026-10-17T15:00'), '2026-10-01', '2026-10-10'), false, 'respeita a data final');
+    assert.equal(contexto.ultimaMsgNoPeriodo(lead('2020-01-01T00:00'), '', ''), true, '"Tudo" mostra a fila inteira');
+    assert.equal(contexto.ultimaMsgNoPeriodo({ primeira_msg_iso: '2026-10-15T08:00' }, '2026-10-12', ''), true, 'sem última, usa a primeira');
+}
+
 // Raio-X do cliente (detalhesV3) nunca dentro de <dl>: a grade de rótulo/valor espremia os blocos
 // em 34 px, uma palavra por linha (ficha e Modo atendimento, 2026-10-19)
 {

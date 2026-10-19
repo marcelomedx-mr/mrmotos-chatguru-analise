@@ -127,7 +127,7 @@ function atualizarContextoFiltros() {
     const filtros = [G.vendedor && `Vendedor: ${shortName(G.vendedor)}`, G.canal && `Canal: ${G.canal}`, G.negocio && `Negócio: ${document.querySelector('#gfNegocio option:checked').textContent}`].filter(Boolean);
     const periodo = [G.de && formatDia(G.de), G.ate && formatDia(G.ate)].filter(Boolean).join(' a ');
     el.textContent = currentTab === 'history' ? 'Histórico: filtros pela data da operação; valores em reais são estimativas.'
-        : currentTab === 'opportunities' ? 'Pendências de hoje • o período do primeiro contato não restringe esta fila.'
+        : currentTab === 'opportunities' ? (periodo ? `Fila: quem conversou ${G.de && !G.ate ? `desde ${periodo}` : `de ${periodo}`} (pela última mensagem).` : 'Fila: todas as conversas pendentes.')
         : currentTab === 'stock' ? `Estoque de agora • "interessados" conta os clientes do filtro (primeiro contato: ${periodo || 'toda a base'}).`
         : `Período do primeiro contato: ${periodo || 'toda a base'}${periodo ? ' • intervalo dos dados exportados' : ''}.`;
     if (currentTab !== 'history' && filtros.length) el.textContent += ' ' + filtros.join(' • ');
@@ -173,7 +173,7 @@ function initInterface() {
         else if (!e.shiftKey && (document.activeElement === ultimo || !ativo.contains(document.activeElement))) { e.preventDefault(); primeiro.focus(); }
     }, true);
     document.addEventListener('keydown', e => {
-        const linha = e.target.closest('tr[data-ficha],tr.clickable');
+        const linha = e.target.closest?.('tr[data-ficha],tr.clickable');
         if (linha && e.target === linha && ['Enter', ' '].includes(e.key)) { e.preventDefault(); linha.click(); }
     });
     document.getElementById('btnReconectar').addEventListener('click', sincronizar);
