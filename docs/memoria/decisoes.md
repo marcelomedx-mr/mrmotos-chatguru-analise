@@ -110,6 +110,9 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
 - **2026-10-19 · Card de vendas da Visão Geral acompanha o filtro de período** (barras por dia, semana ou mês,
   `baldesDoPeriodo`); o selo do mês e a meta continuam mensais. Canais: só o gráfico, valores no centro ao passar o mouse.
 - **2026-10-19 · Ranking (nota da IA) e Placar operacional ficam num card só, com seletor, Ranking primeiro.**
+- **2026-10-19 · A ordem da fila só muda pela "chance de compra" depois de passar no teste de volta no tempo**
+  (`scripts/chance_compra.py --backtest`; regra de adoção no roteiro, seção Inteligência de dados). No 1º
+  teste não passou: ganho pequeno com só 24 compradores.
 
 ## Forma de trabalhar com agentes
 

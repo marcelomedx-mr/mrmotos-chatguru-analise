@@ -237,3 +237,52 @@ Repetir as medidas da tabela acima a cada passo:
 - moldura antes do primeiro cartão: desktop ≤ 120 px, celular ≤ 200 px;
 - um único valor por nome de número em toda a tela;
 - chamadas de API repetidas no carregamento: zero.
+
+## Inteligência de dados para atendimento e conversão (2026-10-19)
+
+O gabarito que o sistema já tem: compra no RevendaMais ligada à conversa pelo telefone (`compra_rm`), venda
+confirmada pelo time, resultado de cada retomada, estoque com dossiê e as mensagens com data e autor.
+Tudo abaixo roda sem IA paga.
+
+**1. Chance de compra calibrada com as vendas reais — feito o teste, ainda não muda a fila.**
+`python scripts/chance_compra.py --backtest` treina uma regressão logística com o que dá para medir nas
+mensagens até cada data de corte (a classificação da IA fica de fora: é uma foto de hoje, tirada depois
+da compra) e testa em cortes mais novos. Resultado com os dados até 17/10, 4 cortes, 24 compradores:
+
+| Ordem | AUC | compradores no top 100 (de 24) |
+|---|---|---|
+| Modelo (chance de compra) | 0,78 | 8 |
+| Cliente esperando primeiro | 0,77 | 5 |
+| Cliente mais recente primeiro | 0,72 | 5 |
+| Sorteio | 0,51 | 1 |
+
+Leitura: o modelo acha um pouco mais de compradores no topo, mas com 24 compras um comprador a mais ou a
+menos muda a conclusão (por corte, a AUC variou de 0,50 a 0,90). **Decisão: não mudar a ordem da fila
+agora.** Repetir todo mês; adotar quando, com 60 ou mais compradores no teste, o modelo achar pelo menos
+30% mais compradores no top 100 que "cliente esperando primeiro" em 3 de 4 cortes.
+
+Sinais que já dá para usar no atendimento (pesos estáveis entre os treinos): aumentam a chance o cliente ter
+escrito hoje ou ontem, ter escrito em 3 ou 4 dias diferentes, a última palavra ser dele, o vendedor ter
+mandado foto ou vídeo, chegar em horário comercial e a 1ª resposta sair em até 15 min. Diminuem: chegar
+fora do horário, o cliente ter escrito num dia só, a última palavra ser do vendedor e a conversa ter mais
+de 15 dias.
+
+Para ter mais gabarito: das 89 vendas do RevendaMais, 55 estão ligadas a uma conversa. Descobrir por que
+as outras 34 não ligam (telefone ausente, número diferente, venda de balcão) aumenta os exemplos.
+
+**Próximas ideias (sem IA paga), em ordem de retorno esperado**
+
+2. Tempo de resposta → venda real: curva de compra por faixa de 1ª resposta e por horário de chegada;
+   mostra quanto o plantão fora do horário vale e sustenta um alerta de "quente sem resposta há X min".
+3. Cadência de retomada calibrada: taxa de resposta e de compra por dia do toque (D+1, D+3, D+7…) e por
+   template, usando os resultados registrados; a fila sugere o próximo toque com base nisso.
+4. O que o vendedor que mais vende faz diferente: roteiro, mídia e tempo comparados com as vendas reais
+   (não com a nota da IA), virando um guia curto por etapa do funil.
+5. Respostas a objeção que terminaram em venda (não só "contornada"), por modelo e faixa de preço.
+6. Aprovação de financiamento por financeira e entrada: qual banco tentar primeiro para cada perfil.
+7. Demanda × estoque em dinheiro: leads perdidos por falta de moto, por modelo e faixa de preço, como
+   lista de compra/captação; e efeito da redução de preço nos interessados.
+8. Avisos proativos (pelo vigia): quente sem resposta em horário comercial e resumo diário às 8h com os
+   10 primeiros da fila.
+9. Avaliar a IA com o gabarito: medir o acerto de estágio, tipo de negócio e prioridade contra as vendas
+   e os ajustes do time antes de qualquer troca de `VERSAO_PROMPT` (evita reclassificação paga às cegas).

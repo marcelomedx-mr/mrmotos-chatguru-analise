@@ -99,6 +99,14 @@ foi descoberta.
   desde antes do botão "Financiamento negado"; a tela mostrava o botão, mas o servidor recusava o
   registro. Depois de mexer em Python, peça ao dono para reiniciar.
 
+## Modelos com o gabarito de vendas
+
+- **2026-10-19 · A classificação da IA não serve para teste de volta no tempo.** Ela é uma foto de hoje,
+  tirada depois da compra (quem comprou já está em "fechamento"); usá-la num teste vaza o resultado e infla
+  a nota. `scripts/chance_compra.py` mede só o que dá para ver nas mensagens até cada data de corte.
+- **Gabarito pequeno engana.** Com ~25 compras por teste, um comprador a mais muda a conclusão; avalie
+  somando vários cortes e só mude a fila com a regra do roteiro (60+ compradores).
+
 ## Revisões feitas por IA
 
 - **2026-10-16 · Revisões automáticas erram números de linha, inflam a gravidade e trazem achados
