@@ -532,9 +532,75 @@ function indiceVizinho(idx, passo, total) {
     return novo < 0 || novo >= total ? null : novo;
 }
 
+// Aba Funil & Gargalos (2026-10-19): números do painel de resumo, calculados num lugar só e testados.
+// funilOrdem: etapas na ordem (a primeira é "sem atendimento"); grupos: { silencio: Set, dinheiro: Set } de gargalos.
+function resumoFunil(conversas = [], funilOrdem = [], grupos = {}) {
+    const lista = conversas || [];
+    const idx = Object.fromEntries(funilOrdem.map((s, i) => [s, i]));
+    const total = lista.length;
+    const semAtendimento = lista.filter(c => c.funil === funilOrdem[0]).length;
+    const chegou = s => lista.filter(c => (idx[c.funil] ?? -1) >= idx[s]).length;
+
+    // Funil cumulativo: quem chegou em cada etapa ou além; queda = quanto não passou da etapa anterior
+    const etapas = funilOrdem.slice(1).map(s => ({ etapa: s, n: chegou(s) }));
+    let maiorQueda = null;
+    etapas.forEach((e, i) => {
+        const anterior = i === 0 ? total - semAtendimento : etapas[i - 1].n;
+        e.daAnterior = anterior ? e.n / anterior : null;
+        if (i > 0 && e.daAnterior != null && (!maiorQueda || 1 - e.daAnterior > maiorQueda.queda)) {
+            maiorQueda = { etapa: e.etapa, queda: 1 - e.daAnterior };
+        }
+    });
+    const nEtapa = s => (etapas.find(e => e.etapa === s) || { n: 0 }).n;
+
+    // Perdas: conversas com motivo apontado, fora as vendas fechadas
+    const perdidas = lista.filter(c => c.gargalo_cod && c.gargalo_cod !== 'VENDA_FECHADA');
+    const contagem = {};
+    perdidas.forEach(c => { contagem[c.gargalo_cod] = (contagem[c.gargalo_cod] || 0) + 1; });
+    const motivos = Object.entries(contagem).sort((a, b) => b[1] - a[1])
+        .map(([cod, n]) => ({ cod, n, share: n / perdidas.length }));
+    const noGrupo = conjunto => perdidas.filter(c => conjunto && conjunto.has(c.gargalo_cod)).length;
+    const silencio = noGrupo(grupos.silencio);
+    const dinheiro = noGrupo(grupos.dinheiro);
+    const estoque = perdidas.filter(c => c.gargalo_cod === 'SEM_ESTOQUE').length;
+
+    // Financiamento: taxa = aprovados ÷ (aprovados + reprovados); melhor financeira com 3+ respostas
+    const fin = lista.filter(c => c.fin_tentou);
+    const aprovados = fin.filter(c => c.fin_aprovado === true).length;
+    const reprovados = fin.filter(c => c.fin_aprovado === false).length;
+    const chave = n => String(n).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
+        .replace(/\b(banco|financeira|financiamento)\b/g, '').trim();
+    const porBanco = {};
+    lista.filter(c => c.financeira && (c.fin_aprovado === true || c.fin_aprovado === false)).forEach(c => {
+        const k = chave(c.financeira);
+        const b = porBanco[k] = porBanco[k] || { nome: c.financeira, aprovados: 0, decididos: 0 };
+        b.decididos++;
+        if (c.fin_aprovado === true) b.aprovados++;
+    });
+    const melhor = Object.values(porBanco).filter(b => b.decididos >= 3)
+        .map(b => ({ ...b, taxa: b.aprovados / b.decididos }))
+        .sort((a, b) => (b.taxa - a.taxa) || (b.decididos - a.decididos))[0] || null;
+
+    return {
+        total,
+        semAtendimento,
+        etapas,
+        maiorQueda,
+        proposta: nEtapa('proposta'),
+        pctProposta: total ? nEtapa('proposta') / total : 0,
+        fechamento: nEtapa('fechamento'),
+        perdas: { total: perdidas.length, motivos, silencio, dinheiro, estoque, outros: perdidas.length - silencio - dinheiro - estoque },
+        financiamento: {
+            tentou: fin.length, aprovados, reprovados, semResposta: fin.length - aprovados - reprovados,
+            taxa: aprovados + reprovados ? aprovados / (aprovados + reprovados) : null, melhor,
+        },
+    };
+}
+
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
         indiceVizinho,
+        resumoFunil,
         ultimaMsgNoPeriodo,
         baldesDoPeriodo,
         intervaloAnterior,

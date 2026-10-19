@@ -745,47 +745,83 @@
 
         <!-- TAB: FUNIL & GARGALOS -->
         <section class="tab-content" id="content-bottlenecks">
-            <div class="charts-grid-2">
-                <div class="chart-card">
-                    <h3 class="chart-title">Funil — até onde os leads chegaram</h3>
-                    <p class="chart-help">Cada etapa conta quem chegou nela ou além; entre parênteses, quanto passou da etapa anterior. "Fechamento" inclui consignações captadas — use o filtro Negócio = "Quer comprar / trocar" para ver só vendas. Clique numa etapa para ver quem parou nela.</p>
+            <!-- LINHA 1: PAINEL DE RESUMO (funil, motivos, perdas evitáveis, financiamento) — números de resumoFunil -->
+            <div class="overview-command-deck" id="funilCommandDeck">
+                <div class="cmd-card" id="bentoFunilConversao"></div>
+                <div class="cmd-card" id="bentoFunilMotivos"></div>
+                <div class="cmd-card" id="bentoFunilEvitaveis"></div>
+                <div class="cmd-card" id="bentoFunilFinanciamento"></div>
+            </div>
+
+            <div class="overview-bento-grid">
+                <!-- LINHA 2: funil por etapa + motivos de perda -->
+                <div class="chart-card bento-span-6">
+                    <div class="bento-card-head">
+                        <h3 class="chart-title">Funil — até onde os leads chegaram</h3>
+                        <span class="badge badge-neutral">Cumulativo</span>
+                    </div>
+                    <p class="chart-help">Cada etapa conta quem chegou nela ou além; ao lado, quanto passou da etapa anterior. "Fechamento" inclui consignações captadas — use Filtros › Negócio = "Quer comprar / trocar" para ver só vendas. Clique numa etapa para ver as conversas.</p>
                     <div id="funnelVisual" class="funnel-stages"></div>
                 </div>
-                <div class="chart-card">
-                    <h3 class="chart-title">Por que não vendeu</h3>
-                    <p class="chart-help">Motivo principal apontado pela IA (vendas fechadas excluídas). Clique para ver as conversas.</p>
-                    <div class="chart-container chart-container-tall"><canvas id="chartMotivos"></canvas></div>
+                <div class="chart-card bento-span-6">
+                    <div class="bento-card-head">
+                        <h3 class="chart-title">Por que não vendeu</h3>
+                        <span class="badge badge-neutral" id="funilPerdasBadge">—</span>
+                    </div>
+                    <p class="chart-help">Motivo principal apontado pela IA (vendas fechadas fora). Clique numa barra para ver as conversas.</p>
+                    <ul class="funil-legenda" aria-label="Cores dos motivos">
+                        <li><span class="dot funil-cor-silencio"></span>Falta de retorno</li>
+                        <li><span class="dot funil-cor-dinheiro"></span>Dinheiro (preço, entrada, crédito)</li>
+                        <li><span class="dot funil-cor-estoque"></span>Sem estoque</li>
+                        <li><span class="dot funil-cor-outros"></span>Outros</li>
+                    </ul>
+                    <div class="chart-container chart-container-bento-lg"><canvas id="chartMotivos"></canvas></div>
                 </div>
-            </div>
 
-            <div class="chart-card full-width">
-                <h3 class="chart-title">Em que etapa cada motivo acontece</h3>
-                <p class="chart-help">Mostra se a perda acontece cedo (sondagem) ou tarde (proposta/negociação), quando o custo é maior.</p>
-                <div class="chart-container chart-container-tall"><canvas id="chartMotivoEtapa"></canvas></div>
-            </div>
-
-            <div class="chart-card full-width">
-                <h3 class="chart-title">Motivos de perda por vendedor</h3>
-                <p class="chart-help">% dos leads de cada vendedor. Quanto mais forte a cor, maior a proporção. Clique numa célula para ver as conversas.</p>
-                <div class="table-wrapper"><table class="leads-table data-table heat-table" id="tblMotivoVendedor"></table></div>
-            </div>
-
-            <div class="charts-grid-2">
-                <div class="chart-card">
-                    <h3 class="chart-title">Financiamento</h3>
-                    <p class="chart-help">Conversas em que houve pedido ou simulação de financiamento.</p>
-                    <div class="chart-container"><canvas id="chartFinanciamento"></canvas></div>
+                <!-- LINHA 3: em que etapa cada motivo acontece -->
+                <div class="chart-card bento-span-12">
+                    <div class="bento-card-head">
+                        <h3 class="chart-title">Em que etapa cada motivo acontece</h3>
+                        <span class="badge badge-neutral">10 principais motivos</span>
+                    </div>
+                    <p class="chart-help">Perda cedo (sondagem) custa pouco; perda tarde (proposta, negociação) é onde o atendimento mais deixa dinheiro na mesa.</p>
+                    <div class="chart-container chart-container-bento-lg"><canvas id="chartMotivoEtapa"></canvas></div>
                 </div>
-                <div class="chart-card">
-                    <h3 class="chart-title">Forma de pagamento pretendida</h3>
-                    <div class="chart-container"><canvas id="chartPagamento"></canvas></div>
-                </div>
-            </div>
 
-            <div class="chart-card full-width">
-                <h3 class="chart-title">Financeiras — aprovação por banco</h3>
-                <p class="chart-help" id="financeirasInfo">—</p>
-                <div class="table-wrapper"><table class="leads-table data-table" id="tblFinanceiras"></table></div>
+                <!-- LINHA 4: motivos de perda por vendedor -->
+                <div class="chart-card bento-span-12">
+                    <div class="bento-card-head">
+                        <h3 class="chart-title">Motivos de perda por vendedor</h3>
+                        <span class="badge badge-neutral">% dos leads de cada um</span>
+                    </div>
+                    <p class="chart-help">Quanto mais forte a cor, maior a proporção. Clique numa célula para ver as conversas.</p>
+                    <div class="table-wrapper"><table class="leads-table data-table heat-table" id="tblMotivoVendedor"></table></div>
+                </div>
+
+                <!-- LINHA 5: financiamento, forma de pagamento e financeiras -->
+                <div class="chart-card bento-span-5">
+                    <div class="bento-card-head">
+                        <h3 class="chart-title">Financiamento</h3>
+                        <span class="badge badge-neutral" id="funilFinBadge">—</span>
+                    </div>
+                    <p class="chart-help">Conversas em que houve pedido ou simulação de financiamento. Clique para ver as conversas.</p>
+                    <div class="chart-container chart-container-bento-md"><canvas id="chartFinanciamento"></canvas></div>
+                </div>
+                <div class="chart-card bento-span-7">
+                    <div class="bento-card-head">
+                        <h3 class="chart-title">Financeiras — aprovação por banco</h3>
+                        <span class="badge badge-neutral">Aprovados ÷ respondidos</span>
+                    </div>
+                    <p class="chart-help" id="financeirasInfo">—</p>
+                    <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblFinanceiras"></table></div>
+                </div>
+                <div class="chart-card bento-span-12">
+                    <div class="bento-card-head">
+                        <h3 class="chart-title">Forma de pagamento pretendida</h3>
+                        <span class="badge badge-neutral">Onde o cliente disse</span>
+                    </div>
+                    <div class="chart-container chart-container-bento-md"><canvas id="chartPagamento"></canvas></div>
+                </div>
             </div>
         </section>
 

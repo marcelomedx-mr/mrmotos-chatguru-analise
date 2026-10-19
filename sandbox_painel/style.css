@@ -3579,6 +3579,14 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
 }
 .pagination-card { margin-top: var(--sp-3); justify-content: center; }
 .pagination-card:empty { display: none; }
+/* Funil & Gargalos: legenda das cores dos motivos (mesmas do gráfico, COR_MOTIVO em app.js) */
+.funil-legenda { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); margin: 0 0 var(--sp-2); padding: 0; list-style: none; font-size: var(--fs-xs); color: var(--text-secondary); }
+.funil-legenda li { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.funil-cor-silencio { background: #64748b; }
+.funil-cor-dinheiro { background: #f59e0b; }
+.funil-cor-estoque { background: #ef4444; }
+.funil-cor-outros { background: #a855f7; }
+#funilCommandDeck .task-prog-item { cursor: pointer; }
 .time-vista[hidden], #cardDesempenhoTime [data-vista-de][hidden] { display: none; }
 #cardDesempenhoTime .bento-mini-tabs { flex-wrap: wrap; }
 .bento-mini-tabs {

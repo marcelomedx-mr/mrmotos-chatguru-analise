@@ -333,6 +333,43 @@ vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), contexto);
     assert.equal(contexto.ultimaMsgNoPeriodo({ primeira_msg_iso: '2026-10-15T08:00' }, '2026-10-12', ''), true, 'sem última, usa a primeira');
 }
 
+// Resumo da aba Funil & Gargalos (2026-10-19)
+{
+    const ORDEM = ['sem_atendimento', 'primeiro_contato', 'sondagem', 'simulacao', 'proposta', 'negociacao', 'fechamento'];
+    const grupos = { silencio: new Set(['SEM_RESPOSTA_LEAD', 'VEND_NAO_SEGUIU']), dinheiro: new Set(['PRECO_ALTO', 'FIN_REPROVADO']) };
+    const c = (funil, gargalo_cod, extra = {}) => ({ funil, gargalo_cod, ...extra });
+    const conversas = [
+        c('sem_atendimento', 'SEM_RESPOSTA_VEND'),
+        c('primeiro_contato', 'SEM_RESPOSTA_LEAD'),
+        c('sondagem', 'SEM_RESPOSTA_LEAD'),
+        c('sondagem', 'PRECO_ALTO'),
+        c('proposta', 'FIN_REPROVADO', { fin_tentou: true, fin_aprovado: false, financeira: 'Banco Alfa' }),
+        c('proposta', 'SEM_ESTOQUE', { fin_tentou: true, fin_aprovado: true, financeira: 'Alfa' }),
+        c('negociacao', 'VEND_NAO_SEGUIU', { fin_tentou: true, fin_aprovado: true, financeira: 'alfa financeira' }),
+        c('fechamento', 'VENDA_FECHADA', { fin_tentou: true, fin_aprovado: true, financeira: 'Beta' }),
+    ];
+    const r = contexto.resumoFunil(conversas, ORDEM, grupos);
+    assert.equal(r.total, 8);
+    assert.equal(r.semAtendimento, 1);
+    assert.deepEqual(Array.from(r.etapas, e => e.n), [7, 6, 4, 4, 2, 1], 'cumulativo: quem chegou na etapa ou além');
+    assert.equal(r.proposta, 4);
+    assert.equal(r.pctProposta, 0.5);
+    assert.equal(r.fechamento, 1);
+    assert.equal(r.maiorQueda.etapa, 'negociacao', 'proposta→negociação e negociação→fechamento perdem 50%; no empate, vale a primeira');
+    assert.equal(r.maiorQueda.queda, 0.5);
+    assert.equal(r.perdas.total, 7, 'venda fechada não é perda');
+    assert.equal(r.perdas.motivos[0].cod, 'SEM_RESPOSTA_LEAD');
+    assert.equal(r.perdas.silencio, 3);
+    assert.equal(r.perdas.dinheiro, 2);
+    assert.equal(r.perdas.estoque, 1);
+    assert.equal(r.perdas.outros, 1);
+    assert.equal(r.financiamento.tentou, 4);
+    assert.equal(r.financiamento.taxa, 0.75);
+    assert.equal(r.financiamento.melhor.decididos, 3, '"Banco Alfa", "Alfa" e "alfa financeira" são o mesmo banco');
+    assert.equal(Math.round(r.financiamento.melhor.taxa * 100), 67);
+    assert.equal(contexto.resumoFunil([], ORDEM, grupos).financiamento.taxa, null);
+}
+
 // Raio-X do cliente (detalhesV3) nunca dentro de <dl>: a grade de rótulo/valor espremia os blocos
 // em 34 px, uma palavra por linha (ficha e Modo atendimento, 2026-10-19)
 {

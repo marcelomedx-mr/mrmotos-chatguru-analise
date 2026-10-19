@@ -2258,8 +2258,10 @@ function renderWeekly(R) {
         const totalLeads = R.length;
         const totalProp = R.filter(c => c._proposta).length;
         const totalConf = R.filter(c => c._vendaStatus === 'confirmada').length;
-        const totalRM = comRM ? listaVendasRM.length : 0;
-        const totalDevRM = comRM ? listaDevsRM.length : 0;
+        // Totais do selo no período do filtro do topo (antes somavam a lista inteira do RevendaMais)
+        const noPeriodoRM = x => (!G.de || (x.data || '') >= G.de) && (!G.ate || (x.data || '') <= G.ate);
+        const totalRM = comRM ? listaVendasRM.filter(noPeriodoRM).length : 0;
+        const totalDevRM = comRM ? listaDevsRM.filter(noPeriodoRM).length : 0;
 
         let pillsHtml = `<span class="badge badge-primary badge-interactive"
             data-tip-title="Síntese Comercial do Período"
@@ -5664,7 +5666,130 @@ function renderModelTable(R) {
 // FUNIL & GARGALOS
 // ═══════════════════════════════════════════════
 
+
+// Cores dos grupos de motivo (mesmas da legenda do card "Por que não vendeu")
+const COR_MOTIVO = { silencio: '#64748b', dinheiro: '#f59e0b', estoque: '#ef4444', outros: '#a855f7' };
+const grupoDoMotivo = k => MOTIVOS_SILENCIO.has(k) ? 'silencio' : MOTIVOS_DINHEIRO.has(k) ? 'dinheiro' : k === 'SEM_ESTOQUE' ? 'estoque' : 'outros';
+
+// Painel de resumo da aba Funil & Gargalos (números de resumoFunil, em operacao.js)
+function renderFunilDeck(rs, R) {
+    const pctN0 = v => v == null ? '—' : `${Math.round(v * 100)}%`;
+    const item = (acao, tom, rotulo, valor, dica = '') => `<div class="task-prog-item" data-funil-acao="${acao}" role="button" tabindex="0"${dica ? ` title="${esc(dica)}"` : ''}>
+            <span class="task-prog-label"><span class="status-dot-sm fill-tone-${tom}"></span>${esc(rotulo)}</span>
+            <span class="task-prog-val text-tone-${tom}">${valor}</span>
+        </div>`;
+
+    const etapa = s => rs.etapas.find(e => e.etapa === s) || { n: 0 };
+    document.getElementById('bentoFunilConversao').innerHTML = `
+        <div class="cmd-card-head">
+            <div>
+                <span class="cmd-card-kicker">${ic('target')} Funil</span>
+                <div class="cmd-hero-row"><span class="cmd-hero-val">${pctN0(rs.pctProposta)}</span><span class="cmd-hero-unit">chegaram à proposta</span></div>
+            </div>
+            <span class="badge badge-success">${fmt(rs.fechamento)} no fechamento</span>
+        </div>
+        <div class="task-prog-list">
+            ${['sondagem', 'simulacao', 'proposta', 'fechamento'].map(s => item(`etapa:${s}`, s === 'fechamento' ? 'success' : 'primary',
+                FUNNEL_LABELS[s], `${pct(etapa(s).n, rs.total)}`, `${fmt(etapa(s).n)} de ${fmt(rs.total)} leads chegaram a ${FUNNEL_LABELS[s]} ou além`)).join('')}
+        </div>
+        <div class="cmd-card-foot">
+            <span>${rs.maiorQueda ? `Maior queda: <strong class="text-tone-danger">${esc(FUNNEL_LABELS[rs.maiorQueda.etapa])} (−${Math.round(rs.maiorQueda.queda * 100)}%)</strong>` : '—'}</span>
+            <button type="button" class="btn-link cmd-foot-cta" data-funil-acao="ver:funnelVisual">Ver funil →</button>
+        </div>`;
+
+    const top = rs.perdas.motivos.slice(0, 3);
+    const lider = top[0];
+    document.getElementById('bentoFunilMotivos').innerHTML = `
+        <div class="cmd-card-head">
+            <div>
+                <span class="cmd-card-kicker">${ic('alert')} Por que não vendeu</span>
+                <div class="cmd-hero-row"><span class="cmd-hero-val">${lider ? pctN0(lider.share) : '—'}</span><span class="cmd-hero-unit">${lider ? esc(BOTTLENECK_LABELS[lider.cod] || lider.cod) : 'sem perdas no filtro'}</span></div>
+            </div>
+            <span class="badge badge-neutral">${fmt(rs.perdas.total)} perdas</span>
+        </div>
+        <div class="task-prog-list">
+            ${top.map(m => item(`motivo:${m.cod}`, { silencio: 'muted', dinheiro: 'warning', estoque: 'danger', outros: 'primary' }[grupoDoMotivo(m.cod)],
+                BOTTLENECK_LABELS[m.cod] || m.cod, `${fmt(m.n)} <small>(${pctN0(m.share)})</small>`)).join('')}
+        </div>
+        <div class="cmd-card-foot">
+            <span>${fmt(rs.perdas.motivos.length)} motivos diferentes</span>
+            <button type="button" class="btn-link cmd-foot-cta" data-funil-acao="ver:chartMotivos">Ver todos →</button>
+        </div>`;
+
+    const p = rs.perdas;
+    document.getElementById('bentoFunilEvitaveis').innerHTML = `
+        <div class="cmd-card-head">
+            <div>
+                <span class="cmd-card-kicker">${ic('repeat')} Perdas evitáveis</span>
+                <div class="cmd-hero-row"><span class="cmd-hero-val">${p.total ? pctN0(p.silencio / p.total) : '—'}</span><span class="cmd-hero-unit">das perdas por falta de retorno</span></div>
+            </div>
+        </div>
+        <div class="task-prog-list">
+            ${item('grupo:silencio', 'muted', 'Falta de retorno', `${fmt(p.silencio)} <small>(${pct(p.silencio, p.total)})</small>`, 'Lead parou de responder, vendedor não seguiu ou não respondeu')}
+            ${item('grupo:dinheiro', 'warning', 'Dinheiro', `${fmt(p.dinheiro)} <small>(${pct(p.dinheiro, p.total)})</small>`, 'Preço, entrada, condição de pagamento, crédito reprovado, avaliação da troca')}
+            ${item('grupo:estoque', 'danger', 'Sem estoque', `${fmt(p.estoque)} <small>(${pct(p.estoque, p.total)})</small>`)}
+        </div>
+        <div class="cmd-card-foot">
+            <span>Falta de retorno se resolve com cadência de retomada</span>
+            <button type="button" class="btn-link cmd-foot-cta" data-funil-acao="grupo:silencio">Ver conversas →</button>
+        </div>`;
+
+    const f = rs.financiamento;
+    document.getElementById('bentoFunilFinanciamento').innerHTML = `
+        <div class="cmd-card-head">
+            <div>
+                <span class="cmd-card-kicker">${ic('bank')} Financiamento</span>
+                <div class="cmd-hero-row"><span class="cmd-hero-val">${pctN0(f.taxa)}</span><span class="cmd-hero-unit">de aprovação</span></div>
+            </div>
+            <span class="badge badge-neutral">${fmt(f.tentou)} pedidos</span>
+        </div>
+        <div class="task-prog-list">
+            ${item('fin:aprovado', 'success', 'Aprovados', fmt(f.aprovados))}
+            ${item('fin:reprovado', 'danger', 'Reprovados', fmt(f.reprovados))}
+            ${item('fin:sem', 'muted', 'Sem resposta', fmt(f.semResposta))}
+        </div>
+        <div class="cmd-card-foot">
+            <span>${f.melhor ? `Melhor: <strong>${esc(f.melhor.nome)}</strong> (${pctN0(f.melhor.taxa)} de ${fmt(f.melhor.decididos)})` : 'Nenhum banco com 3+ respostas'}</span>
+            <button type="button" class="btn-link cmd-foot-cta" data-funil-acao="ver:tblFinanceiras">Bancos →</button>
+        </div>`;
+
+    const deck = document.getElementById('funilCommandDeck');
+    if (deck._ligado) return;
+    deck._ligado = true;
+    const agir = alvo => {
+        const [tipo, valor] = alvo.dataset.funilAcao.split(':');
+        const base = funilRowsAtual;
+        if (tipo === 'ver') return document.getElementById(valor)?.closest('.chart-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (tipo === 'etapa') {
+            const ids = new Set(base.filter(c => STAGE_IDX[c.funil] >= STAGE_IDX[valor]).map(c => c.id));
+            return drillTo(`chegaram a ${FUNNEL_LABELS[valor]} ou avançaram além`, c => ids.has(c.id));
+        }
+        if (tipo === 'motivo') return drillTo(`motivo: ${BOTTLENECK_LABELS[valor] || valor}`, null, { filterBottleneck: valor });
+        if (tipo === 'grupo') {
+            const nomes = { silencio: 'perdas por falta de retorno', dinheiro: 'perdas por dinheiro', estoque: 'perdas por falta de estoque' };
+            return drillTo(nomes[valor], c => c.gargalo_cod && c.gargalo_cod !== 'VENDA_FECHADA' && grupoDoMotivo(c.gargalo_cod) === valor);
+        }
+        if (tipo === 'fin') {
+            const teste = { aprovado: c => c.fin_aprovado === true, reprovado: c => c.fin_aprovado === false, sem: c => c.fin_aprovado == null }[valor];
+            return drillTo(`financiamento: ${{ aprovado: 'aprovado', reprovado: 'reprovado', sem: 'sem resposta' }[valor]}`, c => c.fin_tentou && teste(c));
+        }
+    };
+    deck.addEventListener('click', e => { const a = e.target.closest('[data-funil-acao]'); if (a) agir(a); });
+    deck.addEventListener('keydown', e => {
+        const a = e.target.closest('[data-funil-acao][role="button"]');
+        if (a && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); agir(a); }
+    });
+}
+let funilRowsAtual = [];
+
 function renderBottlenecks(R) {
+    funilRowsAtual = R;
+    const resumo = resumoFunil(R, FUNNEL_ORDER, { silencio: MOTIVOS_SILENCIO, dinheiro: MOTIVOS_DINHEIRO });
+    renderFunilDeck(resumo, R);
+    document.getElementById('funilPerdasBadge').textContent = `${fmt(resumo.perdas.total)} perdas`;
+    document.getElementById('funilFinBadge').textContent = resumo.financiamento.taxa == null ? 'sem respostas'
+        : `${Math.round(resumo.financiamento.taxa * 100)}% aprovados`;
+
     // Funil cumulativo: quem chegou em cada etapa ou além
     const etapas = FUNNEL_ORDER.slice(1);
     const chegou = s => R.filter(c => STAGE_IDX[c.funil] >= STAGE_IDX[s]).length;
@@ -5711,20 +5836,28 @@ function renderBottlenecks(R) {
 
     const perdas = R.filter(c => c.gargalo_cod !== 'VENDA_FECHADA');
     const motivos = contar(perdas, c => c.gargalo_cod);
+    // Os 9 maiores e o resto somado em "Outros motivos", para as barras caberem legíveis no card
+    const principais = motivos.slice(0, 9);
+    const resto = motivos.slice(9);
+    const barras = resto.length ? [...principais, ['__outros', resto.reduce((s, [, n]) => s + n, 0)]] : principais;
     mkChart('chartMotivos', {
         type: 'bar',
         data: {
-            labels: motivos.map(([k]) => BOTTLENECK_LABELS[k] || k),
+            labels: barras.map(([k]) => k === '__outros' ? `Outros motivos (${resto.length})` : BOTTLENECK_LABELS[k] || k),
             datasets: [{
-                data: motivos.map(([, n]) => n), borderRadius: 5,
-                backgroundColor: motivos.map(([k]) => MOTIVOS_SILENCIO.has(k) ? '#64748b' : MOTIVOS_DINHEIRO.has(k) ? '#f59e0b' : k === 'SEM_ESTOQUE' ? '#ef4444' : '#a855f7'),
+                data: barras.map(([, n]) => n), borderRadius: 5, maxBarThickness: 22,
+                backgroundColor: barras.map(([k]) => k === '__outros' ? '#94a3b8' : COR_MOTIVO[grupoDoMotivo(k)]),
             }],
         },
         options: {
-            responsive: true, indexAxis: 'y',
+            responsive: true, maintainAspectRatio: false, indexAxis: 'y',
             plugins: { legend: { display: false }, tooltip: { callbacks: { label: ctx => `${fmt(ctx.raw)} leads (${pct(ctx.raw, perdas.length)})` } } },
             scales: { x: { beginAtZero: true } },
-            ...onChartClick(i => drillTo(`motivo: ${BOTTLENECK_LABELS[motivos[i][0]] || motivos[i][0]}`, null, { filterBottleneck: motivos[i][0] })),
+            ...onChartClick(i => {
+                const k = barras[i][0];
+                if (k === '__outros') { const resto9 = new Set(resto.map(([c]) => c)); return drillTo('outros motivos de perda', c => resto9.has(c.gargalo_cod)); }
+                drillTo(`motivo: ${BOTTLENECK_LABELS[k] || k}`, null, { filterBottleneck: k });
+            }),
         },
     });
 
@@ -5739,7 +5872,7 @@ function renderBottlenecks(R) {
             })),
         },
         options: {
-            responsive: true, indexAxis: 'y',
+            responsive: true, maintainAspectRatio: false, indexAxis: 'y',
             plugins: { legend: { position: 'top' } },
             scales: { x: { stacked: true, beginAtZero: true }, y: { stacked: true } },
             ...onChartClick((i, ds) => {
@@ -5762,7 +5895,7 @@ function renderBottlenecks(R) {
         type: 'doughnut',
         data: { labels: finGrupos.map(g => g[0]), datasets: [{ data: finGrupos.map(g => fin.filter(g[1]).length), backgroundColor: finGrupos.map(g => g[2]) }] },
         options: {
-            responsive: true, cutout: '55%', plugins: { legend: { position: 'right' } },
+            responsive: true, maintainAspectRatio: false, cutout: '62%', plugins: { legend: { position: 'bottom' } },
             ...onChartClick(i => drillTo(`financiamento: ${finGrupos[i][0].toLowerCase()}`, c => c.fin_tentou && finGrupos[i][1](c))),
         },
     });
@@ -5772,7 +5905,7 @@ function renderBottlenecks(R) {
         type: 'bar',
         data: { labels: pag.map(([k]) => k), datasets: [{ data: pag.map(([, n]) => n), backgroundColor: PALETTE, borderRadius: 5 }] },
         options: {
-            responsive: true, indexAxis: 'y', plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true } },
+            responsive: true, maintainAspectRatio: false, indexAxis: 'y', plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true } },
             ...onChartClick(i => drillTo(`pagamento: ${pag[i][0]}`, c => c.forma_pagto === pag[i][0])),
         },
     });
