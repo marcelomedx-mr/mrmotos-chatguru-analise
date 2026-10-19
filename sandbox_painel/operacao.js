@@ -1,0 +1,484 @@
+/* Regras locais: não alteram o cache nem chamam IA. */
+
+// Regra de venda (decisão do dono, docs/memoria/decisoes.md): indicador só conta o que o time confirmou
+// ou o que o RevendaMais lançou para o telefone da conversa.
+// A IA apenas sugere, e só em compra ou troca; consignação e venda para a loja nunca viram venda.
+function negocioDeCompra(tipo) {
+    return !tipo || tipo === 'compra' || tipo === 'troca';
+}
+
+// registro: o que o time gravou para a conversa (confirmada/negada), se houver.
+// fechamentoConferido: função, só avaliada quando não há registro.
+function statusVendaLocal(c, registro, fechamentoConferido) {
+    if (registro) return registro.status;
+    // O RevendaMais lançou a venda para o telefone desta conversa: é venda feita pelo WhatsApp, sem precisar
+    // conferir. Quem já tinha comprado antes de escrever (pós-venda) não conta.
+    if (c.compra_rm && !c.compra_rm.pos_venda) return 'confirmada';
+    return c.funil === 'fechamento' && negocioDeCompra(c.tipo_negocio) && fechamentoConferido() ? 'sugerida' : '';
+}
+
+function prioridadeLocal(c, r, hoje) {
+    const ativa = r && (!r.ultima_msg_iso || r.ultima_msg_iso >= (c.ultima_msg_iso || ''));
+    if (c._fechado || (ativa && ['comprou', 'perdido'].includes(r.resultado))) return { valor: 'nenhuma', motivo: 'Atendimento encerrado' };
+    if (ativa && r.proximo_em && r.proximo_em <= hoje) return { valor: 'alta', motivo: 'Contato combinado para hoje ou em atraso' };
+    const dias = c._diasParado;
+    if (c.ultimo_autor === 'lead' && dias != null && dias <= 7) return { valor: 'alta', motivo: 'Cliente escreveu recentemente e espera resposta' };
+    const chegou = (c._estoque || []).some(it => it.desde && !it.desde_inicio && it.desde <= hoje &&
+        (Date.parse(hoje + 'T12:00:00') - Date.parse(it.desde + 'T12:00:00')) / 86400000 <= 7);
+    if (chegou && dias != null && dias <= 90) return { valor: 'alta', motivo: 'A moto procurada chegou ao estoque' };
+    const base = c._prioridadeManual || c.prioridade_ia || 'baixa';
+    if (base === 'nenhuma') return { valor: base, motivo: 'Sem retomada indicada' };
+    if (dias != null && dias > 30) return { valor: 'baixa', motivo: 'Mais de 30 dias sem atividade; revisar antes de retomar' };
+    if (dias != null && dias > 7 && base === 'alta') return { valor: 'media', motivo: 'Intenção alta, mas sem atividade recente' };
+    return { valor: base, motivo: c._prioridadeManual ? 'Referência definida pelo time' : 'Intenção da IA ainda recente' };
+}
+
+// 1. Meta mensal (Decisão a): só mostra percentual quando há meta cadastrada para o mês
+function resumoMetaMes(vendasExibidas, metasObj, mesRef, pendentes = 0) {
+    const meta = Number((metasObj && metasObj[mesRef] && metasObj[mesRef].loja) || 0);
+    const totalVendas = Number(vendasExibidas) || 0;
+    const totalPendentes = Number(pendentes) || 0;
+    if (!(meta > 0)) {
+        return {
+            temMeta: false,
+            meta: null,
+            percentual: null,
+            rotulo: 'Sem meta definida',
+            acao: 'Definir meta',
+            faltam: null,
+            blocosVerdes: 0,
+            blocosLaranja: 0,
+            blocosVazios: 24,
+        };
+    }
+    const totalBlocos = 24;
+    const blocosVerdes = Math.min(totalBlocos, Math.round((totalVendas / meta) * totalBlocos));
+    const blocosLaranja = Math.min(totalBlocos - blocosVerdes, Math.round((totalPendentes / meta) * totalBlocos));
+    const blocosVazios = Math.max(0, totalBlocos - blocosVerdes - blocosLaranja);
+    return {
+        temMeta: true,
+        meta,
+        percentual: Math.round((totalVendas / meta) * 100),
+        rotulo: `${totalVendas}/${meta} no mês`,
+        acao: null,
+        faltam: Math.max(0, meta - totalVendas),
+        blocosVerdes,
+        blocosLaranja,
+        blocosVazios,
+    };
+}
+
+// 2. Login de carteira (Decisão de 2026-10-16): escopoCarteira === true nunca enxerga vendas/devoluções do RevendaMais nem SAIDAS
+function filtrarVendasRM(vendasRM, saidas, escopoCarteira) {
+    if (escopoCarteira) return [];
+    if (Array.isArray(vendasRM) && vendasRM.length > 0) return vendasRM;
+    if (Array.isArray(saidas) && saidas.length > 0) {
+        return saidas.filter(s => s && s.motivo === 'venda').map(s => ({
+            nome: s.nome,
+            veiculo: s.nome,
+            data: s.saiu_em,
+            _confirmada: null,
+            _candidatos: [],
+        }));
+    }
+    return [];
+}
+
+function filtrarDevolucoesRM(devolucoesRM, saidas, escopoCarteira) {
+    if (escopoCarteira) return [];
+    if (Array.isArray(devolucoesRM) && devolucoesRM.length > 0) return devolucoesRM;
+    if (Array.isArray(saidas) && saidas.length > 0) {
+        return saidas.filter(s => s && s.motivo === 'devolucao').map(s => ({
+            nome: s.nome,
+            veiculo: s.nome,
+            data: s.saiu_em,
+        }));
+    }
+    return [];
+}
+
+// 3. Cartão "Tarefas & fila do dia": mesma base, mesma janela, partição exclusiva nos 4 itens e feitasHoje na data de referência da base
+function calcularTarefasFilaDia(conversasFila, opcoes = {}) {
+    const lista = Array.isArray(conversasFila) ? conversasFila : [];
+    const janela = opcoes.janela !== undefined ? String(opcoes.janela) : '7';
+    const prios = Array.isArray(opcoes.prios) && opcoes.prios.length ? opcoes.prios : ['alta', 'media'];
+    const refDiaISO = opcoes.refDiaISO || '';
+    const retomadasMap = opcoes.retomadas || {};
+    const fnIsRetomado = opcoes.isRetomado || (c => Boolean(c && c._retomado));
+    const fnFinReprovado = opcoes.finReprovado || (c => Boolean(c && (c._finReprovado || c.gargalo_cod === 'FINANC_REPROVADO' || (c.fin_tentou && c.fin_aprovado === false))));
+    const fnCadencia = opcoes.cadencia || (c => ({ estado: (c && c._estadoCadencia) || (c && c.ultimo_autor === 'lead' ? 'responder' : 'futuro'), retorno: Boolean(c && c._retorno) }));
+    const fnDiasPendente = opcoes.diasPendente || ((est, c) => (c && c._diasPendente != null ? c._diasPendente : (c && c._diasParado != null ? c._diasParado : 0)));
+    const fnQuerChegou = opcoes.querChegou || (c => Boolean(c && c._querChegou));
+    const fnEsperaSemAnuncio = opcoes.esperaSemAnuncio || (c => Boolean(c && c._esperaSemAnuncio));
+    const fnPerdeuPorFalta = opcoes.perdeuPorFaltaTemAgora || (c => Boolean(c && c._perdeuPorFaltaTemAgora));
+
+    const quentes = [];
+    const followups = [];
+    const plantao = [];
+    const match = [];
+
+    for (const c of lista) {
+        if (!c || c._fechado || fnIsRetomado(c)) continue;
+        const est = fnCadencia(c) || {};
+        const dias = fnDiasPendente(est, c);
+        if (!est.retorno && janela && dias > Number(janela)) continue;
+
+        const temPrio = Boolean(est.retorno || prios.includes(c.prioridade));
+        const ehMatch = Boolean(fnQuerChegou(c) || fnEsperaSemAnuncio(c) || fnPerdeuPorFalta(c));
+
+        // Alocação exclusiva na ordem de prioridade operacional para que a soma dos 4 itens === totalPendentes
+        if (c.ultimo_autor === 'lead' && !c._fora && !fnFinReprovado(c) && temPrio) {
+            quentes.push(c);
+        } else if (c.ultimo_autor === 'lead' && Boolean(c._fora) && !fnFinReprovado(c) && temPrio) {
+            plantao.push(c);
+        } else if (['vencido', 'hoje'].includes(est.estado) && temPrio) {
+            followups.push(c);
+        } else if (ehMatch) {
+            match.push(c);
+        }
+    }
+
+    const pendentes = [...quentes, ...followups, ...plantao, ...match];
+    const totalPendentes = pendentes.length;
+
+    const baseFeitas = Array.isArray(opcoes.conversasTodas) ? opcoes.conversasTodas : lista;
+    const feitasHoje = refDiaISO
+        ? baseFeitas.filter(c => c && ((retomadasMap[c.id] || c._retomadas || []).some(r => r && String(r.em || '').slice(0, 10) === refDiaISO))).length
+        : 0;
+    const totalTarefas = totalPendentes + feitasHoje;
+    const pctProgresso = totalTarefas ? Math.round((feitasHoje / totalTarefas) * 100) : 100;
+
+    return {
+        janela,
+        refDiaISO,
+        totalPendentes,
+        paraHoje: totalPendentes,
+        feitasHoje,
+        totalTarefas,
+        pctProgresso,
+        quentes: quentes.length,
+        followups: followups.length,
+        plantao: plantao.length,
+        match: match.length,
+        itens: {
+            quentes,
+            followups,
+            plantao,
+            match,
+            todos: pendentes,
+        },
+    };
+}
+
+// 4. "Conferir N vendas": fonte única para o botão do topo e para a coluna/pílula "confirmar"
+function listarVendasAConferir(conversasFila, fnVendaAConferir, busca = '') {
+    const lista = Array.isArray(conversasFila) ? conversasFila : [];
+    const fn = fnVendaAConferir || (c => Boolean(c && (c._vendaStatus === 'sugerida' || (!c._vendaStatus && c._vendaRM))));
+    const termo = String(busca || '').toLowerCase().trim();
+    const casaBusca = c => !termo || `${c.nome || ''} ${c.marca || ''} ${c.modelo || ''} ${c.proximo_passo || ''} ${c.resumo || ''}`.toLowerCase().includes(termo);
+    return lista.filter(c => c && fn(c) && casaBusca(c));
+}
+
+function contarVendasAConferir(conversasFila, fnVendaAConferir, busca = '') {
+    return listarVendasAConferir(conversasFila, fnVendaAConferir, busca).length;
+}
+
+// 5. Kanban (Decisão d): partição estrita (1 coluna por lead, soma de col.total === leadsFiltrados.length) e aviso de truncamento
+function distribuirFilaKanban(leadsFiltrados, grupoAtual = 'todas', classificadores = {}, limitePorColuna = 50) {
+    const lista = Array.isArray(leadsFiltrados) ? leadsFiltrados : [];
+    const lim = Number(limitePorColuna) > 0 ? Number(limitePorColuna) : 50;
+
+    const fnVendaAConferir = classificadores.vendaAConferir || (c => Boolean(c && (c._vendaStatus === 'sugerida' || (!c._vendaStatus && c._vendaRM))));
+    const fnFinReprovado = classificadores.finReprovado || (c => Boolean(c && (c._finReprovado || c.gargalo_cod === 'FINANC_REPROVADO' || (c.fin_tentou && c.fin_aprovado === false))));
+    const fnQuerChegou = classificadores.querChegou || (c => Boolean(c && c._querChegou));
+    const fnEsperaSemAnuncio = classificadores.esperaSemAnuncio || (c => Boolean(c && c._esperaSemAnuncio));
+    const fnPerdeuPorFalta = classificadores.perdeuPorFaltaTemAgora || (c => Boolean(c && c._perdeuPorFaltaTemAgora));
+    const fnRetomadaAtiva = classificadores.retomadaAtiva || (c => c && c._retomadaAtiva);
+    const fnIsRetomado = classificadores.isRetomado || (c => Boolean(c && (c._retomado || fnRetomadaAtiva(c))));
+    const fnCadencia = classificadores.cadencia || (c => ({ estado: (c && (c._estado || c._estadoCadencia)) || (c && c.ultimo_autor === 'lead' ? 'responder' : 'futuro') }));
+
+    const definicoes = [
+        { key: 'aguardando', label: '🔥 Aguardando resposta' },
+        { key: 'followups', label: '🔁 Follow-ups' },
+        { key: 'esfriando', label: '🧊 Esfriando' },
+        { key: 'finreprovado', label: '🚫 Fin. Reprovado' },
+        { key: 'chegou', label: '🆕 Chegou' },
+        { key: 'semanuncio', label: '📦 Sem Anúncio' },
+        { key: 'estoque', label: '🏍️ Estoque' },
+        { key: 'confirmar', label: '✅ Vendas a confirmar' },
+        { key: 'retomados', label: '📝 Retomados' },
+    ];
+
+    const mapa = Object.fromEntries(definicoes.map(d => [d.key, []]));
+    const gruposEspecificos = new Set(definicoes.map(d => d.key));
+    const fixo = gruposEspecificos.has(grupoAtual) ? grupoAtual : null;
+
+    for (const c of lista) {
+        if (!c) continue;
+        if (fixo) {
+            mapa[fixo].push(c);
+            continue;
+        }
+        const est = fnCadencia(c) || {};
+        if (fnVendaAConferir(c)) mapa.confirmar.push(c);
+        else if (fnFinReprovado(c)) mapa.finreprovado.push(c);
+        else if (fnQuerChegou(c)) mapa.chegou.push(c);
+        else if (fnEsperaSemAnuncio(c)) mapa.semanuncio.push(c);
+        else if (fnPerdeuPorFalta(c)) mapa.estoque.push(c);
+        else if (c.ultimo_autor === 'lead') mapa.aguardando.push(c);
+        else if (['vencido', 'hoje'].includes(est.estado)) mapa.followups.push(c);
+        else if (fnIsRetomado(c)) mapa.retomados.push(c);
+        else mapa.esfriando.push(c);
+    }
+
+    const montarColuna = d => {
+        const itens = mapa[d.key];
+        const truncado = itens.length > lim;
+        return {
+            key: d.key,
+            id: d.key,
+            label: d.label,
+            title: d.label,
+            total: itens.length,
+            leads: itens,
+            visiveis: itens.slice(0, lim),
+            truncado,
+            avisoTruncado: truncado ? `mostrando ${lim} de ${itens.length}` : null,
+        };
+    };
+
+    const todasColunas = definicoes.map(montarColuna);
+    if (fixo) {
+        return todasColunas.filter(col => col.key === fixo || col.total > 0);
+    }
+    const principais = new Set(['aguardando', 'followups', 'esfriando', 'finreprovado', 'confirmar']);
+    return todasColunas.filter(col => principais.has(col.key) || col.total > 0);
+}
+
+// 6. Rótulo de variação/queda com seta coerente com o sinal (nunca contradiz seta e sinal, ex: nunca "▲ -85%")
+function formatarVariacaoSeta(valorOuDiff, opcoes = {}) {
+    const { sufixo = '%', casas = 0, limiar = 0 } = opcoes || {};
+    const n = Number(valorOuDiff);
+    if (!Number.isFinite(n) || Math.abs(n) <= limiar) return '=';
+    const abs = casas > 0 ? Math.abs(n).toFixed(casas) : String(Math.round(Math.abs(n)));
+    return n > 0 ? `▲ ${abs}${sufixo}` : `▼ ${abs}${sufixo}`;
+}
+
+// 7. Resumo executivo da aba Atendimento (Command Deck dos vendedores)
+function resumoAtendimentoTime(linhasVendedores = [], timeStats = {}, ranqueadosNota = [], conversasAtivas = []) {
+    const ativos = (linhasVendedores || []).filter(l => !l.desligado);
+    const comMinLeads = ativos.filter(l => (l.leads || 0) >= 3);
+    const baseComp = comMinLeads.length ? comMinLeads : ativos;
+
+    // 1. Qualidade IA
+    const avaliadas = (conversasAtivas || []).filter(c => c._nota != null);
+    const mediaCampo = k => {
+        const vals = avaliadas.map(c => Number(c[k])).filter(v => Number.isFinite(v));
+        return vals.length ? +(vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : null;
+    };
+    const notaTime = timeStats.nota != null ? +Number(timeStats.nota).toFixed(1) : mediaCampo('_nota');
+    const cordialidade = mediaCampo('score_cordialidade');
+    const proatividade = mediaCampo('score_proatividade');
+    const clareza = mediaCampo('score_clareza');
+    const liderNota = (ranqueadosNota && ranqueadosNota.length) ? ranqueadosNota[0] : null;
+
+    // 2. Velocidade 1ª resposta
+    const comT1rUtil = baseComp.filter(l => l.t1rUtil != null && l.t1rUtil >= 0).sort((a, b) => a.t1rUtil - b.t1rUtil);
+    const maisRapido = comT1rUtil[0] || null;
+    const pctRapido15m = Math.round(((timeStats.rapido || 0) * 100));
+
+    // 3. Conversão & Seguimento
+    const pctProposta = Math.round(((timeStats.proposta || 0) * 100));
+    const pctNaoSeguiu = Math.round(((timeStats.naoSeguiu || 0) * 100));
+    const porProposta = [...baseComp].sort((a, b) => (b.proposta || 0) - (a.proposta || 0));
+    const liderProposta = porProposta[0] || null;
+
+    // 4. Carga & Fila Quente
+    const comQuentes = ativos.filter(l => (l.quentes || 0) > 0).sort((a, b) => b.quentes - a.quentes || (b.leads || 0) - (a.leads || 0));
+    const quentesTotal = comQuentes.reduce((s, l) => s + (l.quentes || 0), 0);
+
+    return {
+        qualidade: {
+            notaTime,
+            cordialidade,
+            proatividade,
+            clareza,
+            avaliadas: avaliadas.length,
+            lider: liderNota ? { vendedor: liderNota.vendedor, nota: +Number(liderNota.nota).toFixed(1), n: liderNota.n } : null,
+        },
+        velocidade: {
+            t1rUtil: timeStats.t1rUtil ?? null,
+            t1rCorrido: timeStats.t1r ?? null,
+            pctRapido15m,
+            primeiras: timeStats.primeiras || 0,
+            maisRapido: maisRapido ? { vendedor: maisRapido.vendedor, t1rUtil: maisRapido.t1rUtil } : null,
+        },
+        conversao: {
+            leads: timeStats.leads || 0,
+            pctProposta,
+            pctNaoSeguiu,
+            vendas: timeStats.vendas || 0,
+            liderProposta: liderProposta ? { vendedor: liderProposta.vendedor, pct: Math.round((liderProposta.proposta || 0) * 100) } : null,
+        },
+        carga: {
+            quentesTotal,
+            vendedoresComQuentes: comQuentes.map(l => ({ vendedor: l.vendedor, quentes: l.quentes, leads: l.leads || 0 })),
+            maiorFila: comQuentes[0] ? { vendedor: comQuentes[0].vendedor, quentes: comQuentes[0].quentes } : null,
+        },
+    };
+}
+
+// 8. Resumo executivo da aba Motos / Produtos (Command Deck de Produtos & Estoque)
+function resumoProdutosEstoque(modelosAgrupados = [], estoqueLista = [], saidasLista = [], giroLista = [], captacaoLinhas = []) {
+    const ordenadosLeads = [...(modelosAgrupados || [])].sort((a, b) => (b.leads || 0) - (a.leads || 0));
+    const top3Modelos = ordenadosLeads.slice(0, 3);
+    const totalLeadsComModelo = ordenadosLeads.reduce((s, m) => s + (m.leads || 0), 0);
+
+    // 2. Sem estoque (gargalo de compra)
+    const comFalta = (modelosAgrupados || []).filter(m => (m.estoque || 0) > 0).sort((a, b) => b.estoque - a.estoque);
+    const totalPerdidosSemEstoque = comFalta.reduce((s, m) => s + (m.estoque || 0), 0);
+    const topFaltando = comFalta.slice(0, 3);
+
+    // 3. Giro & Idade do Estoque
+    const totalNoSite = (estoqueLista || []).length;
+    const paradas = (estoqueLista || []).filter(it => Boolean(it._parada || (it.dias != null && it.dias >= 45)));
+    const reduzidas = (estoqueLista || []).filter(it => (it.reducao || 0) > 0);
+    const chegaram = (estoqueLista || []).filter(it => Boolean(it._chegouAgora || (it.dias != null && it.dias <= 7)));
+    const pctSaudavel = totalNoSite > 0 ? Math.max(0, Math.round(((totalNoSite - paradas.length) / totalNoSite) * 100)) : 100;
+    const girosValidos = (giroLista || []).map(g => g.giro).filter(v => Number.isFinite(v));
+    const medianaDiasGiro = girosValidos.length ? Math.round(girosValidos.sort((a, b) => a - b)[Math.floor(girosValidos.length / 2)]) : null;
+
+    // 4. Captação C2B2C
+    const comProcura = (captacaoLinhas || []).filter(l => (l.procura || 0) > 0);
+    const faltandoNaLoja = comProcura.filter(l => !(l.naLoja > 0));
+    const topMatch = [...comProcura].sort((a, b) => (b.procura || 0) - (a.procura || 0))[0] || null;
+
+    return {
+        demanda: {
+            totalModelos: ordenadosLeads.length,
+            totalLeadsComModelo,
+            lider: top3Modelos[0] || null,
+            top3: top3Modelos,
+        },
+        semEstoque: {
+            totalPerdidos: totalPerdidosSemEstoque,
+            modelosFaltaCount: comFalta.length,
+            principalFalta: topFaltando[0] || null,
+            top3Falta: topFaltando,
+        },
+        giro: {
+            totalNoSite,
+            paradasCount: paradas.length,
+            reduzidasCount: reduzidas.length,
+            chegaramCount: chegaram.length,
+            pctSaudavel,
+            medianaDiasGiro,
+        },
+        captacao: {
+            totalOferecidas: (captacaoLinhas || []).length,
+            comProcuraCount: comProcura.length,
+            faltamNaLojaCount: faltandoNaLoja.length,
+            topMatch: topMatch ? { moto: topMatch.moto || topMatch.nome, procura: topMatch.procura } : null,
+        },
+    };
+}
+
+function renderAjustesFicha(c) {
+    const atual = ajustesLeads[c.id], campos = atual?.campos || {};
+    const opcoes = (obj, campo) => '<option value="">Usar análise original</option>' + Object.entries(obj)
+        .map(([k, v]) => `<option value="${esc(k)}" ${campos[campo] === k ? 'selected' : ''}>${esc(v)}</option>`).join('');
+    const vendedores = [...new Set(D.conversas.flatMap(x => x.vendedores || []))].sort();
+    document.getElementById('mAjustes').innerHTML = `<details><summary>Conferir análise e responsável</summary>
+        <p>Correções ficam separadas e não gastam tokens. A nota de atendimento é da conversa, incluindo quem participou.</p>
+        <p>Primeira resposta: ${esc(c.primeiro_responsavel || 'Sem resposta')} • Último atendimento humano: ${esc(c.responsavel_inferido || 'Sem vendedor')}
+        ${vendas[c.id]?.vendedor ? ` • Venda registrada por: ${esc(vendas[c.id].vendedor)}` : ''}</p>
+        ${(c.historico_responsaveis || []).length > 1 ? `<p>Passagens: ${c.historico_responsaveis.map(r => `${esc(r.vendedor)} (${esc(r.em)})`).join(' → ')}</p>` : ''}
+        <p>Prioridade hoje: ${esc(PRIORITY_LABELS[c.prioridade])} — ${esc(c._motivoPrioridade)}. Indicação original da IA: ${esc(PRIORITY_LABELS[c.prioridade_ia] || '—')}.</p>
+        ${atual ? `<p>Última conferência: ${esc(atual.por)} em ${esc(formatDate(atual.em))} • ${esc(atual.obs || '')}</p>` : ''}
+        ${c._ajusteDesatualizado ? '<p>⚠️ A conversa mudou após esta conferência. As correções da análise aguardam nova conferência; a atribuição de responsável continua valendo.</p>' : ''}
+        <form id="ajustesForm" data-id="${esc(c.id)}">
+        <label>Etapa<select name="funil">${opcoes(FUNNEL_LABELS, 'funil')}</select></label>
+        <label>Gargalo<select name="gargalo_cod">${opcoes(BOTTLENECK_LABELS, 'gargalo_cod')}</select></label>
+        <label>Prioridade de referência<select name="prioridade">${opcoes(PRIORITY_LABELS, 'prioridade')}</select></label>
+        <label>Modelo procurado<input name="modelo" maxlength="100" value="${esc(campos.modelo || '')}" placeholder="Usar análise original"></label>
+        <label>Marca<input name="marca" maxlength="100" value="${esc(campos.marca || '')}" placeholder="Usar análise original"></label>
+        ${gerenteNoPainel() ? `<label>Responsável atual<select name="responsavel">${opcoes(Object.fromEntries(['Sem vendedor', ...vendedores].map(v => [v, v])), 'responsavel')}</select></label>` : ''}
+        <label>Motivo<input name="obs" maxlength="300" value="${esc(atual?.obs || '')}"></label>
+        <button class="btn btn-primary" type="submit">Salvar conferência</button><p id="ajusteAviso" role="status"></p></form></details>`;
+}
+
+function renderConsumo(uso) {
+    const box = document.getElementById('consumoLocal');
+    if (!box || !gerenteNoPainel()) return;
+    const mes = hojeISO().slice(0, 7), atual = uso.meses?.[mes] || {};
+    const conferir = D.conversas.filter(c => c._corrigido && !c._ajusteDesatualizado);
+    let diferentes = 0, campos = 0;
+    conferir.forEach(c => Object.entries(ajustesLeads[c.id].campos).forEach(([k, v]) => {
+        if (k !== 'responsavel') { campos++; if (c._baseLocal[k] !== v) diferentes++; }
+    }));
+    box.hidden = false;
+    box.innerHTML = `<details><summary>Consumo e conferências do time</summary>
+        <p>${esc(mes)}: ${fmt(atual.entrada || 0)} tokens de entrada / ${fmt(atual.saida || 0)} de saída • ${fmt(atual.invalidas || 0)} respostas inválidas • ${fmt(atual.erros || 0)} falhas.
+        ${uso.limite_tokens_mes ? `Limite de alerta: ${fmt(uso.limite_tokens_mes)} tokens. ${uso.alerta_limite ? '⚠️ Limite atingido.' : ''}` : 'Sem limite de alerta configurado.'}</p>
+        <p>Texto evitado: aproximadamente ${fmt(Math.round((atual.economia_chars_estimada || 0) / 3.5))} tokens de contexto.</p><p>${esc(uso.nota || '')}</p>
+        <p>${fmt(conferir.length)} clientes conferidos; ${fmt(diferentes)} de ${fmt(campos)} campos conferidos diferem da análise original. Amostra escolhida pelo time; não mede precisão na base inteira.</p>
+        ${(uso.execucoes || []).slice(0, 5).map(r => `<p>${esc(formatDate(r.em))}: ${fmt(r.entrada)} entrada / ${fmt(r.saida)} saída • ${esc(Object.keys(r.tipos).join(', '))}</p>`).join('')}</details>`;
+}
+
+document.addEventListener('submit', async event => {
+    if (event.target.id !== 'ajustesForm') return;
+    event.preventDefault();
+    const form = event.target, cid = form.dataset.id, campos = {};
+    for (const [k, v] of new FormData(form)) if (k !== 'obs' && v.trim()) campos[k] = v.trim();
+    const aviso = document.getElementById('ajusteAviso'), button = form.querySelector('button');
+    button.disabled = true;
+    try {
+        exigirGravacaoDisponivel();
+        if (modoServidor) {
+            const r = await postJSON('/api/ajustes', { id: cid, campos, obs: form.elements.obs.value });
+            if (!Object.hasOwn(r, 'ajuste')) throw erroGravacaoIncerta();
+            if (r.ajuste) ajustesLeads[cid] = r.ajuste; else delete ajustesLeads[cid];
+        } else {
+            const c = D.conversas.find(c => c.id === cid);
+            const novos = { ...ajustesLeads };
+            if (Object.keys(campos).length) novos[cid] = { campos, obs: form.elements.obs.value, por: 'este navegador', em: agoraLocal(), total_msgs: c.total_msgs, ultima_msg_iso: c.ultima_msg_iso };
+            else delete novos[cid];
+            salvarLocal(AJUSTES_STORAGE_KEY, novos);
+            ajustesLeads = novos;
+        }
+        aoMudarRegistros(); openLeadModal(cid);
+        document.querySelector('#mAjustes details').open = true;
+        document.getElementById('ajusteAviso').textContent = 'Conferência salva. Nenhuma chamada à IA.';
+        renderConsumo(ultimoUso);
+    } catch (e) { aviso.textContent = e.message || 'Não foi possível salvar.'; button.disabled = false; }
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+    document.getElementById('btnSair').addEventListener('click', async () => {
+        const r = await fetch('/api/sair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+        if (!r.ok) return;
+        for (const chave of [RETOMADAS_STORAGE_KEY, VENDAS_STORAGE_KEY, AJUSTES_STORAGE_KEY, FILTROS_STORAGE_KEY]) {
+            try { localStorage.removeItem(chave); } catch (e) {}
+        }
+        location.replace('/login.html');
+    });
+});
+
+if (typeof module !== 'undefined' && module.exports) {
+    module.exports = {
+        negocioDeCompra,
+        statusVendaLocal,
+        prioridadeLocal,
+        resumoMetaMes,
+        filtrarVendasRM,
+        filtrarDevolucoesRM,
+        calcularTarefasFilaDia,
+        listarVendasAConferir,
+        contarVendasAConferir,
+        distribuirFilaKanban,
+        formatarVariacaoSeta,
+        resumoAtendimentoTime,
+        resumoProdutosEstoque,
+    };
+}
+

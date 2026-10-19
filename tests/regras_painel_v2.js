@@ -1,0 +1,278 @@
+// Regras e números da Fase 2 decididos pelo dono (2026-10-16 e 2026-10-17).
+// Rodar com: node tests/regras_painel_v2.js sandbox_painel/operacao.js
+const assert = require('assert/strict');
+const fs = require('fs');
+const vm = require('vm');
+
+const contexto = { Array, Object, Set, Map, Number, String, Boolean, Math, Date, document: { addEventListener() {} } };
+vm.createContext(contexto);
+vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), contexto);
+
+// 1. Meta do mês (Decisão a): sem meta cadastrada não inventa percentual fictício
+{
+    assert.equal(typeof contexto.resumoMetaMes, 'function', 'resumoMetaMes deve existir em operacao.js');
+
+    const semMeta1 = contexto.resumoMetaMes(7, {}, '2026-10', 3);
+    assert.equal(semMeta1.temMeta, false);
+    assert.equal(semMeta1.meta, null);
+    assert.equal(semMeta1.percentual, null);
+    assert.equal(semMeta1.rotulo, 'Sem meta definida');
+    assert.equal(semMeta1.acao, 'Definir meta');
+
+    const semMeta2 = contexto.resumoMetaMes(12, { '2026-10': {} }, '2026-10', 0);
+    assert.equal(semMeta2.temMeta, false);
+    assert.equal(semMeta2.percentual, null);
+
+    const comMeta = contexto.resumoMetaMes(6, { '2026-10': { loja: 24 } }, '2026-10', 2);
+    assert.equal(comMeta.temMeta, true);
+    assert.equal(comMeta.meta, 24);
+    assert.equal(comMeta.percentual, 25);
+    assert.equal(comMeta.rotulo, '6/24 no mês');
+    assert.equal(comMeta.acao, null);
+}
+
+// 2. Login de carteira (Decisão de 2026-10-16): escopoCarteira === true nunca vê RevendaMais nem fallback SAIDAS
+{
+    assert.equal(typeof contexto.filtrarVendasRM, 'function', 'filtrarVendasRM deve existir em operacao.js');
+    assert.equal(typeof contexto.filtrarDevolucoesRM, 'function', 'filtrarDevolucoesRM deve existir em operacao.js');
+
+    const vendasRM = [{ nome: 'CG 160 FAN', data: '2026-10-02' }];
+    const devolucoesRM = [{ nome: 'XRE 300', data: '2026-10-03' }];
+    const saidas = [
+        { nome: 'BIZ 125', motivo: 'venda', saiu_em: '2026-10-01' },
+        { nome: 'FAZER 250', motivo: 'devolucao', saiu_em: '2026-10-02' },
+    ];
+
+    assert.deepEqual(Array.from(contexto.filtrarVendasRM(vendasRM, saidas, true)), []);
+    assert.deepEqual(Array.from(contexto.filtrarVendasRM([], saidas, true)), []);
+    assert.deepEqual(Array.from(contexto.filtrarDevolucoesRM(devolucoesRM, saidas, true)), []);
+    assert.deepEqual(Array.from(contexto.filtrarDevolucoesRM([], saidas, true)), []);
+
+    assert.equal(contexto.filtrarVendasRM(vendasRM, saidas, false).length, 1);
+    assert.equal(contexto.filtrarVendasRM([], saidas, false).length, 1);
+    assert.equal(contexto.filtrarDevolucoesRM(devolucoesRM, saidas, false).length, 1);
+    assert.equal(contexto.filtrarDevolucoesRM([], saidas, false).length, 1);
+}
+
+// 3. Cartão "Tarefas & fila do dia": mesma base, mesma janela, soma dos 4 itens === total principal, feitasHoje na data de referência
+{
+    assert.equal(typeof contexto.calcularTarefasFilaDia, 'function', 'calcularTarefasFilaDia deve existir em operacao.js');
+
+    const conversas = [
+        { id: 'q1', ultimo_autor: 'lead', prioridade: 'alta', _fora: false, _diasPendente: 2, _estadoCadencia: 'responder' },
+        { id: 'f1', ultimo_autor: 'vendedor', prioridade: 'alta', _fora: false, _diasPendente: 3, _estadoCadencia: 'hoje' },
+        { id: 'f_antigo_20d', ultimo_autor: 'vendedor', prioridade: 'alta', _fora: false, _diasPendente: 20, _estadoCadencia: 'vencido' },
+        { id: 'p1', ultimo_autor: 'lead', prioridade: 'alta', _fora: true, _diasPendente: 1, _estadoCadencia: 'responder' },
+        { id: 'm1', ultimo_autor: 'vendedor', prioridade: 'media', _fora: false, _diasPendente: 4, _estadoCadencia: 'futuro', _matchEstoque: true },
+        { id: 'm_duplicado_quente', ultimo_autor: 'lead', prioridade: 'alta', _fora: false, _diasPendente: 1, _estadoCadencia: 'responder', _matchEstoque: true },
+        { id: 'feita_ref', ultimo_autor: 'vendedor', prioridade: 'alta', _fechado: true },
+    ];
+    const retomadas = {
+        feita_ref: [{ em: '2026-10-03T14:20:00', resultado: 'respondeu' }],
+        q1: [{ em: '2026-09-25T10:00:00', resultado: 'sem_resposta' }],
+    };
+
+    const res = contexto.calcularTarefasFilaDia(conversas, {
+        janela: '7',
+        prios: ['alta', 'media'],
+        refDiaISO: '2026-10-03',
+        retomadas,
+        cadencia: c => ({ estado: c._estadoCadencia || 'futuro', retorno: false }),
+        diasPendente: (est, c) => c._diasPendente ?? 0,
+        querChegou: c => Boolean(c._matchEstoque),
+    });
+
+    // Follow-up de 20 dias atrás fica fora quando janela === '7' (sem janela '30' escondida)
+    assert.equal(res.followups, 1, 'Follow-up fora da janela de 7 dias não deve entrar');
+    assert.equal(res.quentes, 2);
+    assert.equal(res.plantao, 1);
+    assert.equal(res.match, 1, 'Lead já contado em quentes não duplica em match');
+
+    const somaItens = res.quentes + res.followups + res.plantao + res.match;
+    assert.equal(res.totalPendentes, somaItens, 'Total principal deve bater exatamente com a soma dos 4 itens');
+
+    const idsUnicos = new Set([
+        ...res.itens.quentes.map(c => c.id),
+        ...res.itens.followups.map(c => c.id),
+        ...res.itens.plantao.map(c => c.id),
+        ...res.itens.match.map(c => c.id),
+    ]);
+    assert.equal(idsUnicos.size, res.totalPendentes, 'Nenhum lead deve se repetir entre os 4 itens');
+    assert.equal(res.feitasHoje, 1, 'Feitas hoje deve usar refDiaISO da base e não o relógio da máquina');
+}
+
+// 4. "Conferir N vendas": mesma fonte entre botão do topo e coluna confirmar do Kanban
+{
+    assert.equal(typeof contexto.contarVendasAConferir, 'function', 'contarVendasAConferir deve existir em operacao.js');
+    assert.equal(typeof contexto.listarVendasAConferir, 'function', 'listarVendasAConferir deve existir em operacao.js');
+
+    const fila = [
+        { id: 'v1', _vendaStatus: 'sugerida', _fechado: true, prioridade: 'nenhuma', _diasParado: 45, nome: 'Cliente 1' },
+        { id: 'v2', _vendaStatus: '', _vendaRM: { nome: 'TITAN 160', data: '2026-10-01' }, _fechado: false, prioridade: 'baixa', _diasParado: 20, nome: 'Cliente 2' },
+        { id: 'n1', _vendaStatus: '', _fechado: false, prioridade: 'alta', ultimo_autor: 'lead', nome: 'Cliente 3' },
+    ];
+    const fnVendaAConferir = c => c._vendaStatus === 'sugerida' || (!c._vendaStatus && Boolean(c._vendaRM));
+
+    const qtdTopo = contexto.contarVendasAConferir(fila, fnVendaAConferir);
+    const listaConfirmar = contexto.listarVendasAConferir(fila, fnVendaAConferir);
+    const colsKanban = contexto.distribuirFilaKanban(listaConfirmar, 'confirmar', { vendaAConferir: fnVendaAConferir });
+    const colConfirmar = colsKanban.find(c => c.key === 'confirmar');
+
+    assert.equal(qtdTopo, 2);
+    assert.equal(listaConfirmar.length, qtdTopo);
+    assert(colConfirmar, 'Coluna confirmar deve existir no Kanban');
+    assert.equal(colConfirmar.total, qtdTopo, 'Contador do topo e coluna confirmar devem ter exatamente a mesma quantidade');
+    assert.deepEqual(Array.from(colConfirmar.leads.map(c => c.id)), ['v1', 'v2']);
+}
+
+// 5. Kanban (Decisão d): partição estrita (1 coluna por lead, soma === leadsFiltrados.length) e truncamento em 50
+{
+    assert.equal(typeof contexto.distribuirFilaKanban, 'function', 'distribuirFilaKanban deve existir em operacao.js');
+
+    const leads = [];
+    for (let i = 1; i <= 65; i++) {
+        leads.push({ id: `ag_${i}`, ultimo_autor: 'lead', prioridade: 'alta' });
+    }
+    leads.push(
+        { id: 'fin_1', ultimo_autor: 'lead', _finReprovado: true },
+        { id: 'fol_1', ultimo_autor: 'vendedor', _estado: 'hoje' },
+        { id: 'chg_1', ultimo_autor: 'vendedor', _chegou: true },
+        { id: 'sem_1', ultimo_autor: 'vendedor', _semAnuncio: true },
+        { id: 'est_1', ultimo_autor: 'vendedor', _estoque: true },
+        { id: 'cnf_1', ultimo_autor: 'vendedor', _confirmar: true },
+        { id: 'esf_1', ultimo_autor: 'vendedor', _estado: 'futuro' },
+        { id: ' dual_1', ultimo_autor: 'lead', _finReprovado: true, _chegou: true } // deve cair em apenas 1 coluna
+    );
+
+    const colunas = contexto.distribuirFilaKanban(leads, 'todas', {
+        vendaAConferir: c => Boolean(c._confirmar),
+        finReprovado: c => Boolean(c._finReprovado),
+        querChegou: c => Boolean(c._chegou),
+        esperaSemAnuncio: c => Boolean(c._semAnuncio),
+        perdeuPorFaltaTemAgora: c => Boolean(c._estoque),
+        cadencia: c => ({ estado: c._estado || 'futuro' }),
+    }, 50);
+
+    const somaTotal = colunas.reduce((acc, col) => acc + col.total, 0);
+    assert.equal(somaTotal, leads.length, 'Soma de col.total de todas as colunas deve ser igual a leadsFiltrados.length');
+
+    const todosIds = colunas.flatMap(col => col.leads.map(c => c.id));
+    assert.equal(todosIds.length, leads.length);
+    assert.equal(new Set(todosIds).size, leads.length, 'Nenhum lead pode se repetir entre colunas');
+
+    const colAguardando = colunas.find(col => col.key === 'aguardando');
+    assert(colAguardando);
+    assert.equal(colAguardando.total, 65);
+    assert.equal(colAguardando.visiveis.length, 50);
+    assert.equal(colAguardando.truncado, true);
+    assert.equal(colAguardando.avisoTruncado, 'mostrando 50 de 65');
+}
+
+// 6. Rótulos e setas (Decisão c + correção "Fechamento ▲ -85%")
+{
+    assert.equal(typeof contexto.formatarVariacaoSeta, 'function', 'formatarVariacaoSeta deve existir em operacao.js');
+
+    const queda85 = contexto.formatarVariacaoSeta(-85);
+    assert.equal(queda85, '▼ 85%');
+    assert(!queda85.includes('▲'), 'Valor negativo nunca pode receber seta ▲');
+    assert(!queda85.includes('-'), 'Com seta ▼ não deve repetir sinal negativo contraditório');
+
+    const alta20 = contexto.formatarVariacaoSeta(20);
+    assert.equal(alta20, '▲ 20%');
+
+    const neutro = contexto.formatarVariacaoSeta(0);
+    assert.equal(neutro, '=');
+}
+
+// 7. Resumo executivo da aba Atendimento (Command Deck dos vendedores)
+{
+    assert.equal(typeof contexto.resumoAtendimentoTime, 'function', 'resumoAtendimentoTime deve existir em operacao.js');
+
+    const linhas = [
+        { vendedor: 'Carlos Silva', leads: 40, primeiras: 35, t1r: 12, rapido: 0.7, t1rUtil: 4, naoSeguiu: 0.1, proposta: 0.45, vendas: 5, nota: 8.4, quentes: 3, desligado: false },
+        { vendedor: 'Ana Souza', leads: 30, primeiras: 28, t1r: 25, rapido: 0.5, t1rUtil: 9, naoSeguiu: 0.2, proposta: 0.30, vendas: 2, nota: 7.6, quentes: 7, desligado: false },
+        { vendedor: 'Ex Vendedor', leads: 50, primeiras: 50, t1r: 2, rapido: 0.95, t1rUtil: 1, naoSeguiu: 0.0, proposta: 0.90, vendas: 10, nota: 9.5, quentes: 12, desligado: true },
+    ];
+    const time = { leads: 70, primeiras: 63, t1r: 18, rapido: 0.61, t1rUtil: 6, naoSeguiu: 0.14, proposta: 0.38, vendas: 7, nota: 8.1, quentes: 10 };
+    const ranqueados = [{ vendedor: 'Carlos Silva', nota: 8.4, n: 25 }, { vendedor: 'Ana Souza', nota: 7.6, n: 22 }];
+    const conversasAtivas = [
+        { _nota: 8.4, score_cordialidade: 9.0, score_proatividade: 8.0, score_clareza: 8.2 },
+        { _nota: 7.8, score_cordialidade: 8.0, score_proatividade: 7.4, score_clareza: 8.0 },
+    ];
+
+    const res = contexto.resumoAtendimentoTime(linhas, time, ranqueados, conversasAtivas);
+    assert.equal(res.qualidade.notaTime, 8.1);
+    assert.equal(res.qualidade.cordialidade, 8.5);
+    assert.equal(res.qualidade.proatividade, 7.7);
+    assert.equal(res.qualidade.clareza, 8.1);
+    assert.equal(res.qualidade.lider.vendedor, 'Carlos Silva');
+    assert.equal(res.velocidade.t1rUtil, 6);
+    assert.equal(res.velocidade.pctRapido15m, 61);
+    assert.equal(res.velocidade.maisRapido.vendedor, 'Carlos Silva', 'Vendedor desligado não deve liderar velocidade');
+    assert.equal(res.conversao.pctProposta, 38);
+    assert.equal(res.conversao.pctNaoSeguiu, 14);
+    assert.equal(res.conversao.liderProposta.vendedor, 'Carlos Silva', 'Vendedor desligado não deve liderar proposta');
+    assert.equal(res.carga.quentesTotal, 10, 'Quentes de desligados não entram na carga ativa do time');
+    assert.equal(res.carga.maiorFila.vendedor, 'Ana Souza');
+    assert.equal(res.carga.maiorFila.quentes, 7);
+}
+
+// 8. Resumo executivo da aba Motos / Produtos (Command Deck)
+{
+    const modelosAgrupados = [
+        { modelo: 'Honda CG 160 Fan', leads: 50, estoque: 8 },
+        { modelo: 'Yamaha Fazer 250', leads: 30, estoque: 2 },
+        { modelo: 'Honda Biz 125', leads: 20, estoque: 0 },
+        { modelo: 'Yamaha Lander 250', leads: 15, estoque: 5 },
+    ];
+    const estoqueLista = [
+        { id: '1', modelo: 'Honda CG 160 Fan', dias: 10, reducao: 0 },
+        { id: '2', modelo: 'Honda Biz 125', dias: 5, _chegouAgora: true, reducao: 0 },
+        { id: '3', modelo: 'Yamaha Fazer 250', dias: 55, _parada: true, reducao: 500 },
+        { id: '4', modelo: 'BMW G 310 GS', dias: 60, reducao: 0 },
+    ];
+    const saidasLista = [
+        { id: '10', modelo: 'Honda CG 160 Fan', motivo: 'venda', dias_estoque: 12 },
+    ];
+    const giroLista = [
+        { modelo: 'Honda CG 160 Fan', giro: 14 },
+        { modelo: 'Yamaha Fazer 250', giro: 45 },
+        { modelo: 'Honda Biz 125', giro: 8 },
+    ];
+    const captacaoLinhas = [
+        { moto: 'Honda CB 300F Twister', procura: 12, naLoja: 0 },
+        { moto: 'Yamaha NMAX 160', procura: 5, naLoja: 1 },
+        { moto: 'Suzuki Burgman', procura: 0, naLoja: 0 },
+    ];
+
+    const res = contexto.resumoProdutosEstoque(modelosAgrupados, estoqueLista, saidasLista, giroLista, captacaoLinhas);
+
+    // Demanda
+    assert.equal(res.demanda.totalModelos, 4);
+    assert.equal(res.demanda.totalLeadsComModelo, 115);
+    assert.equal(res.demanda.lider.modelo, 'Honda CG 160 Fan');
+    assert.equal(res.demanda.top3.length, 3);
+
+    // Sem estoque (gargalo de compra)
+    assert.equal(res.semEstoque.totalPerdidos, 15); // 8 + 2 + 5
+    assert.equal(res.semEstoque.modelosFaltaCount, 3);
+    assert.equal(res.semEstoque.principalFalta.modelo, 'Honda CG 160 Fan');
+
+    // Giro & Saúde do estoque
+    assert.equal(res.giro.totalNoSite, 4);
+    assert.equal(res.giro.paradasCount, 2); // dias >= 45 (dias 55 e 60)
+    assert.equal(res.giro.reduzidasCount, 1);
+    assert.equal(res.giro.chegaramCount, 1); // dias 5 (_chegouAgora)
+    assert.equal(res.giro.pctSaudavel, 50); // (4 - 2) / 4 = 50%
+    assert.equal(res.giro.medianaDiasGiro, 14); // ordenados: 8, 14, 45 -> mediana 14
+
+    // Captação C2B2C
+    assert.equal(res.captacao.totalOferecidas, 3);
+    assert.equal(res.captacao.comProcuraCount, 2);
+    assert.equal(res.captacao.faltamNaLojaCount, 1); // Twister tem procura 12 e naLoja 0
+    assert.equal(res.captacao.topMatch.moto, 'Honda CB 300F Twister');
+    assert.equal(res.captacao.topMatch.procura, 12);
+}
+
+console.log('Regras do painel v2: meta, carteira s/ RM, tarefas do dia, vendas a conferir, Kanban, setas, atendimento e produtos verificados.');
+
