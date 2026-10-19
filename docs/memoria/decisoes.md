@@ -103,6 +103,11 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
 - **2026-10-19 · Modo atendimento, nesta ordem: Resumo da conversa (em destaque índigo), Últimas mensagens,
   Mensagem sugerida, Contexto do cliente e "O que aconteceu?".** O dono usa a tela dividida com o ChatGuru
   (uma coluna); em tela cheia o "O que aconteceu?" fica fixo à direita. Texto em 14 px; títulos e detalhes em 12 px.
+- **2026-10-19 · Tela "Histórico da IA" desligada** (`HISTORICO_IA_ATIVO = false` em `app.js`; o código fica).
+- **2026-10-19 · Menu lateral começa recolhido e abre ao passar o mouse**; "Fixar menu aberto" deixa sempre aberto.
+- **2026-10-19 · Card de vendas da Visão Geral acompanha o filtro de período** (barras por dia, semana ou mês,
+  `baldesDoPeriodo`); o selo do mês e a meta continuam mensais. Canais: só o gráfico, valores no centro ao passar o mouse.
+- **2026-10-19 · Ranking (nota da IA) e Placar operacional ficam num card só, com seletor, Ranking primeiro.**
 
 ## Forma de trabalhar com agentes
 

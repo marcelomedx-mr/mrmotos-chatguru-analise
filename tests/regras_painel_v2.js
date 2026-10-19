@@ -284,6 +284,43 @@ vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), contexto);
     assert.equal(contexto.indiceVizinho(0, 1, 0), null);
 }
 
+// Card de vendas da Visão Geral acompanha o filtro de período (2026-10-19): barras por dia até 14 dias,
+// por semana até 120 dias e por mês acima disso (12 meses no máximo)
+{
+    const b = (i, f) => Array.from(contexto.baldesDoPeriodo(i, f)).map(x => ({ ...x }));
+    const sete = b('2026-10-12', '2026-10-18');
+    assert.equal(sete.length, 7);
+    assert.deepEqual(sete[0], { ini: '2026-10-12', fim: '2026-10-12', tipo: 'dia' });
+    assert.equal(sete[6].fim, '2026-10-18');
+
+    const trinta = b('2026-09-19', '2026-10-18');
+    assert.equal(trinta.length, 5);
+    assert.ok(trinta.every(x => x.tipo === 'semana'));
+    assert.deepEqual(trinta[4], { ini: '2026-10-12', fim: '2026-10-18', tipo: 'semana' });
+    assert.equal(trinta[0].ini, '2026-09-19', 'a primeira semana começa no início do filtro, sem passar dele');
+
+    const tudo = b('2025-11-28', '2026-10-18');
+    assert.equal(tudo.length, 12);
+    assert.ok(tudo.every(x => x.tipo === 'mes'));
+    assert.deepEqual(tudo[0], { ini: '2025-11-28', fim: '2025-11-30', tipo: 'mes' });
+    assert.deepEqual(tudo[11], { ini: '2026-10-01', fim: '2026-10-18', tipo: 'mes' });
+    assert.equal(b('2024-01-01', '2026-10-18').length, 12, 'no máximo os 12 meses mais recentes');
+    assert.equal(b('2026-02-01', '2026-02-28').filter(x => x.tipo === 'semana').length, 4);
+
+    assert.equal(b('', '2026-10-18').length, 0);
+    assert.equal(b('2026-10-19', '2026-10-18').length, 0);
+}
+
+// Período anterior das comparações ▲▼ (2026-10-19): mesmo tamanho logo antes; em "Este mês", o mesmo trecho do mês anterior
+{
+    const ant = (i, f, m) => ({ ...contexto.intervaloAnterior(i, f, m) });
+    assert.deepEqual(ant('2026-10-12', '2026-10-18', '7'), { ini: '2026-10-05', fim: '2026-10-11' });
+    assert.deepEqual(ant('2026-10-01', '2026-10-18', 'mes'), { ini: '2026-09-01', fim: '2026-09-18' });
+    assert.deepEqual(ant('2026-03-01', '2026-03-31', 'mes'), { ini: '2026-02-01', fim: '2026-02-28' }, 'mês anterior mais curto vai até o fim dele');
+    assert.deepEqual(ant('2026-01-01', '2026-01-10', 'mes'), { ini: '2025-12-01', fim: '2025-12-10' }, 'janeiro compara com dezembro do ano anterior');
+    assert.equal(contexto.intervaloAnterior('', '2026-10-18', 'mes'), null);
+}
+
 // Raio-X do cliente (detalhesV3) nunca dentro de <dl>: a grade de rótulo/valor espremia os blocos
 // em 34 px, uma palavra por linha (ficha e Modo atendimento, 2026-10-19)
 {

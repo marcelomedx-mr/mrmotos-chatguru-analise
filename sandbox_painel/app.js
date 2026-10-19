@@ -917,9 +917,16 @@ function initGlobalFilters() {
     });
 }
 
+// Nome do período escolhido no filtro do topo, para rótulos ("7 dias", "este mês", "período", "toda a base")
+function rotuloPeriodoG() {
+    return G.dias === 'mes' ? 'este mês' : G.dias ? `${G.dias} dias` : (G.de || G.ate ? 'período' : 'toda a base');
+}
+
 function aplicarPreset(dias, disparar) {
     G.dias = dias || '';
-    if (dias) {
+    if (dias === 'mes') {
+        G.de = isoLocal(REF).slice(0, 8) + '01';   // do dia 1 do mês dos dados até o fim da base
+    } else if (dias) {
         const de = new Date(REF);
         de.setDate(de.getDate() - Number(dias) + 1);
         G.de = isoLocal(de);   // data local: toISOString (UTC) pulava um dia com a última mensagem após as 21h
@@ -939,7 +946,7 @@ function syncGlobalInputs() {
     document.querySelectorAll('.gf-preset').forEach(b => b.classList.toggle('active', (b.dataset.dias || '') === (G.dias || '') && !(G.dias === '' && (G.de || G.ate))));
     // Resumo no botão "Filtros" (tela estreita, onde os filtros ficam recolhidos)
     const negocio = { comprador: 'compra/troca', fornecedor: 'vender/consignar', outro: 'outros' }[G.negocio];
-    const ativos = [G.dias ? `${G.dias} dias` : (G.de || G.ate ? 'período' : ''), G.vendedor && shortName(G.vendedor), G.canal, negocio].filter(Boolean);
+    const ativos = [G.de || G.ate ? rotuloPeriodoG() : '', G.vendedor && shortName(G.vendedor), G.canal, negocio].filter(Boolean);
     document.getElementById('gfResumo').textContent = ativos.length ? `— ${ativos.join(' • ')}` : '— tudo';
 }
 
@@ -1130,8 +1137,14 @@ function initTabs() {
     });
 }
 
+// Tela "Histórico da IA" desligada pelo dono (2026-10-19). O código fica; para religar, mude para true.
+const HISTORICO_IA_ATIVO = false;
+function historicoDisponivel() {
+    return HISTORICO_IA_ATIVO && gerenteNoPainel();
+}
+
 function showTab(name) {
-    if (name === 'history' && !gerenteNoPainel()) name = 'overview';
+    if (name === 'history' && !historicoDisponivel()) name = 'overview';
     currentTab = name;
     document.querySelector('.sticky-bar').classList.toggle('history-active', name === 'history');
     document.querySelectorAll('.nav-tab').forEach(t => {
@@ -1426,40 +1439,34 @@ function renderCommandDeckOverview(R) {
         const usarRM = !escopoCarteira && listaRM.length > 0;
         const refDiaRM = usarRM ? ((D.estoque?.fontes?.alertas_ate) || (listaRM[0]?.data) || refDia) : refDia;
 
-        // 7 dias de referência
-        const d7RMInicio = somarDias(refDiaRM, -6);
-        const d7RMAntFim = somarDias(d7RMInicio, -1);
-        const d7RMAntIni = somarDias(d7RMAntFim, -6);
+        // Período do filtro do topo (7, 30, 90 dias, datas ou Tudo); sem data inicial, desde a primeira venda
+        const baseConversasVendas = escopoCarteira ? filaRows() : D.conversas;   // respeita escopoCarteira
+        const dataConf = c => dataDaVenda(c) || c._dia;
+        const noIntervalo = (d, a, b) => Boolean(d) && d >= a && d <= b;
+        const fimPer = G.ate || (refDia > refDiaRM ? refDia : refDiaRM);   // o fim do filtro, igual ao das conversas
+        const primeiraData = (usarRM ? listaRM.map(v => v.data) : baseConversasVendas.filter(c => c._vendaStatus === 'confirmada').map(dataConf))
+            .filter(Boolean).sort()[0];
+        const iniPer = G.de || (primeiraData && primeiraData < fimPer ? primeiraData : fimPer);
+        const nDias = Math.round((new Date(fimPer + 'T12:00:00') - new Date(iniPer + 'T12:00:00')) / 86400000) + 1;
+        const anterior = intervaloAnterior(iniPer, fimPer, G.dias) || { ini: somarDias(iniPer, -nDias), fim: somarDias(iniPer, -1) };
+        const antIni = anterior.ini, antFim = anterior.fim;
+        const temAnterior = Boolean(G.de);   // em "Tudo" não há período anterior para comparar
+        const rotuloPeriodo = rotuloPeriodoG();
+        const confirmadasEm = (a, b) => baseConversasVendas.filter(c => c._vendaStatus === 'confirmada' && noIntervalo(dataConf(c), a, b)).length;
+        const vendasPerRM = listaRM.filter(v => noIntervalo(v.data, iniPer, fimPer)).length;
+        const vendasAntRM = listaRM.filter(v => noIntervalo(v.data, antIni, antFim)).length;
+        const confirmadasPer = confirmadasEm(iniPer, fimPer);
+        const confirmadasAnt = confirmadasEm(antIni, antFim);
 
-        const vendas7dRM = listaRM.filter(v => v.data >= d7RMInicio && v.data <= refDiaRM).length;
-        const vendas7dRMAnt = listaRM.filter(v => v.data >= d7RMAntIni && v.data <= d7RMAntFim).length;
-
-        // Vendas no mês de referência
+        // Mês de referência: a meta é mensal, então o selo do mês não muda com o filtro
         const mRef = (refDiaRM || '').slice(0, 7) || mAtual;
         const vendasMesRM = listaRM.filter(v => (v.data || '').startsWith(mRef)).length;
         const devolucoesMesRM = devolucoesRM.filter(d => (d.data || '').startsWith(mRef)).length;
-
-        // Confirmações do time (respeita escopoCarteira via filaRows)
-        const baseConversasVendas = escopoCarteira ? filaRows() : D.conversas;
-        const confirmadas7d = baseConversasVendas.filter(c => {
-            if (c._vendaStatus !== 'confirmada') return false;
-            const d = dataDaVenda(c) || c._dia;
-            return d && d >= d7RMInicio && d <= refDiaRM;
-        }).length;
-        const confirmadas7dAnt = baseConversasVendas.filter(c => {
-            if (c._vendaStatus !== 'confirmada') return false;
-            const d = dataDaVenda(c) || c._dia;
-            return d && d >= d7RMAntIni && d <= d7RMAntFim;
-        }).length;
-        const confirmadasMes = baseConversasVendas.filter(c => {
-            if (c._vendaStatus !== 'confirmada') return false;
-            const d = dataDaVenda(c) || c._dia;
-            return d && d.startsWith(mRef);
-        }).length;
+        const confirmadasMes = baseConversasVendas.filter(c => c._vendaStatus === 'confirmada' && (dataConf(c) || '').startsWith(mRef)).length;
 
         const pendentes = contarVendasAConferir(filaRows(), vendaAConferir);
-        const vendas7dExibidas = usarRM ? vendas7dRM : confirmadas7d;
-        const vendas7dAntExibidas = usarRM ? vendas7dRMAnt : confirmadas7dAnt;
+        const vendasPerExibidas = usarRM ? vendasPerRM : confirmadasPer;
+        const vendasAntExibidas = usarRM ? vendasAntRM : confirmadasAnt;
         const totalVendasExibidas = usarRM ? vendasMesRM : confirmadasMes;
         const infoMeta = resumoMetaMes(totalVendasExibidas, typeof metas !== 'undefined' ? metas : null, mRef, pendentes);
 
@@ -1485,68 +1492,60 @@ function renderCommandDeckOverview(R) {
             </div>`;
         }
 
-        // Mini-barras dos 7 dias
-        const dias7 = [];
-        for (let i = 6; i >= 0; i--) dias7.push(somarDias(refDiaRM, -i));
-
-        const dias7Stats = dias7.map(d => {
-            const vRM = usarRM ? listaRM.filter(v => v.data === d) : [];
-            const devRM = usarRM ? devolucoesRM.filter(v => v.data === d) : [];
-            const leadsDia = baseConversasVendas.filter(c => c._dia === d).length;
-            const vConfDia = baseConversasVendas.filter(c => c._vendaStatus === 'confirmada' && (dataDaVenda(c) === d || (!dataDaVenda(c) && c._dia === d))).length;
+        // Barras do período: por dia, semana ou mês, conforme o tamanho do filtro (baldesDoPeriodo)
+        const MESES_CURTOS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+        const baldes = baldesDoPeriodo(iniPer, fimPer);
+        const statsBaldes = baldes.map(b => {
+            const vRM = usarRM ? listaRM.filter(v => noIntervalo(v.data, b.ini, b.fim)) : [];
             return {
-                dia: d,
-                diaFmt: formatDia(d).slice(0, 5),
+                ...b,
+                rotulo: b.tipo === 'dia' ? b.ini.slice(8, 10) : b.tipo === 'semana' ? formatDia(b.ini).slice(0, 5) : MESES_CURTOS[+b.ini.slice(5, 7) - 1],
+                titulo: b.ini === b.fim ? formatDia(b.ini) : `${formatDia(b.ini).slice(0, 5)} a ${formatDia(b.fim).slice(0, 5)}`,
                 vendasRM: vRM.length,
-                devRM: devRM.length,
+                devRM: usarRM ? devolucoesRM.filter(v => noIntervalo(v.data, b.ini, b.fim)).length : 0,
                 nomesRM: vRM.map(x => x.nome || x.veiculo).filter(Boolean),
-                leads: leadsDia,
-                vendasConf: vConfDia,
+                leads: baseConversasVendas.filter(c => noIntervalo(c._dia, b.ini, b.fim)).length,
+                vendasConf: confirmadasEm(b.ini, b.fim),
             };
         });
 
-        const maxBarVal = Math.max(1, ...dias7Stats.map(x => usarRM ? x.vendasRM : (x.vendasConf || x.leads)));
+        const maxBarVal = Math.max(1, ...statsBaldes.map(x => usarRM ? x.vendasRM : (x.vendasConf || x.leads)));
 
-        let miniBarsHtml = '<div class="mini-day-bars">';
-        dias7Stats.forEach(item => {
+        let miniBarsHtml = `<div class="mini-day-bars${statsBaldes.length > 8 ? ' muitas' : ''}">`;   // muitas barras: rótulo em uma sim, outra não
+        statsBaldes.forEach((item, idx) => {
             const hasVendaRM = usarRM && item.vendasRM > 0;
             const hasVendaConf = item.vendasConf > 0;
             const val = usarRM ? item.vendasRM : (item.vendasConf || item.leads);
             const hPct = val > 0 ? Math.max(20, Math.round((val / maxBarVal) * 100)) : 12;
             const barToneCls = hasVendaRM ? 'has-sales' : (hasVendaConf ? 'fill-tone-info' : (item.leads > 0 ? 'has-leads' : ''));
-
-            let heroText = '';
-            let rowsText = '';
-            if (usarRM) {
-                heroText = `${item.vendasRM} venda(s) RevendaMais`;
-                rowsText = `${item.nomesRM.length ? `Modelos: ${item.nomesRM.join(', ')} | ` : ''}Vendas RevendaMais: ${item.vendasRM} | Devoluções: ${item.devRM} | Confirmadas (time): ${item.vendasConf} | Leads recebidos: ${item.leads}`;
-            } else {
-                heroText = `${item.vendasConf} venda(s) confirmada(s) pelo time`;
-                rowsText = `Leads do dia: ${item.leads} | Vendas confirmadas pelo time: ${item.vendasConf}`;
-            }
+            const nomesCurtos = item.nomesRM.length > 6 ? `${item.nomesRM.slice(0, 6).join(', ')} e mais ${item.nomesRM.length - 6}` : item.nomesRM.join(', ');
+            const heroText = usarRM ? `${item.vendasRM} venda(s) RevendaMais` : `${item.vendasConf} venda(s) confirmada(s) pelo time`;
+            const rowsText = usarRM
+                ? `${nomesCurtos ? `Modelos: ${nomesCurtos} | ` : ''}Vendas RevendaMais: ${item.vendasRM} | Devoluções: ${item.devRM} | Confirmadas (time): ${item.vendasConf} | Leads recebidos: ${item.leads}`
+                : `Leads: ${item.leads} | Vendas confirmadas pelo time: ${item.vendasConf}`;
 
             miniBarsHtml += `<div class="bento-day-col"
-                data-tip-title="${formatDia(item.dia)}"
+                data-tip-title="${esc(item.titulo)}"
                 data-tip-hero="${esc(heroText)}"
                 data-tip-badge="${hasVendaRM ? 'RevendaMais' : (hasVendaConf ? 'Time' : 'Movimento')}"
                 data-tip-rows="${esc(rowsText)}"
-                data-tip-foot="Passe o mouse nos outros dias para comparar">
+                data-tip-foot="Passe o mouse nas outras barras para comparar">
                 <div class="bento-day-bar-wrap">`
                 + `<div class="bento-day-bar ${barToneCls}" style="height:${hPct}%"></div>` // estilo inline dinâmico: altura calculada em tempo real
                 + `</div>
-                <span class="bento-day-lbl${item.dia === refDiaRM ? ' is-today' : ''}">${item.diaFmt.slice(0, 2)}</span>
+                <span class="bento-day-lbl${idx === statsBaldes.length - 1 ? ' is-today' : ''}">${esc(item.rotulo)}</span>
             </div>`;
         });
         miniBarsHtml += '</div>';
 
-        // Delta comparativo 7d vs 7d anterior
-        const dif7d = vendas7dExibidas - vendas7dAntExibidas;
-        const pctDif7d = vendas7dAntExibidas > 0 ? Math.round((dif7d / vendas7dAntExibidas) * 100) : 0;
-        const delta7dHtml = vendas7dAntExibidas > 0 && pctDif7d !== 0
-            ? `<span class="cmd-hero-delta ${dif7d >= 0 ? 'text-tone-success' : 'text-tone-danger'}">${formatarVariacaoSeta(pctDif7d)} vs 7d ant.</span>`
-            : (vendas7dExibidas > 0 ? `<span class="cmd-hero-delta text-tone-success">▲ ${vendas7dExibidas} nos 7d</span>` : '');
+        // Comparação com o período anterior de mesmo tamanho (não existe em "Tudo")
+        const difPer = vendasPerExibidas - vendasAntExibidas;
+        const pctDifPer = vendasAntExibidas > 0 ? Math.round((difPer / vendasAntExibidas) * 100) : 0;
+        const deltaPerHtml = temAnterior && vendasAntExibidas > 0 && pctDifPer !== 0
+            ? `<span class="cmd-hero-delta ${difPer >= 0 ? 'text-tone-success' : 'text-tone-danger'}" title="${esc(`${fmt(vendasAntExibidas)} no período anterior (${formatDia(antIni)} a ${formatDia(antFim)})`)}">${formatarVariacaoSeta(pctDifPer)} vs período anterior</span>`
+            : '';
 
-        const rotuloFonte7d = usarRM ? 'Vendas RevendaMais (7 dias)' : 'Vendas confirmadas pelo time';
+        const rotuloFontePer = usarRM ? `Vendas RevendaMais (${rotuloPeriodo})` : `Vendas confirmadas pelo time (${rotuloPeriodo})`;
         const rotuloMesFonte = usarRM
             ? `No mês (RevendaMais): ${fmt(vendasMesRM)}${infoMeta.temMeta ? `/${fmt(infoMeta.meta)}` : ''}`
             : `No mês (time): ${fmt(confirmadasMes)}${infoMeta.temMeta ? `/${fmt(infoMeta.meta)}` : ''}`;
@@ -1560,11 +1559,11 @@ function renderCommandDeckOverview(R) {
         elVendas.innerHTML = `
             <div class="cmd-card-head">
                 <div>
-                    <span class="cmd-card-kicker">${ic('trophy')} ${esc(rotuloFonte7d)}</span>
+                    <span class="cmd-card-kicker">${ic('trophy')} ${esc(rotuloFontePer)}</span>
                     <div class="cmd-hero-row">
-                        <span class="cmd-hero-val">${fmt(vendas7dExibidas)}</span>
-                        <span class="cmd-hero-unit">${usarRM ? 'no RevendaMais (7d)' : 'confirmadas (7d)'}</span>
-                        ${delta7dHtml}
+                        <span class="cmd-hero-val">${fmt(vendasPerExibidas)}</span>
+                        <span class="cmd-hero-unit">${usarRM ? 'vendas no RevendaMais' : 'confirmadas'}</span>
+                        ${deltaPerHtml}
                     </div>
                 </div>
                 <div>
@@ -1937,7 +1936,7 @@ function renderOverview(R) {
     if (nota) {
         const comparou = !!ant && !!document.querySelector('#kpiGrid .kpi-delta');
         nota.hidden = !comparou;
-        nota.textContent = comparou ? `▲▼ comparam com ${ant.dias === 1 ? 'o dia anterior' : `os ${ant.dias} dias anteriores`} (${formatDia(ant.de)} a ${formatDia(ant.ate)}).` : '';
+        nota.textContent = comparou ? `▲▼ comparam com ${ant.mes ? 'o mesmo trecho do mês anterior' : ant.dias === 1 ? 'o dia anterior' : `os ${ant.dias} dias anteriores`} (${formatDia(ant.de)} a ${formatDia(ant.ate)}).` : '';
     }
 
     renderInsights(R);
@@ -1952,16 +1951,15 @@ function renderOverview(R) {
 }
 
 
-// Mesmo tamanho de janela, imediatamente antes do período escolhido (só quando há data inicial)
+// Período anterior para os ▲▼ (só quando há data inicial): regra em intervaloAnterior (operacao.js)
 function periodoAnterior() {
     if (!G.de) return null;
     const dia = d => new Date(d + 'T12:00:00');
-    const iso = isoLocal;
     const fim = G.ate || D.conversas.reduce((m, c) => (c._dia > m ? c._dia : m), '');
-    const dias = Math.round((dia(fim) - dia(G.de)) / 86400000) + 1;
-    const antFim = dia(G.de); antFim.setDate(antFim.getDate() - 1);
-    const antIni = new Date(antFim); antIni.setDate(antIni.getDate() - dias + 1);
-    return { de: iso(antIni), ate: iso(antFim), dias, rows: baseRows(iso(antIni), iso(antFim)) };
+    const ant = intervaloAnterior(G.de, fim, G.dias);
+    if (!ant) return null;
+    const dias = Math.round((dia(ant.fim) - dia(ant.ini)) / 86400000) + 1;
+    return { de: ant.ini, ate: ant.fim, dias, mes: G.dias === 'mes', rows: baseRows(ant.ini, ant.fim) };
 }
 
 // ▲▼ contra o período anterior. pontos = diferença em pontos percentuais (para taxas)
@@ -2813,19 +2811,6 @@ const CANAL_CORES_MAP = {
     'Indicação': '#f59e0b',
 };
 
-const CANAL_TONE_MAP = {
-    'WhatsApp': 'fill-tone-success',
-    'Instagram': 'fill-tone-pink',
-    'Facebook': 'fill-tone-primary',
-    'Site': 'fill-tone-primary',
-    'Web': 'fill-tone-primary',
-    'OLX': 'fill-tone-orange',
-    'Telefone': 'fill-tone-purple',
-    'Balcão': 'fill-tone-info',
-    'Indicação': 'fill-tone-warning',
-};
-const CANAL_TONE_FALLBACK = ['fill-tone-success', 'fill-tone-pink', 'fill-tone-primary', 'fill-tone-warning', 'fill-tone-info', 'fill-tone-purple'];
-
 function renderCanais(R) {
     const totalLeads = R.length || 1;
     const linhas = contar(R, c => c.canal).map(([canal, n]) => {
@@ -2868,6 +2853,23 @@ function renderCanais(R) {
 
         const corBordaCanvas = (document.documentElement.dataset.theme === 'light') ? '#ffffff' : '#12151e';
 
+        // Números de cada fatia ("Outros" soma os canais fora do top 5)
+        const outrasLinhas = linhas.slice(5);
+        const somaOutros = k => outrasLinhas.reduce((s, r) => s + (r[k] || 0), 0);
+        const linhaDaFatia = i => donutLabels[i] === 'Outros'
+            ? { canal: 'Outros', leads: outrosLeads, share: outrosLeads / (totalLeads || 1), vendas: somaOutros('vendas'),
+                proposta: outrosLeads ? outrasLinhas.reduce((s, r) => s + r.proposta * r.leads, 0) / outrosLeads : 0, t1r: null }
+            : topCanais[i];
+        const elDonutCenter = document.getElementById('canaisDonutCenter');
+        const centroTotal = () => { if (elDonutCenter) elDonutCenter.innerHTML = `<strong>${fmt(R.length)}</strong><small>leads</small>`; };
+        const centroFatia = i => {
+            const r = linhaDaFatia(i);
+            if (elDonutCenter && r) elDonutCenter.innerHTML = `<span class="canais-donut-canal">${esc(r.canal)}</span>`
+                + `<strong>${fmt(r.leads)}</strong><small>${pctN(r.share)} dos leads</small>`
+                + `<span class="canais-donut-extra">Proposta ${pctN(r.proposta)} · ${fmt(r.vendas)} venda(s)</span>`
+                + (r.t1r != null ? `<span class="canais-donut-extra">1ª resposta ${formatMinutes(r.t1r)}</span>` : '');
+        };
+
         mkChart('chartCanaisDonut', {
             type: 'doughnut',
             data: {
@@ -2885,61 +2887,51 @@ function renderCanais(R) {
                 cutout: '70%',
                 plugins: {
                     legend: { display: false },
-                    tooltip: {
-                        callbacks: {
-                            label: ctx => ` ${ctx.label}: ${fmt(ctx.raw)} leads (${pct(ctx.raw, totalLeads)})`
-                        }
-                    }
+                    tooltip: { enabled: false },   // os valores aparecem no centro do gráfico ao passar o mouse
                 },
                 ...onChartClick(i => {
                     const cNome = donutLabels[i];
                     if (cNome === 'Outros') drillTo('outros canais', c => !donutLabels.slice(0, 5).includes(c.canal));
                     else drillTo(`canal ${cNome}`, c => c.canal === cNome);
-                })
+                }),
+                // Depois do onChartClick, que também define onHover (cursor): aqui o centro mostra o canal sob o mouse
+                onHover: (evt, ativos) => {
+                    evt.native.target.style.cursor = ativos.length ? 'pointer' : 'default';
+                    if (ativos.length) centroFatia(ativos[0].index); else centroTotal();
+                },
             }
         });
 
-        // Preenche o centro do Donut
-        const elDonutCenter = document.getElementById('canaisDonutCenter');
-        if (elDonutCenter) {
-            elDonutCenter.innerHTML = `<strong>${fmt(R.length)}</strong><small>leads</small>`;
+        centroTotal();
+        cvDonut.onmouseleave = centroTotal;
+
+        // Legenda: só cor e nome (os números ficam no gráfico, ao passar o mouse, e na aba Tabela)
+        const legenda = document.getElementById('canaisLegenda');
+        if (legenda) {
+            legenda.innerHTML = donutLabels.map((nome, i) => `<li><button type="button" class="canais-legenda-item" data-i="${i}">`
+                + `<span class="canais-legenda-cor" style="background:${donutColors[i]}"></span>${esc(nome)}</button></li>`).join('');   // estilo inline dinâmico: cor do canal
+            legenda.querySelectorAll('.canais-legenda-item').forEach(b => {
+                const i = +b.dataset.i;
+                const grafico = Chart.getChart('chartCanaisDonut');
+                const realcar = ativo => {
+                    if (!grafico) return;
+                    grafico.setActiveElements(ativo ? [{ datasetIndex: 0, index: i }] : []);
+                    grafico.update();
+                    if (ativo) centroFatia(i); else centroTotal();
+                };
+                b.addEventListener('mouseenter', () => realcar(true));
+                b.addEventListener('mouseleave', () => realcar(false));
+                b.addEventListener('focus', () => realcar(true));
+                b.addEventListener('blur', () => realcar(false));
+                b.addEventListener('click', () => {
+                    const nome = donutLabels[i];
+                    if (nome === 'Outros') drillTo('outros canais', c => !donutLabels.slice(0, 5).includes(c.canal));
+                    else drillTo(`canal ${nome}`, c => c.canal === nome);
+                });
+            });
         }
     }
 
-    // 3. Barras Horizontais em #overviewCanaisBars com hover rico
-    const elBars = document.getElementById('overviewCanaisBars');
-    if (elBars) {
-        let bHtml = '<div class="canais-bars-list">';
-        linhas.slice(0, 5).forEach((r, idx) => {
-            const pProp = Math.round(r.proposta * 100);
-            const toneCls = CANAL_TONE_MAP[r.canal] || CANAL_TONE_FALLBACK[idx % CANAL_TONE_FALLBACK.length];
-            const tipRows = `Taxa de proposta: ${pProp}% (${fmt(Math.round(r.leads * r.proposta))} leads) | Vendas confirmadas: ${fmt(r.vendas)} | Sem atendimento humano: ${pctN(r.semAtend)} | Mediana 1ª resposta: ${r.t1r != null ? formatMinutes(r.t1r) : '—'}`;
-            bHtml += `<div class="canal-bar-row" data-canal="${esc(r.canal)}" role="button" tabindex="0"
-                data-tip-title="Canal: ${esc(r.canal)}"
-                data-tip-hero="${fmt(r.leads)} leads (${pctN(r.share)})"
-                data-tip-badge="${r.vendas} venda(s) confirmada(s)"
-                data-tip-rows="${esc(tipRows)}"
-                data-tip-foot="Clique para ver os leads deste canal">
-                <div class="canal-bar-head">
-                    <span class="canal-bar-name"><span class="status-dot-sm ${toneCls}"></span>${esc(r.canal)}</span>
-                    <span class="canal-bar-stats">${fmt(r.leads)} <small class="canal-bar-share">(${pctN(r.share)})</small></span>
-                </div>
-                <div class="canal-bar-foot">
-                    <div class="canal-bar-track">`
-                        + `<div class="canal-bar-fill ${toneCls}" style="width:${pProp}%"></div>` // estilo inline dinâmico: largura calculada em tempo real
-                    + `</div>
-                    <span class="canal-bar-conv"><strong>${pProp}%</strong> prop. · <strong>${fmt(r.vendas)} vendas</strong></span>
-                </div>
-            </div>`;
-        });
-        bHtml += '</div>';
-        elBars.innerHTML = bHtml;
-        elBars.querySelectorAll('.canal-bar-row').forEach(row => {
-            const handler = () => drillTo(`canal ${row.dataset.canal}`, c => c.canal === row.dataset.canal);
-            row.addEventListener('click', handler);
-            row.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); handler(); } });
-        });
-    }
 }
 
 
@@ -3071,10 +3063,11 @@ async function sincronizar() {
         vendedorAtual = quem.vendedor || '';
         escopoCarteira = quem.escopo === 'carteira';
         ehGerenteAtual = quem.gerente === true;   // o servidor responde com a regra dele (_eh_gerente)
-        document.getElementById('tab-history').hidden = !gerenteNoPainel();
-        document.getElementById('mobileHistory').hidden = !gerenteNoPainel();
-        document.getElementById('mobileHistory').disabled = !gerenteNoPainel();
-        if (!gerenteNoPainel() && currentTab === 'history') showTab('overview');
+        const verHistorico = historicoDisponivel();
+        document.getElementById('tab-history').hidden = !verHistorico;
+        document.getElementById('mobileHistory').hidden = !verHistorico;
+        document.getElementById('mobileHistory').disabled = !verHistorico;
+        if (!verHistorico && currentTab === 'history') showTab('overview');
         document.getElementById('btnSair').hidden = quem.usuario === 'local';
         if (!(await buscarRegistros())) { if (estadoConexao !== 'expirada') definirConexao('offline'); return; }
         modoServidor = true;
@@ -4800,7 +4793,13 @@ function renderSellers(R) {
         options: { responsive: true, indexAxis: 'y', plugins: { legend: { position: 'top' } }, scales: { x: { beginAtZero: true, max: 10 } } },
     });
 
-    // Pontos de atenção: onde o vendedor falhou em leads que valiam a pena
+    renderVendedoresAtencao(R);
+}
+
+// Pontos de atenção: onde o vendedor falhou em leads que valiam a pena
+const ATENCAO_POR_PAGINA = 9;
+let atencaoPagina = 1;
+function renderVendedoresAtencao(R) {
     const atencaoAll = R.filter(c => naEquipe(c.vendedor_principal) && c.msgs_vendedor > 0 && c.comentario_atendimento
             && (c.gargalo_cod === 'VEND_NAO_SEGUIU' || c.score_proatividade <= 3)
             && (c.prioridade === 'alta' || c.prioridade === 'media'))
@@ -4810,7 +4809,11 @@ function renderSellers(R) {
         badgeAtencao.textContent = `${fmt(atencaoAll.length)} caso${atencaoAll.length === 1 ? '' : 's'}`;
         badgeAtencao.className = `badge ${atencaoAll.length > 0 ? 'badge-warning' : 'badge-success'}`;
     }
-    const atencao = atencaoAll.slice(0, 24);
+    // Paginado como as respostas de Objeções, ao lado: a lista não estica o card
+    const paginasAtencao = Math.max(1, Math.ceil(atencaoAll.length / ATENCAO_POR_PAGINA));
+    atencaoPagina = Math.min(atencaoPagina, paginasAtencao);
+    const atencao = atencaoAll.slice((atencaoPagina - 1) * ATENCAO_POR_PAGINA, atencaoPagina * ATENCAO_POR_PAGINA);
+    renderPager('atencaoPager', atencaoPagina, paginasAtencao, p => { atencaoPagina = p; renderVendedoresAtencao(R); });
     const box = document.getElementById('attentionList');
     box.innerHTML = atencao.length ? atencao.map(c => {
         const motoTxt = [c.marca !== 'N/I' ? c.marca : '', c.modelo !== 'N/I' ? c.modelo : ''].join(' ').trim() || 'moto não identificada';
@@ -4904,10 +4907,17 @@ function renderObjecoes(R) {
     renderRespostas(com);
 }
 
+const RESPOSTAS_POR_PAGINA = 4;
+let respostasPagina = 1, respostasObjecao = '';
 function renderRespostas(com) {
     const k = document.getElementById('objecaoSel').value;
-    const exemplos = com.filter(c => c.objecao === k && c.resposta_objecao)
-        .sort((a, b) => (b.objecao_ok - a.objecao_ok) || (STAGE_IDX[b.funil] - STAGE_IDX[a.funil])).slice(0, 8);
+    if (k !== respostasObjecao) { respostasObjecao = k; respostasPagina = 1; }
+    const todos = com.filter(c => c.objecao === k && c.resposta_objecao)
+        .sort((a, b) => (b.objecao_ok - a.objecao_ok) || (STAGE_IDX[b.funil] - STAGE_IDX[a.funil]));
+    const paginas = Math.max(1, Math.ceil(todos.length / RESPOSTAS_POR_PAGINA));
+    respostasPagina = Math.min(respostasPagina, paginas);
+    const exemplos = todos.slice((respostasPagina - 1) * RESPOSTAS_POR_PAGINA, respostasPagina * RESPOSTAS_POR_PAGINA);
+    renderPager('respostasPager', respostasPagina, paginas, p => { respostasPagina = p; renderRespostas(com); });
     document.getElementById('respostasLista').innerHTML = exemplos.map(c => `
         <button type="button" class="resposta-item ${c.objecao_ok ? 'ok' : ''}" data-ficha="${esc(c.id)}">
             <span class="resposta-texto">“${esc(c.resposta_objecao)}”</span>

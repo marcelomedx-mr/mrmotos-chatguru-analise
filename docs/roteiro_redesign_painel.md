@@ -39,6 +39,59 @@ Medidas na base sintética, 1440×900, antes → depois:
 Falta dos passos 1 e 2: juntar os três blocos de "tema claro" nos componentes e passar os cartões
 `.cmd-card` (Command Deck) para o mesmo padrão do componente de indicador.
 
+**2026-10-19, depois (pedidos do dono):** modo atendimento refeito (esqueleto fixo, ordem Resumo → Últimas
+mensagens → Mensagem sugerida → Contexto → "O que aconteceu?", texto 14/12 px); Histórico da IA desligado;
+menu lateral recolhido que abre ao parar o mouse e fecha ao escolher a tela; filtro "Este mês" (compara com o
+mesmo trecho do mês anterior); card de vendas seguindo o período; Canais só com o gráfico (valores no centro);
+paginação em Objeções e Pontos de atenção; Ranking e Placar num card só.
+
+## Revisão geral de 2026-10-19 — o que ainda dá para melhorar
+
+Medido com os dados reais no sandbox (8767), 1280×800, todas as abas abertas.
+
+**Prioridade alta (problema de verdade)**
+
+1. **Aba Motos desenha 22,9 mil elementos.** A tabela de captação tem 1.149 linhas (16,9 mil elementos) e a de
+   modelos 257, todas na página, dentro de caixas com rolagem. Em computador fraco da loja isso trava. Paginar
+   (25 por página) ou mostrar as 50 primeiras com busca.
+2. **Os testes de regra do painel não rodam no CI.** `tests/regras_painel_v2.js` só roda à mão; nenhum teste do
+   pytest nem o `.github/workflows/testes.yml` o chama. Um teste em pytest que execute `node tests/regras_painel_v2.js`
+   resolve.
+3. **Um número por nome (passo 3 do roteiro).** A fila ainda aparece como 166 (selo do menu, só quentes), 252
+   (Atender, Oportunidades) e 332 (Tarefas do dia). Precisa da decisão do dono sobre o que cada um conta.
+4. **Chamadas repetidas ao abrir.** retomadas, vendas, metas, vendedores, ajustes e estoque vão duas vezes ao
+   servidor no carregamento.
+5. **Ordem para levar à produção.** A branch `redesign/painel-saas` saiu de `codex/analise-incremental`, que tem
+   commits ainda fora da `main`. Juntar primeiro essa base, depois o redesign.
+6. **LGPD:** `sandbox_painel/_dados_teste/` guarda cópias de logins e registros reais; apagar ao fim da homologação.
+
+**Prioridade média (consistência visual)**
+
+7. **Telas que ainda não passaram pelo redesign:** Funil & Gargalos, Explorar Leads (8 filtros em selects soltos,
+   tabela de 50 linhas), Estoque (cartões de moto) e Motos. Aplicar os componentes já prontos (indicador, card,
+   tabela, paginador) e o mesmo cabeçalho de card.
+8. **Command Deck (`.cmd-card`)** das abas ainda tem estilo próprio; passar para o componente de indicador.
+9. **Tema claro em 103 regras soltas** (`:root[data-theme="light"] ...`). Trocar por tokens de superfície e texto
+   nos componentes, para o tema claro sair de graça.
+10. **Campos de formulário e botões** ainda em 12, 13, 13,33 e 14 px. Regra base `font: inherit` e dois tamanhos
+    de botão (pequeno 12 px, normal 14 px).
+11. **Restos de emoji:** ↩️ nas devoluções, ▶ em "Atender esta fila", ✔ em textos. Trocar pelos ícones do sprite.
+
+**Experiência (padrão SaaS premium)**
+
+12. **Carregamento e vazio:** esqueleto no lugar de "—" enquanto carrega, e estado vazio com ação ("Nenhum
+    cliente neste filtro — limpar filtros").
+13. **Paleta de comandos:** o Ctrl+K hoje só busca cliente. Acrescentar ações ("ir para Estoque", "Este mês",
+    "Atender fila", "Tema escuro") e atalhos de teclado para as telas.
+14. **Modo atendimento no celular:** o "O que aconteceu?" fica no fim; um botão fixo "Registrar" no rodapé
+    leva direto a ele.
+15. **Lembrar escolhas:** vista do card Ranking/Placar e página dos paginadores, como já é feito com a aba e os filtros.
+
+**Código**
+
+16. `app.js` com 6.984 linhas (produção: 4.556) e `style.css` com 5.668 (produção: 2.510). Dividir o JS por tela
+    (passo 7) e, depois da migração, apagar as regras de CSS que nenhuma tela usa.
+
 ## Situação atual (avaliação de 2026-10-19, antes dos passos 0 a 2)
 
 **O que já está bom e deve ser mantido**

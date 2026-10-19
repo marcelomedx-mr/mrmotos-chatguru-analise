@@ -25,6 +25,16 @@
         "8768"
       ],
       "port": 8768
+    },
+    {
+      "name": "sandbox-dados-reais",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "servidor_sandbox.py",
+        "--porta",
+        "8767"
+      ],
+      "port": 8767
     }
   ]
 }

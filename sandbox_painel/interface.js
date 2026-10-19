@@ -188,32 +188,79 @@ function initInterface() {
     prepararTabelasAcessiveis();
     vigiarTabelas();
     initShell();
+    initDesempenhoTime();
+}
+
+// Card "Desempenho do time": Ranking (nota da IA) e Placar operacional no mesmo lugar, um de cada vez
+function initDesempenhoTime() {
+    const card = document.getElementById('cardDesempenhoTime');
+    if (!card) return;
+    card.addEventListener('click', e => {
+        const botao = e.target.closest('[data-time-vista]');
+        if (!botao) return;
+        const vista = botao.dataset.timeVista;
+        card.querySelectorAll('[data-time-vista]').forEach(b => {
+            const ativo = b === botao;
+            b.classList.toggle('active', ativo);
+            b.setAttribute('aria-selected', String(ativo));
+        });
+        document.getElementById('vistaRanking').hidden = vista !== 'ranking';
+        document.getElementById('vistaPlacar').hidden = vista !== 'placar';
+        card.querySelectorAll('[data-vista-de]').forEach(el => { el.hidden = el.dataset.vistaDe !== vista; });
+    });
 }
 
 // Nome da tela sem o selo de contagem (o texto solto do botão do menu)
 function nomeDaTela(tab) {
-    return [...tab.childNodes].filter(n => n.nodeType === Node.TEXT_NODE).map(n => n.textContent).join('').trim();
+    return (tab.querySelector('.nav-rotulo')?.textContent || tab.textContent).trim();
 }
 
 // Menu lateral (recolhível no computador, gaveta no celular) e painel de filtros que abre do botão
 function initShell() {
     const corpo = document.body;
     const CHAVE_MENU = 'mrmotos.menuRecolhido';
-    try { corpo.classList.toggle('menu-recolhido', localStorage.getItem(CHAVE_MENU) === '1'); } catch (e) { /* sem armazenamento */ }
+    // Sem escolha salva, começa recolhido: abre sozinho ao passar o mouse e fecha ao sair
+    let salvo = null;
+    try { salvo = localStorage.getItem(CHAVE_MENU); } catch (e) { /* sem armazenamento */ }
+    corpo.classList.toggle('menu-recolhido', salvo !== '0');
     const recolher = document.getElementById('btnRecolherMenu');
+    const lateral = document.getElementById('appSidebar');
     const marcarRecolher = () => {
         const recolhido = corpo.classList.contains('menu-recolhido');
         recolher.setAttribute('aria-pressed', String(recolhido));
-        recolher.title = recolhido ? 'Expandir menu' : 'Recolher menu';
-        recolher.querySelector('span').textContent = recolhido ? 'Expandir menu' : 'Recolher menu';
+        recolher.title = recolhido ? 'Deixar o menu sempre aberto' : 'Recolher menu (abre ao passar o mouse)';
+        recolher.querySelector('span').textContent = recolhido ? 'Fixar menu aberto' : 'Recolher menu';
     };
     marcarRecolher();
     recolher.addEventListener('click', () => {
+        lateral.classList.remove('expandida');
         const recolhido = corpo.classList.toggle('menu-recolhido');
         try { localStorage.setItem(CHAVE_MENU, recolhido ? '1' : '0'); } catch (e) {}
         marcarRecolher();
     });
     document.querySelectorAll('.nav-tab').forEach(tab => { tab.title = nomeDaTela(tab); });
+
+    // Menu recolhido no computador: abre depois de uma pausa curta do mouse (passar por cima a caminho de outro
+    // lugar não abre), fecha ao sair e fecha na hora ao escolher uma tela, sem precisar clicar fora
+    const telaLarga = matchMedia('(min-width: 1025px)');
+    const recolhidoNaTelaLarga = () => corpo.classList.contains('menu-recolhido') && telaLarga.matches;
+    let timerMenu = null, esperarSair = false;
+    const expandir = abrir => { clearTimeout(timerMenu); lateral.classList.toggle('expandida', abrir); };
+    lateral.addEventListener('mouseenter', () => {
+        if (!recolhidoNaTelaLarga() || esperarSair) return;
+        clearTimeout(timerMenu);
+        timerMenu = setTimeout(() => expandir(true), 140);
+    });
+    lateral.addEventListener('mouseleave', () => { esperarSair = false; expandir(false); });
+    lateral.addEventListener('focusin', e => { if (recolhidoNaTelaLarga() && e.target.matches(':focus-visible')) expandir(true); });
+    lateral.addEventListener('focusout', e => { if (!lateral.contains(e.relatedTarget)) expandir(false); });
+    lateral.addEventListener('click', e => {
+        const tab = e.target.closest('.nav-tab');
+        if (!tab || !recolhidoNaTelaLarga()) return;
+        esperarSair = true;          // não reabre enquanto o mouse ainda está em cima
+        expandir(false);
+        if (e.detail) tab.blur();    // clique do mouse: tira o foco para o menu não ficar aberto
+    });
 
     const botaoMenu = document.getElementById('btnMenu'), veu = document.getElementById('sidebarVeu');
     const menuCelular = abrir => {

@@ -465,6 +465,55 @@ document.addEventListener('DOMContentLoaded', () => {
     });
 });
 
+// Card de vendas da Visão Geral (2026-10-19): acompanha o período do filtro do topo. As barras dividem
+// [ini, fim] por dia até 14 dias, por semana (7 dias, terminando em fim) até 120 dias e por mês acima disso
+// (só os 12 meses mais recentes). Cada barra: { ini, fim, tipo }.
+function baldesDoPeriodo(ini, fim) {
+    if (!ini || !fim || ini > fim) return [];
+    const data = s => new Date(s + 'T12:00:00Z');
+    const iso = t => t.toISOString().slice(0, 10);
+    const mais = (s, n) => { const t = data(s); t.setUTCDate(t.getUTCDate() + n); return iso(t); };
+    const dias = Math.round((data(fim) - data(ini)) / 86400000) + 1;
+    const baldes = [];
+    if (dias <= 14) {
+        for (let d = ini; d <= fim; d = mais(d, 1)) baldes.push({ ini: d, fim: d, tipo: 'dia' });
+    } else if (dias <= 120) {
+        for (let f = fim; f >= ini; f = mais(f, -7)) {
+            const i = mais(f, -6);
+            baldes.unshift({ ini: i < ini ? ini : i, fim: f, tipo: 'semana' });
+        }
+    } else {
+        let mes = fim.slice(0, 7);
+        while (mes >= ini.slice(0, 7) && baldes.length < 12) {
+            const [a, m] = mes.split('-').map(Number);
+            const primeiro = `${mes}-01`;
+            const ultimo = iso(new Date(Date.UTC(a, m, 0, 12)));
+            baldes.unshift({ ini: primeiro < ini ? ini : primeiro, fim: ultimo > fim ? fim : ultimo, tipo: 'mes' });
+            mes = m === 1 ? `${a - 1}-12` : `${a}-${String(m - 1).padStart(2, '0')}`;
+        }
+    }
+    return baldes;
+}
+
+// Período anterior para as comparações ▲▼ (2026-10-19): do mesmo tamanho e logo antes do escolhido; em "Este mês",
+// o mesmo trecho do mês anterior (1 a 18/10 compara com 1 a 18/09; se o mês anterior for mais curto, até o fim dele).
+function intervaloAnterior(ini, fim, modo) {
+    if (!ini || !fim || ini > fim) return null;
+    const data = s => new Date(s + 'T12:00:00Z');
+    const iso = t => t.toISOString().slice(0, 10);
+    const mais = (s, n) => { const t = data(s); t.setUTCDate(t.getUTCDate() + n); return iso(t); };
+    if (modo === 'mes') {
+        const [a, m] = ini.split('-').map(Number);
+        const [pa, pm] = m === 1 ? [a - 1, 12] : [a, m - 1];
+        const mesAnt = `${pa}-${String(pm).padStart(2, '0')}`;
+        const ultimo = iso(new Date(Date.UTC(pa, pm, 0, 12)));
+        const fimAnt = `${mesAnt}-${fim.slice(8, 10)}`;
+        return { ini: `${mesAnt}-01`, fim: fimAnt > ultimo ? ultimo : fimAnt };
+    }
+    const dias = Math.round((data(fim) - data(ini)) / 86400000) + 1;
+    return { ini: mais(ini, -dias), fim: mais(ini, -1) };
+}
+
 // Modo atendimento: anda pela fila sem dar a volta (da primeira não salta para a última).
 // Devolve o novo índice, ou null quando não há para onde ir.
 function indiceVizinho(idx, passo, total) {
@@ -476,6 +525,8 @@ function indiceVizinho(idx, passo, total) {
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
         indiceVizinho,
+        baldesDoPeriodo,
+        intervaloAnterior,
         negocioDeCompra,
         statusVendaLocal,
         prioridadeLocal,

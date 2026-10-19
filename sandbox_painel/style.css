@@ -115,6 +115,7 @@ small { font-size: var(--fs-xs); }   /* o padrão do navegador (0,83em) cairia a
 
 /* ── Componentes base: ícone, ponto de status, posição no ranking ─────────────── */
 .icon-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .ic {
     width: 1.15em;
     height: 1.15em;
@@ -218,14 +219,42 @@ body.menu-recolhido .app-shell { grid-template-columns: var(--sidebar-w-recolhid
 .sidebar-link.tem-pendencia .ic { color: var(--accent-warning-light); }
 .sidebar-foot { margin-top: auto; display: flex; flex-direction: column; gap: 2px; padding-top: var(--sp-3); border-top: 1px solid var(--border-subtle); }
 
-/* Menu recolhido: só ícones (o nome aparece no title) */
-body.menu-recolhido .app-sidebar { padding-left: var(--sp-2); padding-right: var(--sp-2); align-items: center; }
-body.menu-recolhido .sidebar-brand-text,
-body.menu-recolhido .sidebar-link span,
-body.menu-recolhido .nav-tab .tab-badge { display: none; }
-body.menu-recolhido .nav-tab { font-size: 0; justify-content: center; padding: 0; width: 40px; }
-body.menu-recolhido .sidebar-link { justify-content: center; padding: 0; width: 40px; }
+/* Menu recolhido (computador): só os ícones. Parando o mouse sobre ele, abre por cima do conteúdo (sem empurrá-lo);
+   fecha ao sair ou ao escolher uma tela (classe .expandida, controlada em initShell). Os ícones não mudam de lugar:
+   os itens têm sempre a largura do menu aberto e os nomes só aparecem e somem. */
 body.menu-recolhido .sidebar-recolher .ic { transform: scaleX(-1); }
+.nav-tab { position: relative; }
+@media (min-width: 1025px) {
+    body.menu-recolhido .app-sidebar {
+        width: var(--sidebar-w-recolhido);
+        overflow: hidden;
+        transition: width 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.2s ease;
+    }
+    body.menu-recolhido .app-sidebar :is(.nav-tab, .sidebar-link) { width: calc(var(--sidebar-w) - 2 * var(--sp-3)); flex-shrink: 0; }
+    body.menu-recolhido .app-sidebar :is(.nav-rotulo, .sidebar-link span, .sidebar-brand-text, .nav-tab .tab-badge) {
+        opacity: 0;
+        transition: opacity 0.1s ease;
+    }
+    body.menu-recolhido .app-sidebar.expandida { width: var(--sidebar-w); box-shadow: var(--shadow-2); }
+    body.menu-recolhido .app-sidebar.expandida :is(.nav-rotulo, .sidebar-link span, .sidebar-brand-text, .nav-tab .tab-badge) {
+        opacity: 1;
+        transition-delay: 0.07s;
+    }
+    /* Fechado, um ponto no ícone avisa que há clientes quentes esperando */
+    body.menu-recolhido .app-sidebar:not(.expandida) .nav-tab .tab-badge:not(:empty) {
+        opacity: 1;
+        position: absolute;
+        left: 30px;
+        top: 6px;
+        width: 8px;
+        height: 8px;
+        min-width: 0;
+        padding: 0;
+        font-size: 0;
+        border-radius: var(--radius-full);
+    }
+}
+@media (prefers-reduced-motion: reduce) { body.menu-recolhido .app-sidebar { transition: none; } }
 
 /* Barra superior */
 .header {
@@ -316,9 +345,6 @@ body.menu-recolhido .sidebar-recolher .ic { transform: scaleX(-1); }
     .app-shell, body.menu-recolhido .app-shell { grid-template-columns: minmax(0, 1fr); }
     .app-sidebar { position: fixed; left: 0; top: 0; bottom: 0; width: var(--sidebar-w); transform: translateX(-100%); transition: transform 0.2s ease; }
     body.menu-aberto .app-sidebar { transform: none; box-shadow: var(--shadow-2); }
-    body.menu-recolhido .app-sidebar { padding: var(--sp-4) var(--sp-3); align-items: stretch; }
-    body.menu-recolhido .sidebar-brand-text, body.menu-recolhido .sidebar-link span { display: flex; }
-    body.menu-recolhido .nav-tab, body.menu-recolhido .sidebar-link { font-size: var(--fs-md); justify-content: flex-start; padding: 0 var(--sp-3); width: 100%; }
     .sidebar-recolher { display: none; }
     .header .topbar-menu { display: inline-flex; }
     .header { padding: var(--sp-2) var(--sp-4); flex-wrap: wrap; }
@@ -3247,6 +3273,8 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
 }
 
 /* Mini-Gráfico de Barras dos 7 Dias */
+.mini-day-bars.muitas { gap: 3px; }
+.mini-day-bars.muitas .bento-day-col:nth-last-child(even) .bento-day-lbl { visibility: hidden; }
 .mini-day-bars {
     display: flex;
     align-items: flex-end;
@@ -3549,6 +3577,10 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
     gap: 0.4rem;
     min-width: 0;
 }
+.pagination-card { margin-top: var(--sp-3); justify-content: center; }
+.pagination-card:empty { display: none; }
+.time-vista[hidden], #cardDesempenhoTime [data-vista-de][hidden] { display: none; }
+#cardDesempenhoTime .bento-mini-tabs { flex-wrap: wrap; }
 .bento-mini-tabs {
     display: inline-flex;
     background: var(--bg-input);
@@ -3800,11 +3832,10 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
     }
 }
 .canais-donut-wrap {
-    width: 136px;
-    height: 136px;
+    width: min(100%, 260px);
+    aspect-ratio: 1;
     position: relative;
-    margin: 0 auto;
-    flex-shrink: 0;
+    margin: var(--sp-2) auto 0;
 }
 .canais-donut-wrap canvas {
     width: 100% !important;
@@ -3819,8 +3850,30 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
     justify-content: center;
     pointer-events: none;
     text-align: center;
-    line-height: 1.1;
+    line-height: 1.15;
+    padding: 0 18%;
 }
+.canais-donut-center strong { font-size: var(--fs-3xl); font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.canais-donut-center small { font-size: var(--fs-xs); color: var(--text-muted); }
+.canais-donut-canal { font-size: var(--fs-sm); font-weight: 600; color: var(--text-secondary); overflow-wrap: anywhere; }
+.canais-donut-extra { font-size: var(--fs-xs); color: var(--text-secondary); margin-top: 2px; }
+.canais-legenda { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--sp-1) var(--sp-2); margin: var(--sp-4) 0 0; padding: 0; list-style: none; }
+.canais-legenda-item {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--sp-2);
+    min-height: 28px;
+    padding: 0 var(--sp-2);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: var(--radius-full);
+    color: var(--text-secondary);
+    font-family: var(--font);
+    font-size: var(--fs-xs);
+    cursor: pointer;
+}
+.canais-legenda-item:hover, .canais-legenda-item:focus-visible { border-color: var(--border-color); color: var(--text-primary); }
+.canais-legenda-cor { width: 10px; height: 10px; border-radius: var(--radius-full); flex-shrink: 0; }
 .canais-donut-num {
     font-size: var(--fs-xl);
     font-weight: 800;
@@ -5578,11 +5631,8 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
     height: 100%;
     border-radius: var(--radius-full);
 }
-.attention-list-bento {
-    max-height: 420px;
-    overflow-y: auto;
-    padding-right: 4px;
-}
+/* Sem rolagem interna: a paginação (abaixo) controla quantos casos aparecem */
+.attention-list-bento { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 600px) {
     .sellers-pilar-bar-wrap {
         min-width: 90px;
