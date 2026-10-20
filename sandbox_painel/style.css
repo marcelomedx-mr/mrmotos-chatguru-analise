@@ -3581,6 +3581,13 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
 .time-vista[hidden], #cardDesempenhoTime [data-vista-de][hidden] { display: none; }
 /* Os rótulos são longos: no celular os botões quebram linha em vez de alargar a página */
 #cardDesempenhoTime .bento-mini-tabs { flex-wrap: wrap; flex-shrink: 1; min-width: 0; max-width: 100%; }
+/* Selo do título do card: quebra linha no celular (ex.: "Cordialidade · Proatividade · Clareza") */
+.bento-card-head > .badge { white-space: normal; max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+    /* No celular nenhum selo fora de tabela alarga a página; dentro da tabela ela já rola de lado */
+    .tab-content .badge { white-space: normal; max-width: 100%; overflow-wrap: anywhere; }
+    .tab-content .table-wrapper .badge { white-space: nowrap; max-width: none; }
+}
 .bento-mini-tabs {
     display: inline-flex;
     background: var(--bg-input);
