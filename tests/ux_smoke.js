@@ -46,13 +46,14 @@ const {chromium} = require('playwright');
         assert(vendasConta.sugeridas > 0,'A base sintética tem indicação da IA para o teste valer');
         assert.match(await page.locator('#kpiGrid').textContent(),/Vendas confirmadas/);
         assert(vendasConta.soma !== null && vendasConta.soma <= vendasConta.confirmadas,'Gráfico não soma indicações como vendas');
+        // O time confirma uma venda que ainda não estava confirmada: a conta sobe exatamente 1 (a do RevendaMais já está lá)
         await page.evaluate(()=>{
-            const c = baseRows().find(c=>c.tipo_negocio === 'compra');
+            const c = baseRows().find(c=>c.tipo_negocio === 'compra' && c._vendaStatus !== 'confirmada');
             vendas[c.id] = {status:'confirmada',data:c.ultima_msg_iso.slice(0,10)};
             aplicarVendas(); renderHeader(); renderOverview(baseRows());
         });
-        assert.equal(await page.locator('#headerVendas').textContent(),'1','Confirmação do time deve contar nos indicadores');
-        assert.equal(await page.evaluate(()=>charts.chartWeekly.data.datasets.find(d=>d.label === 'Vendas confirmadas').data.reduce((a,b)=>a+b,0)),1);
+        assert.equal(await page.locator('#headerVendas').textContent(),String(vendasConta.confirmadas + 1),'Confirmação do time deve contar nos indicadores');
+        assert.equal(await page.evaluate(()=>charts.chartWeekly.data.datasets.find(d=>d.label === 'Vendas confirmadas').data.reduce((a,b)=>a+b,0)),vendasConta.soma + 1);
         await page.evaluate(()=>{vendas={}; aplicarVendas(); renderHeader(); renderOverview(baseRows());});
         await page.evaluate(()=>renderEstadoAtualizacao({ok:true,concluido_em:'2026-10-03T13:22:00',avisos:['parte dos áudios não foi baixada (links vencidos)'],monitoramento:{estado:'parado'}}));
         await page.locator('#btnOperacao').click();
