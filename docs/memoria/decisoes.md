@@ -42,6 +42,11 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   Reprovado saem de todo o grupo "Aguardando resposta" (alta e média), para cada lead aparecer em um
   botão só, e ganham o botão "🚫 Financiamento reprovado", com qualquer prioridade e qualquer tempo
   parado. As visões "O que fazer hoje" e "Todas as abertas" continuam mostrando esses leads.
+- **2026-10-17 · Mês sem meta cadastrada mostra "Sem meta definida" com um link para definir**, sem inventar meta automática nem exibir percentual fictício.
+- **2026-10-17 · Números de conversas, vendas confirmadas e quentes ficam só na faixa de indicadores**, saindo do cabeçalho para não repetir os mesmos números no topo.
+- **2026-10-17 · Vendas do RevendaMais (7 dias e mês) e vendas confirmadas pelo time aparecem juntas com rótulo explícito da fonte** em cada indicador.
+- **2026-10-17 · No Kanban da fila, cada lead entra em uma única coluna, com colunas iguais aos botões da fila e as mesmas regras de `filtrarOportunidades`**, para a lista e o Kanban nunca discordarem.
+- **2026-10-17 · O tema padrão do painel segue o sistema operacional (`prefers-color-scheme`)** quando o usuário ainda não escolheu manualmente.
 
 ## Acesso e equipe
 
@@ -78,6 +83,7 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
 
 ## Estoque e Dossiê
 
+- **2026-10-20 · O site da loja migrou para Astro/Cloudflare Workers (endereços `/motos/`), e o estoque é lido pela API `/api/estoque.json`** (`00b_estoque.py`). Traz todas as motos em uma requisição só com km e documentação, mantendo fallback de HTML. O histórico migra `/produtos/` para `/motos/` sem perder dias de anúncio nem preços anteriores, e `estoque_central.py` normaliza os links para cruzar com o Dossiê sem duplicar.
 - **2026-10-04 · A fonte de verdade do estoque é o Dossiê** (site da loja + alertas do RevendaMais),
   lido em modo somente leitura por `estoque_central.py`. O scraper do site (`00b_estoque.py`) segue
   como complemento e histórico.

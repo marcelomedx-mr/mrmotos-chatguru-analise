@@ -219,3 +219,76 @@ def test_painel_recebe_idade_e_saidas(base_pronta):
     assert est["inicio_historico"]
     assert all("desde" in it for it in est["itens"])
     assert len(est["saidas"]) == 6 and all(s["saiu_em"] for s in est["saidas"])
+
+
+def test_le_api_novo_site_astro(estoque):
+    api_mock = {
+        "motos": [
+            {
+                "slug": "kawasaki-z650-2021-2021",
+                "url": "https://mrmotos.com.br/motos/kawasaki-z650-2021-2021/",
+                "marca": "Kawasaki",
+                "modelo": "Z650",
+                "anoFabricacao": 2021,
+                "anoModelo": 2021,
+                "ano": "2021/2021",
+                "preco": 39900,
+                "precoFormatado": "R$ 39.900",
+                "km": 16927,
+                "fotoPrincipal": "https://mrmotos.com.br/media/z650.webp",
+                "ficha": ["Apenas 16.927 km", "Documentação Ok"],
+                "disponivel": True,
+                "status": "disponivel",
+            },
+            {
+                "slug": "moto-vendida",
+                "url": "https://mrmotos.com.br/motos/moto-vendida/",
+                "marca": "Honda",
+                "status": "vendida",
+                "disponivel": False,
+            },
+        ]
+    }
+    itens = estoque.ler_api(api_mock)
+    assert len(itens) == 1
+    m = itens[0]
+    assert m["nome"] == "KAWASAKI Z650 2021/2021"
+    assert m["marca"] == "Kawasaki"
+    assert m["preco"] == 39900.0
+    assert m["km"] == 16927
+    assert m["documentacao_ok"] is True
+    assert m["url"] == "https://mrmotos.com.br/motos/kawasaki-z650-2021-2021/"
+
+
+def test_historico_migra_url_de_produtos_para_motos(estoque):
+    historico = {
+        "inicio": "2026-09-01",
+        "motos": {
+            "https://mrmotos.com.br/produtos/z650/": {
+                "nome": "KAWASAKI Z650 2021/2021",
+                "marca": "Kawasaki",
+                "ano_modelo": 2021,
+                "primeira_vez": "2026-09-01",
+                "precos": [["2026-09-01", 42000.0]],
+                "km": 16927,
+                "data_publicacao_site": "2026-09-01",
+            }
+        },
+    }
+    itens = [{
+        "nome": "KAWASAKI Z650 2021/2021",
+        "marca": "Kawasaki",
+        "ano_modelo": 2021,
+        "preco": 39900.0,
+        "url": "https://mrmotos.com.br/motos/z650/",
+        "km": 16927,
+        "documentacao_ok": True,
+    }]
+    novo_hist = estoque.atualizar_historico(historico, itens, "2026-10-20")
+    # A chave foi migrada para o endereço novo
+    assert "https://mrmotos.com.br/produtos/z650/" not in novo_hist["motos"]
+    assert "https://mrmotos.com.br/motos/z650/" in novo_hist["motos"]
+    h = novo_hist["motos"]["https://mrmotos.com.br/motos/z650/"]
+    assert h["primeira_vez"] == "2026-09-01"
+    assert h["precos"] == [["2026-09-01", 42000.0], ["2026-10-20", 39900.0]]
+    assert h["ausente_desde"] is None

@@ -272,6 +272,11 @@ def pdf_aprovado(slug, dossie_dir=None):
 # ESTOQUE DO PAINEL: retrato + leitura do site + histórico
 # ──────────────────────────────────────────────
 
+def _norm_url(u):
+    """Normaliza o endereço para casar /produtos/ (site antigo/Dossiê) com /motos/ (site novo)."""
+    return re.sub(r"^https?://mrmotos\.com\.br/(?:produtos|motos)/", "https://mrmotos.com.br/motos/", u or "").rstrip("/") + "/"
+
+
 def _dias(de, ate):
     return (datetime.strptime(ate[:10], "%Y-%m-%d") - datetime.strptime(de[:10], "%Y-%m-%d")).days
 
@@ -293,12 +298,14 @@ def montar(dados_dir, central=None):
     # Quem leu o site por último manda em preço, nome e foto quando os dois conhecem a moto
     dossie_mais_novo = bool(listado) and (not lido_site or listado[:16] > lido_site[:16])
     reais = central.get("saidas") or {}
-    da_central = {m["url"]: m for m in central.get("motos") or []}
-    fora = set(central.get("fora_do_site") or [])
+    reais_norm = {_norm_url(k): v for k, v in reais.items()}
+    da_central = {_norm_url(m["url"]): m for m in central.get("motos") or [] if m.get("url")}
+    fora = {_norm_url(u) for u in (central.get("fora_do_site") or [])}
     lido_em = max(filter(None, [lido_site, (listado or "")[:16]]), default=None)
 
     def completar(it, m):
-        h = hist.get(it["url"])
+        u_norm = _norm_url(it["url"])
+        h = hist.get(it["url"]) or hist.get(u_norm) or hist.get(u_norm.replace("/motos/", "/produtos/"))
         if h:
             it["desde"] = h["primeira_vez"]
             it["desde_inicio"] = h["primeira_vez"] == inicio   # já estava na 1ª leitura: idade real é maior
@@ -318,11 +325,12 @@ def montar(dados_dir, central=None):
     itens, vistos = [], set()
     for it in site.get("itens", []):
         url = it["url"]
+        u_norm = _norm_url(url)
         # Vendida ou devolvida (ou anúncio que o Dossiê já viu dar 404): não é estoque para oferecer a ninguém
-        if url in reais or url in fora or url in vistos:
+        if u_norm in reais_norm or u_norm in fora or u_norm in vistos:
             continue
-        vistos.add(url)
-        it, m = dict(it), da_central.get(url)
+        vistos.add(u_norm)
+        it, m = dict(it), da_central.get(u_norm)
         it["origem"] = "ambos" if m else "site"
         it["conferida"] = True
         if m and dossie_mais_novo:
@@ -332,15 +340,15 @@ def montar(dados_dir, central=None):
             if m["preco"]:
                 it["preco"], it["preco_texto"] = m["preco"], _reais(m["preco"])
         itens.append(completar(it, m))
-    for url, m in da_central.items():
-        if url in vistos:
+    for u_norm, m in da_central.items():
+        if u_norm in vistos:
             continue
-        vistos.add(url)
+        vistos.add(u_norm)
         anos = RE_ANOS.search(m["titulo"] or "")
         itens.append(completar({
             "nome": m["titulo"], "marca": m["marca"],
             "ano_fabricacao": int(anos.group(1)) if anos else None, "ano_modelo": int(anos.group(2)) if anos else None,
-            "preco": m["preco"], "preco_texto": _reais(m["preco"]), "url": url, "imagem": m["thumb"],
+            "preco": m["preco"], "preco_texto": _reais(m["preco"]), "url": m.get("url") or u_norm, "imagem": m["thumb"],
             # Só o Dossiê conhece: vale se a leitura dele é a mais nova e a moto estava nela
             "origem": "dossie", "conferida": dossie_mais_novo and bool(m["na_ultima_listagem"]),
         }, m))
@@ -350,7 +358,7 @@ def montar(dados_dir, central=None):
     saidas, em_saida = [], set()
 
     def saida(url, h, nome, sumiu_em):
-        real = reais.get(url)
+        real = reais.get(url) or reais_norm.get(_norm_url(url))
         saiu_em = sumiu_em
         if real and (real["fonte"] == "revendamais" or not saiu_em):
             saiu_em = real["data"]   # dia da operação no RevendaMais vale mais que o dia em que o anúncio sumiu
@@ -376,16 +384,16 @@ def montar(dados_dir, central=None):
 
     for url, h in hist.items():
         sumiu = h.get("ausente_desde") and h.get("ausente_ate") and h["ausente_ate"] > h["ausente_desde"]
-        if sumiu and url not in vistos:   # o Dossiê diz que está disponível: não saiu (a leitura daqui é que falhou)
+        if sumiu and _norm_url(url) not in vistos:   # o Dossiê diz que está disponível: não saiu (a leitura daqui é que falhou)
             saida(url, h, h["nome"], h["ausente_desde"])
     for url, real in reais.items():
-        saida(url, hist.get(url) or {}, (hist.get(url) or {}).get("nome") or real.get("titulo") or url, None)
+        saida(url, hist.get(url) or hist.get(_norm_url(url)) or {}, (hist.get(url) or hist.get(_norm_url(url)) or {}).get("nome") or real.get("titulo") or url, None)
 
     # Vendida/devolvida ainda anunciada: vale a leitura mais recente do site
-    anunciadas = {it["url"] for it in site.get("itens", [])}
+    anunciadas = {_norm_url(it["url"]) for it in site.get("itens", [])}
     if anunciadas and not dossie_mais_novo:
         retirar = [{"slug": r.get("slug"), "url": url, "titulo": r.get("titulo"), "motivo": r["motivo"],
-                    "data": r["data"], "origem": r["fonte"]} for url, r in reais.items() if url in anunciadas]
+                    "data": r["data"], "origem": r["fonte"]} for url, r in reais.items() if _norm_url(url) in anunciadas]
         retirar.sort(key=lambda r: r["data"], reverse=True)
     else:
         retirar = central.get("retirar_do_site") or []

@@ -36,7 +36,8 @@ from datetime import datetime, timedelta, timezone
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ESTOQUE_PATH = os.path.join(BASE_DIR, "dados", "estoque.json")
 HISTORICO_PATH = os.path.join(BASE_DIR, "dados", "estoque_historico.json")
-URL_LISTA = "https://mrmotos.com.br/produtos/"
+URL_API = "https://mrmotos.com.br/api/estoque.json"
+URL_LISTA = "https://mrmotos.com.br/motos/"
 URL_PAGINA = "https://mrmotos.com.br/produtos/page/{n}/"
 MAX_PAGINAS = 30          # trava de segurança caso a paginação mude
 PAUSA_ENTRE_PAGINAS = 3   # segundos: mais rápido que isso o site responde 429 (o mesmo intervalo do Dossiê)
@@ -44,17 +45,24 @@ MINIMO_DO_ANTERIOR = 0.5  # leitura com menos da metade das motos da anterior é
 FUSO_BR = timezone(timedelta(hours=-3))   # o site grava em UTC; sem isso um anúncio de madrugada muda de dia
 
 RE_CARD = re.compile(r'<div class="col-12 col-sm-12 col-md-12 col-lg-6 col-xl-4">(.*?)(?=<div class="col-12 col-sm-12 col-md-12 col-lg-6 col-xl-4">|</main>|$)', re.S)
-RE_LINK = re.compile(r'href="(https://mrmotos\.com\.br/produtos/[^"/]+/)"')
+RE_LINK = re.compile(r'href="(https://mrmotos\.com\.br/(?:produtos|motos)/[^"/]+/)"')
 RE_IMG = re.compile(r'<img[^>]+src="([^"]+)"')
 RE_MARCA = re.compile(r'categoria-produtos/[^"]+/"[^>]*>([^<]+)</a>')
 RE_NOME = re.compile(r'<h3 class="heading-size-xs[^"]*">\s*(.*?)\s*</h3>', re.S)
 RE_PRECO = re.compile(r'blocopreco.*?<h3>\s*(.*?)\s*</h3>', re.S)
 RE_ANOS = re.compile(r'\b((?:19|20)\d{2})\s*/\s*((?:19|20)\d{2})\b')
-RE_PAGINAS = re.compile(r'/produtos/page/(\d+)/')
+RE_PAGINAS = re.compile(r'/(?:produtos|motos)/page/(\d+)/')
 RE_LDJSON = re.compile(r'<script type="application/ld\+json"[^>]*>(.*?)</script>', re.S)
 RE_DATA_PUBLICACAO = re.compile(r'"datePublished"\s*:\s*"([^"]+)"')
 RE_KM = re.compile(r'([\d.]+)\s*quil[ôo]metros', re.I)
 RE_DOC_OK = re.compile(r'documenta[çc][ãa]o\s+ok', re.I)
+
+# Cartões do novo site (Astro/Cloudflare)
+RE_CARD_ASTRO = re.compile(r'<article\s+class="cartao"[^>]*>(.*?)</article>', re.S)
+RE_LINK_ASTRO = re.compile(r'href="((?:https://mrmotos\.com\.br)?/motos/[^"/]+/)"')
+RE_NOME_ASTRO = re.compile(r'<span\s+class="sr-only"[^>]*>\s*[\u2014\-—]\s*(.*?)\s*</span>', re.S)
+RE_MARCA_ASTRO = re.compile(r'<p\s+class="marca"[^>]*>\s*([^<]+)\s*</p>')
+RE_PRECO_ASTRO = re.compile(r'<p\s+class="preco"[^>]*>\s*([^<]+)\s*</p>')
 
 
 def ler_json(caminho):
@@ -98,6 +106,31 @@ def ler_detalhe(url):
     }
 
 
+def ler_api(dados_json):
+    """Lê o endpoint JSON da API do novo site (Astro/Cloudflare Workers).
+    Devolve lista de itens compatíveis com o formato do estoque."""
+    itens = []
+    for m in (dados_json or {}).get("motos", []):
+        if not m.get("disponivel", True) or m.get("status") == "vendida":
+            continue
+        nome = f"{m.get('marca', '')} {m.get('modelo', '')} {m.get('ano', '')}".strip().upper()
+        ficha = m.get("ficha") or []
+        doc_ok = any(RE_DOC_OK.search(f) for f in ficha) or None
+        itens.append({
+            "nome": nome,
+            "marca": m.get("marca"),
+            "ano_fabricacao": m.get("anoFabricacao"),
+            "ano_modelo": m.get("anoModelo"),
+            "preco": float(m["preco"]) if m.get("preco") is not None else None,
+            "preco_texto": m.get("precoFormatado") or "",
+            "url": m.get("url"),
+            "imagem": m.get("fotoPrincipal"),
+            "km": m.get("km"),
+            "documentacao_ok": doc_ok,
+        })
+    return itens
+
+
 def atualizar_historico(historico, itens, hoje, buscar_detalhe=ler_detalhe, avisar=print):
     """Junta a leitura de hoje (AAAA-MM-DD) ao histórico e devolve o histórico atualizado.
 
@@ -121,25 +154,37 @@ def atualizar_historico(historico, itens, hoje, buscar_detalhe=ler_detalhe, avis
         presentes.add(url)
         h = motos.get(url)
         if h is None:
-            h = motos[url] = {"primeira_vez": hoje, "precos": []}
+            # Compatibilidade de migração /produtos/ <-> /motos/
+            alt = url.replace("mrmotos.com.br/motos/", "mrmotos.com.br/produtos/") if "/motos/" in url else url.replace("mrmotos.com.br/produtos/", "mrmotos.com.br/motos/")
+            if alt in motos:
+                h = motos[url] = motos.pop(alt)
+            else:
+                h = motos[url] = {"primeira_vez": hoje, "precos": []}
         h.update(nome=it["nome"], marca=it.get("marca"), ano_modelo=it.get("ano_modelo"), ultima_vez=hoje,
                  ausente_desde=None, ausente_ate=None)
         # preço vazio ou zero é falha de leitura do card, não um preço: não vira ponto do histórico
         if it.get("preco") and (not h["precos"] or h["precos"][-1][1] != it["preco"]):
             h["precos"].append([hoje, it["preco"]])
+        if it.get("km") is not None and h.get("km") is None:
+            h["km"] = it["km"]
+        if it.get("documentacao_ok") is not None and h.get("documentacao_ok") is None:
+            h["documentacao_ok"] = it["documentacao_ok"]
         if h.get("data_publicacao_site") is None:   # ainda não conseguimos ler a página desta moto
-            novas += 1
-            try:
-                detalhe = buscar_detalhe(url)
-            except Exception as e:
-                avisar(f"   ⚠️  Não li a página de {it['nome']} ({e}); tento de novo na próxima leitura.")
-                detalhe = {}
-            if detalhe.get("data_publicacao_site"):
-                h["primeira_vez"] = detalhe["data_publicacao_site"]   # data real: melhor que a estimativa
-            h["data_publicacao_site"] = detalhe.get("data_publicacao_site") or h.get("data_publicacao_site")
-            h["km"] = detalhe.get("km") if detalhe.get("km") is not None else h.get("km")
-            h["documentacao_ok"] = detalhe.get("documentacao_ok") if detalhe.get("documentacao_ok") is not None else h.get("documentacao_ok")
-            time.sleep(PAUSA_ENTRE_PAGINAS)
+            if it.get("km") is not None:
+                h["data_publicacao_site"] = hoje
+            else:
+                novas += 1
+                try:
+                    detalhe = buscar_detalhe(url)
+                except Exception as e:
+                    avisar(f"   ⚠️  Não li a página de {it['nome']} ({e}); tento de novo na próxima leitura.")
+                    detalhe = {}
+                if detalhe.get("data_publicacao_site"):
+                    h["primeira_vez"] = detalhe["data_publicacao_site"]   # data real: melhor que a estimativa
+                h["data_publicacao_site"] = detalhe.get("data_publicacao_site") or h.get("data_publicacao_site")
+                h["km"] = detalhe.get("km") if detalhe.get("km") is not None else h.get("km")
+                h["documentacao_ok"] = detalhe.get("documentacao_ok") if detalhe.get("documentacao_ok") is not None else h.get("documentacao_ok")
+                time.sleep(PAUSA_ENTRE_PAGINAS)
     if novas:
         avisar(f"   [>] {novas} moto(s) nova(s) no histórico: lendo a página de cada uma (data de publicação, km)...")
     for url, h in motos.items():
@@ -175,12 +220,53 @@ def baixar(url, tentativas=3):
 
 
 def preco_para_numero(txt):
-    m = re.search(r"R\$\s*([\d.]+),(\d{2})", txt or "")
-    return float(m.group(1).replace(".", "") + "." + m.group(2)) if m else None
+    m = re.search(r"R\$\s*([\d.]+)(?:,(\d{2}))?", txt or "")
+    if not m:
+        return None
+    centavos = "." + m.group(2) if m.group(2) else ""
+    return float(m.group(1).replace(".", "") + centavos)
 
 
 def ler_cards(pagina_html):
     itens = []
+    # 1. Cartões do site novo (Astro)
+    cards_astro = RE_CARD_ASTRO.findall(pagina_html)
+    if cards_astro:
+        for card in cards_astro:
+            link = RE_LINK_ASTRO.search(card)
+            if not link:
+                continue
+            url = link.group(1)
+            if not url.startswith("http"):
+                url = f"https://mrmotos.com.br{url}"
+            marca = RE_MARCA_ASTRO.search(card)
+            marca_txt = html.unescape(marca.group(1)).strip() if marca else None
+            nome = RE_NOME_ASTRO.search(card)
+            nome_txt = html.unescape(nome.group(1)).strip().upper() if nome else ""
+            anos = RE_ANOS.search(nome_txt) or RE_ANOS.search(card)
+            preco = RE_PRECO_ASTRO.search(card)
+            preco_txt = html.unescape(preco.group(1)).strip().replace('\xa0', ' ') if preco else ""
+            img = RE_IMG.search(card)
+            img_url = img.group(1) if img else None
+            if img_url and not img_url.startswith("http"):
+                img_url = f"https://mrmotos.com.br{img_url}"
+            km = RE_KM.search(card)
+            km_num = int(km.group(1).replace(".", "")) if km else None
+            itens.append({
+                "nome": nome_txt,
+                "marca": marca_txt,
+                "ano_fabricacao": int(anos.group(1)) if anos else None,
+                "ano_modelo": int(anos.group(2)) if anos else None,
+                "preco": preco_para_numero(preco_txt),
+                "preco_texto": preco_txt,
+                "url": url,
+                "imagem": img_url,
+                "km": km_num,
+            })
+        if itens:
+            return itens
+
+    # 2. Cartões do site antigo (WordPress)
     for card in RE_CARD.findall(pagina_html):
         link, nome = RE_LINK.search(card), RE_NOME.search(card)
         if not link or not nome:
@@ -206,17 +292,26 @@ def ler_cards(pagina_html):
 def main():
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')   # console/arquivo do Windows em cp1252
     print("=" * 60)
-    print("ESTOQUE DO SITE (mrmotos.com.br/produtos)")
+    print("ESTOQUE DO SITE (mrmotos.com.br)")
     print("=" * 60)
-    # Código de saída 1 em qualquer falha: o atualizar.py mostra o aviso no painel e segue com o último estoque
     try:
         retrato = int(time.time())   # o mesmo para todas as páginas: um retrato só do estoque
         primeira = baixar(sem_cache(URL_LISTA, retrato))
-        total_paginas = min(MAX_PAGINAS, max([1] + [int(n) for n in RE_PAGINAS.findall(primeira)]))
-        itens = ler_cards(primeira)
-        for n in range(2, total_paginas + 1):
-            time.sleep(PAUSA_ENTRE_PAGINAS)
-            itens += ler_cards(baixar(sem_cache(URL_PAGINA.format(n=n), retrato)))
+        if primeira.strip().startswith("{"):
+            itens = ler_api(json.loads(primeira))
+            total_paginas = 1
+        else:
+            total_paginas = min(MAX_PAGINAS, max([1] + [int(n) for n in RE_PAGINAS.findall(primeira)]))
+            itens = ler_cards(primeira)
+            for n in range(2, total_paginas + 1):
+                time.sleep(PAUSA_ENTRE_PAGINAS)
+                itens += ler_cards(baixar(sem_cache(URL_PAGINA.format(n=n), retrato)))
+            if not itens:
+                try:
+                    conteudo = baixar(sem_cache(URL_API, retrato))
+                    itens = ler_api(json.loads(conteudo))
+                except Exception:
+                    pass
     except Exception as e:
         sys.exit(f"   ⚠️  Não foi possível ler o site ({e}). Mantendo o estoque anterior.")
 

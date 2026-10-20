@@ -8,6 +8,7 @@ Formato: `- AAAA-MM-DD · agente · arquivos · o que falta`
 
 ## Agora
 
+- 2026-10-18 · Antigravity · `sandbox_painel/`, `servidor_sandbox.py` (porta 8767), `tests/regras_painel_v2.js` · Redesign SaaS em andamento (uma aba por vez). Concluídas com testes puros, Bento Grid 12 col, Command Deck executivo e responsividade mobile (375x812 sem overflow): Visão Geral, Fila do Dia/Kanban, Atendimento/Vendedores e Motos/Produtos. Próxima aba: Funil & Gargalos (`#content-bottlenecks`). Produção (8080) intacta. Backup em `_obsoletos/sandbox_painel_2026-10-17/`.
 
 O teste de nova interface (UX v2, páginas `*_teste` e `preview_ux_v2`) foi descartado pelo dono em
 2026-10-16 e está em `_obsoletos/dashboard/` e `_obsoletos/tests/`. Não retomar sem o dono pedir.
