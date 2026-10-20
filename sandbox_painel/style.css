@@ -349,6 +349,10 @@ body.menu-recolhido .sidebar-recolher .ic { transform: scaleX(-1); }
     .header .topbar-menu { display: inline-flex; }
     .header { padding: var(--sp-2) var(--sp-4); flex-wrap: wrap; }
     .operation-strip { display: none; }
+    /* Sem conexão ou sessão vencida: o aviso volta, numa linha própria, com Reconectar e Entrar de novo */
+    .header-tools:has(.operation-strip[data-state="erro"]) { display: contents; }
+    .operation-strip[data-state="erro"] { display: flex; flex-wrap: wrap; order: 9; flex: 1 1 100%; max-width: none; gap: var(--sp-1) var(--sp-3); }
+    .operation-strip[data-state="erro"] .btn-link { display: inline-flex; align-items: center; }
     .page-meta { padding: var(--sp-3) var(--sp-4) 0; }
     .main-content { padding: var(--sp-4) var(--sp-4) var(--sp-6); }
 }
