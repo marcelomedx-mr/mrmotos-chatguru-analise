@@ -357,8 +357,12 @@ body.menu-recolhido .sidebar-recolher .ic { transform: scaleX(-1); }
     .header { row-gap: var(--sp-2); }
     .page-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
     .btn-tool span:not(.btn-contagem), .btn-tool kbd { display: none; }
-    .filter-bar { order: 10; width: 100%; }
-    .gf-popover { flex: 1; min-width: 0; }
+    /* Períodos numa linha própria, que rola de lado se faltar espaço (em 320 px os 5 botões não cabem com o Filtros) */
+    .filter-bar { order: 10; width: 100%; flex-wrap: wrap; }
+    .filter-bar .gf-presets { flex: 1 1 100%; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+    .filter-bar .gf-presets::-webkit-scrollbar { display: none; }
+    .filter-bar .gf-preset { flex: 1 0 auto; }
+    .gf-popover { flex: 1 1 100%; min-width: 0; }
     .gf-toggle { width: 100%; max-width: none; }
     .global-filters { position: fixed; left: var(--sp-3); right: var(--sp-3); top: auto; width: auto; grid-template-columns: minmax(0, 1fr); }
     .page-meta { padding: var(--sp-2) var(--sp-3) 0; }
@@ -555,8 +559,8 @@ body.menu-recolhido .sidebar-recolher .ic { transform: scaleX(-1); }
 .estoque-tags-foto .tag-mini { background: color-mix(in srgb, var(--bg-card) 88%, transparent); backdrop-filter: blur(6px); box-shadow: var(--shadow-1); }
 .estoque-anuncio { display: inline-flex; align-items: center; gap: var(--sp-1); }
 @media (max-width: 760px) {
-    .est-campo { flex: 1 1 100%; }
-    .est-campo select { flex: 1; max-width: none; }
+    .est-campo { flex: 1 1 100%; min-width: 0; }
+    .est-campo select { flex: 1; min-width: 0; max-width: none; }   /* sem min-width a caixa fica da largura da opção mais longa */
 }
 
 /* Explorar Leads: barra de ferramentas, filtros em painel, chips e tabela num card */
@@ -3575,7 +3579,8 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
 .funil-cor-outros { background: #a855f7; }
 #funilCommandDeck .task-prog-item { cursor: pointer; }
 .time-vista[hidden], #cardDesempenhoTime [data-vista-de][hidden] { display: none; }
-#cardDesempenhoTime .bento-mini-tabs { flex-wrap: wrap; }
+/* Os rótulos são longos: no celular os botões quebram linha em vez de alargar a página */
+#cardDesempenhoTime .bento-mini-tabs { flex-wrap: wrap; flex-shrink: 1; min-width: 0; max-width: 100%; }
 .bento-mini-tabs {
     display: inline-flex;
     background: var(--bg-input);
