@@ -193,6 +193,7 @@ const {chromium} = require('playwright');
         await caso('Datas invertidas preservam intervalo válido e explicam o erro',async page=>{
             await page.evaluate(()=>{G.de='2026-09-01';G.ate='2026-09-20';G.dias='';onGlobalChange();});
             const antes=await page.evaluate(()=>baseRows().map(c=>c.id));
+            if (!(await page.locator('#globalFilters').isVisible())) await page.click('#gfToggle');   // datas ficam no painel Filtros
             await page.locator('#gfDe').fill('2026-09-21'); await page.locator('#gfDe').dispatchEvent('change');
             assert.deepEqual(await page.evaluate(()=>baseRows().map(c=>c.id)),antes);
             assert.equal(await page.evaluate(()=>G.de),'2026-09-01');

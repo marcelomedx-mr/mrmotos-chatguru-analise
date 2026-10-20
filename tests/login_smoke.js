@@ -67,6 +67,7 @@ const { chromium } = require('playwright');
             return !c._fechado && c._vendaStatus !== 'sugerida';
         }, id);
         if (!pendente) throw new Error('Fechamento desatualizado escondeu cliente da fila');
+        if (await page.locator('#btnMenu').isVisible()) await page.click('#btnMenu');   // no celular o Sair fica na gaveta do menu
         await page.click('#btnSair');
         await page.waitForURL(url + '/login.html');
         const codigo = await page.evaluate(async () => (await fetch('/api/eu')).status);

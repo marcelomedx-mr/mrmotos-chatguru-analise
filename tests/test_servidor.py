@@ -300,10 +300,16 @@ def test_conexao_que_nao_manda_o_pedido_cai_pelo_prazo(servidor, monkeypatch):
             assert s.recv(1024) == b''        # o servidor desiste e fecha, em vez de esperar para sempre
         except ConnectionResetError:
             pass
-    # Pedido malformado recebe 400 (antes, o registro no log quebrava e a conexão caía sem resposta)
+    # Pedido malformado recebe resposta de erro (antes, o registro no log quebrava e a conexão caía sem resposta).
+    # Sem versão HTTP, o Python 3.11 (CI) responde como HTTP/0.9: só a página de erro, sem a linha "HTTP/1.x 400"
     with socket.create_connection(('127.0.0.1', porta), timeout=5) as s:
         s.sendall(b'LIXO\r\n\r\n')
-        assert s.recv(64).split(b' ')[1] == b'400'
+        resposta = s.recv(256)
+        assert resposta, 'o servidor deve responder ao pedido malformado'
+        if resposta.startswith(b'HTTP/'):
+            assert resposta.split(b' ')[1] == b'400'
+        else:
+            assert b'400' in resposta or b'Bad request' in resposta
     # Pedido normal continua funcionando, inclusive o segundo na mesma conexão
     con = http.client.HTTPConnection('127.0.0.1', porta, timeout=5)
     for _ in range(2):

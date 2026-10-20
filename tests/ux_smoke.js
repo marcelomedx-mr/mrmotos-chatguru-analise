@@ -35,9 +35,17 @@ const {chromium} = require('playwright');
         assert.equal(await page.evaluate(()=>document.activeElement.id),'tab-opportunities','Seta deve navegar entre abas');
         assert.equal(await page.locator('#tab-opportunities').getAttribute('aria-controls'),'content-opportunities');
         await page.locator('#tab-overview').click();
-        assert.equal(await page.locator('#headerVendas').textContent(),'0','IA não conta como venda confirmada');
+        // Confirmada = o time confirmou ou o RevendaMais lançou para o telefone; a indicação da IA ("sugerida") não conta
+        const vendasConta = await page.evaluate(()=>{
+            const rows = baseRows();
+            const serie = charts.chartWeekly.data.datasets.find(d=>d.label === 'Vendas confirmadas');
+            return { header: document.getElementById('headerVendas').textContent, confirmadas: rows.filter(c=>c._vendaStatus === 'confirmada').length,
+                     sugeridas: rows.filter(c=>c._vendaStatus === 'sugerida').length, soma: serie ? serie.data.reduce((a,b)=>a+b,0) : null };
+        });
+        assert.equal(vendasConta.header,String(vendasConta.confirmadas),'IA não conta como venda confirmada');
+        assert(vendasConta.sugeridas > 0,'A base sintética tem indicação da IA para o teste valer');
         assert.match(await page.locator('#kpiGrid').textContent(),/Vendas confirmadas/);
-        assert(await page.evaluate(()=>charts.chartWeekly.data.datasets.find(d=>d.label === 'Vendas confirmadas').data.every(n=>n===0)),'Gráfico não soma indicações como vendas');
+        assert(vendasConta.soma !== null && vendasConta.soma <= vendasConta.confirmadas,'Gráfico não soma indicações como vendas');
         await page.evaluate(()=>{
             const c = baseRows().find(c=>c.tipo_negocio === 'compra');
             vendas[c.id] = {status:'confirmada',data:c.ultima_msg_iso.slice(0,10)};

@@ -40,6 +40,9 @@ foi descoberta.
 
 ## Testes
 
+- **2026-10-20 · O CI roda Python 3.11; esta máquina, 3.14.** O `http.server` muda entre versões (um pedido
+  sem versão HTTP vira resposta HTTP/0.9, sem linha de status, no 3.11). Teste que passa aqui pode falhar
+  no CI: confira o comportamento esperado nas duas versões.
 - **2026-10-05 · Rode `python -m pytest tests -q --capture=no`.** Sem `tests`, o pytest coleta um
   script da raiz que imprime e sai; sem `--capture=no`, morre com "I/O operation on closed file".
 - **2026-10-04 · `MRMOTOS_SEM_IA=1` ligado durante o pytest faz falhar os testes que simulam a IA.**

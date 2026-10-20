@@ -26,9 +26,10 @@ async function esperarPorta(url, tentativas = 50) {
     throw new Error('servidor não respondeu em ' + url);
 }
 
+// Pelo menu lateral, como a equipe faz; no celular ele é uma gaveta que abre pelo botão do topo
 async function escolherAba(page, aba) {
-    if (await page.locator('#navegacaoCompacta').isVisible()) await page.selectOption('#navegacaoCompacta', aba);
-    else await page.click(`.nav-tab[data-tab="${aba}"]`);
+    if (await page.locator('#btnMenu').isVisible()) await page.click('#btnMenu');
+    await page.click(`.nav-tab[data-tab="${aba}"]`);
 }
 
 (async () => {
@@ -85,7 +86,7 @@ async function escolherAba(page, aba) {
                 await page.reload();
                 await page.waitForTimeout(400);
             }
-            const abas = await page.$$eval('.nav-tab', els => els.map(e => e.dataset.tab));
+            const abas = await page.$$eval('.nav-tab:not([hidden])', els => els.map(e => e.dataset.tab));   // Histórico da IA desligado
             for (const aba of abas) {
                 await escolherAba(page, aba);
                 await page.waitForTimeout(350);
