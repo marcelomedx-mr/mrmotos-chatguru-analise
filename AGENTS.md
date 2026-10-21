@@ -46,9 +46,11 @@ Fluxo: `raw/` → `scripts/00a` (junta enviadas + recebidas) → `00_audios` (tr
 ## Testes
 
 - `python -m pytest tests -q --capture=no` (com `tests`, e com `--capture=no`; veja as armadilhas).
-- Nesta máquina falham 6 testes por ambiente: 5 de navegador (falta o pacote `playwright` do Node)
-  e 1 de console cp1252. O CI do GitHub (`.github/workflows/testes.yml`) instala o `playwright` e
-  roda tudo; ele só roda no que for enviado com push.
+- Nesta máquina rode com o console em UTF-8 para passar tudo, inclusive os testes de navegador
+  (o `playwright` e o Chromium dele estão em `node_modules/`, fora do git, desde 2026-10-21):
+  `$env:PYTHONIOENCODING='utf-8'; python -m pytest tests -q --capture=no`. Sem a variável, falha só
+  o teste do backup (console cp1252). O CI do GitHub (`.github/workflows/testes.yml`) roda tudo no
+  que for enviado com push. Antes de publicar o sandbox, `test_sandbox_navegador.py` tem de passar.
 - Todo bug corrigido ganha um teste que falhava antes da correção.
 - Toda regra de negócio nova (o que conta como venda, como se mede tempo, o que entra na fila)
   ganha um teste que a descreve.

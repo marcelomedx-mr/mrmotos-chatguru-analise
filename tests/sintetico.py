@@ -59,6 +59,76 @@ def _dt(d):
     return d.strftime('%d-%m-%Y %H:%M:%S')
 
 
+# ── Casos fixos das melhorias de venda (2026-10-21) ──────────────────────────────────────────────────────────────
+# Uma conversa por caso, com identificador fixo, gerada depois de todas as outras (não muda o sorteio da base).
+# A IA simulada recebe para ela o que a regra precisa (CASOS: motivo de perda, orçamento). As datas contam de REF;
+# o teste de navegador do sandbox fixa o relógio do navegador em REF + 18 min (terça, loja aberta).
+def _id_caso(nome):
+    return hashlib.md5(('caso-sintetico-' + nome).encode()).hexdigest()[:24]
+
+
+CASOS = {
+    'quente': {},                                                        # escreveu às 17h22: aviso de quente às 17h40
+    'baixou_mt03': {'gargalo': 'PRECO_ALTO'},                            # achou caro; a MT-03 baixou há 3 dias
+    'falta_mt07': {'gargalo': 'SEM_ESTOQUE'},                            # perdeu por falta e a MT-07 está na loja
+    'falta_cb650_a': {'gargalo': 'SEM_ESTOQUE'},                         # duas perdas de CB 650R: "comprar"
+    'falta_cb650_b': {'gargalo': 'SEM_ESTOQUE'},
+    'parecida_gs': {'gargalo': 'SEM_ESTOQUE', 'orcamento_max': 80000},   # queria R 1250 GS; chegou Trail parecida
+    'credito': {'gargalo': 'FIN_REPROVADO', 'financiamento_status': 'reprovado'},   # 35 dias parado
+    'pesquisando': {'gargalo': 'APENAS_CONSULTA'},                       # 70 dias parado
+    'compra_9': {}, 'compra_37': {}, 'compra_400': {},                   # pós-venda: satisfação, indicação, troca
+}
+CASOS_ID = {_id_caso(k): k for k in CASOS}
+# Compras confirmadas pelo time (dados/vendas.json): (caso, dias antes de REF, moto, valor)
+COMPRAS_TIME = [('compra_9', 9, 'HONDA CB 500F 2021', 33900), ('compra_37', 37, 'YAMAHA FAZER 250 2021', 19900),
+                ('compra_400', 400, 'HONDA XRE 300 2021', 23900)]
+
+
+def _casos_fixos(rng):
+    convs = []
+
+    def nova(caso, nome, dias, hora=10):
+        c = Conversa(rng, 2000 + len(convs))
+        c.id, c.nome = _id_caso(caso), nome
+        c.t = (REF - timedelta(days=dias)).replace(hour=hora, minute=0, second=0)
+        convs.append(c)
+        return c
+
+    c = nova('quente', 'Otávio Quente', 0)
+    c.lead('Oi, vi a MT-07 no site, ainda está disponível?').avanca(5).vend('Temos sim! Está R$ 47.900, revisada.')
+    c.t = REF
+    c.lead('Consigo passar aí hoje às 18h para ver?')
+    nova('baixou_mt03', 'Karina Baixou', 8).lead('Quanto está a MT-03?').avanca(4).vend('Está R$ 31.900.').avanca(20).lead('Achei caro, vou pensar')
+    nova('falta_mt07', 'Lucas Falta', 25).lead('Vocês têm MT-07?').avanca(6).vend('No momento não temos, assim que chegar te aviso.')
+    nova('falta_cb650_a', 'Marina Falta', 30).lead('Tem CB 650R?').avanca(8).vend('Não temos no momento.')
+    nova('falta_cb650_b', 'Nelson Falta', 40).lead('Procuro uma CB 650R 2022').avanca(8).vend('No momento não temos.')
+    nova('parecida_gs', 'Sabrina Parecida', 20).lead('Procuro uma R 1250 GS').avanca(7).vend('Não temos agora, mas aviso quando chegar.')
+    c = nova('credito', 'Tiago Credito', 35)
+    c.lead('Quero financiar a Fazer 250').avanca(10).vend('Enviei para o banco.').avanca(60).vend('O banco não aprovou o financiamento.')
+    c.avanca(5).lead('Que pena')
+    nova('pesquisando', 'Yuri Pesquisa', 70).lead('Só estou pesquisando o preço da NMAX 160').avanca(9).vend('Fica R$ 17.900.')
+    for caso, dias, moto, valor in COMPRAS_TIME:
+        nome = {'compra_9': 'Wagner Comprou', 'compra_37': 'Elaine Comprou', 'compra_400': 'Felipe Voltou'}[caso]
+        if caso == 'compra_400':   # comprou há mais de um ano e voltou a conversar
+            nova(caso, nome, 10).lead('Oi! Comprei uma XRE com vocês ano passado, tudo certo com ela.').avanca(10).vend('Que bom!')
+        else:
+            c = nova(caso, nome, dias + 3)
+            c.lead(f'Quero a {moto.title()}').avanca(15).vend(f'Fica R$ {valor:,.0f}'.replace(',', '.'))
+            c.t = (REF - timedelta(days=dias)).replace(hour=11, minute=0)
+            c.lead('Fechado, vou fazer o pix do sinal').avanca(20).vend('Negócio fechado! Pix recebido.')
+    return convs
+
+
+def gravar_vendas_time(destino):
+    """dados/vendas.json como o painel grava ao confirmar uma venda: as compras do pós-venda (9, 37 e 400 dias)."""
+    vendas = {_id_caso(caso): {'status': 'confirmada', 'moto': moto, 'valor': valor,
+                               'data': (REF - timedelta(days=dias)).date().isoformat(), 'vendedor': None, 'obs': '',
+                               'por': 'sintetico', 'em': (REF - timedelta(days=dias)).strftime('%Y-%m-%d %H:%M')}
+              for caso, dias, moto, valor in COMPRAS_TIME}
+    with open(os.path.join(destino, 'dados', 'vendas.json'), 'w', encoding='utf-8') as f:
+        json.dump(vendas, f, ensure_ascii=False, indent=1)
+
+
 def _hex(rng, n=24):
     return ''.join(rng.choice('0123456789abcdef') for _ in range(n))
 
@@ -186,6 +256,7 @@ def gerar_conversas(n=160, seed=7):
         c.avanca(5).vend('Temos sim, R$ 47.900.')
         c.avanca(30).lead('Faz 45 "mil"?')
         convs.append(c)
+    convs.extend(_casos_fixos(random.Random(2026)))   # sorteio próprio: o da base continua igual
     return convs
 
 
@@ -209,8 +280,9 @@ def gravar_exportacao(convs, raw_dir, hora=None):
 
 
 # Histórico do estoque: (dias no site, reduções de preço em R$) de cada moto atual, na ordem de ESTOQUE.
-# None = já estava na 1ª leitura do histórico (idade real desconhecida)
-IDADES = [(None, []), (70, []), (50, [1500]), (3, []), (60, [1000, 900]), (5, []), (80, []), (15, []), (40, []), (90, [2000])]
+# None = já estava na 1ª leitura do histórico (idade real desconhecida). Um 3º item dá os dias de cada baixa
+# (sem ele, a cada 10 dias desde a entrada): a MT-03 baixou há 3 dias, para o grupo "Baixou o preço".
+IDADES = [(None, []), (70, [1000], [3]), (50, [1500]), (3, []), (60, [1000, 900]), (5, []), (80, []), (15, []), (40, []), (90, [2000])]
 # Motos que saíram do site: (nome, marca, ano, preço final, dias no site, saiu há N dias)
 SAIDAS = [("YAMAHA MT-07 ABS 2020/2021", "Yamaha", 2021, 44900, 25, 10), ("HONDA XRE 300 2021/2021", "Honda", 2021, 23900, 12, 20),
           ("KAWASAKI Z900 2020/2020", "Kawasaki", 2020, 48900, 40, 30), ("BMW R 1250 GS 2021/2021", "BMW", 2021, 98900, 60, 45),
@@ -226,7 +298,7 @@ def gravar_estoque(caminho, dias_atras=0):
     dia = lambda n: (REF - timedelta(days=n)).strftime('%Y-%m-%d')
     inicio = dia(100)
     itens, motos = [], {}
-    for (sigla, marca, modelo, fab, mod, preco), (idade, reducoes) in zip(ESTOQUE, IDADES):
+    for (sigla, marca, modelo, fab, mod, preco), (idade, reducoes, *quando) in zip(ESTOQUE, IDADES):
         slug = f"{marca}-{modelo}-{fab}-{mod}".lower().replace(' ', '-')
         url = f"https://mrmotos.com.br/produtos/{slug}/"
         itens.append({"nome": f"{sigla} {modelo} {fab}/{mod}", "marca": marca, "ano_fabricacao": fab, "ano_modelo": mod,
@@ -236,7 +308,7 @@ def gravar_estoque(caminho, dias_atras=0):
         precos.append([dia(idade_real), float(valor)])
         for i, r in enumerate(reducoes):
             valor -= r
-            precos.append([dia(max(1, idade_real - 10 * (i + 1))), float(valor)])
+            precos.append([dia(quando[0][i] if quando else max(1, idade_real - 10 * (i + 1))), float(valor)])
         motos[url] = {"nome": itens[-1]["nome"], "marca": marca, "ano_modelo": mod, "primeira_vez": dia(idade_real),
                       "ultima_vez": dia(0), "precos": precos, "ausente_desde": None, "ausente_ate": None}
     for nome, marca, ano, preco, ficou, saiu_ha in SAIDAS:
@@ -306,7 +378,11 @@ def gerar_ia_simulada(base, seed=11):
     with open(os.path.join(base, 'dados', 'conversas_processadas.json'), encoding='utf-8') as f:
         conversas = json.load(f)['conversas']
     saida = {}
+    rng_base = rng
     for conv in conversas:
+        caso = CASOS.get(CASOS_ID.get(conv['chat_id']))
+        # Casos fixos com sorteio próprio, para não mudar a classificação simulada das outras conversas
+        rng = random.Random(conv['chat_id']) if caso is not None else rng_base
         funil = regras.classify_funnel_stage(conv)
         gargalo = regras.classify_bottleneck(conv, funil)['codigo']
         interesse = regras.extract_main_interest(conv)
@@ -361,6 +437,16 @@ def gerar_ia_simulada(base, seed=11):
                 'objecao_contornada': rng.random() < 0.5,
                 'mensagem_retomada': '' if prio == 'nenhuma' else f"Oi {primeiro}! Conseguiu pensar na {interesse.get('modelo') or 'moto'}? Posso te mandar uma simulação atualizada hoje.",
             })
+        if caso is not None:
+            # Caso fixo: compra (não troca nem venda para a loja) e o que a regra do caso precisa
+            classificacao['tipo_negocio'] = 'compra'
+            if 'gargalo' in caso:
+                classificacao['gargalo'] = caso['gargalo']
+                classificacao['gargalo_descricao'] = regras.GARGALO_DESCRICOES.get(caso['gargalo'], caso['gargalo'])
+            if 'financiamento_status' in caso:
+                classificacao['financiamento_status'] = caso['financiamento_status']
+            if 'orcamento_max' in caso:
+                classificacao.setdefault('criterios', {})['orcamento_max'] = caso['orcamento_max']
         saida[conv['chat_id']] = {'hash': classificador.hash_conversa(classificador.formatar_conversa(conv, 'simulada'), 'simulado'), 'modelo': 'simulado',
                                   'classificado_em': REF.strftime('%Y-%m-%dT%H:%M'), 'tokens': {}, 'classificacao': classificacao}
     with open(os.path.join(base, 'dados', 'classificacao_ia.json'), 'w', encoding='utf-8') as f:
@@ -421,6 +507,7 @@ def montar_base(destino, n=160, com_ia=True):
     convs = gerar_conversas(n)
     gravar_exportacao(convs, os.path.join(destino, 'raw'))
     gravar_vendas_rm(destino, convs)
+    gravar_vendas_time(destino)
     gravar_estoque(os.path.join(destino, 'dados', 'estoque.json'))
     gravar_central(os.path.join(destino, 'dados', 'estoque_central.json'))
     for script in ('00a_juntar_exportacoes.py', '01_preprocessar.py'):

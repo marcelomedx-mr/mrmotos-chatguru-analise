@@ -87,6 +87,10 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   abas no celular), menu em seções (Vendas, Loja, Equipe), fonte do sistema no lugar da Inter, modo Atender e conversa
   no formato do WhatsApp do iPhone (`conversaWhatsApp`). Menu continua recolhido abrindo ao passar o mouse (19/10).
   A cópia `sandbox_hig/` (porta 8769) ficou superada. Vem junto a correção do botão Match C2B2C (ramo `claude/hopeful-cerf-a9f4b2`).
+- **2026-10-21 · Publicar o sandbox só com `test_sandbox_navegador.py` verde no CI.** Ele abre o sandbox no Chromium
+  (computador e celular) com a base sintética e o relógio do navegador fixo em 22/09/2026 17:40 e confere visual Apple,
+  grupos novos, aviso de quentes, Atender, conversa, aba Motos, menu e tema claro (`tests/sandbox_verificacoes.js`).
+  A base ganhou casos fixos (`CASOS` em `tests/sintetico.py`), com sorteio próprio para não mudar o resto da base.
 - **2026-10-17 · No Kanban da fila, cada lead entra em uma única coluna, com colunas iguais aos botões da fila e as mesmas regras de `filtrarOportunidades`**, para a lista e o Kanban nunca discordarem.
 - **2026-10-17 · O tema padrão do painel segue o sistema operacional (`prefers-color-scheme`)** quando o usuário ainda não escolheu manualmente.
 

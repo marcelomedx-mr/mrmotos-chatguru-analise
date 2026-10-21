@@ -56,8 +56,12 @@ foi descoberta.
   script da raiz que imprime e sai; sem `--capture=no`, morre com "I/O operation on closed file".
 - **2026-10-04 · `MRMOTOS_SEM_IA=1` ligado durante o pytest faz falhar os testes que simulam a IA.**
   Use a variável só em execuções reais.
-- **2026-10-16 · Nesta máquina falham 6 testes por ambiente**: 5 de navegador (falta o pacote
-  `playwright` do Node) e 1 de console cp1252. Qualquer falha além dessas é de verdade.
+- **2026-10-21 · Nesta máquina a bateria passa inteira** com `PYTHONIOENCODING=utf-8` (sem ela, falha o
+  teste do backup, console cp1252) e o `playwright` em `node_modules/`. Qualquer falha é de verdade.
+- **2026-10-21 · Os scripts de navegador sobem o servidor com `process.env.PYTHON`** (sem ela, `python3`, que não
+  existe no Windows): os testes em Python passam `PYTHON=sys.executable`.
+- **2026-10-21 · A base sintética do pytest é uma só para a sessão** (`base_pronta`) e os testes de navegador
+  gravam registros nela: quem depende do estado inicial copia a base e apaga `dados/retomadas.json` e afins.
 
 ## Painel e portas
 
