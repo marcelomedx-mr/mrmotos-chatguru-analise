@@ -435,6 +435,16 @@
                 <p class="chart-help">Mensagens automáticas enviadas depois de 20 h ou mais sem resposta do cliente, agrupadas pelo texto ({nome} e {moto} trocam de cliente para cliente). "Responderam" = o cliente escreveu antes da retomada seguinte. Base toda: esta tabela não segue os filtros do topo.</p>
                 <div class="table-wrapper"><table class="leads-table data-table" id="tblTemplates"></table></div>
             </div>
+
+            <!-- Quando retomar (2026-10-21): gerado por scripts/cadencia_retomada.py; some quando o arquivo não existe -->
+            <div class="chart-card full-width" id="cardCadencia" hidden>
+                <h3 class="chart-title">Quando retomar — o que as conversas mostram</h3>
+                <p class="chart-help" id="cadenciaInfo">—</p>
+                <div class="overview-bento-grid">
+                    <div class="bento-span-6"><div class="table-wrapper"><table class="leads-table data-table" id="tblCadIntervalo"></table></div></div>
+                    <div class="bento-span-6"><div class="table-wrapper"><table class="leads-table data-table" id="tblCadHora"></table></div></div>
+                </div>
+            </div>
         </section>
 
         <!-- TAB: ESTOQUE DISPONÍVEL (o que oferecer agora; a análise de procura e giro fica na aba Motos) -->
@@ -1312,6 +1322,7 @@
     <script src="historico.js"></script>
     <script src="interface.js"></script>
     <script src="estoque.js"></script>
+    <script src="cadencia_retomada.js"></script>
     <script src="app.js"></script>
 </body>
 </html>

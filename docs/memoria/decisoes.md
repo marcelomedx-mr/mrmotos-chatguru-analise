@@ -68,6 +68,10 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   chegada), financiamento reprovado com 30 a 45 dias sem conversa e só pesquisando (`APENAS_CONSULTA`) com 60 a 120.
   Uma vez por janela; fora quem o time encerrou (sem interesse, comprou) ou tem retorno futuro. Sem o período do topo,
   fora da "Fila de hoje" (`recontatoPorPerda`/`quemRecontatar` em `operacao.js`).
+- **2026-10-21 · Cadência de follow-up não muda por enquanto.** `scripts/cadencia_retomada.py` mediu 369 follow-ups:
+  54% de resposta em 48 h, 7 compras em 21 dias. Nenhuma faixa de intervalo, hora ou dia tem o mínimo provável
+  (Wilson, 95%) acima da média, então a cadência 1/3/7/14/21 continua. Pistas fracas: 8 a 14 dias entre toques
+  foi o pior (40%) e o 3º toque cai para 30% (23 casos). Repetir com mais toques; o cartão "Quando retomar" mostra.
 - **2026-10-17 · No Kanban da fila, cada lead entra em uma única coluna, com colunas iguais aos botões da fila e as mesmas regras de `filtrarOportunidades`**, para a lista e o Kanban nunca discordarem.
 - **2026-10-17 · O tema padrão do painel segue o sistema operacional (`prefers-color-scheme`)** quando o usuário ainda não escolheu manualmente.
 

@@ -4207,6 +4207,41 @@ function renderOpportunities(R) {
 
     renderResultadoRetomadas(R);
     renderTemplates();
+    renderCadenciaMedida();
+}
+
+// Quando retomar (2026-10-21): resposta e compra depois de cada follow-up, por intervalo e por hora, medidas em todas
+// as conversas por scripts/cadencia_retomada.py (cadencia_retomada.js, só números agregados). Só aponta uma faixa
+// quando o piso dela (mínimo provável, 95%) passa a média: com poucos casos, uma taxa alta pode ser sorte.
+const ROTULO_INTERVALO = { 1: '1 dia', 2: '2 dias', '3-4': '3 a 4 dias', '5-7': '5 a 7 dias', '8-14': '8 a 14 dias', '15+': '15 dias ou mais' };
+const ROTULO_HORA = { '08-10': '8h às 10h', '10-12': '10h às 12h', '12-14': '12h às 14h', '14-16': '14h às 16h', '16-18': '16h às 18h', '18-21': '18h às 21h', fora: 'Fora do horário' };
+function renderCadenciaMedida() {
+    const card = document.getElementById('cardCadencia');
+    const M = window.CADENCIA_MEDIDA;
+    if (!card) return;
+    card.hidden = !(M && M.total && M.total.toques);
+    if (card.hidden) return;
+    const pctx = v => v == null ? '—' : `${Math.round(v * 100)}%`;
+    const linhas = (tab, rotulos) => Object.keys(rotulos).filter(k => tab[k])
+        .map(k => ({ faixa: rotulos[k], n: tab[k].n, taxa: tab[k].taxa, minimo: tab[k].minimo, compras: tab[k].compras }));
+    const cols = titulo => [
+        { key: 'faixa', label: titulo },
+        { key: 'n', label: 'Follow-ups', num: true, fmt: fmt },
+        { key: 'taxa', label: 'Responderam em 48 h', num: true, fmt: pctx },
+        { key: 'minimo', label: 'Mínimo provável', num: true, fmt: pctx, title: 'Piso da taxa com 95% de confiança: com poucos casos, uma taxa alta pode ser sorte' },
+        { key: 'compras', label: 'Compraram em 21 dias', num: true, fmt: fmt },
+    ];
+    renderDataTable('tblCadIntervalo', cols('Dias desde o toque anterior'), linhas(M.intervalo || {}, ROTULO_INTERVALO));
+    renderDataTable('tblCadHora', cols('Hora do follow-up'), linhas(M.hora || {}, ROTULO_HORA));
+    const r = M.recomendacao || {};
+    const achados = [r.intervalo && `intervalo de ${ROTULO_INTERVALO[r.intervalo]}`, r.hora && `das ${ROTULO_HORA[r.hora]}`,
+        r.dia_semana && `${r.dia_semana}`].filter(Boolean);
+    document.getElementById('cadenciaInfo').textContent =
+        `${fmt(M.total.toques)} follow-ups medidos em todas as conversas: ${pctx(M.total.taxa)} tiveram resposta em até 48 h `
+        + `e ${fmt(M.total.compras)} terminaram em compra em até 21 dias. `
+        + (achados.length ? `Responde mais: ${achados.join(', ')}.`
+            : 'Ainda não há diferença confiável entre as faixas (o mínimo provável de nenhuma passa a média), então a cadência atual — 1, 3, 7, 14 e 21 dias — continua.')
+        + ` Medido em ${formatDate(M.gerado_em)}; não segue os filtros do topo.`;
 }
 
 function renderTemplates() {

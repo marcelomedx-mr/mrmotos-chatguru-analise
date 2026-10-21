@@ -38,4 +38,7 @@ package-lock.json
 sandbox_painel/_*/
 sandbox_painel/data.js
 sandbox_painel/mensagens.js
+# Gerados por scripts/cadencia_retomada.py (só agregados, mas é saída de dados)
+sandbox_painel/cadencia_retomada.js
+dashboard/cadencia_retomada.js
 
