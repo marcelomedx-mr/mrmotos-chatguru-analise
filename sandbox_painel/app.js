@@ -5743,6 +5743,74 @@ function renderProductsCommandDeck(resumo, R, modelos) {
     });
 }
 
+// Onde investir em anúncio (2026-10-21; regras em operacao.js). Canais: conversão com a venda real (RevendaMais
+// pelo telefone ou confirmada pelo time), sem o período do topo (só conta quem já teve 21 dias para comprar); vendedor,
+// canal e negócio valem. Motos: cliques no WhatsApp por visita no site, com os números da procura no site que a aba
+// Estoque lê (estoque.js); sem eles, essa parte avisa e some.
+function renderInvestir() {
+    if (!document.getElementById('tblInvestirCanais')) return;
+    const r = conversaoPorCanal(filaRows(), hojeISO(), dataDaVenda);
+    const pctx = v => v == null ? '—' : `${(v * 100).toFixed(v < 0.1 ? 1 : 0).replace('.', ',')}%`;
+    renderDataTable('tblInvestirCanais', [
+        { key: 'canal', label: 'Canal' },
+        { key: 'leads', label: 'Compradores', num: true, fmt: fmt, title: 'Querem comprar ou trocar, com o 1º contato há 21 dias ou mais' },
+        { key: 'vendas', label: 'Vendas reais', num: true, fmt: fmt },
+        { key: 'taxa', label: 'Conversão', num: true, fmt: pctx },
+        { key: 'minimo', label: 'Faixa provável', num: true, html: l => `${pctx(l.minimo)} a ${pctx(l.maximo)}`, title: 'Intervalo de 95%: com poucos leads a faixa é larga e a taxa pode ser sorte' },
+        { key: 'partVendas', label: '% das vendas', num: true, html: l => `${pctx(l.partVendas)} <span class="cell-sub">(${pctx(l.partLeads)} dos leads)</span>` },
+        { key: 'diasAteCompra', label: 'Dias até comprar', num: true, fmt: v => v == null ? '—' : fmt(v), title: 'Mediana do 1º contato até a compra' },
+        { key: 'selo', label: 'Leitura', html: l => l.selo === 'rende mais' ? '<span class="badge badge-success">Rende mais</span>'
+            : l.selo === 'rende menos' ? '<span class="badge badge-danger">Rende menos</span>' : '<span class="cell-sub">na média ou pouco dado</span>' },
+    ], r.linhas, { sort: 'vendas', onRow: l => drillTo(`canal ${l.canal}`, c => (c.canal || 'Não identificado') === l.canal) });
+    const fortes = r.linhas.filter(l => l.selo === 'rende mais').map(l => l.canal), fracos = r.linhas.filter(l => l.selo === 'rende menos').map(l => l.canal);
+    document.getElementById('investirCanaisInfo').textContent = r.total.leads
+        ? `${fmt(r.total.leads)} compradores com o 1º contato até ${formatDia(r.limite)}: ${fmt(r.total.vendas)} ${r.total.vendas === 1 ? 'comprou' : 'compraram'} (${pctx(r.total.taxa)}). `
+            + (fortes.length || fracos.length
+                ? [fortes.length && `Rende mais que a média: ${fortes.join(', ')}.`, fracos.length && `Rende menos: ${fracos.join(', ')}.`].filter(Boolean).join(' ')
+                : 'Nenhum canal se afasta da média com segurança: ainda é cedo para mudar onde anunciar.')
+            + ' Não segue o período do topo.'
+        : 'Sem compradores com 21 dias ou mais desde o 1º contato neste filtro.';
+
+    // Motos no site: precisa dos números da procura no site (estoque.js); busca uma vez e redesenha quando chegam
+    const temSite = typeof visitasDa === 'function' && typeof VISITAS_SITE !== 'undefined';
+    const infoMotos = document.getElementById('investirMotosInfo');
+    const tabelaMotos = document.getElementById('tblInvestirMotos').closest('.table-wrapper');
+    if (!temSite || !VISITAS_SITE || !VISITAS_SITE.motos) {
+        infoMotos.textContent = 'Sem os números de visitas do site ainda: a parte das motos aparece quando o painel conseguir ler a procura no site.';
+        tabelaMotos.hidden = true;
+        if (temSite && typeof buscarVisitasSite === 'function' && !renderInvestir._buscou) {
+            renderInvestir._buscou = true;
+            buscarVisitasSite().then(() => { if (VISITAS_SITE && currentTab === 'products') renderInvestir(); });
+        }
+        return;
+    }
+    const comSite = ESTOQUE.map(it => ({ it, v: visitasDa(it) })).filter(x => x.v);
+    const soma = comSite.reduce((s, x) => ({ visitas: s.visitas + (x.v.visitas30d || 0), cliques: s.cliques + (x.v.whatsapp30d || 0) }), { visitas: 0, cliques: 0 });
+    const media = { visitas: comSite.length ? soma.visitas / comSite.length : 0, clique: soma.visitas ? soma.cliques / soma.visitas : 0 };
+    const linhas = comSite.map(({ it, v }) => ({
+        nome: it.nome, it, visitas: v.visitas30d || 0, cliques: v.whatsapp30d || 0, simulacoes: v.simulacoes30d || 0,
+        clique: v.visitas30d ? (v.whatsapp30d || 0) / v.visitas30d : null,
+        conversas: D.conversas.filter(c => c._estoque && c._estoque.includes(it)).length,
+        sugestao: sugestaoAnuncioMoto(v, media),
+    })).sort((a, b) => (!!b.sugestao - !!a.sugestao) || (b.visitas - a.visitas));
+    tabelaMotos.hidden = false;
+    renderDataTable('tblInvestirMotos', [
+        { key: 'nome', label: 'Moto no site' },
+        { key: 'visitas', label: 'Visitas (30 dias)', num: true, fmt: fmt },
+        { key: 'cliques', label: 'Cliques no WhatsApp', num: true, fmt: fmt },
+        { key: 'clique', label: 'Cliques por visita', num: true, fmt: pctx },
+        { key: 'simulacoes', label: 'Simulações', num: true, fmt: fmt },
+        { key: 'conversas', label: 'Conversas que pediram', num: true, fmt: fmt },
+        { key: 'sugestao', label: 'Sugestão', html: l => l.sugestao === 'impulsionar' ? '<span class="badge badge-success">Impulsionar</span>'
+            : l.sugestao === 'rever anúncio' ? '<span class="badge badge-warning">Rever anúncio</span>' : '' },
+    ], linhas, { porPagina: 15 });
+    const imp = linhas.filter(l => l.sugestao === 'impulsionar').length, rev = linhas.filter(l => l.sugestao === 'rever anúncio').length;
+    infoMotos.textContent = `No site, em média ${pctx(media.clique)} das visitas viram clique no WhatsApp. `
+        + `Impulsionar (${fmt(imp)}): pouco vista, mas quem vê chama o dobro da média; levar mais gente ao anúncio rende. `
+        + `Rever anúncio (${fmt(rev)}): muito vista e pouca gente chama; conferir preço, fotos e texto.`
+        + `${VISITAS_SITE.sintetico ? ' Visitas simuladas.' : ''}`;
+}
+
 function renderProducts(R) {
     const modelos = agruparModelos(R).sort((a, b) => b.leads - a.leads);
     const estoqueAdaptado = ESTOQUE.map(it => ({
@@ -5759,6 +5827,7 @@ function renderProducts(R) {
 
     renderEstoque(R);
     renderCaptacao();
+    renderInvestir();
     const top = modelos.slice(0, 15);
 
     mkChart('chartModelOutcome', {

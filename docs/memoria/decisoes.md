@@ -72,6 +72,11 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   54% de resposta em 48 h, 7 compras em 21 dias. Nenhuma faixa de intervalo, hora ou dia tem o mínimo provável
   (Wilson, 95%) acima da média, então a cadência 1/3/7/14/21 continua. Pistas fracas: 8 a 14 dias entre toques
   foi o pior (40%) e o 3º toque cai para 30% (23 casos). Repetir com mais toques; o cartão "Quando retomar" mostra.
+- **2026-10-21 · Onde investir em anúncio (sandbox, pedido do dono):** cartão na aba Motos. Canais: conversão com venda
+  real, só compradores com 21+ dias desde o 1º contato, sem o período do topo; selo "rende mais/menos" só quando a faixa
+  de Wilson (95%) não cruza a média. Motos: cliques no WhatsApp por visita no site (dados da sessão do site): "impulsionar"
+  (menos visitas que a média e 2x os cliques) e "rever anúncio" (1,5x as visitas e metade dos cliques). Base real em
+  21/10: 3.181 compradores, 45 vendas (1,4%); Instagram 3,1% "rende mais" por pouco (6 vendas); 48% sem origem.
 - **2026-10-17 · No Kanban da fila, cada lead entra em uma única coluna, com colunas iguais aos botões da fila e as mesmas regras de `filtrarOportunidades`**, para a lista e o Kanban nunca discordarem.
 - **2026-10-17 · O tema padrão do painel segue o sistema operacional (`prefers-color-scheme`)** quando o usuário ainda não escolheu manualmente.
 

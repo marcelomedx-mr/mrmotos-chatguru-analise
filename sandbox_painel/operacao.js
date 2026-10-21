@@ -798,6 +798,65 @@ function quemRecontatar(conversas, hoje, podeAvisar, parecidaDe, registrosDe) {
     return lista.sort((a, b) => (RECONTATO[a.motivo].ordem - RECONTATO[b.motivo].ordem) || (b.dias - a.dias));
 }
 
+// Faixa provável de uma taxa (intervalo de Wilson, 95%): [mínimo, máximo]. Com poucos casos a faixa é larga e uma
+// taxa alta pode ser sorte; sem casos, vai de 0 a 1.
+function faixaWilson(sim, n, z = 1.96) {
+    if (!n) return [0, 1];
+    const p = sim / n, c = p + z * z / (2 * n), m = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)), d = 1 + z * z / n;
+    return [Math.max(0, (c - m) / d), Math.min(1, (c + m) / d)];
+}
+
+// Onde investir em anúncio (2026-10-21), parte 1: conversão por canal com a venda real (RevendaMais pelo telefone ou
+// confirmada pelo time; compraDe(c) devolve a data ou null). Só quem quer comprar ou trocar e teve o 1º contato há
+// 21 dias ou mais (antes disso ainda não deu tempo de comprar). Selo só com diferença confiável para a média:
+// "rende mais" quando o mínimo provável do canal passa a média; "rende menos" quando o máximo provável fica abaixo.
+const MATURACAO_CANAL_DIAS = 21;
+function conversaoPorCanal(conversas, hoje, compraDe, maturacao = MATURACAO_CANAL_DIAS) {
+    const limite = somarDiasISO(hoje, -maturacao);
+    const base = (conversas || []).filter(c => {
+        const t = c.tipo_negocio;
+        const primeiro = (c.primeira_msg_iso || '').slice(0, 10);
+        return primeiro && primeiro <= limite && (!t || t === 'compra' || t === 'troca');
+    });
+    const porCanal = new Map();
+    base.forEach(c => {
+        const canal = c.canal || 'Não identificado';
+        const l = porCanal.get(canal) || { canal, leads: 0, vendas: 0, dias: [] };
+        l.leads++;
+        const compra = compraDe(c);
+        if (compra) {
+            l.vendas++;
+            l.dias.push(Math.max(0, Math.round((diaUTC(compra) - diaUTC(c.primeira_msg_iso.slice(0, 10))) / 864e5)));
+        }
+        porCanal.set(canal, l);
+    });
+    const totalLeads = base.length, totalVendas = [...porCanal.values()].reduce((s, l) => s + l.vendas, 0);
+    const media = totalLeads ? totalVendas / totalLeads : 0;
+    const mediana = v => { if (!v.length) return null; const s = [...v].sort((a, b) => a - b), k = s.length >> 1; return s.length % 2 ? s[k] : Math.round((s[k - 1] + s[k]) / 2); };
+    const linhas = [...porCanal.values()].map(l => {
+        const [minimo, maximo] = faixaWilson(l.vendas, l.leads);
+        return {
+            canal: l.canal, leads: l.leads, vendas: l.vendas, taxa: l.vendas / l.leads, minimo, maximo,
+            selo: minimo > media ? 'rende mais' : maximo < media ? 'rende menos' : null,
+            diasAteCompra: mediana(l.dias),
+            partLeads: totalLeads ? l.leads / totalLeads : 0, partVendas: totalVendas ? l.vendas / totalVendas : 0,
+        };
+    }).sort((a, b) => (b.vendas - a.vendas) || (b.leads - a.leads));
+    return { linhas, total: { leads: totalLeads, vendas: totalVendas, taxa: media }, limite };
+}
+
+// Parte 2: por moto no site, cliques no WhatsApp por visita (30 dias), comparados com a média do site.
+// v = { visitas30d, whatsapp30d }; media = { visitas, clique }. "impulsionar": vista menos que a média e clica 2x
+// mais (levar mais gente ao anúncio rende); "rever anúncio": vista 1,5x mais e clica metade (preço, fotos ou texto).
+const VISITAS_MINIMAS_ANUNCIO = 20;
+function sugestaoAnuncioMoto(v, media) {
+    if (!v || !media || !(media.visitas > 0) || !(media.clique > 0) || !(v.visitas30d >= VISITAS_MINIMAS_ANUNCIO)) return null;
+    const clique = (v.whatsapp30d || 0) / v.visitas30d;
+    if (v.visitas30d < media.visitas && clique >= 2 * media.clique) return 'impulsionar';
+    if (v.visitas30d >= 1.5 * media.visitas && clique <= 0.5 * media.clique) return 'rever anúncio';
+    return null;
+}
+
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
         vendedorDoPainelPeloRM,

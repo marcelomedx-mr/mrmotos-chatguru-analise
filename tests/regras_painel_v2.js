@@ -612,5 +612,47 @@ vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), contexto);
     assert.equal(lista[1].dias, 43);
 }
 
-console.log('Regras do painel v2: meta, carteira s/ RM, tarefas do dia, vendas a conferir, Kanban, setas, atendimento, produtos, navegação do Modo atendimento, baixou o preço, aviso de quentes, pós-venda e recontato verificados.');
+// Onde investir em anúncio (2026-10-21): conversão por canal com venda real, só de compradores com 21+ dias desde o
+// 1º contato; selo só quando a diferença para a média é confiável (Wilson 95%). E, por moto, cliques por visita no site.
+{
+    assert.equal(typeof contexto.faixaWilson, 'function', 'faixaWilson deve existir em operacao.js');
+    assert.equal(typeof contexto.conversaoPorCanal, 'function', 'conversaoPorCanal deve existir em operacao.js');
+    assert.equal(typeof contexto.sugestaoAnuncioMoto, 'function', 'sugestaoAnuncioMoto deve existir em operacao.js');
+    const [mn, mx] = contexto.faixaWilson(50, 100);
+    assert(Math.abs(mn - 0.404) < 0.001 && Math.abs(mx - 0.596) < 0.001);
+    assert.deepEqual(Array.from(contexto.faixaWilson(0, 0)), [0, 1]);
+
+    const hoje = '2026-10-21';
+    const lead = (canal, primeiro, compra, tipo = 'compra') => ({ canal, primeira_msg_iso: primeiro + 'T10:00:00', tipo_negocio: tipo, _compra: compra });
+    const conversas = [];
+    for (let i = 0; i < 100; i++) conversas.push(lead('Instagram', '2026-08-01', i < 30 ? '2026-08-20' : null));   // 30%
+    for (let i = 0; i < 100; i++) conversas.push(lead('Site', '2026-08-01', i < 5 ? '2026-08-10' : null));        // 5%
+    for (let i = 0; i < 10; i++) conversas.push(lead('Indicação', '2026-08-01', i < 3 ? '2026-08-05' : null));    // 30%, poucos
+    conversas.push(lead('Instagram', '2026-10-10', '2026-10-15'));   // primeiro contato há 11 dias: ainda maturando, fora
+    conversas.push(lead('Site', '2026-08-01', null, 'venda_para_loja'));   // quer vender a moto: fora
+    const r = contexto.conversaoPorCanal(conversas, hoje, c => c._compra);
+    const por = Object.fromEntries(r.linhas.map(l => [l.canal, l]));
+    assert.equal(r.total.leads, 210);
+    assert.equal(r.total.vendas, 38);
+    assert.equal(por.Instagram.leads, 100);
+    assert.equal(por.Instagram.vendas, 30);
+    assert.equal(por.Instagram.taxa, 0.3);
+    assert.equal(por.Instagram.selo, 'rende mais', '30% com mínimo provável acima da média de 18%');
+    assert.equal(por.Site.selo, 'rende menos', '5% com máximo provável abaixo da média');
+    assert.equal(por['Indicação'].selo, null, '30% mas com 10 leads: pode ser sorte');
+    assert.equal(por.Instagram.diasAteCompra, 19, 'mediana de dias do 1º contato até a compra');
+    assert.equal(Math.round(por.Instagram.partVendas * 100), 79, '30 das 38 vendas');
+    assert.deepEqual(Array.from(r.linhas, l => l.canal), ['Instagram', 'Site', 'Indicação'], 'mais vendas primeiro');
+
+    // Por moto: cliques no WhatsApp por visita, comparado com a média do site
+    const media = { visitas: 100, clique: 0.05 };
+    assert.equal(contexto.sugestaoAnuncioMoto({ visitas30d: 40, whatsapp30d: 6 }, media), 'impulsionar', 'pouco vista, 15% clicam');
+    assert.equal(contexto.sugestaoAnuncioMoto({ visitas30d: 300, whatsapp30d: 3 }, media), 'rever anúncio', 'muito vista, 1% clicam');
+    assert.equal(contexto.sugestaoAnuncioMoto({ visitas30d: 100, whatsapp30d: 5 }, media), null, 'na média');
+    assert.equal(contexto.sugestaoAnuncioMoto({ visitas30d: 10, whatsapp30d: 5 }, media), null, 'menos de 20 visitas: pouco para medir');
+    assert.equal(contexto.sugestaoAnuncioMoto(null, media), null, 'sem dado do site');
+    assert.equal(contexto.sugestaoAnuncioMoto({ visitas30d: 40, whatsapp30d: 6 }, { visitas: 0, clique: 0 }), null, 'site sem movimento');
+}
+
+console.log('Regras do painel v2: meta, carteira s/ RM, tarefas do dia, vendas a conferir, Kanban, setas, atendimento, produtos, navegação do Modo atendimento, baixou o preço, aviso de quentes, pós-venda, recontato e onde investir verificados.');
 
