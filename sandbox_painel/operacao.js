@@ -857,6 +857,74 @@ function sugestaoAnuncioMoto(v, media) {
     return null;
 }
 
+// Estoque em dinheiro (2026-10-21), parte 1: procura perdida por falta de moto. perdidos: os leads com o motivo
+// "sem estoque". ref: { precoModelo(k), naLoja(k), oferecendo(k), giro(k) } vêm do painel. O valor de cada lead é o
+// preço de referência do modelo (mediana do que passou pela loja) ou, sem ele, o que o cliente disse que pode pagar.
+// É o valor das motos pedidas, não faturamento perdido: nem todo interessado compraria.
+// As mesmas faixas da tabela "Procura × oferta × giro" (app.js usa esta lista)
+const FAIXAS_PRECO = [[0, 20000, 'até R$ 20 mil'], [20000, 35000, 'R$ 20–35 mil'], [35000, 50000, 'R$ 35–50 mil'],
+    [50000, 80000, 'R$ 50–80 mil'], [80000, Infinity, 'acima de R$ 80 mil']];
+function faixaDePreco(v) {
+    if (!(v > 0)) return 'sem preço';
+    return FAIXAS_PRECO.find(([ini, fim]) => v >= ini && v < fim)[2];
+}
+function procuraPerdida(perdidos, ref) {
+    const porModelo = new Map();
+    (perdidos || []).forEach(c => {
+        if (!c._mk) return;
+        const m = porModelo.get(c._mk) || { key: c._mk, perdidos: 0, valor: 0, orcamentos: [] };
+        m.perdidos++;
+        const orc = c.criterios && c.criterios.orcamento_max;
+        if (orc > 0) m.orcamentos.push(orc);
+        porModelo.set(c._mk, m);
+    });
+    const mediana = v => { const s = [...v].sort((a, b) => a - b), k = s.length >> 1; return s.length % 2 ? s[k] : (s[k - 1] + s[k]) / 2; };
+    const modelos = [...porModelo.values()].map(m => {
+        const preco = ref.precoModelo(m.key) || (m.orcamentos.length ? mediana(m.orcamentos) : null);
+        const naLoja = ref.naLoja(m.key) || 0, oferecendo = ref.oferecendo(m.key) || 0;
+        const acao = naLoja ? 'já tem: chamar de volta' : oferecendo ? 'captar com cliente' : m.perdidos >= 2 ? 'comprar' : 'observar';
+        return { key: m.key, perdidos: m.perdidos, preco, valor: preco ? preco * m.perdidos : 0, faixa: faixaDePreco(preco),
+            naLoja, oferecendo, giro: ref.giro(m.key), acao };
+    }).sort((a, b) => (b.perdidos - a.perdidos) || (b.valor - a.valor));
+    const faixas = new Map();
+    modelos.forEach(m => {
+        const f = faixas.get(m.faixa) || { faixa: m.faixa, perdidos: 0, valor: 0, modelos: 0 };
+        f.perdidos += m.perdidos; f.valor += m.valor; f.modelos++;
+        faixas.set(m.faixa, f);
+    });
+    const ordem = [...FAIXAS_PRECO.map(f => f[2]), 'sem preço'];
+    return {
+        modelos,
+        faixas: [...faixas.values()].sort((a, b) => ordem.indexOf(a.faixa) - ordem.indexOf(b.faixa)),
+        total: { perdidos: modelos.reduce((s, m) => s + m.perdidos, 0), valor: modelos.reduce((s, m) => s + m.valor, 0),
+            semPreco: modelos.filter(m => !m.preco).reduce((s, m) => s + m.perdidos, 0) },
+    };
+}
+
+// Parte 2: efeito da redução de preço. Para a última baixa de cada moto, com 14 dias já passados, compara os
+// interessados novos no modelo 14 dias antes e 14 dias depois (interessadosEntre(it, ini, fim): fim exclusivo) e diz
+// se ela vendeu em até 30 dias. Mostra o que aconteceu depois da baixa; não prova que foi por causa dela.
+function efeitoReducoes(itens, interessadosEntre, hoje, janela = 14, vendaDias = 30) {
+    const linhas = [];
+    (itens || []).forEach(it => {
+        const p = Array.isArray(it.precos) ? it.precos : [];
+        let i = p.length - 1;
+        while (i > 0 && !(p[i][1] < p[i - 1][1])) i--;
+        if (i <= 0) return;
+        const [dia, para] = p[i], de = p[i - 1][1];
+        if (somarDiasISO(dia, janela) > hoje) return;
+        const vendeu = it.motivo === 'venda' && !!it.saiu_em && it.saiu_em >= dia && it.saiu_em <= somarDiasISO(dia, vendaDias);
+        linhas.push({ it, nome: it.nome, dia, de, para, valor: de - para, pct: (de - para) / de,
+            antes: interessadosEntre(it, somarDiasISO(dia, -janela), dia), depois: interessadosEntre(it, dia, somarDiasISO(dia, janela)), vendeu });
+    });
+    linhas.sort((a, b) => b.dia.localeCompare(a.dia));
+    return {
+        linhas,
+        resumo: { reducoes: linhas.length, antes: linhas.reduce((s, l) => s + l.antes, 0), depois: linhas.reduce((s, l) => s + l.depois, 0),
+            mais: linhas.filter(l => l.depois > l.antes).length, vendidas: linhas.filter(l => l.vendeu).length },
+    };
+}
+
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
         vendedorDoPainelPeloRM,

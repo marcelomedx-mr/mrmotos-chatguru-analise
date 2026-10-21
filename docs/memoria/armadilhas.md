@@ -41,6 +41,12 @@ foi descoberta.
   repositório é LF (`eol=lf`): o arquivo inteiro aparece como mudado. Ao editar por script, use
   `open(p, 'w', newline='')` ou modo binário; confira com `git ls-files --eol`.
 
+## Painel (JavaScript)
+
+- **2026-10-21 · Os scripts do painel dividem o escopo global.** Um `const` com o mesmo nome em dois arquivos
+  (`operacao.js` e `app.js`, por exemplo) derruba a página inteira, e cada arquivo testado sozinho passa.
+  `test_scripts_do_painel_nao_repetem_nomes` junta os scripts na ordem do `index.html` e confere.
+
 ## Testes
 
 - **2026-10-20 · O CI roda Python 3.11; esta máquina, 3.14.** O `http.server` muda entre versões (um pedido

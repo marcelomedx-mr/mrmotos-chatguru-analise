@@ -90,23 +90,36 @@ let ultimoUso = { meses: {}, nota: 'Consumo disponível com o servidor do painel
 // Sem o Chart.js (arquivo ausente), o painel segue funcionando: só os gráficos ficam em branco
 const TEM_GRAFICOS = typeof Chart !== 'undefined';
 if (TEM_GRAFICOS) {
-    Chart.defaults.color = '#94a3b8';
-    Chart.defaults.font.family = "'Inter', sans-serif";
+    // Visual Apple: fonte do sistema, grade de fio fino, barras arredondadas, dica no formato de popover
+    Chart.defaults.color = '#98989f';
+    Chart.defaults.font.family = "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif";
     Chart.defaults.font.size = 12;
     Chart.defaults.plugins.legend.labels.padding = 16;
     Chart.defaults.plugins.legend.labels.usePointStyle = true;
-    Chart.defaults.plugins.legend.labels.pointStyleWidth = 12;
-    Chart.defaults.plugins.tooltip.backgroundColor = '#1e293b';
-    Chart.defaults.plugins.tooltip.borderColor = '#334155';
-    Chart.defaults.plugins.tooltip.borderWidth = 1;
-    Chart.defaults.plugins.tooltip.cornerRadius = 8;
-    Chart.defaults.plugins.tooltip.padding = 10;
-    Chart.defaults.plugins.tooltip.titleFont = { weight: 'bold' };
+    Chart.defaults.plugins.legend.labels.pointStyle = 'circle';
+    Chart.defaults.plugins.legend.labels.boxWidth = 8;
+    Chart.defaults.plugins.legend.labels.boxHeight = 8;
+    Chart.defaults.plugins.tooltip.backgroundColor = '#2c2c2e';
+    Chart.defaults.plugins.tooltip.borderColor = 'rgba(84,84,88,0.65)';
+    Chart.defaults.plugins.tooltip.borderWidth = 0.5;
+    Chart.defaults.plugins.tooltip.cornerRadius = 10;
+    Chart.defaults.plugins.tooltip.padding = 12;
+    Chart.defaults.plugins.tooltip.boxPadding = 4;
+    Chart.defaults.plugins.tooltip.usePointStyle = true;
+    Chart.defaults.plugins.tooltip.titleFont = { weight: '600' };
+    Chart.defaults.elements.bar.borderRadius = 6;
+    Chart.defaults.elements.bar.borderSkipped = 'start';
+    Chart.defaults.elements.line.tension = 0.35;
+    Chart.defaults.elements.line.borderWidth = 2.5;
+    Chart.defaults.elements.point.radius = 0;
+    Chart.defaults.elements.point.hoverRadius = 5;
+    Chart.defaults.elements.point.hitRadius = 12;
     Chart.defaults.elements.arc.borderWidth = 2;
-    Chart.defaults.elements.arc.borderColor = '#0a0e17';
+    Chart.defaults.elements.arc.borderColor = '#1c1c1e';
+    Chart.defaults.scale.border.display = false;
     // Só a cor: substituir o objeto grid apaga lineWidth, e o Chart.js usa a espessura da grade
     // para posicionar a base das barras (sem ela a base vira NaN e as barras não aparecem)
-    Chart.defaults.scale.grid.color = 'rgba(148,163,184,0.08)';
+    Chart.defaults.scale.grid.color = 'rgba(142,142,147,0.08)';
     Chart.defaults.maintainAspectRatio = false;
     // Painel de trabalho: a cada filtro o número aparece na hora, sem a animação de entrada
     Chart.defaults.animation = false;
@@ -116,30 +129,32 @@ if (TEM_GRAFICOS) {
 function aplicarTemaGraficos() {
     if (!TEM_GRAFICOS) return;
     const claro = document.documentElement.dataset.theme === 'light';
-    Chart.defaults.color = claro ? '#475569' : '#94a3b8';
+    Chart.defaults.color = claro ? '#6c6c70' : '#98989f';
     Object.assign(Chart.defaults.plugins.tooltip, {
-        backgroundColor: claro ? '#ffffff' : '#1e293b', borderColor: claro ? '#cfd6e4' : '#334155',
-        titleColor: claro ? '#0f172a' : '#ffffff', bodyColor: claro ? '#334155' : '#ffffff',
+        backgroundColor: claro ? 'rgba(255,255,255,0.98)' : 'rgba(44,44,46,0.98)',
+        borderColor: claro ? 'rgba(60,60,67,0.18)' : 'rgba(84,84,88,0.65)',
+        titleColor: claro ? '#1d1d1f' : '#ffffff', bodyColor: claro ? '#3c3c43' : 'rgba(235,235,245,0.85)',
     });
-    Chart.defaults.elements.arc.borderColor = claro ? '#ffffff' : '#0a0e17';
-    Chart.defaults.scale.grid.color = claro ? 'rgba(15,23,42,0.08)' : 'rgba(148,163,184,0.08)';
+    Chart.defaults.elements.arc.borderColor = claro ? '#ffffff' : '#1c1c1e';
+    Chart.defaults.scale.grid.color = claro ? 'rgba(60,60,67,0.10)' : 'rgba(84,84,88,0.40)';
 }
 aplicarTemaGraficos();
 
+// Cores do sistema da Apple, na ordem em que a Apple as usa em gráficos
 const PALETTE = [
-    '#6366f1', '#10b981', '#f59e0b', '#ef4444', '#06b6d4',
-    '#a855f7', '#ec4899', '#f97316', '#14b8a6', '#8b5cf6',
-    '#3b82f6', '#84cc16',
+    '#0a84ff', '#30d158', '#ff9f0a', '#ff453a', '#64d2ff',
+    '#bf5af2', '#ff375f', '#ffd60a', '#00c7be', '#5e5ce6',
+    '#ac8e68', '#8e8e93',
 ];
 
 const FUNNEL_COLORS = {
-    sem_atendimento: '#6b7280',
-    primeiro_contato: '#3b82f6',
-    sondagem: '#6366f1',
-    simulacao: '#a855f7',
-    proposta: '#f59e0b',
-    negociacao: '#f97316',
-    fechamento: '#10b981',
+    sem_atendimento: '#8e8e93',
+    primeiro_contato: '#0a84ff',
+    sondagem: '#0a84ff',
+    simulacao: '#bf5af2',
+    proposta: '#ffcc00',
+    negociacao: '#ff9500',
+    fechamento: '#30d158',
 };
 
 const FUNNEL_LABELS = {
@@ -187,12 +202,12 @@ const BOTTLENECK_LABELS = {
 
 // Agrupamento dos motivos para o gráfico "demanda × resultado"
 const DESFECHOS = [
-    { key: 'vendido', label: 'Vendido', color: '#10b981' },
-    { key: 'aberto', label: 'Em aberto (prioridade alta/média)', color: '#6366f1' },
-    { key: 'estoque', label: 'Perdido: sem estoque', color: '#ef4444' },
-    { key: 'dinheiro', label: 'Perdido: preço/crédito/pagamento', color: '#f59e0b' },
-    { key: 'silencio', label: 'Parou (cliente ou vendedor sumiu)', color: '#64748b' },
-    { key: 'outros', label: 'Outros motivos', color: '#a855f7' },
+    { key: 'vendido', label: 'Vendido', color: '#30d158' },
+    { key: 'aberto', label: 'Em aberto (prioridade alta/média)', color: '#0a84ff' },
+    { key: 'estoque', label: 'Perdido: sem estoque', color: '#ff453a' },
+    { key: 'dinheiro', label: 'Perdido: preço/crédito/pagamento', color: '#ffcc00' },
+    { key: 'silencio', label: 'Parou (cliente ou vendedor sumiu)', color: '#8e8e93' },
+    { key: 'outros', label: 'Outros motivos', color: '#bf5af2' },
 ];
 const MOTIVOS_DINHEIRO = new Set(['PRECO_ALTO', 'FIN_REPROVADO', 'SEM_ENTRADA', 'COND_PAGTO', 'CONSORCIO', 'AVALIACAO_TROCA']);
 const MOTIVOS_SILENCIO = new Set(['SEM_RESPOSTA_LEAD', 'VEND_NAO_SEGUIU', 'SEM_RESPOSTA_VEND']);
@@ -2427,15 +2442,15 @@ function renderWeekly(R) {
     }
 
     const datasets = [
-        { type: 'bar', label: 'Leads', data: semanas.map(s => por(s).length), backgroundColor: semanas.map(s => cor('rgba(99,102,241,0.55)', s)), borderRadius: 4, order: 3 },
-        { type: 'bar', label: 'Chegaram a proposta', data: semanas.map(s => por(s).filter(c => c._proposta).length), backgroundColor: semanas.map(s => cor('rgba(245,158,11,0.75)', s)), borderRadius: 4, order: 2 },
-        { type: 'line', label: 'Vendas confirmadas', data: semanas.map(s => por(s).filter(c => c._vendaStatus === 'confirmada').length), borderColor: '#10b981', backgroundColor: '#10b981', yAxisID: 'y2', tension: 0.15, order: 1,
+        { type: 'bar', label: 'Leads', data: semanas.map(s => por(s).length), backgroundColor: semanas.map(s => cor('rgba(10,132,255,0.55)', s)), borderRadius: 4, order: 3 },
+        { type: 'bar', label: 'Chegaram a proposta', data: semanas.map(s => por(s).filter(c => c._proposta).length), backgroundColor: semanas.map(s => cor('rgba(255,204,0,0.75)', s)), borderRadius: 4, order: 2 },
+        { type: 'line', label: 'Vendas confirmadas', data: semanas.map(s => por(s).filter(c => c._vendaStatus === 'confirmada').length), borderColor: '#30d158', backgroundColor: '#30d158', yAxisID: 'y2', tension: 0.15, order: 1,
           segment: tracejado },
     ];
     if (comRM) datasets.push(
-        { type: 'line', label: 'Vendas reais (RevendaMais)', _rm: true, data: vendasRMSem, borderColor: '#22d3ee', backgroundColor: '#22d3ee',
+        { type: 'line', label: 'Vendas reais (RevendaMais)', _rm: true, data: vendasRMSem, borderColor: '#70d7ff', backgroundColor: '#70d7ff',
           yAxisID: 'y2', tension: 0.15, order: 0, borderWidth: 2.5, pointStyle: 'rectRot', pointRadius: 5, segment: tracejado },
-        { type: 'line', label: 'Devoluções (RevendaMais)', _rm: true, data: devsRMSem, borderColor: '#f43f5e', backgroundColor: '#f43f5e',
+        { type: 'line', label: 'Devoluções (RevendaMais)', _rm: true, data: devsRMSem, borderColor: '#ff2d55', backgroundColor: '#ff2d55',
           yAxisID: 'y2', tension: 0.15, order: 0, borderWidth: 2, pointStyle: 'triangle', pointRadius: 5, segment: tracejado },
     );
     const ajuda = document.getElementById('chartWeeklyHelp');
@@ -2891,7 +2906,7 @@ function renderHeatmap(R) {
             const tipTitle = `${DIAS_SEMANA[d]} às ${h}h`;
             const tipBadge = comercial ? 'Horário comercial' : 'Fora do horário';
             const tipRows = `Volume: ${n} lead(s) iniciado(s) | Horário: ${comercial ? 'Expediente comercial útil' : 'Noite, madrugada ou domingo'}`;
-            return `<button type="button" class="hm-cell${comercial ? ' hm-biz' : ''}" style="background:rgba(99,102,241,${a.toFixed(2)})"` // estilo inline dinâmico: opacidade do heatmap calculada em tempo real
+            return `<button type="button" class="hm-cell${comercial ? ' hm-biz' : ''}" style="background:rgba(10,132,255,${a.toFixed(2)})"` // estilo inline dinâmico: opacidade do heatmap calculada em tempo real
                 + ` data-d="${d}" data-h="${h}"
                 data-tip-title="${tipTitle}"
                 data-tip-hero="${n} lead(s)"
@@ -2927,9 +2942,9 @@ function renderT1RHour(R) {
             labels: horas.map(h => h + 'h'),
             datasets: [
                 { type: 'line', label: 'Mediana 1ª resposta (min)', data: horas.map(h => { const a = t(h); return a.length ? Math.round(median(a)) : null; }),
-                  borderColor: '#f59e0b', backgroundColor: '#f59e0b', tension: 0.3, spanGaps: true, yAxisID: 'y' },
+                  borderColor: '#ffcc00', backgroundColor: '#ffcc00', tension: 0.3, spanGaps: true, yAxisID: 'y' },
                 { type: 'bar', label: 'Leads', data: horas.map(h => R.filter(c => c.hora_contato === h).length),
-                  backgroundColor: horas.map(h => (h >= 8 && h < 18) ? 'rgba(99,102,241,0.35)' : 'rgba(99,102,241,0.15)'), yAxisID: 'y2' },
+                  backgroundColor: horas.map(h => (h >= 8 && h < 18) ? 'rgba(10,132,255,0.35)' : 'rgba(10,132,255,0.15)'), yAxisID: 'y2' },
             ],
         },
         options: {
@@ -2947,15 +2962,15 @@ function renderT1RHour(R) {
 }
 
 const CANAL_CORES_MAP = {
-    'WhatsApp': '#10b981',
-    'Instagram': '#ec4899',
-    'Facebook': '#3b82f6',
-    'Site': '#6366f1',
-    'Web': '#6366f1',
-    'OLX': '#f97316',
-    'Telefone': '#8b5cf6',
-    'Balcão': '#14b8a6',
-    'Indicação': '#f59e0b',
+    'WhatsApp': '#30d158',
+    'Instagram': '#ff375f',
+    'Facebook': '#0a84ff',
+    'Site': '#0a84ff',
+    'Web': '#0a84ff',
+    'OLX': '#ff9500',
+    'Telefone': '#5e5ce6',
+    'Balcão': '#40c8e0',
+    'Indicação': '#ffcc00',
 };
 
 function renderCanais(R) {
@@ -2990,15 +3005,15 @@ function renderCanais(R) {
         const outrosLeads = linhas.slice(5).reduce((s, r) => s + r.leads, 0);
         const donutLabels = topCanais.map(r => r.canal);
         const donutData = topCanais.map(r => r.leads);
-        const palette = ['#10b981', '#ec4899', '#6366f1', '#f59e0b', '#3b82f6', '#8b5cf6'];
+        const palette = ['#30d158', '#ff375f', '#0a84ff', '#ffcc00', '#0a84ff', '#5e5ce6'];
         const donutColors = topCanais.map((r, i) => CANAL_CORES_MAP[r.canal] || palette[i % palette.length]);
         if (outrosLeads > 0) {
             donutLabels.push('Outros');
             donutData.push(outrosLeads);
-            donutColors.push('#64748b');
+            donutColors.push('#8e8e93');
         }
 
-        const corBordaCanvas = (document.documentElement.dataset.theme === 'light') ? '#ffffff' : '#12151e';
+        const corBordaCanvas = (document.documentElement.dataset.theme === 'light') ? '#ffffff' : '#1c1c1e';
 
         // Números de cada fatia ("Outros" soma os canais fora do top 5)
         const outrasLinhas = linhas.slice(5);
@@ -4193,7 +4208,7 @@ function renderOpportunities(R) {
             datasets: ['alta', 'media', 'baixa'].filter(p => abertas.some(c => c.prioridade === p)).map(p => ({
                 label: 'Prioridade ' + PRIORITY_LABELS[p].toLowerCase(),
                 data: vend.map(v => abertas.filter(c => c.vendedor_principal === v && c.prioridade === p).length),
-                backgroundColor: { alta: '#ef4444', media: '#f59e0b', baixa: '#64748b' }[p],
+                backgroundColor: { alta: '#ff453a', media: '#ffcc00', baixa: '#8e8e93' }[p],
                 borderRadius: 4,
             })),
         },
@@ -4294,12 +4309,12 @@ function renderResultadoRetomadas(R) {
 // ═══════════════════════════════════════════════
 
 const T1R_FAIXAS = [
-    { label: 'até 15 min', test: t => t != null && t <= 15, color: '#10b981' },
-    { label: '15–60 min', test: t => t > 15 && t <= 60, color: '#84cc16' },
-    { label: '1–4 h', test: t => t > 60 && t <= 240, color: '#f59e0b' },
-    { label: '4–24 h', test: t => t > 240 && t <= 1440, color: '#f97316' },
-    { label: 'mais de 24 h', test: t => t > 1440, color: '#ef4444' },
-    { label: 'sem resposta', test: t => t == null, color: '#475569' },
+    { label: 'até 15 min', test: t => t != null && t <= 15, color: '#30d158' },
+    { label: '15–60 min', test: t => t > 15 && t <= 60, color: '#00c7be' },
+    { label: '1–4 h', test: t => t > 60 && t <= 240, color: '#ffcc00' },
+    { label: '4–24 h', test: t => t > 240 && t <= 1440, color: '#ff9500' },
+    { label: 'mais de 24 h', test: t => t > 1440, color: '#ff453a' },
+    { label: 'sem resposta', test: t => t == null, color: '#545458' },
 ];
 
 function statsVendedor(rows, primeiras = rows) {
@@ -4997,9 +5012,9 @@ function renderSellers(R) {
         data: {
             labels: vendedores.map(shortName),
             datasets: [
-                ['score_cordialidade', 'Cordialidade', '#10b981'],
-                ['score_proatividade', 'Proatividade', '#6366f1'],
-                ['score_clareza', 'Clareza', '#06b6d4'],
+                ['score_cordialidade', 'Cordialidade', '#30d158'],
+                ['score_proatividade', 'Proatividade', '#0a84ff'],
+                ['score_clareza', 'Clareza', '#64d2ff'],
             ].map(([k, label, color]) => ({
                 label, backgroundColor: color, borderRadius: 3,
                 data: vendedores.map(v => media(R.filter(c => c.vendedor_principal === v), k)),
@@ -5385,13 +5400,20 @@ function motoOferecida(c) {
     return null;
 }
 
-function obterLinhasCaptacao() {
-    const compradores = D.conversas.filter(c => c._mk && !c._fechado && !c._venda && c.tipo_negocio !== 'venda_para_loja'
+// Compradores do match de captação: pediram um modelo, sem compra, com conversa nos últimos 90 dias.
+// A contagem da tabela e o Radar de Compradores (clique no botão) usam esta mesma lista
+function compradoresCaptacao() {
+    return D.conversas.filter(c => c._mk && !c._fechado && !c._venda && c.tipo_negocio !== 'venda_para_loja'
         && c.tipo_negocio !== 'consignacao' && c._diasParado != null && c._diasParado <= 90);
+}
+const mesmoModeloCaptacao = (k, c) => !!k && (c._mk === k
+    || (k.length >= 4 && c._mk.length >= 4 && (c._mk.includes(k) || k.includes(c._mk))));
+
+function obterLinhasCaptacao() {
+    const compradores = compradoresCaptacao();
     // Vários clientes oferecem o mesmo modelo: cada modelo é contado uma vez só por desenho da tabela
     const lembrar = fn => { const feitos = new Map(); return k => { if (!feitos.has(k)) feitos.set(k, fn(k)); return feitos.get(k); }; };
-    const procuraDe = lembrar(k => !k ? 0 : compradores.filter(c => c._mk === k
-        || (k.length >= 4 && c._mk.length >= 4 && (c._mk.includes(k) || k.includes(c._mk)))).length);
+    const procuraDe = lembrar(k => compradores.filter(c => mesmoModeloCaptacao(k, c)).length);
     // Unidades do modelo que a loja já tem: anunciadas no site ou já na loja aguardando anúncio
     // A IA às vezes anota duas motos no mesmo campo ("MT-07 2024 / XJ6F 2014"): cada parte é conferida sozinha,
     // por pedaços e sem o ano, e basta uma delas existir na loja
@@ -5459,8 +5481,7 @@ function renderCaptacao() {
             const m = motoOferecida(c);
             if (!m) return;
             const k = modeloKey(m.modelo);
-            const matches = compradores.filter(comp => comp._mk === k
-                || (k.length >= 4 && comp._mk.length >= 4 && (comp._mk.includes(k) || k.includes(comp._mk))));
+            const matches = compradoresCaptacao().filter(comp => mesmoModeloCaptacao(k, comp));
 
             window.abrirDrawerCampanha({
                 tag: 'Match C2B2C • Radar de Compradores',
@@ -5499,8 +5520,7 @@ function renderCaptacao() {
     }
 }
 
-const FAIXAS_PRECO = [[0, 20000, 'até R$ 20 mil'], [20000, 35000, 'R$ 20–35 mil'], [35000, 50000, 'R$ 35–50 mil'],
-    [50000, 80000, 'R$ 50–80 mil'], [80000, Infinity, 'acima de R$ 80 mil']];
+// FAIXAS_PRECO fica em operacao.js (a mesma lista vale para o estoque em dinheiro)
 const faixaPreco = p => p == null ? 'sem preço' : FAIXAS_PRECO.find(([a, b]) => p >= a && p < b)[2];
 
 // Procura × oferta × giro por categoria, marca ou faixa de preço: onde comprar mais e onde segurar
@@ -5811,6 +5831,78 @@ function renderInvestir() {
         + `${VISITAS_SITE.sintetico ? ' Visitas simuladas.' : ''}`;
 }
 
+// Estoque em dinheiro (2026-10-21; regras em operacao.js). Lista de compra e captação: quem perdeu por falta de moto
+// no período do topo (como o gráfico "Procuradas e sem estoque"), por modelo, com o preço de referência (mediana das
+// unidades do modelo que passaram pela loja), se há na loja agora, quantos clientes oferecem o modelo (captação) e em
+// quantos dias ele costuma vender. E o que aconteceu depois de cada redução de preço (interessados novos e venda).
+const mediana = v => { if (!v.length) return null; const s = [...v].sort((a, b) => a - b), k = s.length >> 1; return s.length % 2 ? s[k] : (s[k - 1] + s[k]) / 2; };
+const unidadesDoModelo = (lista, k) => lista.filter(it => (it._chaves || []).includes(k));
+function renderEstoqueEmDinheiro(R) {
+    if (!document.getElementById('tblDinheiroModelos')) return;
+    const oferecidos = new Map();
+    filaRows().forEach(c => {
+        const m = !c._fechado && c._diasParado != null && c._diasParado <= 180 && motoOferecida(c);
+        if (m) { const k = modeloKey(m.modelo); oferecidos.set(k, (oferecidos.get(k) || 0) + 1); }
+    });
+    const ref = {
+        precoModelo: k => mediana(unidadesDoModelo(ESTOQUE.concat(SAIDAS), k).map(it => it.preco).filter(p => p > 0)),
+        naLoja: k => unidadesDoModelo(ESTOQUE, k).length,
+        oferecendo: k => oferecidos.get(k) || 0,
+        giro: k => { const d = mediana(unidadesDoModelo(GIRO, k).map(diasNaLoja).filter(x => x != null)); return d == null ? null : Math.round(d); },
+    };
+    const r = procuraPerdida(R.filter(c => c.gargalo_cod === 'SEM_ESTOQUE' && !c._venda), ref);
+    const acaoHTML = a => ({
+        'comprar': '<span class="badge badge-danger">Comprar</span>',
+        'captar com cliente': '<span class="badge badge-success">Captar com cliente</span>',
+        'já tem: chamar de volta': '<span class="badge badge-primary">Já tem: chamar de volta</span>',
+    })[a] || '<span class="cell-sub">observar</span>';
+    renderDataTable('tblDinheiroModelos', [
+        { key: 'nome', label: 'Modelo pedido' },
+        { key: 'perdidos', label: 'Perderam por falta', num: true, fmt: fmt },
+        { key: 'valor', label: 'Valor procurado', num: true, fmt: v => v ? reais(v) : '—', title: 'Perderam × preço de referência: o valor das motos pedidas, não faturamento perdido' },
+        { key: 'preco', label: 'Preço de referência', num: true, fmt: v => v ? reais(v) : '—', title: 'Mediana das unidades do modelo que passaram pela loja; sem elas, o que os clientes disseram que podem pagar' },
+        { key: 'faixa', label: 'Faixa' },
+        { key: 'naLoja', label: 'Na loja', num: true, fmt: fmt },
+        { key: 'oferecendo', label: 'Clientes oferecendo', num: true, fmt: fmt, title: 'Clientes querendo vender ou consignar este modelo (últimos 180 dias)' },
+        { key: 'giro', label: 'Dias para vender', num: true, fmt: v => v == null ? '—' : fmt(v), title: 'Mediana de dias na loja das unidades do modelo que já venderam' },
+        { key: 'acao', label: 'O que fazer', html: l => acaoHTML(l.acao) },
+    ], r.modelos.map(m => ({ ...m, nome: nomeModelo(m.key) })), { porPagina: 15, sort: 'perdidos',
+        onRow: l => drillTo(`perderam ${nomeModelo(l.key)} por falta`, c => c._mk === l.key && c.gargalo_cod === 'SEM_ESTOQUE') });
+    renderDataTable('tblDinheiroFaixas', [
+        { key: 'faixa', label: 'Faixa de preço' },
+        { key: 'perdidos', label: 'Perderam por falta', num: true, fmt: fmt },
+        { key: 'modelos', label: 'Modelos', num: true, fmt: fmt },
+        { key: 'valor', label: 'Valor procurado', num: true, fmt: v => v ? reais(v) : '—' },
+    ], r.faixas);
+    const conta = a => r.modelos.filter(m => m.acao === a).length;
+    document.getElementById('dinheiroInfo').textContent = r.total.perdidos
+        ? `${fmt(r.total.perdidos)} clientes perderam por falta de moto no período, procurando ${reais(r.total.valor)} em motos`
+            + `${r.total.semPreco ? ` (${fmt(r.total.semPreco)} sem preço de referência)` : ''}. `
+            + `Comprar: ${fmt(conta('comprar'))} modelo(s) • captar com cliente: ${fmt(conta('captar com cliente'))} • `
+            + `já tem e dá para chamar de volta: ${fmt(conta('já tem: chamar de volta'))}. É o valor das motos pedidas, não faturamento perdido.`
+        : 'Ninguém perdeu por falta de moto no período do filtro.';
+
+    const base = filaRows();
+    const interessados = (it, ini, fim) => base.filter(c => {
+        const d = (c.primeira_msg_iso || '').slice(0, 10);
+        return c._mk && (it._chaves || []).includes(c._mk) && d >= ini && d < fim;
+    }).length;
+    const e = efeitoReducoes(ESTOQUE.concat(SAIDAS), interessados, hojeISO());
+    renderDataTable('tblDinheiroReducoes', [
+        { key: 'nome', label: 'Moto' },
+        { key: 'dia', label: 'Baixou em', fmt: v => formatDia(v) },
+        { key: 'valor', label: 'Redução', num: true, html: l => `${esc(reais(l.valor))} <span class="cell-sub">(${Math.round(l.pct * 100)}%)</span>` },
+        { key: 'antes', label: 'Interessados 14 dias antes', num: true, fmt: fmt },
+        { key: 'depois', label: '14 dias depois', num: true, fmt: fmt, good: v => v > 0 },
+        { key: 'vendeu', label: 'Vendeu em 30 dias', fmt: v => v ? 'sim' : 'não' },
+    ], e.linhas, { porPagina: 10 });
+    const s = e.resumo;
+    document.getElementById('reducoesInfo').textContent = s.reducoes
+        ? `${fmt(s.reducoes)} redução(ões) com 14 dias já passados: ${fmt(s.antes)} interessados novos nos 14 dias antes e ${fmt(s.depois)} nos 14 depois; `
+            + `${fmt(s.mais)} tiveram mais interessados depois e ${fmt(s.vendidas)} venderam em até 30 dias. Mostra o que aconteceu depois da baixa, não prova que foi por causa dela.`
+        : 'Nenhuma redução de preço com 14 dias já passados para comparar.';
+}
+
 function renderProducts(R) {
     const modelos = agruparModelos(R).sort((a, b) => b.leads - a.leads);
     const estoqueAdaptado = ESTOQUE.map(it => ({
@@ -5828,6 +5920,7 @@ function renderProducts(R) {
     renderEstoque(R);
     renderCaptacao();
     renderInvestir();
+    renderEstoqueEmDinheiro(R);
     const top = modelos.slice(0, 15);
 
     mkChart('chartModelOutcome', {
@@ -5855,7 +5948,7 @@ function renderProducts(R) {
     const est = modelos.filter(m => m.estoque).sort((a, b) => b.estoque - a.estoque).slice(0, 12);
     mkChart('chartSemEstoque', {
         type: 'bar',
-        data: { labels: est.map(m => nomeModelo(m.key)), datasets: [{ data: est.map(m => m.estoque), backgroundColor: 'rgba(239,68,68,0.75)', borderRadius: 5 }] },
+        data: { labels: est.map(m => nomeModelo(m.key)), datasets: [{ data: est.map(m => m.estoque), backgroundColor: 'rgba(255,69,58,0.75)', borderRadius: 5 }] },
         options: {
             responsive: true, indexAxis: 'y', plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true, ticks: { precision: 0 } } },
             ...onChartClick(i => drillTo(`${nomeModelo(est[i].key)} — perdido por falta de estoque`, c => c._mk === est[i].key, { filterBottleneck: 'SEM_ESTOQUE' })),
@@ -5868,8 +5961,8 @@ function renderProducts(R) {
             labels: cats.map(([k]) => k),
             datasets: [
                 { type: 'line', label: '% chegou a proposta', data: cats.map(([k, n]) => Math.round(R.filter(c => c.categoria === k && c._proposta).length / n * 100)),
-                  borderColor: '#f59e0b', backgroundColor: '#f59e0b', yAxisID: 'y2' },
-                { type: 'bar', label: 'Leads', data: cats.map(([, n]) => n), backgroundColor: 'rgba(99,102,241,0.6)', borderRadius: 5 },
+                  borderColor: '#ffcc00', backgroundColor: '#ffcc00', yAxisID: 'y2' },
+                { type: 'bar', label: 'Leads', data: cats.map(([, n]) => n), backgroundColor: 'rgba(10,132,255,0.6)', borderRadius: 5 },
             ],
         },
         options: {
@@ -5900,8 +5993,8 @@ function renderProducts(R) {
         data: {
             labels: FAIXAS_ANO.map(f => f[0]),
             datasets: [
-                { label: 'Leads', data: FAIXAS_ANO.map(f => R.filter(c => { const a = anoDe(c); return a && f[1](a); }).length), backgroundColor: 'rgba(6,182,212,0.7)', borderRadius: 5 },
-                { label: 'Chegaram a proposta', data: FAIXAS_ANO.map(f => R.filter(c => { const a = anoDe(c); return a && f[1](a) && c._proposta; }).length), backgroundColor: 'rgba(245,158,11,0.75)', borderRadius: 5 },
+                { label: 'Leads', data: FAIXAS_ANO.map(f => R.filter(c => { const a = anoDe(c); return a && f[1](a); }).length), backgroundColor: 'rgba(100,210,255,0.7)', borderRadius: 5 },
+                { label: 'Chegaram a proposta', data: FAIXAS_ANO.map(f => R.filter(c => { const a = anoDe(c); return a && f[1](a) && c._proposta; }).length), backgroundColor: 'rgba(255,204,0,0.75)', borderRadius: 5 },
             ],
         },
         options: {
@@ -5944,7 +6037,7 @@ function renderModelTable(R) {
 
 
 // Cores dos grupos de motivo (mesmas da legenda do card "Por que não vendeu")
-const COR_MOTIVO = { silencio: '#64748b', dinheiro: '#f59e0b', estoque: '#ef4444', outros: '#a855f7' };
+const COR_MOTIVO = { silencio: '#8e8e93', dinheiro: '#ffcc00', estoque: '#ff453a', outros: '#bf5af2' };
 const grupoDoMotivo = k => MOTIVOS_SILENCIO.has(k) ? 'silencio' : MOTIVOS_DINHEIRO.has(k) ? 'dinheiro' : k === 'SEM_ESTOQUE' ? 'estoque' : 'outros';
 
 // Painel de resumo da aba Funil & Gargalos (números de resumoFunil, em operacao.js)
@@ -6125,7 +6218,7 @@ function renderBottlenecks(R) {
             labels: barras.map(([k]) => k === '__outros' ? `Outros motivos (${resto.length})` : BOTTLENECK_LABELS[k] || k),
             datasets: [{
                 data: barras.map(([, n]) => n), borderRadius: 5, maxBarThickness: 22,
-                backgroundColor: barras.map(([k]) => k === '__outros' ? '#94a3b8' : COR_MOTIVO[grupoDoMotivo(k)]),
+                backgroundColor: barras.map(([k]) => k === '__outros' ? '#98989f' : COR_MOTIVO[grupoDoMotivo(k)]),
             }],
         },
         options: {
@@ -6166,9 +6259,9 @@ function renderBottlenecks(R) {
 
     const fin = R.filter(c => c.fin_tentou);
     const finGrupos = [
-        ['Aprovado', c => c.fin_aprovado === true, '#10b981'],
-        ['Reprovado', c => c.fin_aprovado === false, '#ef4444'],
-        ['Em análise / sem retorno', c => c.fin_aprovado == null, '#64748b'],
+        ['Aprovado', c => c.fin_aprovado === true, '#30d158'],
+        ['Reprovado', c => c.fin_aprovado === false, '#ff453a'],
+        ['Em análise / sem retorno', c => c.fin_aprovado == null, '#8e8e93'],
     ];
     mkChart('chartFinanciamento', {
         type: 'doughnut',
@@ -6223,7 +6316,7 @@ function renderMotivoVendedor(R, motivos) {
         html += `<tr><td>${esc(BOTTLENECK_LABELS[k] || k)}</td>` + vendedores.map(v => {
             const n = R.filter(c => c.vendedor_principal === v && c.gargalo_cod === k).length;
             const p = tot[v] ? n / tot[v] : 0;
-            return `<td class="num heat" style="background:rgba(239,68,68,${Math.min(0.85, p * 2.2).toFixed(2)})"` + // estilo inline dinâmico: opacidade proporcional à taxa de perda
+            return `<td class="num heat" style="background:rgba(255,69,58,${Math.min(0.85, p * 2.2).toFixed(2)})"` + // estilo inline dinâmico: opacidade proporcional à taxa de perda
                 ` data-v="${esc(v)}" data-k="${k}" title="${fmt(n)} de ${fmt(tot[v])} leads">${n ? pctN(p) : '—'}</td>`;
         }).join('') + '</tr>';
     });
@@ -6672,21 +6765,54 @@ function renderConversa(c) {
         cobertura.textContent = faltam ? `Conteúdo incompleto: ${faltam} de ${totalAudios} áudios não têm transcrição. A análise pode não considerar o que foi dito neles. Confira os áudios no ChatGuru; recuperação pode exigir uma nova exportação.`
             : `${totalAudios} áudio(s) com transcrição disponível. A validade da análise aparece acima.`;
         info.textContent = `${msgs.length} mensagens${audios ? ` • ${audios} áudio(s) transcrito(s)` : ''}`;
-        box.innerHTML = msgs.length ? msgs.map(m => mensagemHTML(m, c)).join('') : '<p class="empty">Sem mensagens para esta conversa.</p>';
+        box.innerHTML = msgs.length ? conversaWhatsApp(msgs, c) : '<p class="empty">Sem mensagens para esta conversa.</p>';
         box.scrollTop = box.scrollHeight;  // abre no fim: o que aconteceu por último
     }).catch(() => {
         if (modalLeadId === c.id) box.innerHTML = '<p class="empty">Não foi possível carregar as mensagens. Confira a conexão e reabra a ficha. Se o problema continuar, consulte Atualizações e pendências.</p>';
     });
 }
 
+// Conversa no formato do WhatsApp do iPhone (visual Apple, 2026-10-21): selo com o dia no meio quando a data muda,
+// balão do cliente à esquerda e do vendedor à direita, hora no canto de baixo do balão. Sem tique de "lido":
+// a exportação do ChatGuru não diz se o cliente leu.
+function conversaWhatsApp(msgs, c) {
+    let diaAnterior = '';
+    return msgs.map(m => {
+        const dia = String(m[0] || '').split(' ')[0];
+        const selo = dia && dia !== diaAnterior ? `<div class="wa-dia" role="separator"><span>${esc(rotuloDiaWhats(dia))}</span></div>` : '';
+        if (dia) diaAnterior = dia;
+        return selo + mensagemHTML(m, c);
+    }).join('');
+}
+
+// "21/09/26" vira "Hoje", "Ontem" ou a data por extenso curta, como no WhatsApp
+function rotuloDiaWhats(dia) {
+    const [d, m, a] = dia.split('/').map(Number);
+    if (!d || !m) return dia;
+    const data = new Date(a < 100 ? 2000 + a : a, m - 1, d);
+    const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+    const dias = Math.round((hoje - data) / 864e5);
+    if (dias === 0) return 'Hoje';
+    if (dias === 1) return 'Ontem';
+    return data.toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', year: 'numeric' }).replace(/\./g, '');
+}
+
+// Cor fixa por atendente, como os nomes num grupo do WhatsApp
+function corDoAtendente(autor) {
+    let h = 0;
+    for (const ch of String(autor)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+    return h % 6;
+}
+
 // Uma mensagem da conversa: [quando, autor ('' = cliente), tipo legível, texto, 1 = áudio transcrito, 1 = não entregue]
 function mensagemHTML([quando, autor, tipo, texto, transcrito, erro], c) {
     const lado = autor ? 'msg-vendedor' : 'msg-cliente';
     const etiqueta = transcrito ? 'áudio transcrito' : tipo;
+    const hora = String(quando || '').split(' ')[1] || quando || '';
     return `<div class="msg ${lado}${tipo === 'mensagem automática' ? ' msg-auto' : ''}">
-        <div class="msg-head"><strong>${esc(autor ? shortName(autor) : c.nome)}</strong> <span>${esc(quando)}</span>
-            ${etiqueta ? `<span class="msg-tag">${esc(etiqueta)}</span>` : ''}${erro ? '<span class="msg-tag msg-erro">não entregue</span>' : ''}</div>
+        ${autor ? `<div class="wa-autor wa-cor-${corDoAtendente(autor)}">${esc(shortName(autor))}</div>` : ''}
         ${texto ? `<div class="msg-text">${esc(texto)}</div>` : ''}
+        <div class="wa-rodape">${etiqueta ? `<span class="msg-tag">${esc(etiqueta)}</span>` : ''}${erro ? '<span class="msg-tag msg-erro">não entregue</span>' : ''}<time title="${esc(quando)}">${esc(hora)}</time></div>
     </div>`;
 }
 
@@ -7243,7 +7369,7 @@ function renderAtender() {
         const msgs = todas.slice(-4);
         const caixa = document.getElementById('atUltimas');
         caixa.innerHTML = msgs.length
-            ? `<h3 class="at-secao-titulo">${ic('message')} Últimas mensagens</h3>${msgs.map(m => mensagemHTML(m, c)).join('')}` : '';
+            ? `<h3 class="at-secao-titulo">${ic('message')} Últimas mensagens</h3><div class="wa-chat">${conversaWhatsApp(msgs, c)}</div>` : '';
         caixa.hidden = !msgs.length;
     }).catch(() => { const el = document.getElementById('atUltimas'); if (el) el.hidden = true; });
 }

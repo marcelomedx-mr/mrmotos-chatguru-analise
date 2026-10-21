@@ -128,7 +128,7 @@ function garantirEstilosDrawer() {
         .radar-moto-preco {
             font-size: var(--fs-xl);
             font-weight: 800;
-            color: var(--accent-primary, #6366f1);
+            color: var(--accent-primary, #0a84ff);
             display: flex;
             align-items: center;
             gap: 8px;
@@ -137,8 +137,8 @@ function garantirEstilosDrawer() {
         .radar-moto-reducao {
             font-size: var(--fs-sm);
             font-weight: 600;
-            color: #ef4444;
-            background: rgba(239, 68, 68, 0.12);
+            color: #ff453a;
+            background: rgba(255,69,58, 0.12);
             padding: 2px 6px;
             border-radius: var(--radius-sm);
         }
@@ -174,24 +174,24 @@ function garantirEstilosDrawer() {
             align-self: flex-start;
         }
         .badge-falta {
-            background: rgba(239, 68, 68, 0.15);
-            color: #ef4444;
-            border: 1px solid rgba(239, 68, 68, 0.3);
+            background: rgba(255,69,58, 0.15);
+            color: #ff453a;
+            border: 1px solid rgba(255,69,58, 0.3);
         }
         .badge-preco {
-            background: rgba(245, 158, 11, 0.15);
-            color: #f59e0b;
-            border: 1px solid rgba(245, 158, 11, 0.3);
+            background: rgba(255,204,0, 0.15);
+            color: #ffcc00;
+            border: 1px solid rgba(255,204,0, 0.3);
         }
         .badge-direto {
-            background: rgba(99, 102, 241, 0.15);
-            color: #818cf8;
-            border: 1px solid rgba(99, 102, 241, 0.3);
+            background: rgba(10,132,255, 0.15);
+            color: #409cff;
+            border: 1px solid rgba(10,132,255, 0.3);
         }
         .badge-categoria {
-            background: rgba(14, 165, 233, 0.15);
-            color: #38bdf8;
-            border: 1px solid rgba(14, 165, 233, 0.3);
+            background: rgba(90, 200, 250, 0.15);
+            color: #5ac8fa;
+            border: 1px solid rgba(90, 200, 250, 0.3);
         }
         .radar-lead-card {
             background: var(--bg-card);
@@ -204,7 +204,7 @@ function garantirEstilosDrawer() {
             transition: border-color 0.15s ease, box-shadow 0.15s ease;
         }
         .radar-lead-card:hover {
-            border-color: var(--accent-primary, #6366f1);
+            border-color: var(--accent-primary, #0a84ff);
             box-shadow: 0 2px 8px rgba(0,0,0,0.12);
         }
         .radar-lead-top {
@@ -237,12 +237,12 @@ function garantirEstilosDrawer() {
             border-top: 1px solid var(--border-color);
         }
         .btn-success {
-            background: #10b981;
+            background: #30d158;
             color: #fff;
-            border-color: #059669;
+            border-color: #248a3d;
         }
         .btn-success:hover {
-            background: #059669;
+            background: #248a3d;
         }
     `;
     document.head.appendChild(style);

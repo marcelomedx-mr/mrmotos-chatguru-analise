@@ -2,14 +2,14 @@
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
     <title>MR Motos — Análise de Atendimento WhatsApp</title>
     <meta name="description" content="Painel de vendas da MR Motos: atendimento, gargalos, motos com melhor saída e follow-up de oportunidades">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
     <script src="tema.js"></script>
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="apple.css">
 </head>
 <body>
     <!-- Ícones (traço 24×24, estilo Lucide). Use com ic('nome') no JS ou <svg class="ic"><use href="#i-nome"/></svg> -->
@@ -74,6 +74,8 @@
         <symbol id="i-external" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3"/></symbol>
         <symbol id="i-maximize" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M16 21h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></symbol>
         <symbol id="i-minimize" viewBox="0 0 24 24"><path d="M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3"/></symbol>
+        <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9v10.5A1.5 1.5 0 0 0 6.5 21H10v-6h4v6h3.5a1.5 1.5 0 0 0 1.5-1.5V9"/></symbol>
+        <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M7.5 12h.01M12 12h.01M16.5 12h.01" stroke-width="2.6"/></symbol>
         <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></symbol>
     </svg>
     <div class="app-shell">
@@ -87,23 +89,26 @@
         <button class="nav-tab active" data-tab="overview" id="tab-overview" role="tab">
             <svg class="tab-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> <span class="nav-rotulo">Visão Geral</span>
         </button>
+        <p class="nav-secao" role="presentation">Vendas</p>
         <button class="nav-tab" data-tab="opportunities" id="tab-opportunities" role="tab">
             <svg class="tab-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 3z"/></svg> <span class="nav-rotulo">Oportunidades</span> <span class="tab-count tab-badge" id="tabCountOpp"></span>
         </button>
-        <button class="nav-tab" data-tab="stock" id="tab-stock" role="tab">
-            <svg class="tab-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16.5 9.4-9-5.19M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.29 7 12 12 20.71 7"/><line x1="12" y1="22" x2="12" y2="12"/></svg> <span class="nav-rotulo">Estoque</span>
-        </button>
-        <button class="nav-tab" data-tab="sellers" id="tab-sellers" role="tab">
-            <svg class="tab-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg> <span class="nav-rotulo">Atendimento</span>
-        </button>
-        <button class="nav-tab" data-tab="products" id="tab-products" role="tab">
-            <svg class="tab-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="M12 16.5h-2.5l-2-6h5l3 3.5h3"/><path d="m15 13.5 2-5.5h2"/><path d="M7.5 10.5h3"/></svg> <span class="nav-rotulo">Motos</span>
+        <button class="nav-tab" data-tab="leads" id="tab-leads" role="tab">
+            <svg class="tab-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> <span class="nav-rotulo">Explorar Leads</span>
         </button>
         <button class="nav-tab" data-tab="bottlenecks" id="tab-bottlenecks" role="tab">
             <svg class="tab-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg> <span class="nav-rotulo">Funil &amp; Gargalos</span>
         </button>
-        <button class="nav-tab" data-tab="leads" id="tab-leads" role="tab">
-            <svg class="tab-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> <span class="nav-rotulo">Explorar Leads</span>
+        <p class="nav-secao" role="presentation">Loja</p>
+        <button class="nav-tab" data-tab="stock" id="tab-stock" role="tab">
+            <svg class="tab-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16.5 9.4-9-5.19M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.29 7 12 12 20.71 7"/><line x1="12" y1="22" x2="12" y2="12"/></svg> <span class="nav-rotulo">Estoque</span>
+        </button>
+        <button class="nav-tab" data-tab="products" id="tab-products" role="tab">
+            <svg class="tab-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="M12 16.5h-2.5l-2-6h5l3 3.5h3"/><path d="m15 13.5 2-5.5h2"/><path d="M7.5 10.5h3"/></svg> <span class="nav-rotulo">Motos</span>
+        </button>
+        <p class="nav-secao" role="presentation">Equipe</p>
+        <button class="nav-tab" data-tab="sellers" id="tab-sellers" role="tab">
+            <svg class="tab-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg> <span class="nav-rotulo">Atendimento</span>
         </button>
         <button class="nav-tab" data-tab="history" id="tab-history" role="tab" hidden>
             <svg class="tab-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg> <span class="nav-rotulo">Histórico da IA</span>
@@ -115,6 +120,14 @@
             <button type="button" class="sidebar-link sidebar-recolher" id="btnRecolherMenu" aria-pressed="false" title="Recolher menu"><svg class="ic" aria-hidden="true"><use href="#i-panel-left"/></svg><span>Recolher menu</span></button>
         </div>
     </aside>
+    <!-- BARRA DE ABAS (celular, padrão iOS). apple-shell.js liga cada item à tela do menu lateral -->
+    <nav class="tabbar" id="tabbar" aria-label="Telas principais">
+        <button type="button" class="tabbar-item" data-tabbar="overview"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg><span>Início</span></button>
+        <button type="button" class="tabbar-item" data-tabbar="opportunities"><svg class="ic" aria-hidden="true"><use href="#i-flame"/></svg><span>Fila</span><span class="tabbar-badge" id="tabbarBadgeOpp" hidden></span></button>
+        <button type="button" class="tabbar-item" data-tabbar="stock"><svg class="ic" aria-hidden="true"><use href="#i-package"/></svg><span>Estoque</span></button>
+        <button type="button" class="tabbar-item" data-tabbar="leads"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg><span>Leads</span></button>
+        <button type="button" class="tabbar-item" data-tabbar="mais" aria-controls="appSidebar"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg><span>Mais</span></button>
+    </nav>
     <div class="sidebar-veu" id="sidebarVeu" hidden></div>
 
     <div class="app-main">
@@ -775,6 +788,19 @@
                     <p class="chart-help" id="investirMotosInfo">—</p>
                     <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblInvestirMotos"></table></div>
                 </div>
+
+                <!-- Estoque em dinheiro (2026-10-21): lista de compra e captação e efeito das reduções de preço -->
+                <div class="chart-card bento-span-12" id="cardDinheiro">
+                    <div class="bento-card-head">
+                        <h3 class="chart-title">Estoque em dinheiro — o que comprar, captar e baixar</h3>
+                        <span class="badge badge-danger">Perdas por falta</span>
+                    </div>
+                    <p class="chart-help" id="dinheiroInfo">—</p>
+                    <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblDinheiroModelos"></table></div>
+                    <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblDinheiroFaixas"></table></div>
+                    <p class="chart-help" id="reducoesInfo">—</p>
+                    <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblDinheiroReducoes"></table></div>
+                </div>
             </div>
         </section>
 
@@ -1336,5 +1362,6 @@
     <script src="estoque.js"></script>
     <script src="cadencia_retomada.js"></script>
     <script src="app.js"></script>
+    <script src="apple-shell.js"></script>
 </body>
 </html>

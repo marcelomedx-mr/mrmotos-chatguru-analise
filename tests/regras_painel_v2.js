@@ -654,5 +654,66 @@ vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), contexto);
     assert.equal(contexto.sugestaoAnuncioMoto({ visitas30d: 40, whatsapp30d: 6 }, { visitas: 0, clique: 0 }), null, 'site sem movimento');
 }
 
-console.log('Regras do painel v2: meta, carteira s/ RM, tarefas do dia, vendas a conferir, Kanban, setas, atendimento, produtos, navegação do Modo atendimento, baixou o preço, aviso de quentes, pós-venda, recontato e onde investir verificados.');
+// Estoque em dinheiro (2026-10-21): procura perdida por falta de moto, por modelo e faixa de preço, com a ação
+// (chamar de volta, captar com cliente, comprar, observar); e o efeito de cada redução de preço nos interessados.
+{
+    assert.equal(typeof contexto.procuraPerdida, 'function', 'procuraPerdida deve existir em operacao.js');
+    assert.equal(typeof contexto.efeitoReducoes, 'function', 'efeitoReducoes deve existir em operacao.js');
+    assert.equal(contexto.faixaDePreco(12000), 'até R$ 20 mil');
+    assert.equal(contexto.faixaDePreco(20000), 'R$ 20–35 mil');
+    assert.equal(contexto.faixaDePreco(90000), 'acima de R$ 80 mil');
+    assert.equal(contexto.faixaDePreco(null), 'sem preço');
+
+    const perdidos = [
+        { _mk: 'MT07' }, { _mk: 'MT07' }, { _mk: 'MT07' },               // sem estoque, ninguém oferecendo: comprar
+        { _mk: 'XRE300' }, { _mk: 'XRE300' },                           // um cliente oferece: captar
+        { _mk: 'CG160', criterios: { orcamento_max: 14000 } },          // tem na loja: chamar de volta
+        { _mk: 'BIZ' },                                                  // um só e sem preço: observar
+    ];
+    const ref = {
+        precoModelo: k => ({ MT07: 47900, XRE300: 26900 })[k] || null,
+        naLoja: k => (k === 'CG160' ? 1 : 0),
+        oferecendo: k => (k === 'XRE300' ? 1 : 0),
+        giro: k => (k === 'MT07' ? 12 : null),
+    };
+    const r = contexto.procuraPerdida(perdidos, ref);
+    const por = Object.fromEntries(r.modelos.map(m => [m.key, m]));
+    assert.deepEqual(Array.from(r.modelos, m => m.key), ['MT07', 'XRE300', 'CG160', 'BIZ'], 'mais perdidos primeiro; depois mais valor');
+    assert.equal(por.MT07.acao, 'comprar');
+    assert.equal(por.MT07.valor, 3 * 47900);
+    assert.equal(por.MT07.faixa, 'R$ 35–50 mil');
+    assert.equal(por.MT07.giro, 12);
+    assert.equal(por.XRE300.acao, 'captar com cliente');
+    assert.equal(por.CG160.acao, 'já tem: chamar de volta');
+    assert.equal(por.CG160.preco, 14000, 'sem preço do modelo, vale o que o cliente disse que pode pagar');
+    assert.equal(por.BIZ.acao, 'observar');
+    assert.equal(por.BIZ.valor, 0);
+    assert.deepEqual({ ...r.total }, { perdidos: 7, valor: 3 * 47900 + 2 * 26900 + 14000, semPreco: 1 });
+    const faixas = Object.fromEntries(r.faixas.map(f => [f.faixa, f]));
+    assert.equal(faixas['R$ 35–50 mil'].perdidos, 3);
+    assert.equal(faixas['R$ 20–35 mil'].valor, 2 * 26900);
+    assert.equal(faixas['sem preço'].perdidos, 1);
+
+    // Redução de preço: interessados novos 14 dias antes × 14 dias depois; vendeu em até 30 dias
+    const itens = [
+        { nome: 'FAZER 250', precos: [['2026-09-01', 19900], ['2026-09-20', 18500]], motivo: 'venda', saiu_em: '2026-10-05' },
+        { nome: 'PCX 160', precos: [['2026-08-01', 16000], ['2026-09-01', 15000]] },
+        { nome: 'RECENTE', precos: [['2026-10-01', 20000], ['2026-10-15', 19000]] },     // menos de 14 dias: ainda não mede
+        { nome: 'SUBIU', precos: [['2026-08-01', 20000], ['2026-09-01', 21000]] },
+    ];
+    const contagem = { 'FAZER 250': [2, 6], 'PCX 160': [3, 1] };
+    const interessados = (it, ini, fim) => (contagem[it.nome] || [0, 0])[ini < (it.precos.at(-1)[0]) ? 0 : 1];
+    const e = contexto.efeitoReducoes(itens, interessados, '2026-10-21');
+    assert.deepEqual(Array.from(e.linhas, l => l.nome), ['FAZER 250', 'PCX 160']);
+    const fz = e.linhas[0];
+    assert.equal(fz.valor, 1400);
+    assert.equal(Math.round(fz.pct * 1000), 70, '7% de redução');
+    assert.equal(fz.antes, 2);
+    assert.equal(fz.depois, 6);
+    assert.equal(fz.vendeu, true, 'vendeu 15 dias depois da baixa');
+    assert.equal(e.linhas[1].vendeu, false);
+    assert.deepEqual({ ...e.resumo }, { reducoes: 2, antes: 5, depois: 7, mais: 1, vendidas: 1 });
+}
+
+console.log('Regras do painel v2: meta, carteira s/ RM, tarefas do dia, vendas a conferir, Kanban, setas, atendimento, produtos, navegação do Modo atendimento, baixou o preço, aviso de quentes, pós-venda, recontato, onde investir e estoque em dinheiro verificados.');
 
