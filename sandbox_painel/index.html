@@ -204,6 +204,9 @@
         <p class="filter-context" id="filterContext"></p>
     </div>
 
+    <!-- Aviso de cliente quente sem resposta (preenchido por renderAlertaQuentes; só aparece com a loja aberta) -->
+    <div class="alerta-quentes" id="alertaQuentes" role="status" aria-live="polite" hidden></div>
+
     <!-- MAIN CONTENT -->
     <main class="main-content">
 
@@ -341,6 +344,9 @@
                         <option value="followups">Só follow-ups (vencidos e de hoje)</option>
                         <option value="todas">Todas as abertas</option>
                         <option value="chegou">Chegou a moto que procuravam (últimos 7 dias)</option>
+                        <option value="baixou">Baixou o preço da moto que procuravam (últimos 7 dias)</option>
+                        <option value="posvenda">Pós-venda: satisfação, indicação e troca (quem comprou)</option>
+                        <option value="recontato">Recontato: crédito reprovado (30–45 dias), só pesquisando (60–120) e moto parecida</option>
                         <option value="semanuncio">Já está na loja, ainda sem anúncio — quem procurava</option>
                         <option value="estoque">Perderam por falta — a moto está no estoque</option>
                         <option value="finreprovado">Financiamento reprovado</option>

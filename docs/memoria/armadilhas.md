@@ -37,6 +37,9 @@ foi descoberta.
 - **2026-10-05 · Reiniciar o servidor de produção desloga todos** (as sessões ficam na memória).
   Procedimento, só com autorização do dono: `python iniciar_com_windows.py --parar`, esperar a porta
   8080 liberar, `Start-ScheduledTask -TaskName 'MR Motos - Painel'`.
+- **2026-10-21 · Python no Windows grava CRLF.** `open(p, 'w')` em modo texto troca cada `\n` por `\r\n`, e o
+  repositório é LF (`eol=lf`): o arquivo inteiro aparece como mudado. Ao editar por script, use
+  `open(p, 'w', newline='')` ou modo binário; confira com `git ls-files --eol`.
 
 ## Testes
 

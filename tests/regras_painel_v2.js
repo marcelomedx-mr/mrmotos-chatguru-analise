@@ -141,13 +141,21 @@ vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), contexto);
         { id: 'est_1', ultimo_autor: 'vendedor', _estoque: true },
         { id: 'cnf_1', ultimo_autor: 'vendedor', _confirmar: true },
         { id: 'esf_1', ultimo_autor: 'vendedor', _estado: 'futuro' },
-        { id: ' dual_1', ultimo_autor: 'lead', _finReprovado: true, _chegou: true } // deve cair em apenas 1 coluna
+        { id: ' dual_1', ultimo_autor: 'lead', _finReprovado: true, _chegou: true }, // deve cair em apenas 1 coluna
+        { id: 'bxo_1', ultimo_autor: 'vendedor', _baixou: true },
+        { id: 'bxo_chg', ultimo_autor: 'vendedor', _baixou: true, _chegou: true },  // chegou vence: 1 coluna só
+        { id: 'pos_1', ultimo_autor: 'lead', _posVenda: true },  // comprou e escreveu: pós-venda, não "aguardando"
+        { id: 'rec_1', ultimo_autor: 'vendedor', _recontato: true },
+        { id: 'rec_fin', ultimo_autor: 'vendedor', _recontato: true, _finReprovado: true }   // crédito: fica em Fin. Reprovado
     );
 
     const colunas = contexto.distribuirFilaKanban(leads, 'todas', {
         vendaAConferir: c => Boolean(c._confirmar),
         finReprovado: c => Boolean(c._finReprovado),
         querChegou: c => Boolean(c._chegou),
+        querBaixou: c => Boolean(c._baixou),
+        querPosVenda: c => Boolean(c._posVenda),
+        querRecontato: c => Boolean(c._recontato),
         esperaSemAnuncio: c => Boolean(c._semAnuncio),
         perdeuPorFaltaTemAgora: c => Boolean(c._estoque),
         cadencia: c => ({ estado: c._estado || 'futuro' }),
@@ -166,6 +174,10 @@ vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), contexto);
     assert.equal(colAguardando.visiveis.length, 50);
     assert.equal(colAguardando.truncado, true);
     assert.equal(colAguardando.avisoTruncado, 'mostrando 50 de 65');
+    const colBaixou = colunas.find(col => col.key === 'baixou');
+    assert.deepEqual(Array.from(colBaixou.leads, c => c.id), ['bxo_1'], 'baixou o preço tem coluna própria, depois de Chegou');
+    assert.deepEqual(Array.from(colunas.find(col => col.key === 'posvenda').leads, c => c.id), ['pos_1'], 'pós-venda tem coluna própria');
+    assert.deepEqual(Array.from(colunas.find(col => col.key === 'recontato').leads, c => c.id), ['rec_1'], 'recontato tem coluna própria; crédito negado continua em Fin. Reprovado');
 }
 
 // 6. Rótulos e setas (Decisão c + correção "Fechamento ▲ -85%")
@@ -446,5 +458,159 @@ vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), contexto);
     assert.equal(contexto.janelaDaMeta('2026-09-01', '2026-10-20', '2026-10-20').comparaMeta, false, 'mais de um mês');
 }
 
-console.log('Regras do painel v2: meta, carteira s/ RM, tarefas do dia, vendas a conferir, Kanban, setas, atendimento, produtos e navegação do Modo atendimento verificados.');
+// Baixou o preço (2026-10-21): a última mudança de preço da moto foi para baixo, nos últimos 7 dias, e o
+// cliente que pediu o modelo está parado desde antes da baixa (ainda não sabe). Quem achou caro vem primeiro.
+{
+    assert.equal(typeof contexto.baixaRecente, 'function', 'baixaRecente deve existir em operacao.js');
+    assert.equal(typeof contexto.quemAvisarBaixa, 'function', 'quemAvisarBaixa deve existir em operacao.js');
+    const hoje = '2026-10-21';
+    const fazer = { url: 'fazer', precos: [['2026-09-30', 19900], ['2026-10-18', 18500]] };
+    const b = contexto.baixaRecente(fazer, hoje);
+    assert.deepEqual({ ...b }, { dia: '2026-10-18', de: 19900, para: 18500, valor: 1400 });
+    assert.equal(contexto.baixaRecente({ precos: [['2026-09-01', 20000], ['2026-10-11', 19000]] }, hoje), null, 'baixa de 10 dias atrás não é novidade');
+    assert.equal(contexto.baixaRecente({ precos: [['2026-09-01', 20000], ['2026-10-14', 19000]] }, hoje).valor, 1000, 'exatamente 7 dias ainda conta');
+    assert.equal(contexto.baixaRecente({ precos: [['2026-10-01', 18000], ['2026-10-20', 18900]] }, hoje), null, 'subiu: não avisa');
+    assert.equal(contexto.baixaRecente({ precos: [['2026-10-20', 18000]] }, hoje), null, 'só um preço: nada mudou');
+    assert.equal(contexto.baixaRecente({ preco: 18000 }, hoje), null, 'sem histórico');
+    const duas = contexto.baixaRecente({ precos: [['2026-09-01', 22000], ['2026-10-02', 21000], ['2026-10-19', 20000]] }, hoje);
+    assert.equal(duas.de, 21000, 'vale a última baixa, comparada com o preço logo antes dela');
+    assert.equal(duas.valor, 1000);
+    assert.equal(contexto.baixaRecente({ precos: [['2026-10-18', 19900], ['2026-10-19', 'x']] }, hoje), null, 'preço inválido');
+
+    const cbr = { url: 'cbr', precos: [['2026-10-01', 30000]] };
+    const conversas = [
+        { id: 'parado', ultima_msg_iso: '2026-10-10T15:00:00', _estoque: [fazer] },
+        { id: 'caro', ultima_msg_iso: '2026-10-05T09:00:00', gargalo_cod: 'PRECO_ALTO', _estoque: [fazer] },
+        { id: 'parcela', ultima_msg_iso: '2026-10-12T09:00:00', objecao: 'parcela', _estoque: [cbr, fazer] },
+        { id: 'ja_sabe', ultima_msg_iso: '2026-10-18T10:00:00', _estoque: [fazer] },   // falou no dia da baixa
+        { id: 'comprou', ultima_msg_iso: '2026-10-01T10:00:00', _estoque: [fazer], _bloq: true },
+        { id: 'sem_baixa', ultima_msg_iso: '2026-10-01T10:00:00', _estoque: [cbr] },
+        { id: 'sem_estoque', ultima_msg_iso: '2026-10-01T10:00:00' },
+    ];
+    const lista = contexto.quemAvisarBaixa(conversas, hoje, c => !c._bloq);
+    assert.deepEqual(Array.from(lista, x => x.c.id), ['parcela', 'caro', 'parado'],
+        'achou caro (preço ou parcela) primeiro; depois quem falou por último mais recentemente');
+    assert.equal(lista[0].it, fazer, 'a moto que baixou, não a primeira do estoque');
+    assert.equal(lista[0].achouCaro, true);
+    assert.equal(lista[2].achouCaro, false);
+    assert.equal(lista[1].baixa.valor, 1400);
+    assert.equal(contexto.quemAvisarBaixa([], hoje, () => true).length, 0);
+}
+
+// Aviso de cliente quente sem resposta (2026-10-21): só com a loja aberta, só quem escreveu hoje, espera contada da
+// mensagem ou da abertura (o que vier depois), a partir de 15 min; maior espera primeiro; diz a idade da base.
+{
+    assert.equal(typeof contexto.alertasQuentes, 'function', 'alertasQuentes deve existir em operacao.js');
+    const horario = { semana: [8, 18], sabado: [8, 12] };
+    const terca = (h, m) => new Date(2026, 9, 20, h, m);   // terça-feira, 20/10/2026
+    const lista = [
+        { id: 'meia_hora', ultimo_autor: 'lead', ult_msg_cliente_iso: '2026-10-20T10:00' },
+        { id: 'recente', ultimo_autor: 'lead', ult_msg_cliente_iso: '2026-10-20T10:20' },
+        { id: 'cedo', ultimo_autor: 'lead', ult_msg_cliente_iso: '2026-10-20T07:40' },
+        { id: 'ontem', ultimo_autor: 'lead', ult_msg_cliente_iso: '2026-10-19T17:50' },
+        { id: 'respondido', ultimo_autor: 'vendedor', ult_msg_cliente_iso: '2026-10-20T09:00' },
+        { id: 'quinze', ultimo_autor: 'lead', ult_msg_cliente_iso: '2026-10-20T10:15' },
+        { id: 'sem_data', ultimo_autor: 'lead' },
+    ];
+    const r = contexto.alertasQuentes(lista, terca(10, 30), { refISO: '2026-10-20T10:05', horario, limiteMin: 15 });
+    assert.deepEqual(Array.from(r.itens, x => x.c.id), ['cedo', 'meia_hora', 'quinze'], 'maior espera primeiro; 15 min exatos já avisam');
+    assert.equal(r.itens[0].esperaMin, 150, 'quem escreveu antes de abrir conta da abertura (8h)');
+    assert.equal(r.itens[1].esperaMin, 30);
+    assert.equal(r.baseMin, 25, 'idade da base: minutos desde a última mensagem exportada');
+    assert.equal(r.aberta, true);
+
+    const noite = contexto.alertasQuentes(lista, terca(19, 0), { refISO: '2026-10-20T10:05', horario });
+    assert.equal(noite.aberta, false);
+    assert.equal(noite.itens.length, 0, 'loja fechada: não avisa');
+    assert.equal(contexto.alertasQuentes(lista, new Date(2026, 9, 25, 10, 30), { horario }).itens.length, 0, 'domingo: fechado');
+
+    const sabado = [{ id: 'sab', ultimo_autor: 'lead', ult_msg_cliente_iso: '2026-10-24T10:30' }];
+    assert.equal(contexto.alertasQuentes(sabado, new Date(2026, 9, 24, 11, 0), { horario }).itens.length, 1, 'sábado de manhã');
+    assert.equal(contexto.alertasQuentes(sabado, new Date(2026, 9, 24, 12, 30), { horario }).itens.length, 0, 'sábado depois das 12h');
+    assert.equal(contexto.alertasQuentes([], terca(10, 30), { horario }).baseMin, null, 'sem base, sem idade');
+}
+
+// Pós-venda e recompra (2026-10-21): 3 contatos a partir da data da compra, cada um na sua janela; etapa feita
+// quando há registro de contato a partir do 1º dia da janela; janela vencida não volta.
+{
+    assert.equal(typeof contexto.etapaPosVenda, 'function', 'etapaPosVenda deve existir em operacao.js');
+    assert.equal(typeof contexto.quemPosVenda, 'function', 'quemPosVenda deve existir em operacao.js');
+    const venda = '2026-10-10';
+    const etapa = (hoje, regs = []) => { const e = contexto.etapaPosVenda(venda, regs, hoje); return e && e.etapa.id; };
+    assert.equal(etapa('2026-10-16'), null, '6 dias: cedo');
+    assert.equal(etapa('2026-10-17'), 'satisfacao', '7 dias: satisfação e avaliação');
+    assert.equal(etapa('2026-10-30'), 'satisfacao', '20 dias: ainda na janela');
+    assert.equal(etapa('2026-10-31'), null, '21 dias: janela da satisfação passou');
+    assert.equal(etapa('2026-10-19', [{ em: '2026-10-18T10:00' }]), null, 'contato feito na janela');
+    assert.equal(etapa('2026-10-19', [{ em: '2026-10-10T15:00', resultado: 'comprou' }]), 'satisfacao', 'o registro da compra não conta');
+    assert.equal(etapa('2026-11-09', [{ em: '2026-10-18T10:00' }]), 'indicacao', '30 dias: indicação, mesmo com a satisfação feita');
+    assert.equal(etapa('2026-12-08'), 'indicacao', '59 dias');
+    assert.equal(etapa('2026-12-09'), null, '60 dias: passou');
+    assert.equal(etapa('2027-10-10'), 'troca', '12 meses: oferta de troca');
+    assert.equal(etapa('2028-10-09'), 'troca', '730 dias');
+    assert.equal(etapa('2028-10-10'), null, 'mais de 24 meses');
+    assert.equal(etapa('2027-11-01', [{ em: '2027-10-20T09:00' }]), null, 'troca oferecida: não repete');
+    assert.equal(contexto.etapaPosVenda(null, [], '2026-10-17'), null, 'sem data da compra');
+    const e = contexto.etapaPosVenda(venda, [], '2026-10-20');
+    assert.equal(e.dias, 10);
+    assert.equal(e.inicio, '2026-10-17');
+
+    const conversas = [
+        { id: 'troca', _venda: '2025-10-01' },
+        { id: 'indic', _venda: '2026-09-15' },
+        { id: 'satis_nova', _venda: '2026-10-12' },
+        { id: 'satis_velha', _venda: '2026-10-03' },
+        { id: 'sem_compra' },
+        { id: 'feita', _venda: '2026-10-05', _regs: [{ em: '2026-10-13T11:00' }] },
+    ];
+    const lista = contexto.quemPosVenda(conversas, '2026-10-20', c => c._venda || null, c => c._regs || []);
+    assert.deepEqual(Array.from(lista, x => x.c.id), ['satis_velha', 'satis_nova', 'indic', 'troca'],
+        'satisfação primeiro (é a que vence antes), depois indicação e troca; na mesma etapa, a compra mais antiga');
+    assert.equal(lista[0].etapa.id, 'satisfacao');
+    assert.equal(lista[3].dias, 384);
+}
+
+// Recontato por motivo de perda (2026-10-21): financiamento reprovado (30 a 45 dias parado), só pesquisando (60 a 120)
+// e desistiu por falta quando chega moto parecida (parado desde antes da chegada); uma vez por janela.
+{
+    assert.equal(typeof contexto.recontatoPorPerda, 'function', 'recontatoPorPerda deve existir em operacao.js');
+    assert.equal(typeof contexto.quemRecontatar, 'function', 'quemRecontatar deve existir em operacao.js');
+    const hoje = '2026-10-21';
+    const motivo = (c, op) => { const r = contexto.recontatoPorPerda(c, hoje, op); return r && r.motivo; };
+    const fin = d => ({ gargalo_cod: 'FIN_REPROVADO', ultima_msg_iso: d + 'T10:00:00' });
+    assert.equal(motivo(fin('2026-09-22')), null, '29 dias: cedo');
+    assert.equal(motivo(fin('2026-09-21')), 'fin', '30 dias: tentar de novo');
+    assert.equal(motivo(fin('2026-09-06')), 'fin', '45 dias');
+    assert.equal(motivo(fin('2026-09-05')), null, '46 dias: passou');
+    assert.equal(motivo(fin('2026-09-21'), { registros: [{ em: '2026-10-21T09:00' }] }), null, 'recontato feito');
+    assert.equal(motivo(fin('2026-09-21'), { registros: [{ em: '2026-09-21T11:00', resultado: 'fin_negado' }] }), 'fin',
+        'o registro do crédito negado, no dia da conversa, não conta');
+    const pesq = d => ({ gargalo_cod: 'APENAS_CONSULTA', ultima_msg_iso: d + 'T10:00:00' });
+    assert.equal(motivo(pesq('2026-08-23')), null, '59 dias');
+    assert.equal(motivo(pesq('2026-08-22')), 'pesquisando', '60 dias');
+    assert.equal(motivo(pesq('2026-06-23')), 'pesquisando', '120 dias');
+    assert.equal(motivo(pesq('2026-06-22')), null, '121 dias: velho demais');
+    const falta = { gargalo_cod: 'SEM_ESTOQUE', ultima_msg_iso: '2026-09-30T10:00:00' };
+    const parecida = { it: { nome: 'HONDA CB 300F TWISTER' }, desde: '2026-10-18' };
+    assert.equal(motivo(falta), null, 'sem moto parecida, nada a oferecer');
+    assert.equal(motivo(falta, { parecida }), 'parecida');
+    assert.equal(contexto.recontatoPorPerda(falta, hoje, { parecida }).it.nome, 'HONDA CB 300F TWISTER');
+    assert.equal(motivo({ ...falta, ultima_msg_iso: '2026-10-19T10:00:00' }, { parecida }), null, 'falou depois da chegada: já pode saber');
+    assert.equal(motivo(falta, { parecida, registros: [{ em: '2026-10-19T10:00' }] }), null, 'avisado depois da chegada');
+    assert.equal(motivo({ gargalo_cod: 'PRECO_ALTO', ultima_msg_iso: '2026-09-21T10:00:00' }), null, 'outro motivo: não entra');
+
+    const conversas = [
+        { id: 'pesq', ...pesq('2026-08-01') },
+        { id: 'fin_novo', ...fin('2026-09-20') },
+        { id: 'fin_velho', ...fin('2026-09-08') },
+        { id: 'falta', ...falta },
+        { id: 'bloq', ...fin('2026-09-20'), _bloq: true },
+    ];
+    const lista = contexto.quemRecontatar(conversas, hoje, c => !c._bloq, c => c.id === 'falta' ? parecida : null, () => []);
+    assert.deepEqual(Array.from(lista, x => x.c.id), ['falta', 'fin_velho', 'fin_novo', 'pesq'],
+        'moto parecida primeiro (oferta concreta), depois crédito e pesquisa; no mesmo motivo, o mais perto de vencer');
+    assert.equal(lista[1].dias, 43);
+}
+
+console.log('Regras do painel v2: meta, carteira s/ RM, tarefas do dia, vendas a conferir, Kanban, setas, atendimento, produtos, navegação do Modo atendimento, baixou o preço, aviso de quentes, pós-venda e recontato verificados.');
 

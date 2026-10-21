@@ -98,7 +98,8 @@ _cookies = {}
 COOKIE_SEGUNDOS = 8 * 60 * 60
 LOG_MAX_BYTES = 5_000_000
 
-RESULTADOS = {"tentativa", "respondeu", "retorno", "proposta", "visita", "perdido", "comprou", "fin_negado"}
+# pos_venda (2026-10-21): contato de pós-venda com quem já comprou; o painel só oferece para quem está na janela
+RESULTADOS = {"tentativa", "respondeu", "retorno", "proposta", "visita", "perdido", "comprou", "fin_negado", "pos_venda"}
 MAX_REGISTROS_POR_LEAD = 100
 RE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 RE_DIA = re.compile(r"^\d{4}-\d{2}-\d{2}$")

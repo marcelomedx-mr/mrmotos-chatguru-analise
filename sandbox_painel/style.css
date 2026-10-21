@@ -5619,3 +5619,36 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
     color: var(--text-primary);
 }
 
+
+/* Aviso de cliente quente sem resposta (2026-10-21): faixa entre a origem dos dados e o conteúdo.
+   Só aparece com a loja aberta e alguém esperando há 15 min ou mais. */
+.alerta-quentes {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-3);
+    margin: var(--sp-3) var(--sp-6) 0;
+    padding: var(--sp-3) var(--sp-4);
+    background: color-mix(in srgb, var(--accent-danger) 10%, var(--bg-card));
+    border: 1px solid color-mix(in srgb, var(--accent-danger) 40%, transparent);
+    border-radius: var(--radius-lg);
+    color: var(--text-primary);
+}
+.alerta-quentes[hidden] { display: none; }
+.alerta-quentes-icone { display: inline-grid; place-items: center; width: 32px; height: 32px; flex-shrink: 0;
+    border-radius: var(--radius-full); background: var(--accent-danger); color: #fff; }
+.alerta-quentes-icone .ic { width: 18px; height: 18px; }
+.alerta-quentes-texto { flex: 1; min-width: 0; font-size: var(--fs-md); line-height: 1.45; overflow-wrap: anywhere; }
+.alerta-quentes-texto p { margin: 0; }
+.alerta-quentes-base { font-size: var(--fs-xs); color: var(--text-muted); }
+.alerta-quentes-acoes { display: flex; align-items: center; gap: var(--sp-2); flex-shrink: 0; }
+@media (prefers-reduced-motion: no-preference) {
+    .alerta-quentes-icone { animation: alerta-pulso 2s ease-in-out infinite; }
+    @keyframes alerta-pulso { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent-danger) 25%, transparent); } }
+}
+@media (max-width: 1024px) { .alerta-quentes { margin: var(--sp-3) var(--sp-4) 0; } }
+@media (max-width: 768px) {
+    .alerta-quentes { flex-wrap: wrap; align-items: flex-start; }
+    .alerta-quentes-texto { flex-basis: calc(100% - 48px); }
+    .alerta-quentes-acoes { width: 100%; flex-wrap: wrap; }
+    .alerta-quentes-acoes .btn-tool-destaque { flex: 1; justify-content: center; }
+}

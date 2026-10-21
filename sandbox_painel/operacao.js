@@ -191,6 +191,9 @@ function distribuirFilaKanban(leadsFiltrados, grupoAtual = 'todas', classificado
     const fnVendaAConferir = classificadores.vendaAConferir || (c => Boolean(c && (c._vendaStatus === 'sugerida' || (!c._vendaStatus && c._vendaRM))));
     const fnFinReprovado = classificadores.finReprovado || (c => Boolean(c && (c._finReprovado || c.gargalo_cod === 'FINANC_REPROVADO' || (c.fin_tentou && c.fin_aprovado === false))));
     const fnQuerChegou = classificadores.querChegou || (c => Boolean(c && c._querChegou));
+    const fnQuerBaixou = classificadores.querBaixou || (c => Boolean(c && c._querBaixou));
+    const fnPosVenda = classificadores.querPosVenda || (c => Boolean(c && c._querPosVenda));
+    const fnRecontato = classificadores.querRecontato || (c => Boolean(c && c._querRecontato));
     const fnEsperaSemAnuncio = classificadores.esperaSemAnuncio || (c => Boolean(c && c._esperaSemAnuncio));
     const fnPerdeuPorFalta = classificadores.perdeuPorFaltaTemAgora || (c => Boolean(c && c._perdeuPorFaltaTemAgora));
     const fnRetomadaAtiva = classificadores.retomadaAtiva || (c => c && c._retomadaAtiva);
@@ -203,9 +206,12 @@ function distribuirFilaKanban(leadsFiltrados, grupoAtual = 'todas', classificado
         { key: 'esfriando', icone: 'snowflake', label: 'Esfriando' },
         { key: 'finreprovado', icone: 'ban', label: 'Fin. Reprovado' },
         { key: 'chegou', icone: 'sparkles', label: 'Chegou' },
+        { key: 'baixou', icone: 'tag', label: 'Baixou o preço' },
         { key: 'semanuncio', icone: 'package', label: 'Sem Anúncio' },
         { key: 'estoque', icone: 'moto', label: 'Estoque' },
+        { key: 'recontato', icone: 'refresh', label: 'Recontato' },
         { key: 'confirmar', icone: 'check-circle', label: 'Vendas a confirmar' },
+        { key: 'posvenda', icone: 'star', label: 'Pós-venda' },
         { key: 'retomados', icone: 'pen', label: 'Retomados' },
     ];
 
@@ -221,10 +227,13 @@ function distribuirFilaKanban(leadsFiltrados, grupoAtual = 'todas', classificado
         }
         const est = fnCadencia(c) || {};
         if (fnVendaAConferir(c)) mapa.confirmar.push(c);
+        else if (fnPosVenda(c)) mapa.posvenda.push(c);
         else if (fnFinReprovado(c)) mapa.finreprovado.push(c);
         else if (fnQuerChegou(c)) mapa.chegou.push(c);
+        else if (fnQuerBaixou(c)) mapa.baixou.push(c);
         else if (fnEsperaSemAnuncio(c)) mapa.semanuncio.push(c);
         else if (fnPerdeuPorFalta(c)) mapa.estoque.push(c);
+        else if (fnRecontato(c)) mapa.recontato.push(c);
         else if (c.ultimo_autor === 'lead') mapa.aguardando.push(c);
         else if (['vencido', 'hoje'].includes(est.estado)) mapa.followups.push(c);
         else if (fnIsRetomado(c)) mapa.retomados.push(c);
@@ -651,6 +660,142 @@ function janelaDaMeta(de, ate, hoje) {
     const comparaMeta = de === mes + '-01' && fim.slice(0, 7) === mes;
     const dia = Math.max(1, Math.min(diasMes, +fim.slice(8, 10) || 1));
     return { mes, comparaMeta, dia, diasMes, ritmo: n => Math.round(n / dia * diasMes) };
+}
+
+// Baixou o preço (2026-10-21): a moto teve a última mudança de preço para baixo nos últimos `dias` dias.
+// precos = [[AAAA-MM-DD, preço], ...] na ordem em que o site mudou (00b_estoque.py só grava quando muda).
+// Devolve { dia, de, para, valor } comparando com o preço logo antes da baixa, ou null.
+const DIAS_BAIXOU = 7;
+function baixaRecente(it, diaRef, dias = DIAS_BAIXOU) {
+    const p = it && Array.isArray(it.precos) ? it.precos : [];
+    if (p.length < 2 || !diaRef) return null;
+    const [dia, para] = p[p.length - 1], de = p[p.length - 2][1];
+    if (typeof para !== 'number' || typeof de !== 'number' || !(para < de) || !dia) return null;
+    const passou = Math.round((Date.UTC(+diaRef.slice(0, 4), +diaRef.slice(5, 7) - 1, +diaRef.slice(8, 10))
+        - Date.UTC(+dia.slice(0, 4), +dia.slice(5, 7) - 1, +dia.slice(8, 10))) / 864e5);
+    return passou >= 0 && passou <= dias ? { dia, de, para, valor: de - para } : null;
+}
+
+// Quem avisar da baixa: cliente com o modelo no estoque (c._estoque) que baixou e parado desde ANTES do dia da
+// baixa (se falou no dia ou depois, pode já saber). podeAvisar(c): os mesmos cortes do aviso de "chegou a moto".
+// Quem achou caro (gargalo preço/parcela ou objeção preço/parcela) vem primeiro; depois a conversa mais recente.
+function quemAvisarBaixa(conversas, diaRef, podeAvisar, dias = DIAS_BAIXOU) {
+    const achouCaro = c => c.gargalo_cod === 'PRECO_ALTO' || c.gargalo_cod === 'PARCELA_ALTA'
+        || c.objecao === 'preco' || c.objecao === 'parcela';
+    const lista = [];
+    (conversas || []).forEach(c => {
+        if (!Array.isArray(c._estoque) || !c._estoque.length || !podeAvisar(c)) return;
+        const ultima = (c.ultima_msg_iso || '').slice(0, 10);
+        for (const it of c._estoque) {
+            const baixa = baixaRecente(it, diaRef, dias);
+            if (baixa && ultima && ultima < baixa.dia) { lista.push({ c, it, baixa, achouCaro: achouCaro(c) }); return; }
+        }
+    });
+    return lista.sort((a, b) => (b.achouCaro - a.achouCaro)
+        || (b.c.ultima_msg_iso || '').localeCompare(a.c.ultima_msg_iso || ''));
+}
+
+// Aviso de cliente quente sem resposta (2026-10-21): só para quem está com o painel aberto, nada sai do painel.
+// lista: os "Quentes" (quentesAguardando). agora: Date. refISO: horário da última mensagem exportada (a base não é ao
+// vivo: o vendedor pode ter respondido depois dela, por isso o aviso mostra a idade da base). horario: { semana: [ini,
+// fim], sabado: [ini, fim] } em horas, segunda a sexta e sábado; domingo fechado.
+// Só avisa com a loja aberta e só por quem escreveu hoje (quem escreveu à noite é do "plantão"); a espera conta da
+// mensagem ou da abertura da loja, o que vier depois. Devolve { aberta, itens: [{ c, esperaMin }], baseMin }.
+const LIMITE_QUENTE_MIN = 15;
+function alertasQuentes(lista, agora, { refISO = '', horario = { semana: [8, 18], sabado: [8, 12] }, limiteMin = LIMITE_QUENTE_MIN } = {}) {
+    const local = iso => {
+        const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(iso || '');
+        return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) : null;
+    };
+    const ref = local(refISO);
+    const baseMin = ref ? Math.max(0, Math.floor((agora - ref) / 60000)) : null;
+    const dia = (agora.getDay() + 6) % 7;   // 0 = segunda
+    const faixa = dia <= 4 ? horario.semana : dia === 5 ? horario.sabado : null;
+    const horaAgora = agora.getHours() + agora.getMinutes() / 60;
+    const aberta = !!faixa && horaAgora >= faixa[0] && horaAgora < faixa[1];
+    if (!aberta) return { aberta, itens: [], baseMin };
+    const abertura = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate(), Math.floor(faixa[0]), Math.round((faixa[0] % 1) * 60));
+    const itens = [];
+    (lista || []).forEach(c => {
+        const t = local(c.ult_msg_cliente_iso);
+        if (!t || c.ultimo_autor !== 'lead' || t.toDateString() !== agora.toDateString()) return;
+        const esperaMin = Math.floor((agora - Math.max(t, abertura)) / 60000);
+        if (esperaMin >= limiteMin) itens.push({ c, esperaMin });
+    });
+    return { aberta, itens: itens.sort((a, b) => b.esperaMin - a.esperaMin), baseMin };
+}
+
+// Pós-venda e recompra (2026-10-21): quem comprou (data da venda confirmada pelo time ou do RevendaMais pelo telefone)
+// recebe 3 contatos, cada um numa janela contada da compra. Uma etapa está feita quando há qualquer contato registrado
+// a partir do 1º dia da janela (o registro "comprou", do dia da venda, não conta); janela vencida não volta.
+const ETAPAS_POS_VENDA = [
+    { id: 'satisfacao', de: 7, ate: 20, label: 'Satisfação e avaliação' },
+    { id: 'indicacao', de: 30, ate: 59, label: 'Pedir indicação' },
+    { id: 'troca', de: 365, ate: 730, label: 'Oferta de troca' },
+];
+function diaUTC(iso) { return Date.UTC(+iso.slice(0, 4), +iso.slice(5, 7) - 1, +iso.slice(8, 10)); }
+function somarDiasISO(iso, n) { return new Date(diaUTC(iso) + n * 864e5).toISOString().slice(0, 10); }
+
+// Etapa devida hoje: { etapa, dias (desde a compra), inicio (1º dia da janela) }, ou null
+function etapaPosVenda(dataVenda, registros, hoje) {
+    if (!dataVenda || !hoje) return null;
+    const dias = Math.round((diaUTC(hoje) - diaUTC(dataVenda)) / 864e5);
+    const etapa = ETAPAS_POS_VENDA.find(e => dias >= e.de && dias <= e.ate);
+    if (!etapa) return null;
+    const inicio = somarDiasISO(dataVenda, etapa.de);
+    const feita = (registros || []).some(r => (r.em || '').slice(0, 10) >= inicio);
+    return feita ? null : { etapa, dias, inicio };
+}
+
+// Lista do dia: satisfação primeiro (a janela mais curta, vence antes), depois indicação e troca; na mesma etapa,
+// a compra mais antiga (mais perto de perder a janela). dataDe(c) e registrosDe(c) vêm do painel.
+function quemPosVenda(conversas, hoje, dataDe, registrosDe) {
+    const ordem = Object.fromEntries(ETAPAS_POS_VENDA.map((e, i) => [e.id, i]));
+    const lista = [];
+    (conversas || []).forEach(c => {
+        const e = etapaPosVenda(dataDe(c), registrosDe(c), hoje);
+        if (e) lista.push({ c, ...e });
+    });
+    return lista.sort((a, b) => (ordem[a.etapa.id] - ordem[b.etapa.id]) || (b.dias - a.dias));
+}
+
+// Recontato por motivo de perda (2026-10-21). Três motivos, cada um com o dia em que o recontato passa a valer:
+//  • parecida: desistiu por falta (SEM_ESTOQUE), chegou uma moto parecida e ele está parado desde antes da chegada;
+//    vale do dia da chegada. parecida = { it, desde } vem do painel (mesma categoria e preço que ele pode pagar).
+//  • fin: financiamento reprovado, de 30 a 45 dias sem conversa (bancos e condições mudam; outra entrada, avalista).
+//  • pesquisando: só pesquisando (APENAS_CONSULTA), de 60 a 120 dias sem conversa.
+// Uma vez por janela: some com qualquer contato registrado a partir do dia em que passou a valer.
+const RECONTATO = {
+    parecida: { ordem: 0, label: 'Desistiu por falta: chegou moto parecida' },
+    fin: { ordem: 1, de: 30, ate: 45, label: 'Financiamento reprovado: tentar de novo' },
+    pesquisando: { ordem: 2, de: 60, ate: 120, label: 'Só pesquisando: retomar' },
+};
+function recontatoPorPerda(c, hoje, { parecida = null, registros = [] } = {}) {
+    const ultima = (c.ultima_msg_iso || '').slice(0, 10);
+    if (!ultima || !hoje) return null;
+    const dias = Math.round((diaUTC(hoje) - diaUTC(ultima)) / 864e5);
+    let r = null;
+    if (c.gargalo_cod === 'SEM_ESTOQUE' && parecida && parecida.desde && ultima < parecida.desde && dias <= 120) {
+        r = { motivo: 'parecida', inicio: parecida.desde, it: parecida.it };
+    } else if (c.gargalo_cod === 'FIN_REPROVADO' && dias >= RECONTATO.fin.de && dias <= RECONTATO.fin.ate) {
+        r = { motivo: 'fin', inicio: somarDiasISO(ultima, RECONTATO.fin.de) };
+    } else if (c.gargalo_cod === 'APENAS_CONSULTA' && dias >= RECONTATO.pesquisando.de && dias <= RECONTATO.pesquisando.ate) {
+        r = { motivo: 'pesquisando', inicio: somarDiasISO(ultima, RECONTATO.pesquisando.de) };
+    }
+    if (!r || (registros || []).some(x => (x.em || '').slice(0, 10) >= r.inicio)) return null;
+    return { ...r, dias, label: RECONTATO[r.motivo].label };
+}
+
+// Lista do dia: moto parecida primeiro (oferta concreta), depois crédito e pesquisa; no mesmo motivo, o mais perto de
+// vencer a janela (mais dias parado). podeAvisar(c), parecidaDe(c) e registrosDe(c) vêm do painel.
+function quemRecontatar(conversas, hoje, podeAvisar, parecidaDe, registrosDe) {
+    const lista = [];
+    (conversas || []).forEach(c => {
+        if (!podeAvisar(c)) return;
+        const r = recontatoPorPerda(c, hoje, { parecida: parecidaDe(c), registros: registrosDe(c) });
+        if (r) lista.push({ c, ...r });
+    });
+    return lista.sort((a, b) => (RECONTATO[a.motivo].ordem - RECONTATO[b.motivo].ordem) || (b.dias - a.dias));
 }
 
 if (typeof module !== 'undefined' && module.exports) {

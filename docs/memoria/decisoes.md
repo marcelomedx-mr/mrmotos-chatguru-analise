@@ -49,6 +49,25 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   ao do painel em `vendedorDoPainelPeloRM`; sem par seguro fica numa linha própria. A meta é mensal: ritmo e % só
   quando o período é um mês do dia 1 em diante. A coluna "Só pela IA" saiu do quadro.
 - **2026-10-17 · Vendas do RevendaMais (7 dias e mês) e vendas confirmadas pelo time aparecem juntas com rótulo explícito da fonte** em cada indicador.
+- **2026-10-21 · Fila "Baixou o preço" (só no sandbox, pedido do dono):** cliente que pediu um modelo cuja última mudança
+  de preço foi para baixo nos últimos 7 dias, parado desde antes do dia da baixa, com os cortes do aviso de chegada.
+  Quem achou caro (gargalo ou objeção de preço/parcela) vem primeiro. Botão, coluna do Kanban (depois de "Chegou") e
+  mensagem pronta próprios; fica fora da "Fila de hoje" até o dono decidir (`baixaRecente`/`quemAvisarBaixa` em `operacao.js`).
+- **2026-10-21 · Aviso de cliente quente sem resposta só dentro do painel (sandbox, pedido do dono):** nada é enviado
+  para fora. Quentes que escreveram hoje, com a loja aberta, esperando 15 min ou mais (da mensagem ou da abertura):
+  faixa no topo, número no título da aba e notificação do navegador se a pessoa permitir e a aba estiver em segundo
+  plano (precisa de https, que o `tailscale serve` dá). A base não é ao vivo: o aviso mostra a hora da última exportação.
+  "Atender agora" abre o Atender com esses clientes, maior espera primeiro (`alertasQuentes` em `operacao.js`).
+- **2026-10-21 · Pós-venda e recompra (sandbox, pedido do dono):** quem comprou (data de `dataDaVenda`) recebe
+  satisfação e avaliação (7 a 20 dias), indicação (30 a 59) e oferta de troca (365 a 730), cada etapa uma vez:
+  feita quando há registro a partir do 1º dia da janela; janela vencida não volta. Grupo próprio, fora da "Fila de
+  hoje", sem o período do topo. Resultado novo `pos_venda` (tecla 9, só para quem está numa etapa; encerra; fora do
+  quadro de retomadas), aceito pelo `servidor.py`: a produção só aceita depois de reiniciar o servidor.
+- **2026-10-21 · Recontato por motivo de perda (sandbox, pedido do dono):** um grupo "Recontato" com três motivos:
+  desistiu por falta e chegou moto parecida (mesma categoria, preço até 10% acima do orçamento, parado desde antes da
+  chegada), financiamento reprovado com 30 a 45 dias sem conversa e só pesquisando (`APENAS_CONSULTA`) com 60 a 120.
+  Uma vez por janela; fora quem o time encerrou (sem interesse, comprou) ou tem retorno futuro. Sem o período do topo,
+  fora da "Fila de hoje" (`recontatoPorPerda`/`quemRecontatar` em `operacao.js`).
 - **2026-10-17 · No Kanban da fila, cada lead entra em uma única coluna, com colunas iguais aos botões da fila e as mesmas regras de `filtrarOportunidades`**, para a lista e o Kanban nunca discordarem.
 - **2026-10-17 · O tema padrão do painel segue o sistema operacional (`prefers-color-scheme`)** quando o usuário ainda não escolheu manualmente.
 

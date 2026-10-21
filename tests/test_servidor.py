@@ -437,6 +437,14 @@ def test_retomada_financiamento_negado_com_e_sem_data(servidor):
     assert r["registros"][-1]["proximo_em"] == "2026-10-20"
 
 
+def test_retomada_pos_venda_e_aceita(servidor):
+    # Pós-venda (2026-10-21): contato de satisfação, indicação ou troca com quem já comprou; encerra sem contar como perda
+    _, porta, _ = servidor
+    status, _, r = pedir(porta, "POST", "/api/retomadas", "ana", {"id": "c1", "resultado": "pos_venda", "obs": "pediu avaliação"})
+    assert status == 200
+    assert r["registros"][-1]["resultado"] == "pos_venda"
+
+
 def test_metas_so_o_gerente_define(servidor):
     _, porta, dados = servidor
     metas = {"mes": "2026-09", "loja": 20, "vendedores": {"Bruna Costa": 8}}

@@ -581,6 +581,81 @@ const podeAvisarChegada = c => !c._fechado && !c._venda && c.tipo_negocio !== 'v
     && c.gargalo_cod !== 'COMPROU_OUTRO_LUGAR' && c.gargalo_cod !== 'SEM_INTERESSE'
     && c._diasParado != null && c._diasParado <= 120;
 const querChegou = c => podeAvisarChegada(c) && c._estoque.some(chegouAgora);
+// Baixou o preço (2026-10-21; regras em operacao.js): a moto que o cliente pediu baixou nos últimos 7 dias e
+// ele está parado desde antes da baixa. Mesmos cortes do aviso de chegada. A data de referência é a do estoque.
+const diaDaBaixa = () => DIA_ESTOQUE || hojeISO();
+const avisarBaixa = R => quemAvisarBaixa(R, diaDaBaixa(), podeAvisarChegada);
+const baixaDoLead = c => avisarBaixa([c])[0] || null;
+const querBaixou = c => !!baixaDoLead(c);
+
+// Pós-venda e recompra (2026-10-21; regras em operacao.js): quem comprou recebe o contato de satisfação e avaliação
+// (7 a 20 dias), de indicação (30 a 59) e a oferta de troca (12 a 24 meses). Ignora o período do topo (as janelas
+// são contadas da compra), mas respeita vendedor, canal e o login de carteira.
+const LINK_AVALIACAO_GOOGLE = '';   // link de avaliação da loja no Google; vazio = a mensagem pede sem o link
+const posVendaDoDia = R => quemPosVenda(R, hojeISO(), dataDaVenda, c => retomadas[c.id] || []);
+const posVendaDoLead = c => posVendaDoDia([c])[0] || null;
+const querPosVenda = c => !!posVendaDoLead(c);
+// Recontato por motivo de perda (2026-10-21; regras em operacao.js): crédito reprovado (30 a 45 dias), só pesquisando
+// (60 a 120) e desistiu por falta quando chega moto parecida. Ignora o período do topo (são clientes parados há
+// semanas) e respeita vendedor, canal e carteira. Fica de fora quem o time já encerrou (sem interesse, comprou) ou
+// tem retorno combinado para uma data futura; "financiamento negado" sem data não bloqueia: é o caso de tentar de novo.
+function bloqueadoPorRegistro(c) {
+    const r = retomadaAtiva(c);
+    return !!r && (r.resultado === 'perdido' || r.resultado === 'comprou' || (!!r.proximo_em && r.proximo_em > hojeISO()));
+}
+const podeRecontatar = c => podeAvisarChegada(c) && !bloqueadoPorRegistro(c);
+// Moto parecida que acabou de chegar: mesma categoria, preço até 10% acima do que ele disse que pode pagar (a regra das
+// alternativas do estoque), só quando o modelo exato não está no estoque; mesma marca e ano mais perto primeiro
+function motoParecidaNova(c) {
+    if (c.gargalo_cod !== 'SEM_ESTOQUE' || c._estoque.length || !c.categoria || c.categoria === 'Não identificada') return null;
+    const orc = c.criterios && c.criterios.orcamento_max;
+    const ano = parseInt(String(c.ano).match(/(19|20)\d{2}/)?.[0]) || null;
+    const custo = it => (it.marca && c.marca && it.marca.toUpperCase() === c.marca.toUpperCase() ? 0 : 5) + (ano && it.ano_modelo ? Math.abs(it.ano_modelo - ano) : 3);
+    const it = ESTOQUE.filter(it => chegouAgora(it) && it._categoria === c.categoria && !(orc && it.preco && it.preco > orc * 1.1))
+        .sort((a, b) => custo(a) - custo(b))[0];
+    return it ? { it, desde: it.desde } : null;
+}
+const recontatosDoDia = R => quemRecontatar(R, hojeISO(), podeRecontatar, motoParecidaNova, c => retomadas[c.id] || []);
+const recontatoDoLead = c => recontatosDoDia([c])[0] || null;
+const querRecontato = c => !!recontatoDoLead(c);
+function mensagemRecontato(c, r) {
+    const nome = primeiroNome(c);
+    const oi = `Oi${nome ? ' ' + nome : ''}! `;
+    const pedida = [c.marca, c.modelo].filter(v => v && v !== 'N/I').join(' ');
+    if (r.motivo === 'parecida') {
+        const it = r.it;
+        return `${oi}Da última vez não tínhamos a ${pedida || 'moto que você procurava'}, mas chegou uma ${it.nome}`
+            + `${it.preco_texto ? ' por ' + it.preco_texto : ''}${it.url ? ': ' + it.url : ''}. É da mesma categoria e pode te atender. `
+            + 'Quer que eu te mande fotos e uma simulação?';
+    }
+    if (r.motivo === 'fin') {
+        return `${oi}Lembrei de você: da última vez o financiamento não foi aprovado. As condições dos bancos mudam, e dá para `
+            + `tentar de novo em outro banco, com uma entrada maior ou com avalista. Quer que eu faça uma nova simulação${pedida ? ' da ' + pedida : ''}?`;
+    }
+    return `${oi}Tudo bem? Faz uns ${Math.round(r.dias / 30)} meses que você olhou${pedida ? ' a ' + pedida : ' motos'} com a gente. `
+        + 'Ainda está pensando em moto? Chegaram novidades no estoque e posso te mandar as opções.';
+}
+
+function motoComprada(c) {
+    return vendaConfirmada(c)?.moto || [c.marca, c.modelo].filter(v => v && v !== 'N/I').join(' ') || 'moto';
+}
+function mensagemPosVenda(c, pv) {
+    const nome = primeiroNome(c);
+    const oi = `Oi${nome ? ' ' + nome : ''}! Aqui é da MR Motos. `;
+    const moto = motoComprada(c);
+    if (pv.etapa.id === 'satisfacao') {
+        const semanas = ['uma semana', 'duas semanas', 'três semanas'][Math.min(2, Math.max(0, Math.round(pv.dias / 7) - 1))];
+        return `${oi}Já faz ${semanas} que você levou a ${moto}: está tudo certo com ela? Se puder, deixa uma avaliação `
+            + `pra gente no Google${LINK_AVALIACAO_GOOGLE ? ': ' + LINK_AVALIACAO_GOOGLE : ''}. Ajuda muito a loja!`;
+    }
+    if (pv.etapa.id === 'indicacao') {
+        return `${oi}Como está a ${moto}? Se algum amigo ou parente estiver procurando moto, pode indicar a gente: `
+            + 'cuidamos dele do mesmo jeito que cuidamos de você.';
+    }
+    const anos = pv.dias >= 700 ? 'quase dois anos' : pv.dias >= 540 ? 'um ano e meio' : 'um ano';
+    return `${oi}Já faz ${anos} que você está com a ${moto}. Quer saber quanto ela vale hoje na troca por uma mais nova? `
+        + 'Chegaram motos novas no estoque.';
+}
 // A moto já está na loja (entrada no RevendaMais) e só falta o anúncio: dá para avisar antes de ir para o site.
 // Só quando nenhuma unidade do modelo está anunciada; com unidade no site, o cliente já tem o que ver
 const esperaSemAnuncio = c => podeAvisarChegada(c) && !c._estoque.length && c._semAnuncio.length > 0;
@@ -590,6 +665,8 @@ const esperaSemAnuncio = c => podeAvisarChegada(c) && !c._estoque.length && c._s
 // pediu chegou (ou voltou) ao estoque, junta a moto, o preço e o link do site. Com dossiê aprovado, apresenta o
 // PDF (km, preço e anúncio da versão aprovada); moto que já está na loja sem anúncio também vira aviso.
 function mensagemSugerida(c) {
+    const pv = posVendaDoLead(c);
+    if (pv) return mensagemPosVenda(c, pv);   // quem comprou: a mensagem é a da etapa de pós-venda
     const it = c._estoque.find(chegouAgora) || (perdeuPorFaltaTemAgora(c) ? c._estoque[0] : null);
     const nome = primeiroNome(c);
     const oi = `Oi${nome ? ' ' + nome : ''}! `;
@@ -603,6 +680,15 @@ function mensagemSugerida(c) {
         return c.mensagem ? `${c.mensagem}\n\n${verbo} a ${linha}`
             : `${oi}${verbo} a ${linha}. Quer que eu te mande fotos e uma simulação?`;
     }
+    const baixa = baixaDoLead(c);
+    if (baixa) {
+        const { it: m, baixa: b } = baixa;
+        const aviso = `Boa notícia: a ${m.nome} baixou de ${reais(b.de)} para ${reais(b.para)}${m.url ? ` (${m.url})` : ''}. `
+            + (baixa.achouCaro ? 'Ficou mais perto do que você queria pagar. Quer que eu refaça a simulação?' : 'Quer que eu te mande uma simulação com o preço novo?');
+        return c.mensagem ? `${c.mensagem}\n\n${aviso}` : oi + aviso;
+    }
+    const rec = recontatoDoLead(c);
+    if (rec) return mensagemRecontato(c, rec);   // recontato: a mensagem é a do motivo
     if (esperaSemAnuncio(c)) {
         const s = c._semAnuncio[0];
         const chegou = `Chegou uma ${s.nome}${s.cor ? ', ' + s.cor.toLowerCase() : ''} aqui na loja. Ainda nem foi para o site: quer que eu te mande fotos e os detalhes?`;
@@ -811,6 +897,103 @@ function abrirQuentes() {
     showTab('opportunities');
     document.getElementById('oppJanela').value = '7';
     aplicarFiltroFila('aguardando', 'alta');
+}
+
+// Aviso de cliente quente sem resposta (2026-10-21; regra em alertasQuentes, operacao.js). Só para quem está com o
+// painel aberto e nada sai dele: faixa no topo, o número no título da aba e, se a pessoa permitir, notificação do
+// navegador quando entra um cliente novo e a aba está em segundo plano. "Dispensar" esconde a faixa até entrar
+// outro cliente (vale nesta aba). Recalcula a cada minuto: a espera cresce mesmo sem dados novos.
+const alertaJaNotificados = new Set();
+const alertaDispensados = new Set();
+let intervaloAlerta = null;
+let alertaQuantos = 0;
+// "(3) Visão Geral · MR Motos": o número aparece na aba do navegador mesmo com o painel em segundo plano
+function aplicarTituloAlerta() {
+    const base = document.title.replace(/^\(\d+\) /, '');
+    document.title = alertaQuantos ? `(${alertaQuantos}) ${base}` : base;
+}
+
+function horaDe(iso) { return iso ? String(iso).slice(11, 16) : ''; }
+function esperaTexto(min) { return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h${min % 60 ? ' ' + String(min % 60).padStart(2, '0') : ''}`; }
+const podePedirNotificacao = () => 'Notification' in window && Notification.permission === 'default';
+
+function calcularAlertaQuentes() {
+    return alertasQuentes(quentesAguardando(), new Date(), { refISO: D.meta.data_referencia_iso, horario: HORARIO_COMERCIAL });
+}
+
+function renderAlertaQuentes() {
+    const el = document.getElementById('alertaQuentes');
+    if (!el) return;
+    const r = calcularAlertaQuentes();
+    alertaQuantos = r.itens.length;
+    aplicarTituloAlerta();
+    const visiveis = r.itens.filter(x => !alertaDispensados.has(x.c.id));
+    // Dispensado só vale enquanto o cliente continua na lista: se sair e voltar, avisa de novo
+    const naLista = new Set(r.itens.map(x => x.c.id));
+    [...alertaDispensados].forEach(id => { if (!naLista.has(id)) alertaDispensados.delete(id); });
+    [...alertaJaNotificados].forEach(id => { if (!naLista.has(id)) alertaJaNotificados.delete(id); });
+    el.hidden = !visiveis.length;
+    if (visiveis.length) {
+        const nomes = visiveis.slice(0, 3).map(x => `<strong>${esc(primeiroNome(x.c) || x.c.nome)}</strong> há ${esperaTexto(x.esperaMin)}`).join(', ');
+        const resto = visiveis.length > 3 ? ` e mais ${visiveis.length - 3}` : '';
+        const base = r.baseMin == null ? ''
+            : `Sem resposta até a última exportação (${horaDe(D.meta.data_referencia_iso)})${r.baseMin > 60 ? ': a base tem mais de 1 h e o vendedor pode já ter respondido' : ''}.`;
+        el.innerHTML = `<span class="alerta-quentes-icone">${ic('flame')}</span>
+            <div class="alerta-quentes-texto">
+                <p><strong>${visiveis.length === 1 ? '1 cliente quente esperando' : `${visiveis.length} clientes quentes esperando`}</strong> há mais de ${LIMITE_QUENTE_MIN} min: ${nomes}${resto}.</p>
+                ${base ? `<p class="alerta-quentes-base">${esc(base)}</p>` : ''}
+            </div>
+            <div class="alerta-quentes-acoes">
+                <button type="button" class="btn-tool btn-tool-destaque" data-alerta="atender">${ic('play')} Atender agora</button>
+                ${podePedirNotificacao() ? `<button type="button" class="btn-secondary" data-alerta="notificar">Avisar também no navegador</button>` : ''}
+                <button type="button" class="btn-tool btn-icone" data-alerta="dispensar" title="Dispensar até entrar outro cliente" aria-label="Dispensar aviso">${ic('x')}</button>
+            </div>`;
+    }
+    notificarQuentesNovos(r.itens);
+}
+
+function notificarQuentesNovos(itens) {
+    const novos = itens.filter(x => !alertaJaNotificados.has(x.c.id));
+    novos.forEach(x => alertaJaNotificados.add(x.c.id));
+    // Com o painel na frente, a faixa basta; a notificação é para quem está no ChatGuru ou em outra aba
+    if (!novos.length || !document.hidden || !('Notification' in window) || Notification.permission !== 'granted') return;
+    const primeiro = novos[0];
+    const moto = [primeiro.c.marca, primeiro.c.modelo].filter(v => v && v !== 'N/I').join(' ');
+    const n = new Notification(novos.length === 1 ? 'Cliente quente esperando resposta' : `${novos.length} clientes quentes esperando resposta`, {
+        body: `${primeiro.c.nome}${moto ? ' (' + moto + ')' : ''} espera há ${esperaTexto(primeiro.esperaMin)}${novos.length > 1 ? ` e mais ${novos.length - 1}` : ''}.`,
+        tag: 'mrmotos-quentes',   // substitui a anterior em vez de empilhar
+    });
+    n.onclick = () => { window.focus(); n.close(); atenderAlertaQuentes(); };
+}
+
+function atenderAlertaQuentes() {
+    const ids = calcularAlertaQuentes().itens.map(x => x.c.id);
+    if (!ids.length) return;
+    showTab('opportunities');
+    aplicarFiltroFila('aguardando', 'alta', ids, { manterOrdem: true });
+    abrirAtender();
+}
+
+function initAlertaQuentes() {
+    const el = document.getElementById('alertaQuentes');
+    if (!el) return;
+    el.addEventListener('click', async e => {
+        const b = e.target.closest('[data-alerta]');
+        if (!b) return;
+        if (b.dataset.alerta === 'atender') return atenderAlertaQuentes();
+        if (b.dataset.alerta === 'dispensar') {
+            calcularAlertaQuentes().itens.forEach(x => alertaDispensados.add(x.c.id));
+            return renderAlertaQuentes();
+        }
+        if (b.dataset.alerta === 'notificar' && podePedirNotificacao()) {
+            const p = await Notification.requestPermission();
+            mostrarAviso(p === 'granted' ? 'Pronto: o navegador avisa quando entrar um cliente quente e o painel estiver em segundo plano.'
+                : 'O navegador não permitiu os avisos. Dá para liberar depois no cadeado da barra de endereço.');
+            renderAlertaQuentes();
+        }
+    });
+    renderAlertaQuentes();
+    if (!intervaloAlerta) intervaloAlerta = setInterval(renderAlertaQuentes, 60000);
 }
 
 
@@ -1070,6 +1253,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initModal();
     initFerramentas();
     initInterface();
+    initAlertaQuentes();
 
     const dias = D.conversas.map(c => c._dia).filter(Boolean).sort();
     document.getElementById('headerPeriod').textContent = dias.length ? `${formatDia(dias[0])} a ${formatDia(dias[dias.length - 1])}` : '—';
@@ -1131,6 +1315,7 @@ function showTab(name) {
     if (aba) {
         document.getElementById('pageTitle').textContent = nomeDaTela(aba);
         document.title = nomeDaTela(aba) + ' · MR Motos';
+        aplicarTituloAlerta();
     }
     atualizarContextoFiltros();
     renderTab(name);
@@ -1162,6 +1347,7 @@ function renderHeader() {
     document.getElementById('headerVendas').textContent = fmt(rows.filter(c => c._vendaStatus === 'confirmada').length);
     document.getElementById('headerPendentes').textContent = fmt(quentes);
     document.getElementById('tabCountOpp').textContent = quentes ? quentes : '';
+    renderAlertaQuentes();
     const velhas = D.conversas.filter(c => c.validade_ia?.estado === 'desatualizada').length;
     const validade = document.getElementById('headerValidadeIa');
     validade.hidden = !velhas;
@@ -2918,7 +3104,14 @@ const RESULTADOS = {
     // Não encerra: o cliente pode tentar de novo (outro banco, mais entrada, avalista). Sem data, sai da
     // fila até ele escrever; com data, volta nela. Fica por último para não mexer nas teclas 1–7 do Atender.
     fin_negado: { icone: 'ban', label: 'Financiamento negado' },
+    // Pós-venda (2026-10-21): só aparece para quem está numa janela de pós-venda (ver resultadosDe); encerra sem
+    // contar como perda e fica fora do quadro de resultados das retomadas
+    pos_venda: { icone: 'star', label: 'Contato de pós-venda feito', encerra: true },
 };
+// Resultados que valem para este cliente: o de pós-venda só para quem está numa etapa de pós-venda
+function resultadosDe(c) {
+    return Object.keys(RESULTADOS).filter(k => k !== 'pos_venda' || (c && posVendaDoLead(c)));
+}
 
 const VENDEDORES = [...new Set(D.conversas.flatMap(c => [c.vendedor_principal, ...(c.vendedores || [])]))].filter(v => v && v !== 'Sem vendedor').sort();
 
@@ -3305,7 +3498,7 @@ function abrirRetomada(id) {
     retomadaLeadId = id;
     document.getElementById('rTitulo').textContent = `Retomada — ${c.nome}`;
     document.getElementById('rSub').textContent = `${sugestaoMoto(c) || 'Moto não identificada'} • última mensagem ${c.ultima_msg || '—'} (${c.ultimo_autor === 'lead' ? 'do cliente' : 'do vendedor'})`;
-    document.getElementById('rOpcoes').innerHTML = '<legend>O que aconteceu?</legend>' + Object.entries(RESULTADOS).map(([k, o]) => `
+    document.getElementById('rOpcoes').innerHTML = '<legend>O que aconteceu?</legend>' + resultadosDe(c).map(k => [k, RESULTADOS[k]]).map(([k, o]) => `
         <label class="retomada-opcao"><input type="radio" name="resultado" value="${k}"><span>${ic(o.icone)} ${esc(o.label)}</span></label>`).join('');
     document.getElementById('rObs').value = '';
     document.getElementById('rData').value = '';
@@ -3567,6 +3760,7 @@ function initRegistros() {
 
 let oppViewMode = 'lista';
 let filtroIdsFila = null;
+let ordemIdsFila = null;   // com filtroIdsFila: a ordem em que a lista foi pedida (aviso de quentes), ou null
 
 function initOpportunities() {
     ['oppGrupo', 'oppPrioridade', 'oppJanela', 'oppOcultarFeitos'].forEach(id =>
@@ -3608,7 +3802,7 @@ function initOpportunities() {
 
 // Mesma ordem da tela; serve para distribuir a fila do dia por vendedor
 function exportarFila() {
-    const lista = ordenarFila(filtrarOportunidades(filaDaTela()));
+    const lista = ordemDaFila(filtrarOportunidades(filaDaTela()));
     const headers = ['Prioridade', 'Situacao / proximo toque', 'Janela 24h', 'Cliente', 'Telefone', 'Link WhatsApp', 'Link ChatGuru',
         'Moto', 'Etapa', 'Ultima mensagem', 'Quem falou por ultimo', 'Vendedor', 'Ultima retomada registrada', 'Proximo passo', 'Resumo'];
     const semEmoji = t => t.replace(/^[^\p{L}\p{N}]+/u, '');
@@ -3705,8 +3899,9 @@ function duracaoDesde(iso) {
     return min < 60 ? `${Math.max(1, Math.round(min))} min` : min < 2880 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} dias`;
 }
 
-function aplicarFiltroFila(grupo, prio, idsEspecificos = null) {
+function aplicarFiltroFila(grupo, prio, idsEspecificos = null, { manterOrdem = false } = {}) {
     filtroIdsFila = Array.isArray(idsEspecificos) ? new Set(idsEspecificos) : null;
+    ordemIdsFila = filtroIdsFila && manterOrdem ? idsEspecificos.slice() : null;
     document.getElementById('oppGrupo').value = grupo;
     if (prio) document.getElementById('oppPrioridade').value = prio;
     if (grupo !== 'retomados') document.getElementById('oppOcultarFeitos').checked = true;  // os cartões não contam retomados
@@ -3748,6 +3943,12 @@ function filtrarOportunidades(R, f = lerFiltrosFila()) {
     // Quem desistiu por falta da moto costuma ter prioridade baixa na IA ("nada a oferecer")
     if (grupo === 'estoque') return R.filter(c => perdeuPorFaltaTemAgora(c) && !(ocultar && isRetomado(c)) && casaBusca(c));
     if (grupo === 'chegou') return R.filter(c => querChegou(c) && !(ocultar && isRetomado(c)) && casaBusca(c));
+    // Baixou o preço: já vem na ordem da regra (quem achou caro primeiro), que a tela mantém
+    if (grupo === 'baixou') return avisarBaixa(R).map(x => x.c).filter(c => !(ocultar && isRetomado(c)) && casaBusca(c));
+    // Pós-venda: base sem o período do topo; quem já comprou tem "comprou" registrado, então "ocultar" não se aplica
+    if (grupo === 'posvenda') return posVendaDoDia(filaRows()).map(x => x.c).filter(casaBusca);
+    // Recontato: base sem o período do topo; os bloqueios por registro já estão em podeRecontatar
+    if (grupo === 'recontato') return recontatosDoDia(filaRows()).map(x => x.c).filter(casaBusca);
     if (grupo === 'semanuncio') return R.filter(c => esperaSemAnuncio(c) && !(ocultar && isRetomado(c)) && casaBusca(c));
     // Crédito negado tem lista própria (ignora prioridade e janela, como "perderam por falta") e sai de "Aguardando"
     if (grupo === 'finreprovado') return R.filter(c => finReprovado(c) && !(ocultar && isRetomado(c)) && casaBusca(c));
@@ -3785,6 +3986,9 @@ function renderOpportunities(R) {
             { id: 'esfriando', icone: 'snowflake', label: 'Esfriando' },
             { id: 'finreprovado', icone: 'ban', label: 'Fin. Reprovado' },
             { id: 'chegou', label: 'Chegou' },
+            { id: 'baixou', icone: 'tag', label: 'Baixou o preço' },
+            { id: 'posvenda', icone: 'star', label: 'Pós-venda' },
+            { id: 'recontato', icone: 'refresh', label: 'Recontato' },
             { id: 'semanuncio', icone: 'package', label: 'Sem Anúncio' },
             { id: 'estoque', icone: 'moto', label: 'Estoque' },
             { id: 'confirmar', icone: 'check-circle', label: 'Confirmar' },
@@ -3848,7 +4052,7 @@ function renderOpportunities(R) {
     ].join('');
     bindKpiActions('oppKpis');
 
-    const lista = ordenarFila(filtrarOportunidades(R, f));
+    const lista = ordemDaFila(filtrarOportunidades(R, f), f);
     atualizarBotaoAtender(lista);   // é a mesma lista que o botão Atender abre
 
     document.getElementById('oppCount').textContent = `${fmt(lista.length)} oportunidade(s)`;
@@ -3860,10 +4064,16 @@ function renderOpportunities(R) {
         const r = retomadaAtiva(c);
         const novo = f.grupo === 'chegou' && c._estoque.find(chegouAgora);
         const naLoja = f.grupo === 'semanuncio' && c._semAnuncio[0];
+        const baixa = f.grupo === 'baixou' && baixaDoLead(c);
+        const pv = f.grupo === 'posvenda' && posVendaDoLead(c);
+        const rec = f.grupo === 'recontato' && recontatoDoLead(c);
         const est = f.grupo === 'confirmar' ? { estado: 'confirmar', texto: c._vendaStatus === 'sugerida' ? 'A IA indica que comprou: confirme na ficha'
                 : `O RevendaMais lançou a venda de uma ${c._vendaRM.nome} em ${formatDia(c._vendaRM.data)}: foi este cliente? Confira na ficha` }
             : novo ? { estado: 'hoje', texto: `Chegou ${novo.nome}${novo.preco_texto ? ' — ' + novo.preco_texto : ''} (há ${diasNoSite(novo)} dia(s))` }
             : naLoja ? { estado: 'hoje', texto: `Chegou ${naLoja.nome}: na loja desde ${formatDia(naLoja.entrada)}, ainda sem anúncio` }
+            : rec ? { estado: 'hoje', texto: `${rec.label}${rec.it ? ': ' + rec.it.nome + (rec.it.preco_texto ? ' — ' + rec.it.preco_texto : '') : ''} • ${rec.dias} dias sem conversa` }
+            : pv ? { estado: 'hoje', texto: `${pv.etapa.label}: comprou ${motoComprada(c)} há ${pv.dias} dias (${formatDia(dataDaVenda(c))})` }
+            : baixa ? { estado: 'hoje', texto: `${baixa.it.nome} baixou ${reais(baixa.baixa.valor)} em ${formatDia(baixa.baixa.dia)}: de ${reais(baixa.baixa.de)} para ${reais(baixa.baixa.para)}${baixa.achouCaro ? ' • achou caro' : ''}` }
             : cadencia(c);
         const comDossie = dossieDoLead(c);
         const veiculo = [c.marca !== 'N/I' ? c.marca : '', c.modelo !== 'N/I' ? c.modelo : '', c.ano !== 'N/I' ? c.ano : ''].filter(Boolean).join(' ') || 'Moto não identificada';
@@ -3913,6 +4123,9 @@ function renderOpportunities(R) {
                 vendaAConferir,
                 finReprovado,
                 querChegou,
+                querBaixou,
+                querPosVenda,
+                querRecontato,
                 esperaSemAnuncio,
                 perdeuPorFaltaTemAgora,
                 retomadaAtiva,
@@ -4011,7 +4224,8 @@ function renderResultadoRetomadas(R) {
     const noPeriodo = r => (!G.de || (r.em || '').slice(0, 10) >= G.de) && (!G.ate || (r.em || '').slice(0, 10) <= G.ate);
     const novo = quem => ({ quem, registros: 0, clientes: new Set(), responderam: new Set(), avancos: 0, perdidos: 0, vendas: new Set() });
     const por = {}, time = novo('Time');
-    R.forEach(c => (retomadas[c.id] || []).filter(noPeriodo).forEach(r => {
+    // O contato de pós-venda é com quem já comprou: não é retomada e não entra nesta conta
+    R.forEach(c => (retomadas[c.id] || []).filter(r => r.resultado !== 'pos_venda' && noPeriodo(r)).forEach(r => {
         const quem = r.por || '—';
         [por[quem] = por[quem] || novo(quem), time].forEach(p => {
             p.registros++;
@@ -6729,7 +6943,8 @@ function abrirResultadoBusca(i) {
 let atLista = [], atIdx = 0, atResultado = null;
 const atRascunhos = new Map(), atSalvando = new Set();
 let atConcluidos = 0;
-const AT_TECLAS = Object.keys(RESULTADOS);   // 1 = tentativa, 2 = respondeu, ... (mesma ordem dos botões)
+// Teclas do Atender: 1 = tentativa, 2 = respondeu, ... (mesma ordem dos botões); a 9 (pós-venda) só para quem comprou
+const atTeclas = c => resultadosDe(c);
 
 function guardarRascunhoAtender() {
     const c = atAtual(), campo = document.getElementById('atObs');
@@ -6759,7 +6974,18 @@ function atenderAberto() {
 
 // A lista que o Modo atendimento percorre: a fila com os filtros que estão na aba Oportunidades
 function filaDoAtender() {
-    return ordenarFila(filtrarOportunidades(filaDaTela()));
+    return ordemDaFila(filtrarOportunidades(filaDaTela()));
+}
+
+// Ordem da fila e do Atender (a mesma nas duas): listas com regra própria mantêm a ordem dela ("Baixou o preço":
+// quem achou caro primeiro; aviso de quentes: maior espera primeiro); o resto segue ordenarFila
+function ordemDaFila(lista, f = lerFiltrosFila()) {
+    if (f.ids && ordemIdsFila) {
+        const pos = new Map(ordemIdsFila.map((id, i) => [id, i]));
+        return lista.sort((a, b) => (pos.get(a.id) ?? 1e9) - (pos.get(b.id) ?? 1e9));
+    }
+    if (['baixou', 'posvenda', 'recontato'].includes(f.grupo) && !f.ids) return lista;
+    return ordenarFila(lista);
 }
 
 // O número no botão é o tamanho dessa mesma lista. Fora da aba Oportunidades basta contar (sem ordenar),
@@ -6890,8 +7116,8 @@ function renderAtender() {
         </div>
         <aside class="at-lateral">
             <div class="at-cartao at-registro">
-                <h3 class="at-secao-titulo">${ic('check-circle')} O que aconteceu? <span class="at-dica">teclas 1–${AT_TECLAS.length}</span></h3>
-                <div class="at-resultados">${AT_TECLAS.map((k, i) => `<button type="button" class="at-resultado" data-resultado="${k}">
+                <h3 class="at-secao-titulo">${ic('check-circle')} O que aconteceu? <span class="at-dica">teclas 1–${atTeclas(c).length}</span></h3>
+                <div class="at-resultados">${atTeclas(c).map((k, i) => `<button type="button" class="at-resultado" data-resultado="${k}">
                     <kbd>${i + 1}</kbd> ${ic(RESULTADOS[k].icone)} <span>${esc(RESULTADOS[k].label)}</span></button>`).join('')}</div>
                 <div class="at-data" id="atDataBox" hidden>
                     <span id="atDataLabel">Quando?</span>
@@ -6939,7 +7165,8 @@ function atTecla(e) {
     if (k === 'c' && mensagemSugerida(c)) return copyText(mensagemSugerida(c), document.querySelector('[data-at="copiar"]') || document.createElement('span'));
     if (k === 'o') return window.open(chatguruUrl(c.id), '_blank', 'noopener');
     const n = parseInt(e.key, 10);
-    if (n >= 1 && n <= AT_TECLAS.length) atRegistrar(AT_TECLAS[n - 1]);
+    const teclas = atTeclas(c);
+    if (n >= 1 && n <= teclas.length) atRegistrar(teclas[n - 1]);
 }
 
 // Um clique registra: resultados com prazo padrão salvam na hora; "chamar depois" e "visita" pedem a data;
