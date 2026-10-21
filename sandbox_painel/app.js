@@ -4231,65 +4231,65 @@ function onMostrarInativos(e) {
     renderTab(currentTab);
 }
 
-// ── Metas do mês (vendas): valem para o mês corrente, independente do período do topo ──
+// ── Metas (vendas): seguem o filtro do topo; as vendas vêm do RevendaMais (decisão de 2026-10-20) ──
 // Oculto por enquanto: troque para true para o cartão voltar (dados e API de metas seguem funcionando)
 let MOSTRAR_METAS = false;
 let editandoMetas = false;
+let mesDasMetas = '';   // mês que o quadro mostra (e que "Salvar metas" grava)
 const podeEditarMetas = () => !modoServidor || gerenteNoPainel();   // vendedor comum só vê
 
 function mesAtual() {
     return hojeISO().slice(0, 7);
 }
 
-// Vendas do mês por vendedor: confirmadas (pela data da venda) e as indicadas pela IA ainda sem conferência
-function vendasDoMes(mes) {
-    const out = [];
-    D.conversas.forEach(c => {
-        const v = vendaConfirmada(c);
-        if (v) {
-            if ((v.data || '').startsWith(mes)) out.push({ vendedor: v.vendedor || c.vendedor_principal, confirmada: true });
-        } else if (c._vendaStatus === 'sugerida' && (c.ultima_msg_iso || '').startsWith(mes)) {
-            out.push({ vendedor: c.vendedor_principal, confirmada: false });
-        }
-    });
-    return out;
-}
-
 function renderMetas() {
-    const mes = mesAtual();
+    const hoje = hojeISO();
+    const jan = janelaDaMeta(G.de, G.ate, hoje);
+    const mes = mesDasMetas = jan.mes;
     const m = metas[mes] || {};
     const metaV = m.vendedores || {};
-    const doMes = vendasDoMes(mes);
-    const dia = +hojeISO().slice(8, 10);
-    const diasMes = new Date(+mes.slice(0, 4), +mes.slice(5, 7), 0).getDate();
-    const ritmo = n => Math.round(n / Math.max(1, dia) * diasMes);
-    const nomes = [...new Set([...VENDEDORES, ...Object.keys(metaV)])].filter(naEquipe);
-    const linha = (nome, meta, lista) => {
-        const conf = lista.filter(x => x.confirmada).length, ia = lista.length - conf;
-        return { nome, meta, conf, ia, ritmo: ritmo(conf), pct: meta ? conf / meta : null };
-    };
-    const linhas = nomes.map(n => linha(n, metaV[n] ?? null, doMes.filter(x => x.vendedor === n)));
-    const loja = linha('Loja', m.loja ?? null, doMes);
+    const doRM = vendasRMPorVendedor(obterVendasReaisRM(), VENDEDORES, G.de, G.ate, shortName);
     const nomeMes = new Date(+mes.slice(0, 4), +mes.slice(5, 7) - 1, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' });
-    document.getElementById('metasTitulo').textContent = `Metas do mês — ${nomeMes}`;
-    document.getElementById('metasInfo').textContent = (m.loja || Object.keys(metaV).length
-        ? `Dia ${dia} de ${diasMes}. Meta e ritmo usam apenas vendas confirmadas pelo time. Indicações da IA aparecem separadas para conferência.`
-        : 'Nenhuma meta definida para este mês.')
+    const linha = (nome, meta, vendas) => ({ nome, meta, vendas,
+        ritmo: jan.comparaMeta ? jan.ritmo(vendas) : null, pct: jan.comparaMeta && meta ? vendas / meta : null });
+    // Editando, todos aparecem: "Salvar metas" grava só as linhas da tabela
+    const filtrado = G.vendedor && !editandoMetas;
+    const nomes = [...new Set([...VENDEDORES, ...Object.keys(metaV), ...Object.keys(doRM.porVendedor)])]
+        .filter(n => naEquipe(n) && (!filtrado || n === G.vendedor));
+    const linhas = nomes.map(n => linha(n, metaV[n] ?? null, doRM.porVendedor[n] || 0));
+    const extras = filtrado ? [] : [
+        ...Object.entries(doRM.semCadastro).map(([n, q]) => ({ ...linha(null, null, q), rotulo: `${n} (só no RevendaMais)` })),
+        ...(doRM.semVendedor ? [{ ...linha(null, null, doRM.semVendedor), rotulo: 'Sem vendedor no RevendaMais' }] : []),
+    ];
+    const loja = linha('Loja', m.loja ?? null, doRM.total);
+
+    const periodo = G.de || G.ate ? `de ${formatDia(G.de || D.conversas.map(c => c._dia).filter(Boolean).sort()[0])} a ${formatDia(G.ate || hoje)}` : 'em toda a base';
+    document.getElementById('metasTitulo').textContent = jan.comparaMeta ? `Metas do mês — ${nomeMes}` : `Vendas por vendedor — ${rotuloPeriodoG()}`;
+    const temMeta = m.loja || Object.keys(metaV).length;
+    document.getElementById('metasInfo').textContent = (escopoCarteira
+        ? 'As vendas do RevendaMais não aparecem para login de carteira.'
+        : jan.comparaMeta
+            ? `Vendas lançadas no RevendaMais ${periodo}.` + (mes === mesAtual() ? ` Dia ${jan.dia} de ${jan.diasMes}: o ritmo projeta o fim do mês.` : '')
+            : `Vendas lançadas no RevendaMais ${periodo} (filtro do topo). A meta é de ${nomeMes}: escolha "Este mês" no topo para ver ritmo e % da meta.`)
+        + (temMeta ? '' : ` Nenhuma meta definida para ${nomeMes}.`)
+        + (filtrado ? ` Mostrando só ${shortName(G.vendedor)}; a linha Loja soma todos.` : '')
+        + (extras.some(l => l.rotulo.endsWith('(só no RevendaMais)')) ? ' Nomes "só no RevendaMais" não batem com nenhum vendedor do painel.' : '')
         + (podeEditarMetas() ? '' : ' Só o gerente (login sem vendedor ligado) altera as metas.')
         + (m.por ? ` Definidas por ${m.por} em ${formatDate(m.em)}.` : '');
     document.getElementById('metasAcoes').innerHTML = !podeEditarMetas() ? ''
         : editandoMetas ? '<button type="button" class="btn-export" data-metas="salvar">Salvar metas</button> <button type="button" class="btn-secondary" data-metas="cancelar">Cancelar</button>'
         : '<button type="button" class="btn-secondary" data-metas="editar">' + ic('pen') + ' Definir metas</button>';
-    const campoMeta = (nome, valor) => editandoMetas
+    const campoMeta = (nome, valor) => editandoMetas && nome
         ? `<input type="number" min="0" max="10000" step="1" class="meta-input" data-nome="${esc(nome)}" value="${valor ?? ''}" aria-label="Meta de ${esc(shortName(nome))}">`
         : (valor == null ? '—' : fmt(valor));
     const tr = (l, rotulo) => `<tr><td>${esc(rotulo)}</td><td class="num">${campoMeta(l.nome, l.meta)}</td>
-        <td class="num">${fmt(l.conf)}</td><td class="num">${l.ia ? '+ ' + fmt(l.ia) : '—'}</td>
-        <td class="num ${l.meta && l.ritmo >= l.meta ? 'cell-good' : l.meta ? 'cell-bad' : ''}">${fmt(l.ritmo)}</td>
+        <td class="num">${fmt(l.vendas)}</td>
+        <td class="num ${l.meta && l.ritmo != null && l.ritmo >= l.meta ? 'cell-good' : l.meta && l.ritmo != null ? 'cell-bad' : ''}">${l.ritmo == null ? '—' : fmt(l.ritmo)}</td>
         <td class="num">${l.pct == null ? '—' : pctN(l.pct)}</td></tr>`;
-    document.getElementById('tblMetas').innerHTML = `<thead><tr><th>Vendedor</th><th class="num">Meta</th><th class="num">Confirmadas</th>
-        <th class="num" title="Indicadas pela IA e ainda não conferidas">Só pela IA</th><th class="num" title="Projeção para o fim do mês no ritmo atual">Ritmo</th>
-        <th class="num">% da meta</th></tr></thead><tbody>${linhas.map(l => tr(l, shortName(l.nome))).join('')}</tbody>
+    document.getElementById('tblMetas').innerHTML = `<thead><tr><th>Vendedor</th><th class="num" title="Meta de ${esc(nomeMes)}">Meta</th>
+        <th class="num" title="Vendas lançadas no RevendaMais no período do filtro do topo">Vendas (RevendaMais)</th>
+        <th class="num" title="Projeção para o fim do mês no ritmo atual">Ritmo</th>
+        <th class="num">% da meta</th></tr></thead><tbody>${linhas.map(l => tr(l, shortName(l.nome))).join('')}${extras.map(l => tr(l, l.rotulo)).join('')}</tbody>
         <tfoot>${tr(loja, 'Loja')}</tfoot>`;
 }
 
@@ -4306,7 +4306,7 @@ async function onMetasClick(e) {
     document.querySelectorAll('#tblMetas .meta-input').forEach(el => {
         if (el.dataset.nome === 'Loja') loja = valor(el); else if (valor(el) != null) vendedores[el.dataset.nome] = valor(el);
     });
-    const corpo = { mes: mesAtual(), loja, vendedores };
+    const corpo = { mes: mesDasMetas || mesAtual(), loja, vendedores };
     b.disabled = true;
     try {
         exigirGravacaoDisponivel();

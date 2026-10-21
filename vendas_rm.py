@@ -23,6 +23,7 @@ import os
 import re
 import secrets
 import sys
+import unicodedata
 from datetime import date, datetime, timedelta
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -170,6 +171,44 @@ def mesclar(antigas, novas):
     por_chave = {(v["rm_id"], v["data"]): v for v in antigas}
     por_chave.update({(v["rm_id"], v["data"]): v for v in novas})
     return sorted(por_chave.values(), key=lambda v: (v["data"], v["rm_id"]))
+
+
+def _pedacos_veiculo(nome):
+    """"YAMAHA MT-07" e "Yamaha MT07" viram {YAMAHA, MT, 7}: a escrita do Dossiê e a do e-mail variam."""
+    t = "".join(c for c in unicodedata.normalize("NFD", nome or "") if not unicodedata.combining(c)).upper()
+    return frozenset(str(int(p)) if p.isdigit() else p for p in re.findall(r"[A-Z]+|\d+", t))
+
+
+def vendedor_das_vendas(vendas, emails):
+    """Cópia de `vendas` (as do RevendaMais que o Dossiê lista, sem vendedor) com o vendedor do e-mail da mesma venda.
+
+    O par é do mesmo dia: primeiro o veículo igual, depois um nome contido no outro, por fim o único e-mail do dia
+    para a única venda do dia ainda sem par. Cada e-mail responde por uma venda só. Sem par seguro: vendedor None.
+    Do e-mail só sai o vendedor (nada de número da venda nem impressão do telefone)."""
+    saida = [dict(v, vendedor=None) for v in vendas or []]
+    livres = {}
+    for e in emails or []:
+        livres.setdefault(e.get("data"), []).append(e)
+    pedacos = [_pedacos_veiculo(v.get("veiculo")) for v in saida]
+
+    def ligar(i, achados):
+        if len(achados) == 1:
+            saida[i]["vendedor"] = achados[0].get("vendedor")
+            livres[saida[i]["data"]].remove(achados[0])
+            return True
+        return False
+
+    sem_par = list(range(len(saida)))
+    for regra in (lambda a, b: a == b, lambda a, b: bool(a) and bool(b) and (a <= b or b <= a)):
+        sem_par = [i for i in sem_par
+                   if not ligar(i, [e for e in livres.get(saida[i]["data"], []) if regra(pedacos[i], _pedacos_veiculo(e.get("veiculo")))])]
+    por_dia = {}
+    for i in sem_par:
+        por_dia.setdefault(saida[i]["data"], []).append(i)
+    for dia, indices in por_dia.items():
+        if len(indices) == 1:
+            ligar(indices[0], livres.get(dia, []))
+    return saida
 
 
 def ler_arquivo(caminho=None):

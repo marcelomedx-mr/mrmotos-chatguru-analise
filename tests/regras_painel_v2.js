@@ -400,5 +400,51 @@ vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), contexto);
     assert.ok(/grupo: 'aguardando', prios: \['alta'\], janela: '7'/.test(app), 'Quentes: alta, até 7 dias');
 }
 
+// Quadro de metas (decisão de 2026-10-20): vendas vêm do RevendaMais, pelo período do filtro do topo, e o
+// nome do vendedor no RevendaMais (outro cadastro) é ligado ao vendedor do painel pelo nome
+{
+    const curto = n => n.replace('Supervisão de Vendas - ', '').replace(' Vendedor', '');
+    const painel = ['ALINY GONÇALVES', 'Supervisão de Vendas - Diogo Henrique', 'Mateus Vendedor', 'Marcelo', 'Marcelo Souza'];
+    const lig = nome => contexto.vendedorDoPainelPeloRM(nome, painel, curto);
+    assert.equal(lig('Aliny Goncalves'), 'ALINY GONÇALVES', 'sem acento e sem caixa');
+    assert.equal(lig('Diogo'), 'Supervisão de Vendas - Diogo Henrique', 'só o primeiro nome, único no painel');
+    assert.equal(lig('Mateus Ribeiro'), 'Mateus Vendedor', 'primeiro nome único no painel');
+    assert.equal(lig('Marcelo Souza'), 'Marcelo Souza', 'nome inteiro vence o primeiro nome repetido');
+    assert.equal(lig('Marcelo Lima'), null, 'dois Marcelos no painel: não adivinha');
+    assert.equal(lig('Fulano'), null);
+    assert.equal(lig(null), null);
+
+    const vendas = [
+        { data: '2026-09-30', vendedor: 'Aliny Goncalves' },
+        { data: '2026-10-01', vendedor: 'Aliny Goncalves' },
+        { data: '2026-10-05', vendedor: 'Diogo' },
+        { data: '2026-10-07', vendedor: 'Fulano' },
+        { data: '2026-10-08', vendedor: null },
+        { data: '2026-10-21', vendedor: 'Diogo' },
+    ];
+    const r = contexto.vendasRMPorVendedor(vendas, painel, '2026-10-01', '2026-10-20', curto);
+    assert.equal(r.total, 4, 'só as vendas dentro do período');
+    assert.equal(r.porVendedor['ALINY GONÇALVES'], 1);
+    assert.equal(r.porVendedor['Supervisão de Vendas - Diogo Henrique'], 1);
+    assert.equal(r.semCadastro.Fulano, 1, 'vendedor do RevendaMais sem par no painel fica com o nome de lá');
+    assert.equal(r.semVendedor, 1);
+    assert.equal(contexto.vendasRMPorVendedor(vendas, painel, '', '', curto).total, 6, 'sem período: toda a base');
+
+    // A meta é mensal: % e ritmo só quando o período é um mês a partir do dia 1
+    const esteMes = contexto.janelaDaMeta('2026-10-01', '', '2026-10-20');
+    assert.equal(esteMes.mes, '2026-10');
+    assert.equal(esteMes.comparaMeta, true);
+    assert.equal(esteMes.ritmo(10), 16, '10 vendas em 20 dias de 31 → 16');
+    const mesFechado = contexto.janelaDaMeta('2026-09-01', '2026-09-30', '2026-10-20');
+    assert.equal(mesFechado.mes, '2026-09');
+    assert.equal(mesFechado.comparaMeta, true);
+    assert.equal(mesFechado.ritmo(12), 12, 'mês encerrado: ritmo é o total');
+    const seteDias = contexto.janelaDaMeta('2026-10-14', '', '2026-10-20');
+    assert.equal(seteDias.mes, '2026-10');
+    assert.equal(seteDias.comparaMeta, false, '7 dias não se compara com meta mensal');
+    assert.equal(contexto.janelaDaMeta('', '', '2026-10-20').comparaMeta, false, 'toda a base');
+    assert.equal(contexto.janelaDaMeta('2026-09-01', '2026-10-20', '2026-10-20').comparaMeta, false, 'mais de um mês');
+}
+
 console.log('Regras do painel v2: meta, carteira s/ RM, tarefas do dia, vendas a conferir, Kanban, setas, atendimento, produtos e navegação do Modo atendimento verificados.');
 

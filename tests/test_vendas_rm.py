@@ -115,6 +115,30 @@ def test_cruzamento_pelo_telefone(vr):
     assert "outro" not in r and "sem_tel" not in r
 
 
+def test_vendedor_das_vendas_do_estoque(vr):
+    """Quadro de metas (2026-10-20): o Dossiê não guarda o vendedor; ele vem do e-mail da mesma venda, pelo dia e
+    pelo veículo. Cada e-mail responde por uma venda só; sem par seguro, a venda fica sem vendedor."""
+    emails = [{"data": "2026-10-14", "vendedor": "FULANA VENDEDORA", "veiculo": "HONDA CB 500 X", "ano": "2023/2023"},
+              {"data": "2026-10-14", "vendedor": "BELTRANO", "veiculo": "YAMAHA MT-07", "ano": "2022"},
+              {"data": "2026-10-15", "vendedor": "CICLANO", "veiculo": "XRE 300 SAHARA", "ano": "2024"},
+              {"data": "2026-10-16", "vendedor": "A", "veiculo": "CG 160", "ano": "2020"},
+              {"data": "2026-10-16", "vendedor": "B", "veiculo": "FAN 125", "ano": "2019"},
+              {"data": "2026-10-17", "vendedor": None, "veiculo": "BIZ", "ano": "2021"}]
+    estoque = [{"veiculo": "YAMAHA MT07", "ano": "2022", "data": "2026-10-14", "url": None},
+               {"veiculo": "Honda CB 500X", "ano": "2023", "data": "2026-10-14", "url": None},
+               {"veiculo": "SAHARA 300", "ano": "2024", "data": "2026-10-15", "url": None},
+               {"veiculo": "OUTRA MOTO", "ano": "2020", "data": "2026-10-16", "url": None},
+               {"veiculo": "BIZ", "ano": "2021", "data": "2026-10-17", "url": None},
+               {"veiculo": "PCX", "ano": "2023", "data": "2026-10-18", "url": None}]
+    r = vr.vendedor_das_vendas(estoque, emails)
+    assert [v.get("vendedor") for v in r] == ["BELTRANO", "FULANA VENDEDORA", "CICLANO", None, None, None]
+    assert "vendedor" not in estoque[0], "não altera a lista recebida"
+    assert all(set(v) <= {"veiculo", "ano", "data", "url", "vendedor"} for v in r), "nada do e-mail além do vendedor"
+    # Venda única no dia casa mesmo com o nome do veículo diferente
+    assert vr.vendedor_das_vendas([{"veiculo": "X", "ano": None, "data": "2026-10-15"}], emails)[0]["vendedor"] == "CICLANO"
+    assert vr.vendedor_das_vendas(estoque, None) == [dict(v, vendedor=None) for v in estoque]
+
+
 class CaixaFalsa:
     def __init__(self, mensagens, falhar=False):
         self.mensagens, self.falhar, self.buscas, self.saiu = mensagens, falhar, [], False

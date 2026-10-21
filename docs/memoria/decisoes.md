@@ -44,6 +44,10 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   parado. As visões "O que fazer hoje" e "Todas as abertas" continuam mostrando esses leads.
 - **2026-10-17 · Mês sem meta cadastrada mostra "Sem meta definida" com um link para definir**, sem inventar meta automática nem exibir percentual fictício.
 - **2026-10-17 · Números de conversas, vendas confirmadas e quentes ficam só na faixa de indicadores**, saindo do cabeçalho para não repetir os mesmos números no topo.
+- **2026-10-20 · Quadro de metas segue o filtro do topo e conta as vendas do RevendaMais por vendedor.** O vendedor
+  vem do e-mail da venda (`vendedor_das_vendas` em `vendas_rm.py`, pelo dia e veículo) e o nome do RevendaMais é ligado
+  ao do painel em `vendedorDoPainelPeloRM`; sem par seguro fica numa linha própria. A meta é mensal: ritmo e % só
+  quando o período é um mês do dia 1 em diante. A coluna "Só pela IA" saiu do quadro.
 - **2026-10-17 · Vendas do RevendaMais (7 dias e mês) e vendas confirmadas pelo time aparecem juntas com rótulo explícito da fonte** em cada indicador.
 - **2026-10-17 · No Kanban da fila, cada lead entra em uma única coluna, com colunas iguais aos botões da fila e as mesmas regras de `filtrarOportunidades`**, para a lista e o Kanban nunca discordarem.
 - **2026-10-17 · O tema padrão do painel segue o sistema operacional (`prefers-color-scheme`)** quando o usuário ainda não escolheu manualmente.

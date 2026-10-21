@@ -597,6 +597,20 @@ def test_estoque_ao_vivo_exige_login_e_serve_gerente_e_vendedor(com_dossie):
     assert not any(p in bruto for p in PLACAS) and "RM-SEGREDO" not in bruto
 
 
+def test_estoque_ao_vivo_traz_o_vendedor_das_vendas_rm(com_dossie, monkeypatch):
+    """Quadro de metas (2026-10-20): cada venda do RevendaMais chega com o vendedor do e-mail da venda, nada mais."""
+    m, porta, dados, _ = com_dossie
+    vendas = [{"veiculo": "HONDA CB 500 X", "ano": "2023", "data": "2026-10-14", "url": None},
+              {"veiculo": "PCX", "ano": "2023", "data": "2026-10-15", "url": None}]
+    monkeypatch.setattr(m.estoque_central, "montar", lambda pasta, central: {"itens": [], "vendas_rm": vendas, "fontes": {}})
+    json.dump({"vendas": [{"rm_id": "RM-SEGREDO", "data": "2026-10-14", "vendedor": "FULANA", "veiculo": "HONDA CB 500 X",
+                           "ano": "2023", "tel": "impressao-secreta"}]}, open(dados / "vendas_rm.json", "w", encoding="utf-8"))
+    estoque = pedir(porta, "GET", "/api/estoque", "ana")[2]
+    assert [v["vendedor"] for v in estoque["vendas_rm"]] == ["FULANA", None]
+    bruto = json.dumps(estoque)
+    assert "RM-SEGREDO" not in bruto and "impressao-secreta" not in bruto
+
+
 def test_estoque_ao_vivo_le_o_dossie_uma_vez_por_intervalo(com_dossie, monkeypatch):
     m, porta, _, _ = com_dossie
     leituras, original = [], m.estoque_central.retrato

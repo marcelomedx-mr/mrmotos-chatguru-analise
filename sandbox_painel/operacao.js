@@ -603,8 +603,61 @@ function primeiroNome(c) {
     return /\p{L}/u.test(nome) ? nome : '';
 }
 
+// Quadro de metas (decisão de 2026-10-20): as vendas de cada vendedor vêm do RevendaMais, no período do
+// filtro do topo. O RevendaMais tem outro cadastro de vendedores, então o nome de lá é ligado ao do painel:
+// nome inteiro igual (sem acento e sem caixa), um nome de duas ou mais palavras contido no outro, ou o
+// primeiro nome quando só um vendedor do painel o tem. Na dúvida não liga: a venda fica numa linha com o nome do RevendaMais.
+function pedacosDeNome(nome) {
+    return String(nome || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().match(/[a-z0-9]+/g) || [];
+}
+
+function vendedorDoPainelPeloRM(nomeRM, vendedores, curto = n => n) {
+    const rm = pedacosDeNome(nomeRM);
+    if (!rm.length) return null;
+    const lista = (vendedores || []).map(v => ({ v, p: pedacosDeNome(curto(v)) })).filter(x => x.p.length);
+    const unico = achados => achados.length === 1 ? achados[0].v : null;
+    const iguais = lista.filter(x => x.p.join(' ') === rm.join(' '));
+    if (iguais.length) return unico(iguais);
+    // Um nome de uma palavra só ("Marcelo") cai na regra do primeiro nome, que exige um único no painel
+    const contido = (a, b) => a.length > 1 && a.every(p => b.includes(p));
+    const parecidos = lista.filter(x => contido(rm, x.p) || contido(x.p, rm));
+    if (parecidos.length) return unico(parecidos);
+    return unico(lista.filter(x => x.p[0] === rm[0]));
+}
+
+function vendasRMPorVendedor(vendasRM, vendedores, de, ate, curto = n => n) {
+    const r = { total: 0, porVendedor: {}, semCadastro: {}, semVendedor: 0 };
+    const ligados = new Map();
+    (vendasRM || []).forEach(v => {
+        const dia = (v && v.data || '').slice(0, 10);
+        if (!dia || (de && dia < de) || (ate && dia > ate)) return;
+        r.total += 1;
+        const nomeRM = String(v.vendedor || '').trim();
+        if (!nomeRM) { r.semVendedor += 1; return; }
+        if (!ligados.has(nomeRM)) ligados.set(nomeRM, vendedorDoPainelPeloRM(nomeRM, vendedores, curto));
+        const doPainel = ligados.get(nomeRM);
+        if (doPainel) r.porVendedor[doPainel] = (r.porVendedor[doPainel] || 0) + 1;
+        else r.semCadastro[nomeRM] = (r.semCadastro[nomeRM] || 0) + 1;
+    });
+    return r;
+}
+
+// A meta é mensal. O mês é o do início do período quando ele começa no dia 1 ("Este mês" no topo) ou o do
+// fim do período. % da meta e ritmo só fazem sentido quando o período é esse mês, do dia 1 em diante.
+function janelaDaMeta(de, ate, hoje) {
+    const fim = ate && ate < hoje ? ate : hoje;
+    const mes = (de && de.endsWith('-01') ? de : fim).slice(0, 7);
+    const diasMes = new Date(+mes.slice(0, 4), +mes.slice(5, 7), 0).getDate();
+    const comparaMeta = de === mes + '-01' && fim.slice(0, 7) === mes;
+    const dia = Math.max(1, Math.min(diasMes, +fim.slice(8, 10) || 1));
+    return { mes, comparaMeta, dia, diasMes, ritmo: n => Math.round(n / dia * diasMes) };
+}
+
 if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
+        vendedorDoPainelPeloRM,
+        vendasRMPorVendedor,
+        janelaDaMeta,
         indiceVizinho,
         primeiroNome,
         resumoFunil,

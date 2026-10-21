@@ -77,6 +77,7 @@ import vigiar   # vigia da pasta raw/ (mesmo diretório)
 import operacao_local
 import historico_ia
 import estoque_central
+import vendas_rm   # vendedor de cada venda do RevendaMais (quadro de metas)
 import dossie_motor
 from http.cookies import SimpleCookie
 
@@ -460,6 +461,9 @@ def estoque_ao_vivo():
                 "lido_em": None, "itens": [], "saidas": [], "faltam_no_site": [], "retirar_do_site": [], "vendas_rm": [], "devolucoes_rm": [],
                 "cobertura_dossie": None, "gerado_em": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
                 "fontes": {"dossie": "ausente", "site_listado_em": None, "alertas_ate": None, "ultima_rodada_em": None, "site_painel_em": None}}
+            # O Dossiê não guarda o vendedor: vem do e-mail da mesma venda (dados/vendas_rm.json), só o nome
+            emails = vendas_rm.ler_arquivo(os.path.join(DADOS_DIR, "vendas_rm.json")) or {}
+            dados["vendas_rm"] = vendas_rm.vendedor_das_vendas(dados.get("vendas_rm"), emails.get("vendas"))
             if erro:
                 dados["fontes"]["dossie"] = "erro"
             elif central:
