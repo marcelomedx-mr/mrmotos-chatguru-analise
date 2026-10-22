@@ -167,6 +167,7 @@ def main():
         pass
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('--sandbox', action='store_true', help='grava também sandbox_painel/cadencia_retomada.js')
+    ap.add_argument('--painel', action='store_true', help='grava também dashboard/cadencia_retomada.js (produção)')
     args = ap.parse_args()
     import chance_compra
     leads, _periodo_rm = chance_compra.carregar_da_pasta(BASE)
@@ -175,12 +176,15 @@ def main():
     imprimir(tab)
     with open(os.path.join(BASE, 'dados', 'cadencia_retomada.json'), 'w', encoding='utf-8') as f:
         json.dump(tab, f, ensure_ascii=False, indent=1)
-    if args.sandbox:
-        destino = os.path.join(BASE, 'sandbox_painel', 'cadencia_retomada.js')
-        with open(destino, 'w', encoding='utf-8', newline='') as f:
+    for ligado, pasta in ((args.sandbox, 'sandbox_painel'), (args.painel, 'dashboard')):
+        if not ligado:
+            continue
+        destino = os.path.join(BASE, pasta, 'cadencia_retomada.js')
+        with open(destino + '.tmp', 'w', encoding='utf-8', newline='') as f:   # troca de uma vez: o painel lê o arquivo ao vivo
             f.write('// Gerado por scripts/cadencia_retomada.py: só números agregados, sem dado pessoal.\n')
             f.write('window.CADENCIA_MEDIDA = ' + json.dumps(tab, ensure_ascii=False) + ';\n')
-        print(f'\nGravado para o sandbox: {os.path.relpath(destino, BASE)}')
+        os.replace(destino + '.tmp', destino)
+        print(f'\nGravado: {os.path.relpath(destino, BASE)}')
 
 
 if __name__ == '__main__':

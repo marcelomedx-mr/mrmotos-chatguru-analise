@@ -456,7 +456,8 @@ def gerar_ia_simulada(base, seed=11):
 
 def copiar_projeto(destino):
     """Cópia do código (sem dados) para rodar o pipeline sem tocar na pasta do projeto."""
-    ignorar = shutil.ignore_patterns('__pycache__', 'data.js', 'mensagens.js', '*.tmp')
+    # cadencia_retomada.js é saída da base real (fora do git): a base sintética gera o seu, como no CI
+    ignorar = shutil.ignore_patterns('__pycache__', 'data.js', 'mensagens.js', '*.tmp', 'cadencia_retomada.js')
     os.makedirs(destino, exist_ok=True)
     for item in ('scripts', 'dashboard'):
         shutil.copytree(os.path.join(RAIZ, item), os.path.join(destino, item), ignore=ignorar, dirs_exist_ok=True)
@@ -519,6 +520,11 @@ def montar_base(destino, n=160, com_ia=True):
     r = rodar(destino, '03_analisar_conversas.py')
     if r.returncode != 0:
         raise RuntimeError(f"03 falhou:\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}")
+    # Cartão "Quando retomar" (dashboard/cadencia_retomada.js): fica fora do git, então a base o gera como a produção
+    # o tem. Sem ele o painel recebia 404 no script e os testes de navegador acusavam erro no console (CI, 2026-10-22)
+    r = rodar(destino, 'cadencia_retomada.py', '--painel')
+    if r.returncode != 0:
+        raise RuntimeError(f"cadencia_retomada falhou:\n{r.stdout[-2000:]}\n{r.stderr[-2000:]}")
     return destino
 
 
