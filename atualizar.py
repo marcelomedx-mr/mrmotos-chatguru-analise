@@ -6,7 +6,8 @@ atualizar.py — roda o pipeline completo e abre o painel.
     2. Rode:  python atualizar.py   — em até 10 minutos após exportar (os links de áudio expiram)
 
 Etapas: 00a_juntar_exportacoes (enviadas + recebidas num arquivo só) → 00_audios (baixa e transcreve áudios) → 00b_estoque (estoque do site) → 00c_dossie (retrato do estoque no Dossiê: site + RevendaMais) → 00d_vendas_rm (vendas do RevendaMais lidas do Gmail) → 01_preprocessar (junta CSVs e descarta repetidas) → 02_classificar_ia (só conversas
-novas/alteradas vão para o Gemini) → 03_analisar_conversas (gera dashboard/data.js) → backup semanal.
+novas/alteradas vão para o Gemini) → 03_analisar_conversas (gera dashboard/data.js) → cadencia_retomada (cartão
+"Quando retomar") → backup semanal.
 Se a IA falhar, o painel é gerado mesmo assim com as classificações que já existiam.
 
 Cada rodada trabalha só com os CSVs que estavam em raw/ quando ela começou (ou os que a vigia
@@ -115,6 +116,17 @@ def conferir_vendas_rm(etapas, avisos):
     etapas["vendas_rm"] = {0: "ok", 2: "ausente"}.get(r, "falhou")
     if etapas["vendas_rm"] == "falhou":
         avisos.append("vendas do RevendaMais não foram lidas do Gmail (usando a última leitura)")
+
+
+def atualizar_cadencia(etapas, avisos):
+    """Cartão "Quando retomar" do painel (dashboard/cadencia_retomada.js): a cadência de follow-up medida nas
+    conversas, refeita a cada rodada. Antes só existia a cópia levada na publicação do sandbox e o cartão ficava
+    parado no dia dela (2026-10-22). Falha aqui não afeta o painel: o cartão fica com a última medição."""
+    r = rodar(os.path.join(SCRIPTS, "cadencia_retomada.py"), "--painel")
+    etapas["cadencia"] = "ok" if r == 0 else "falhou"
+    if r != 0:
+        avisos.append('cartão "Quando retomar" não foi atualizado (usando a última medição)')
+        print('\n⚠️  Cartão "Quando retomar" não foi atualizado; o painel segue com a última medição.')
 
 
 def so_estoque():
@@ -232,6 +244,7 @@ def main():
         gravar_etapas(etapas, avisos + ["geração do painel falhou"])
         sys.exit("\n❌ Geração do painel falhou.")
     etapas["painel"] = "ok"
+    atualizar_cadencia(etapas, avisos)
 
     # Backup semanal criptografado (só roda se o último tiver mais de 7 dias); falha aqui não afeta o painel
     r = rodar(os.path.join(BASE, "backup.py"), "--se-vencido")
