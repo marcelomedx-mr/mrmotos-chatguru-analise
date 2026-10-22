@@ -650,6 +650,9 @@ details > summary::-webkit-details-marker { display: none; }
 .leads-table tbody tr:last-child td { border-bottom: 0; }
 .leads-table tbody tr:hover, .leads-table tbody tr:focus-within { background: var(--fill-3) !important; }
 .leads-table td:last-child { color: var(--text-secondary); }
+/* No celular cada linha vira um cartão (td em bloco): a altura fixa cortava a célula e o texto da "Situação" cobria o
+   "Vendedor" (e o botão de baixo deixava de receber o toque). Lá a célula cresce com o conteúdo. */
+@media (max-width: 768px) { .leads-table td { height: auto; } }
 .cell-sub, .cell-loc, .cell-date small { color: var(--text-muted); }
 .leads-table strong { font-weight: 600; }
 

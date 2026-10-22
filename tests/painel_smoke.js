@@ -100,7 +100,9 @@ async function escolherAba(page, aba) {
             await page.selectOption('#oppPrioridade', 'alta,media,baixa').catch(() => {});
             await page.selectOption('#oppJanela', '').catch(() => {});
             await page.waitForTimeout(300);
-            for (const el of (await page.$$('#oppBody button, #oppBody td')).slice(0, 80)) await el.hover().catch(() => {});
+            // Prazo curto: um elemento coberto por outro esperava 30 s antes de desistir, e 80 deles estouravam o CI.
+            // Cobertura de verdade é conferida no teste do sandbox (célula da fila no celular)
+            for (const el of (await page.$$('#oppBody button, #oppBody td')).slice(0, 80)) await el.hover({ timeout: 2000 }).catch(() => {});
             // Ficha de um lead com nome malicioso e de um lead comum
             await escolherAba(page, 'leads');
             await page.fill('#filterSearch', 'onmouseover');

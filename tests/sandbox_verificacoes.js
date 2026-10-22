@@ -45,6 +45,11 @@ window.__verificarSandbox = async function ({ celular = false } = {}) {
         nomes.forEach((n, i) => { if (pos[i] < 0) problemas.push(`grupo "${grupo}" sem ${n}`); });
         if (pos.every(p => p >= 0) && pos.some((p, i) => i && p < pos[i - 1])) problemas.push(`grupo "${grupo}" fora da ordem da regra: ${nomes.join(' → ')}`);
     }
+    // Nenhuma célula da fila transborda para a de baixo (no celular a linha vira cartão e a altura fixa cortava o texto)
+    document.querySelector('[data-pill-grupo="todas"]')?.click();
+    await espera(300);
+    const transbordam = [...document.querySelectorAll('#oppBody td')].filter(td => td.getClientRects().length && td.scrollHeight > td.clientHeight + 2);
+    if (transbordam.length) problemas.push(`${transbordam.length} célula(s) da fila com o texto saindo da célula (${transbordam[0].dataset.label || 'sem rótulo'})`);
     // Kanban do recontato tem coluna própria
     document.querySelector('[data-pill-grupo="recontato"]')?.click();
     await espera(200);
