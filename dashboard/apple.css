@@ -59,7 +59,7 @@
 
     --text-primary: #ffffff;
     --text-secondary: rgba(235, 235, 245, 0.78);
-    --text-muted: #98989f;
+    --text-muted: #a1a1a6;                /* 5:1 no campo de busca sobre o cartão (ux_smoke) */
     --text-accent: #409cff;
 
     --chart-1: #0a84ff; --chart-2: #30d158; --chart-3: #ff9f0a; --chart-4: #ff453a; --chart-5: #64d2ff;
@@ -136,7 +136,7 @@
 
     --text-primary: #1d1d1f;
     --text-secondary: #3c3c43;
-    --text-muted: #6c6c70;                /* 5,1:1 no branco */
+    --text-muted: #636366;                /* 4,7:1 no campo de busca sobre a página (ux_smoke) */
     --text-accent: #0066cc;
 
     --chart-1: #007aff; --chart-2: #34c759; --chart-3: #ff9500; --chart-4: #ff3b30; --chart-5: #32ade6;
@@ -686,8 +686,10 @@ details > summary::-webkit-details-marker { display: none; }
 .tag-conferir { background: color-mix(in srgb, var(--accent-warning) 16%, transparent); color: var(--accent-warning-light); }
 
 /* Atalhos das filas: fichas em cápsula, a escolhida em azul */
-/* Todos os atalhos à vista, em mais de uma linha se for preciso (antes rolavam de lado) */
+/* Todos os atalhos à vista, em mais de uma linha se for preciso (antes rolavam de lado). No celular voltam a ser uma
+   faixa que rola de lado, como no iPhone: em linhas, os 14 atalhos ocupavam 364 px e empurravam a lista para fora da tela */
 .opp-pills-bar { gap: 8px; padding: 2px 0 6px; flex-wrap: wrap; overflow: visible !important; }
+@media (max-width: 768px) { .opp-pills-bar { flex-wrap: nowrap; overflow-x: auto !important; scrollbar-width: none; } }
 .opp-pills-bar::-webkit-scrollbar { display: none; }
 .opp-pill {
     gap: 6px; min-height: 32px; padding: 0 12px;

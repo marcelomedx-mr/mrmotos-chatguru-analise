@@ -71,6 +71,18 @@ def test_token_do_convite_nao_vai_para_o_log(servidor, monkeypatch):
     assert "SEGREDO-DO-CONVITE" not in log.getvalue()
 
 
+def test_pedido_lento_vai_para_o_log_com_o_tempo(servidor, monkeypatch):
+    import io
+    m, porta, _ = servidor
+    log = io.StringIO()
+    monkeypatch.setattr(sys, "stderr", log)
+    pedir(porta, "GET", "/api/eu", "ana")                  # rotina rápida: fora do log
+    assert "/api/eu" not in log.getvalue()
+    monkeypatch.setattr(m, "LENTO_SEGUNDOS", 0.0)           # agora tudo conta como lento
+    pedir(porta, "GET", "/api/eu", "ana")
+    assert "/api/eu" in log.getvalue() and "(lento: " in log.getvalue()
+
+
 def test_gerente_ligado_a_vendedor_continua_gerente(servidor):
     m, porta, _ = servidor
     assert pedir(porta, "GET", "/api/eu", "ana")[2]["gerente"] is True        # sem vendedor ligado

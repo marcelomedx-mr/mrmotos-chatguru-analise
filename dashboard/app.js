@@ -499,7 +499,7 @@ function aplicarEstoque(est) {
     aplicarVendas();
     ABAS_DADOS.forEach(t => dirtyTabs.add(t));
     renderHeader();
-    if (currentTab !== 'leads') renderTab(currentTab);
+    redesenharAbaAtual();
 }
 
 // Com o servidor, o estoque vem ao vivo da central (sistema de Dossiê: site + RevendaMais). O que veio no
@@ -540,7 +540,7 @@ async function buscarEstoqueAgora(forcar = false) {
     } catch (e) { estoqueFalhou = estoqueAoVivo; }
     if (antes !== `${estoqueAoVivo}|${estoqueFalhou}`) {   // mudou só a situação da leitura (ao vivo, falhou): botões e aviso mudam
         ABAS_DADOS.forEach(t => dirtyTabs.add(t));
-        if (currentTab !== 'leads') renderTab(currentTab);
+        redesenharAbaAtual();
     }
 }
 
@@ -3240,6 +3240,14 @@ function descricaoRetomada(r, curta = false) {
         + (r.obs && !curta ? ` • ${r.obs}` : '');
 }
 
+// A aba Leads só é redesenhada ao voltar para ela, para não perder a página de quem está navegando.
+// Na abertura (sincronizar) o desenho espera os registros e o estoque chegarem.
+let desenhoAdiado = false, desenhoPendente = false;
+function redesenharAbaAtual() {
+    if (desenhoAdiado) { desenhoPendente = true; return; }
+    if (currentTab !== 'leads') renderTab(currentTab);
+}
+
 async function sincronizar() {
     if (!location.protocol.startsWith('http')) { definirConexao('local'); return; }
     try {
@@ -3256,10 +3264,19 @@ async function sincronizar() {
         document.getElementById('mobileHistory').disabled = !verHistorico;
         if (!verHistorico && currentTab === 'history') showTab('overview');
         document.getElementById('btnSair').hidden = quem.usuario === 'local';
-        if (!(await buscarRegistros())) { if (estadoConexao !== 'expirada') definirConexao('offline'); return; }
+        // Registros do time e estoque saem juntos, e a aba aberta é redesenhada uma vez só, quando os dois chegam.
+        // Antes iam um depois do outro e cada um redesenhava a aba (2026-10-22: painel demorando ao atualizar)
+        let registrosOk;
+        desenhoAdiado = true;
+        try {
+            [registrosOk] = await Promise.all([buscarRegistros(), buscarEstoque(true)]);
+        } finally {
+            desenhoAdiado = false;
+            if (desenhoPendente) { desenhoPendente = false; redesenharAbaAtual(); }
+        }
+        if (!registrosOk) { if (estadoConexao !== 'expirada') definirConexao('offline'); return; }
         modoServidor = true;
         definirConexao('compartilhado');
-        buscarEstoque(true);
         if (currentTab === 'history') renderHistorico();
         document.querySelector('.results-hint').textContent =
             `✔ registra o que aconteceu no contato (você: ${usuarioAtual}${vendedorAtual ? `, fila de ${shortName(vendedorAtual)}` : ''}); o time todo vê. O lead volta para a fila na data combinada ou quando o cliente escrever.`;
@@ -3316,7 +3333,7 @@ function aoMudarRegistros() {
     popularFiltroVendedor();
     ABAS_DADOS.forEach(t => dirtyTabs.add(t));
     renderHeader();
-    if (currentTab !== 'leads') renderTab(currentTab);
+    redesenharAbaAtual();
     const aberto = document.getElementById('leadModal').style.display === 'flex';
     const c = aberto && D.conversas.find(x => x.id === modalLeadId);
     if (c && !document.getElementById('mVendaForm')) renderRegistrosFicha(c);
@@ -6752,7 +6769,12 @@ function carregarMensagens() {
     return mensagensPromise;
 }
 
+// Cada abertura da ficha tem um número: só a mais recente desenha a conversa. Abrir a mesma ficha duas vezes
+// seguidas deixava a resposta atrasada da primeira sobrescrever a segunda (achado pelo ux_smoke em 2026-10-22)
+let aberturaConversa = 0;
+
 function renderConversa(c) {
+    const vez = ++aberturaConversa;
     const box = document.getElementById('mConversa');
     const info = document.getElementById('mConvInfo');
     box.innerHTML = '<p class="empty">Carregando conversa…</p>';
@@ -6760,7 +6782,7 @@ function renderConversa(c) {
     const cobertura = document.getElementById('mAudioCoverage');
     cobertura.hidden = true;
     mensagensDe(c.id).then(msgs => {
-        if (modalLeadId !== c.id) return;  // outra ficha foi aberta enquanto carregava
+        if (modalLeadId !== c.id || vez !== aberturaConversa) return;  // outra ficha (ou a mesma de novo) foi aberta enquanto carregava
         const recebidos = msgs.filter(m => m[2] === 'áudio' && !m[5]);
         const audios = recebidos.filter(m => m[4]).length;
         const totalAudios = recebidos.length;
@@ -6773,7 +6795,7 @@ function renderConversa(c) {
         box.innerHTML = msgs.length ? conversaWhatsApp(msgs, c) : '<p class="empty">Sem mensagens para esta conversa.</p>';
         box.scrollTop = box.scrollHeight;  // abre no fim: o que aconteceu por último
     }).catch(() => {
-        if (modalLeadId === c.id) box.innerHTML = '<p class="empty">Não foi possível carregar as mensagens. Confira a conexão e reabra a ficha. Se o problema continuar, consulte Atualizações e pendências.</p>';
+        if (modalLeadId === c.id && vez === aberturaConversa) box.innerHTML = '<p class="empty">Não foi possível carregar as mensagens. Confira a conexão e reabra a ficha. Se o problema continuar, consulte Atualizações e pendências.</p>';
     });
 }
 

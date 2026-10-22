@@ -510,6 +510,7 @@ def registrar_falha(ip):
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
        "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; "
        "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+LENTO_SEGUNDOS = 2.0   # resposta que demora isso ou mais vai para o log com o tempo (log_request)
 # Consultas que cada aba aberta faz a cada minuto: com resposta normal, não vão para o log
 CONSULTAS_ROTINA = ("/api/status", "/api/retomadas", "/api/vendas", "/api/eu", "/api/metas", "/api/vendedores", "/api/estoque")
 
@@ -554,6 +555,7 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         super().handle_one_request()
 
     def parse_request(self):
+        self._inicio = time.monotonic()   # a partir daqui o pedido chegou: o que vier é demora do servidor
         if not super().parse_request():
             return False
         # O prazo vale para o pedido chegar; a resposta (data.js comprimido tem ~2 MB) pode demorar num celular lento
@@ -564,6 +566,11 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         return True
 
     def log_request(self, code="-", size="-"):
+        # Pedido que levou LENTO_SEGUNDOS ou mais até a resposta sair vai para o log com o tempo, mesmo sendo de
+        # rotina: o dono relatou o painel demorando "às vezes" ao atualizar (2026-10-22) e o log não mostrava onde
+        demora = time.monotonic() - getattr(self, "_inicio", time.monotonic())
+        if demora >= LENTO_SEGUNDOS:
+            return self.log_message('"%s" %s %s (lento: %.1f s)', self.requestline, str(code), str(size), demora)
         if self.command == "GET" and self.path.split("?")[0] in CONSULTAS_ROTINA and str(code).startswith(("2", "3")):
             return
         super().log_request(code, size)

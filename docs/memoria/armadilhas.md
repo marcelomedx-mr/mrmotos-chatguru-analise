@@ -71,6 +71,10 @@ foi descoberta.
   teste do backup, console cp1252) e o `playwright` em `node_modules/`. Qualquer falha é de verdade.
 - **2026-10-21 · Os scripts de navegador sobem o servidor com `process.env.PYTHON`** (sem ela, `python3`, que não
   existe no Windows): os testes em Python passam `PYTHON=sys.executable`.
+- **2026-10-22 · Depois de publicar o sandbox, rode a bateria de novo.** Os testes de `test_painel.py` e
+  `test_refino_interface.py` abrem `dashboard/`: rodando só antes da publicação, 4 falhas só apareceram no CI.
+- **2026-10-22 · `page.clock` do Playwright esvazia o `performance` da página** (`getEntriesByType` volta vazio). Para
+  medir a ordem dos pedidos, use `page.on('request')` no script do teste.
 - **2026-10-21 · A base sintética do pytest é uma só para a sessão** (`base_pronta`) e os testes de navegador
   gravam registros nela: quem depende do estado inicial copia a base e apaga `dados/retomadas.json` e afins.
 

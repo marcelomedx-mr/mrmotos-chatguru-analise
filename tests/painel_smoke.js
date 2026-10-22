@@ -26,9 +26,11 @@ async function esperarPorta(url, tentativas = 50) {
     throw new Error('servidor não respondeu em ' + url);
 }
 
-// Pelo menu lateral, como a equipe faz; no celular ele é uma gaveta que abre pelo botão do topo
+// Pelo menu lateral, como a equipe faz; no celular ele é uma gaveta que abre pelo "Mais" da barra de abas
+// (visual Apple) ou pelo botão do topo
 async function escolherAba(page, aba) {
-    if (await page.locator('#btnMenu').isVisible()) await page.click('#btnMenu');
+    if (await page.locator('[data-tabbar="mais"]').isVisible()) await page.click('[data-tabbar="mais"]');
+    else if (await page.locator('#btnMenu').isVisible()) await page.click('#btnMenu');
     await page.click(`.nav-tab[data-tab="${aba}"]`);
 }
 

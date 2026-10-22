@@ -53,9 +53,16 @@ async function esperarPorta(url, tentativas = 75) {
             const page = await contexto.newPage();
             await page.clock.setFixedTime(new Date('2026-09-22T17:40:00-03:00'));   // relógio no dia da base
             page.on('pageerror', e => problemas.push(`[${nome}] erro de JS: ${e.message}`));
+            // Abertura: registros do time e estoque saem juntos (antes o estoque esperava os registros chegarem e cada
+            // um redesenhava a aba). Medido daqui: o relógio falso da página também esvazia o performance dela.
+            const saiu = {}, chegou = {};
+            page.on('request', r => { const p = new URL(r.url()).pathname; if (!(p in saiu)) saiu[p] = Date.now(); });
+            page.on('requestfinished', r => { const p = new URL(r.url()).pathname; if (!(p in chegou)) chegou[p] = Date.now(); });
             page.on('console', m => { if (m.type() === 'error' && !/cadencia_retomada\.js/.test(m.text())) problemas.push(`[${nome}] console: ${m.text()}`); });
             await page.goto(url, { waitUntil: 'load' });
             await page.waitForTimeout(1500);
+            if (!saiu['/api/estoque'] || !chegou['/api/retomadas']) problemas.push(`[${nome}] abertura sem /api/retomadas ou /api/estoque`);
+            else if (saiu['/api/estoque'] > chegou['/api/retomadas']) problemas.push(`[${nome}] estoque só foi pedido depois de os registros chegarem`);
             await page.addScriptTag({ path: path.join(__dirname, 'sandbox_verificacoes.js') });
             const encontrados = await page.evaluate(o => window.__verificarSandbox(o), { celular: nome === 'celular' });
             encontrados.forEach(p => problemas.push(`[${nome}] ${p}`));

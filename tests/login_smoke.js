@@ -67,7 +67,9 @@ const { chromium } = require('playwright');
             return !c._fechado && c._vendaStatus !== 'sugerida';
         }, id);
         if (!pendente) throw new Error('Fechamento desatualizado escondeu cliente da fila');
-        if (await page.locator('#btnMenu').isVisible()) await page.click('#btnMenu');   // no celular o Sair fica na gaveta do menu
+        // no celular o Sair fica na gaveta do menu, que abre pelo "Mais" da barra de abas (visual Apple) ou pelo botão antigo
+        if (await page.locator('[data-tabbar="mais"]').isVisible()) await page.click('[data-tabbar="mais"]');
+        else if (await page.locator('#btnMenu').isVisible()) await page.click('#btnMenu');
         await page.click('#btnSair');
         await page.waitForURL(url + '/login.html');
         const codigo = await page.evaluate(async () => (await fetch('/api/eu')).status);

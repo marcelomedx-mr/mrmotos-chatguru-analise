@@ -21,10 +21,17 @@ const {chromium} = require('playwright');
         for (const tema of ['light','dark']) {
             await page.evaluate(tema=>{if(document.documentElement.dataset.theme!==tema) alternarTema();},tema);
             const contraste = await page.evaluate(()=>{
-                const css = getComputedStyle(document.documentElement);
-                const lum = cor => { const rgb = cor.trim().slice(1).match(/../g).map(v=>parseInt(v,16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4); return rgb[0]*.2126+rgb[1]*.7152+rgb[2]*.0722; };
-                const texto = lum(css.getPropertyValue('--text-muted'));
-                return ['--bg-primary','--bg-card','--bg-input'].map(k=>{const fundo=lum(css.getPropertyValue(k));return (Math.max(texto,fundo)+.05)/(Math.min(texto,fundo)+.05);});
+                // A cor vem resolvida pelo navegador (hex, rgba, color-mix...). Fundo transparente (o campo de busca é
+                // rgba) é misturado com o que fica atrás dele: a página e o cartão.
+                const sonda = document.createElement('i'); document.body.append(sonda);
+                const cor = v => { sonda.style.color = `var(${v})`; const n = getComputedStyle(sonda).color.match(/[\d.]+/g).map(Number); return n.length > 3 ? n : [...n, 1]; };
+                const sobre = ([r,g,b,a], [r2,g2,b2]) => [r*a + r2*(1-a), g*a + g2*(1-a), b*a + b2*(1-a), 1];
+                const lum = c => { const l = c.slice(0,3).map(v=>v/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4); return l[0]*.2126+l[1]*.7152+l[2]*.0722; };
+                const pagina = cor('--bg-primary'), cartao = sobre(cor('--bg-card'), pagina), campo = cor('--bg-input');
+                const texto = lum(sobre(cor('--text-muted'), cartao));
+                const r = [pagina, cartao, sobre(campo, pagina), sobre(campo, cartao)].map(f => { const fundo = lum(f); return (Math.max(texto,fundo)+.05)/(Math.min(texto,fundo)+.05); });
+                sonda.remove();
+                return r;
             });
             assert(contraste.every(c=>c>=4.5),`Texto secundário deve ser legível no tema ${tema}: ${contraste}`);
             if (tema === 'dark' && process.env.MRMOTOS_TEST_PRINTS) { fs.mkdirSync(process.env.MRMOTOS_TEST_PRINTS,{recursive:true}); await page.waitForTimeout(350); await page.screenshot({path:path.join(process.env.MRMOTOS_TEST_PRINTS,'ux-desktop-escuro.png')}); }

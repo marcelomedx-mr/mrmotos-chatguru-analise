@@ -126,7 +126,8 @@ window.__verificarSandbox = async function ({ celular = false } = {}) {
     await abrirAba('opportunities');
     if (!document.getElementById('queueMetrics').hidden) problemas.push('fila ainda mostra o bloco de indicadores');
     const atalhos = document.getElementById('oppPillsBar');
-    if (atalhos.scrollWidth > atalhos.clientWidth + 1) problemas.push('atalhos da fila rolam de lado em vez de quebrar linha');
+    if (!celular && atalhos.scrollWidth > atalhos.clientWidth + 1) problemas.push('atalhos da fila rolam de lado em vez de quebrar linha (computador)');
+    if (celular && atalhos.getBoundingClientRect().height > 60) problemas.push('atalhos da fila em várias linhas no celular (devem rolar de lado)');
     await abrirAba('stock');
     await espera(600);
     const grade = document.getElementById('estGrade'), busca = document.querySelector('.est-ferramentas');
