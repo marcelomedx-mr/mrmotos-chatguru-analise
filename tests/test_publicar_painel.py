@@ -24,6 +24,7 @@ def montar(tmp_path):
     escrever(sandbox, 'vendor/chart.js', 'novo vendor')
     escrever(sandbox, 'data.js', 'DADOS DO SANDBOX')
     escrever(sandbox, '_dados_teste/painel_usuarios.json', 'LOGINS')
+    escrever(sandbox, '.pytest_cache/README.md', 'cache do pytest rodado dentro do sandbox')
     escrever(prod, 'app.js', 'app antigo')
     escrever(prod, 'index.html', 'igual')
     escrever(prod, 'data.js', 'DADOS DA PRODUCAO')

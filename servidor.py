@@ -376,6 +376,7 @@ ARQUIVOS_DE_DADOS = ("data.js", "mensagens.js")
 ARQUIVOS_DO_PAINEL = frozenset({
     "index.html", "style.css", "tema.js", "interface.js", "app.js", "estoque.js", "historico.js", "operacao.js",
     "login.html", "login.js", "primeiro-acesso.html", "primeiro-acesso.js", "vendor/chart.umd.min.js",
+    "apple.css", "apple-shell.js", "cadencia_retomada.js",   # visual Apple e cartão "Quando retomar" (só agregados), 2026-10-22
 })
 # --sem-senha: só pelo endereço local. Outro nome apontado para 127.0.0.1 (DNS rebinding) deixaria a página
 # de qualquer site ler e gravar os dados como gerente

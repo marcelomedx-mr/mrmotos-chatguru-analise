@@ -7,7 +7,7 @@ Por isso o script:
   - sem --confirmar, só mostra o que mudaria (não grava nada);
   - antes de trocar, guarda a interface atual em _obsoletos/painel_publicado/AAAA-MM-DD_HHMMSS/;
   - grava cada arquivo novo ao lado (".novo") e só então troca, para ninguém abrir um arquivo pela metade;
-  - nunca mexe em data.js e mensagens.js (dados) nem nas pastas do sandbox que começam com "_".
+  - nunca mexe em data.js e mensagens.js (dados) nem nas pastas do sandbox que começam com "_" ou ".".
 
     python scripts/publicar_painel.py                 # mostra o que mudaria
     python scripts/publicar_painel.py --confirmar     # publica (com cópia de segurança)
@@ -32,7 +32,7 @@ def arquivos_da_interface(origem):
     """Caminhos relativos dos arquivos da interface em `origem` (sem dados e sem pastas com "_")."""
     saida = []
     for raiz, pastas, nomes in os.walk(origem):
-        pastas[:] = sorted(p for p in pastas if not p.startswith('_'))
+        pastas[:] = sorted(p for p in pastas if not p.startswith(('_', '.')))   # nem pastas ocultas (.pytest_cache)
         for nome in sorted(nomes):
             if nome in DADOS or nome.endswith('.novo'):
                 continue

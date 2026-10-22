@@ -73,7 +73,10 @@ def configurar(sintetico=None):
         origem_dados = os.path.join(sintetico, "dados")
         servidor.DADOS_DIR = origem_dados
         servidor.BASE = sintetico                                # histórico da IA da base sintética
-        servidor.estoque_central.retrato = lambda *a, **k: None   # sem Dossiê: estoque só do site sintético
+        # Nunca o Dossiê desta máquina: o retrato que o 00c gravou na base sintética (vendas e devoluções do RevendaMais,
+        # dossiês aprovados). Sem ele, a Movimentação da loja e os cartões do Dossiê não apareciam no sandbox.
+        central_sintetico = os.path.join(origem_dados, "estoque_central.json")
+        servidor.estoque_central.retrato = lambda *a, **k: servidor.estoque_central.ler_json(central_sintetico)
 
     preparar_dados_sandbox(origem_dados)
 

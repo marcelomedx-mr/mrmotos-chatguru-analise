@@ -80,8 +80,10 @@ function fecharDialogo(id) {
 }
 function atualizarFundoDialogos() {
     const ativo = document.getElementById(dialogosAtivos.at(-1));
+    // A janela pode morar dentro de outro bloco (o painel lateral fica dentro do fundo escurecido): quem a contém
+    // não fica inerte. Antes o fundo ficava inerte e levava o painel junto, e a página parecia congelada.
     for (const el of document.body.children) {
-        if (el.tagName !== 'SCRIPT') el.inert = !!ativo && el !== ativo && el.id !== 'aviso';
+        if (el.tagName !== 'SCRIPT') el.inert = !!ativo && !el.contains(ativo) && el.id !== 'aviso';
     }
 }
 function prepararTabelasAcessiveis(raiz = document) {
@@ -160,8 +162,8 @@ function initInterface() {
     indicadores.querySelector('summary').addEventListener('click', () => setTimeout(() => {
         try { localStorage.setItem(CHAVE_INDICADORES, indicadores.open ? 'aberto' : 'fechado'); } catch (e) {}
     }));
-    document.getElementById('queueFilters').open = !mq.matches;
-    mq.addEventListener('change', e => { if (!escolhaIndicadores()) indicadores.open = !e.matches; document.getElementById('queueFilters').open = !e.matches; });
+    // Prioridade e janela começam recolhidas em qualquer tela (pedido do dono em 2026-10-21): o resumo mostra o que vale
+    mq.addEventListener('change', e => { if (!escolhaIndicadores()) indicadores.open = !e.matches; });
     document.addEventListener('keydown', e => {
         const ativo = document.getElementById(dialogosAtivos.at(-1));
         if (!ativo || e.key !== 'Tab') return;
@@ -189,6 +191,7 @@ function initInterface() {
     vigiarTabelas();
     initShell();
     initDesempenhoTime();
+    initVisoes();
     initTelaCheia();
 }
 
@@ -273,22 +276,116 @@ function redimensionarGraficos(card) {
     setTimeout(() => graficos.forEach(([, g]) => g.resize()), 60);   // setTimeout, não rAF: rAF para com a aba em segundo plano
 }
 
-// Card "Desempenho do time": Ranking (nota da IA) e Placar operacional no mesmo lugar, um de cada vez
+// Card "Desempenho do time": Ranking (nota da IA), Placar operacional e Metas do mês no mesmo lugar, um de cada vez
+const VISTAS_TIME = { ranking: 'vistaRanking', placar: 'vistaPlacar', metas: 'vistaMetas' };
+
+function mostrarVistaTime(vista, { rolar = false } = {}) {
+    const card = document.getElementById('cardDesempenhoTime');
+    if (!card || !VISTAS_TIME[vista]) return;
+    card.querySelectorAll('[data-time-vista]').forEach(b => {
+        const ativo = b.dataset.timeVista === vista;
+        b.classList.toggle('active', ativo);
+        b.setAttribute('aria-selected', String(ativo));
+    });
+    Object.entries(VISTAS_TIME).forEach(([nome, id]) => { document.getElementById(id).hidden = nome !== vista; });
+    card.querySelectorAll('[data-vista-de]').forEach(el => { el.hidden = el.dataset.vistaDe !== vista; });
+    const jaEstava = MOSTRAR_METAS;
+    MOSTRAR_METAS = vista === 'metas';
+    // Clicar de novo na aba durante a edição não apaga as metas digitadas e ainda não salvas
+    if (MOSTRAR_METAS && !(jaEstava && editandoMetas)) renderMetas();
+    if (rolar) { revelarVisao(card); card.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+}
+
+// Vistas das páginas (pedido do dono em 2026-10-21 e 22). Cada página pode ter blocos [data-visao-grupo] com nome e
+// ícone (index.html); daqui saem o seletor no alto da página e o submenu no menu lateral, embaixo da página aberta.
+// Abrir a página pelo menu mostra sempre a primeira vista (pedido do dono em 2026-10-22); o submenu abre a outra direto.
+// Quem pede um cartão de outra vista (botão, sinal) é levado até ela.
+const abaDaSecao = secao => secao.id.replace(/^content-/, '');
+const gruposDaAba = aba => [...(document.getElementById('content-' + aba)?.children || [])].filter(e => e.dataset.visaoGrupo);
+
+function mostrarVisao(aba, visao) {
+    const grupos = gruposDaAba(aba);
+    if (!grupos.some(g => g.dataset.visaoGrupo === visao)) return;
+    document.querySelectorAll(`[data-visao-aba="${aba}"]`).forEach(b => {
+        const ativo = b.dataset.visao === visao;
+        b.classList.toggle('active', ativo);
+        if (b.getAttribute('role') === 'tab') b.setAttribute('aria-selected', String(ativo));
+        else if (ativo) b.setAttribute('aria-current', 'true');
+        else b.removeAttribute('aria-current');
+    });
+    grupos.forEach(g => {
+        const mostrar = g.dataset.visaoGrupo === visao;
+        if (g.hidden === !mostrar) return;
+        g.hidden = !mostrar;
+        if (mostrar) redimensionarGraficos(g);   // gráficos desenhados com a vista escondida ficam sem tamanho
+    });
+}
+
+// Antes de rolar até um elemento: abre a vista em que ele está
+function revelarVisao(el) {
+    const grupo = el && el.closest('[data-visao-grupo]');
+    if (grupo && grupo.hidden) mostrarVisao(abaDaSecao(grupo.parentElement), grupo.dataset.visaoGrupo);
+}
+
+// Chamado por showTab quando a página muda: ela abre na primeira vista
+function primeiraVisao(aba) {
+    const primeiro = gruposDaAba(aba)[0];
+    if (primeiro) mostrarVisao(aba, primeiro.dataset.visaoGrupo);
+}
+
+// O submenu aparece só embaixo da página aberta (chamado por showTab)
+function marcarSubmenu(aba) {
+    document.querySelectorAll('.nav-sub').forEach(sub => { sub.hidden = sub.dataset.subDe !== aba; });
+}
+
+function initVisoes() {
+    document.querySelectorAll('.tab-content').forEach(secao => {
+        const grupos = [...secao.children].filter(e => e.dataset.visaoGrupo);
+        if (grupos.length < 2) return;
+        const aba = abaDaSecao(secao);
+        const nomeDaTelaAba = nomeDaTela(document.getElementById('tab-' + aba) || secao);
+        const seletor = document.createElement('div');
+        seletor.className = 'bento-mini-tabs visao-switch';
+        seletor.setAttribute('role', 'tablist');
+        seletor.setAttribute('aria-label', 'Vistas de ' + nomeDaTelaAba);
+        seletor.innerHTML = grupos.map(g => `<button type="button" class="bento-tab-btn" role="tab" aria-selected="false" aria-controls="${g.id}"
+            data-visao-aba="${aba}" data-visao="${g.dataset.visaoGrupo}">${ic(g.dataset.visaoIcone)} ${esc(g.dataset.visaoNome)}</button>`).join('');
+        secao.insertBefore(seletor, grupos[0]);
+        const tab = document.getElementById('tab-' + aba);
+        if (tab) {
+            const sub = document.createElement('div');
+            sub.className = 'nav-sub';
+            sub.dataset.subDe = aba;
+            sub.setAttribute('role', 'presentation');
+            sub.hidden = !tab.classList.contains('active');
+            sub.innerHTML = grupos.map(g => `<button type="button" class="nav-sub-item" title="${esc(nomeDaTelaAba + ' · ' + g.dataset.visaoNome)}"
+                data-visao-aba="${aba}" data-visao="${g.dataset.visaoGrupo}">${ic(g.dataset.visaoIcone)}<span class="nav-sub-rotulo">${esc(g.dataset.visaoNome)}</span></button>`).join('');
+            tab.after(sub);
+        }
+        primeiraVisao(aba);
+    });
+    // Clicar na página já aberta também volta para a primeira vista
+    document.querySelectorAll('.nav-tab').forEach(tab => tab.addEventListener('click', () => primeiraVisao(tab.dataset.tab)));
+    document.addEventListener('click', e => {
+        const botao = e.target.closest('[data-visao-aba][data-visao]');
+        if (!botao) return;
+        const aba = botao.dataset.visaoAba;
+        const doMenu = botao.classList.contains('nav-sub-item');
+        if (doMenu && currentTab !== aba) showTab(aba);
+        mostrarVisao(aba, botao.dataset.visao);
+        if (doMenu) {
+            window.scrollTo({ top: 0, behavior: 'instant' });
+            if (document.body.classList.contains('menu-aberto')) document.getElementById('sidebarVeu')?.click();   // celular: fecha a gaveta
+        }
+    });
+}
+
 function initDesempenhoTime() {
     const card = document.getElementById('cardDesempenhoTime');
     if (!card) return;
     card.addEventListener('click', e => {
         const botao = e.target.closest('[data-time-vista]');
-        if (!botao) return;
-        const vista = botao.dataset.timeVista;
-        card.querySelectorAll('[data-time-vista]').forEach(b => {
-            const ativo = b === botao;
-            b.classList.toggle('active', ativo);
-            b.setAttribute('aria-selected', String(ativo));
-        });
-        document.getElementById('vistaRanking').hidden = vista !== 'ranking';
-        document.getElementById('vistaPlacar').hidden = vista !== 'placar';
-        card.querySelectorAll('[data-vista-de]').forEach(el => { el.hidden = el.dataset.vistaDe !== vista; });
+        if (botao) mostrarVistaTime(botao.dataset.timeVista);
     });
 }
 
@@ -337,7 +434,7 @@ function initShell() {
     lateral.addEventListener('focusin', e => { if (recolhidoNaTelaLarga() && e.target.matches(':focus-visible')) expandir(true); });
     lateral.addEventListener('focusout', e => { if (!lateral.contains(e.relatedTarget)) expandir(false); });
     lateral.addEventListener('click', e => {
-        const tab = e.target.closest('.nav-tab');
+        const tab = e.target.closest('.nav-tab, .nav-sub-item');
         if (!tab || !recolhidoNaTelaLarga()) return;
         esperarSair = true;          // não reabre enquanto o mouse ainda está em cima
         expandir(false);

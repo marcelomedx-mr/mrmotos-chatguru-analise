@@ -195,14 +195,13 @@ hr { border: 0; border-top: 0.5px solid var(--separator); }
         width: var(--sidebar-w-recolhido);
         transition: width var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
     }
-    body.menu-recolhido .app-sidebar :is(.nav-tab, .sidebar-link) { width: calc(var(--sidebar-w) - 20px); }
+    body.menu-recolhido .app-sidebar :is(.nav-tab, .sidebar-link, .nav-sub-item) { width: calc(var(--sidebar-w) - 20px); }
     /* Tudo dentro do menu tem sempre a largura do menu aberto e não quebra linha: fechado, o nome da loja
        espremido quebrava em 4 linhas e, ao abrir, os ícones subiam. Assim o menu só cresce para o lado. */
     body.menu-recolhido .app-sidebar :is(.sidebar-brand, .nav-tabs, .sidebar-foot) { width: calc(var(--sidebar-w) - 20px); flex-shrink: 0; }
     body.menu-recolhido .app-sidebar :is(.sidebar-brand-text, .sidebar-brand-text *, .nav-secao, .nav-rotulo) { white-space: nowrap; }
     body.menu-recolhido .app-sidebar { overflow: hidden; }
-    body.menu-recolhido .app-sidebar .nav-secao { transition: opacity 0.1s ease; }
-    body.menu-recolhido .app-sidebar:not(.expandida) :is(.nav-secao, .nav-rotulo, .sidebar-link span, .sidebar-brand-text) { opacity: 0; }
+    body.menu-recolhido .app-sidebar:not(.expandida) :is(.nav-rotulo, .nav-sub-rotulo, .sidebar-link span, .sidebar-brand-text) { opacity: 0; }
     body.menu-recolhido .app-sidebar.expandida {
         width: var(--sidebar-w);
         border-right-color: transparent;
@@ -385,6 +384,27 @@ kbd {
 .page-meta { padding: 2px 28px 0; gap: 2px 12px; }
 .page-meta .header-subtitle, .page-meta .filter-context, .header-freshness { font-size: var(--fs-sm); color: var(--text-muted); }
 .header-freshness.stale { color: var(--accent-warning-light); font-weight: 500; }
+/* As linhas de origem dos dados abrem num balão pelo ponto da conexão (apple-shell.js). Fechado, só o aviso de
+   dados desatualizados fica na página. */
+.status-botao {
+    display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 8px; margin: 0 -4px;
+    border: 0; border-radius: var(--radius-full); background: transparent; color: inherit; font: inherit; cursor: pointer;
+}
+.status-botao:hover { background: var(--fill-3); }
+/* Encolhe dentro da faixa de status (180 px) e corta o texto com reticências: antes ele passava por cima da busca */
+.status-botao { min-width: 0; max-width: 100%; overflow: hidden; }
+.status-botao .status-dot { flex-shrink: 0; }
+.status-botao #connectionState { min-width: 0; }
+.status-botao:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 1px; }
+.page-meta:not(.aberta) > :not(.header-freshness.stale) { display: none !important; }
+.page-meta:not(.aberta):not(:has(> .header-freshness.stale:not([hidden]))) { display: none; }
+.page-meta.aberta {
+    position: fixed; z-index: 80; width: min(420px, calc(100vw - 32px));
+    display: flex; flex-direction: column; gap: 6px; padding: 12px 14px;
+    background: var(--bg-elevated); border-radius: 14px; box-shadow: var(--shadow-pop);
+    animation: apple-pop var(--t-fast) var(--ease-out);
+}
+.page-meta.aberta > p { margin: 0; line-height: 1.4; }
 .main-content { max-width: 1480px; padding: 16px 28px 40px; }
 
 /* ── 6. Cartões (widgets e cartões agrupados) ──────────────────────────────── */
@@ -402,7 +422,7 @@ kbd {
 .overview-bento-grid { gap: 16px; }
 .kpi-grid { gap: 12px; margin-bottom: 16px; }
 .chart-card.full-width { margin-bottom: 16px; }
-.bento-card-head, .card-head { gap: 10px; margin-bottom: 4px; align-items: center; }
+.bento-card-head, .card-head { gap: 10px; margin-bottom: 6px; align-items: center; }
 .chart-title {
     font-family: var(--font-display);
     font-size: var(--fs-lg);
@@ -411,7 +431,10 @@ kbd {
     color: var(--text-primary);
     margin-bottom: 2px;
 }
-.chart-help { font-size: var(--fs-sm); line-height: 1.4; color: var(--text-muted); margin-bottom: 12px; }
+/* O style.css puxava o subtexto 10 px para cima (margem negativa): colava no título e, com abas no cabeçalho, nelas */
+.chart-help { font-size: var(--fs-sm); line-height: 1.4; color: var(--text-muted); margin: 0 0 12px; }
+/* Título de seção sem a faixa azul ao lado (padrão Apple: só o texto) */
+.section-title { border-left: 0; padding-left: 0; }
 .section-title { font-family: var(--font-display); font-size: var(--fs-xl); font-weight: 700; letter-spacing: -0.02em; }
 .section-title .ic { color: var(--accent-yellow); }
 .section-nota { font-family: var(--font); font-size: var(--fs-sm); font-weight: 400; color: var(--text-muted); letter-spacing: 0; }
@@ -663,7 +686,8 @@ details > summary::-webkit-details-marker { display: none; }
 .tag-conferir { background: color-mix(in srgb, var(--accent-warning) 16%, transparent); color: var(--accent-warning-light); }
 
 /* Atalhos das filas: fichas em cápsula, a escolhida em azul */
-.opp-pills-bar { gap: 8px; padding: 2px 0 6px; scrollbar-width: none; }
+/* Todos os atalhos à vista, em mais de uma linha se for preciso (antes rolavam de lado) */
+.opp-pills-bar { gap: 8px; padding: 2px 0 6px; flex-wrap: wrap; overflow: visible !important; }
 .opp-pills-bar::-webkit-scrollbar { display: none; }
 .opp-pill {
     gap: 6px; min-height: 32px; padding: 0 12px;
@@ -678,6 +702,17 @@ details > summary::-webkit-details-marker { display: none; }
 .opp-pill.active, .opp-pill.active:hover { background: var(--accent-fill); color: #fff; box-shadow: none; }
 .opp-pill-count { background: var(--fill-2); color: var(--text-secondary); padding: 0 7px; font-family: var(--font-rounded); }
 .opp-pill.active .opp-pill-count { background: rgba(255, 255, 255, 0.25); color: #fff; }
+/* O atalho selecionado fica azul também no tema escuro (o fundo escuro dos atalhos vencia o do selecionado e ele
+   sumia). "Aguardando" fica sempre em laranja (cliente esperando resposta); selecionado, laranja cheio. */
+:root .opp-pill.active, :root .opp-pill.active:hover { background: var(--accent-fill); color: #fff; }
+:root .opp-pill.active .ic { color: #fff; }
+:root .opp-pill--destaque:not(.active) {
+    background: color-mix(in srgb, var(--accent-orange) 16%, transparent); color: var(--accent-orange-light);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-orange) 45%, transparent);
+}
+:root .opp-pill--destaque:not(.active) .ic { color: var(--accent-orange-light); }
+:root .opp-pill--destaque:not(.active) .opp-pill-count { background: var(--accent-orange); color: #fff; }
+:root .opp-pill--destaque.active, :root .opp-pill--destaque.active:hover { background: var(--accent-orange); color: #fff; }
 
 /* ── 11. Fila: barra de resultados, Kanban e lista de atenção ──────────────── */
 .results-bar { font-size: var(--fs-sm); color: var(--text-muted); gap: 8px 12px; padding: 12px 0; }
@@ -737,7 +772,8 @@ details > summary::-webkit-details-marker { display: none; }
 .estoque-card .estoque-preco { font-family: var(--font-rounded); font-size: var(--fs-lg); font-weight: 700; color: var(--text-primary); }
 .estoque-detalhes, .estoque-anuncio, .estoque-visitas { font-size: var(--fs-xs); color: var(--text-muted); }
 .estoque-card .estoque-interessados { color: var(--accent-primary-light); font-weight: 600; }
-.est-ferramentas { padding: 12px 14px; }
+.est-ferramentas { padding: 12px 14px; margin-bottom: 16px; }   /* a grade de motos encostava na barra de busca */
+.estoque-foto, .estoque-foto:hover { text-decoration: none; }   /* a marca no lugar da foto saía sublinhada */
 
 /* ── 13. Folhas (janelas) ───────────────────────────────────────────────────── */
 .modal-overlay {
@@ -1087,6 +1123,171 @@ details > summary::-webkit-details-marker { display: none; }
 .alerta-quentes-base { color: var(--text-muted); }
 @media (max-width: 1024px) { .alerta-quentes { margin: 12px 20px 0; } }
 @media (max-width: 768px) { .alerta-quentes { margin: 10px 16px 0; } }
+
+/* ── 13d. Revisão do dono (2026-10-21) ─────────────────────────────────────── */
+/* "hidden" sempre esconde. O Kanban (display: grid) continuava na tela ao voltar para a Lista. */
+[hidden] { display: none !important; }
+
+/* Barras do cartão de vendas: com 13 semanas (90 dias) as colunas encolhem e os rótulos não estouram o cartão */
+.mini-day-bars { gap: 4px; }
+.mini-day-bars .bento-day-col { min-width: 0; }
+.mini-day-bars .bento-day-lbl { white-space: nowrap; font-size: 0.6875rem; line-height: 1.2; }
+.mini-day-bars.muitas { gap: 3px; }
+
+/* Menu recolhido: um traço no lugar do título de cada seção (Vendas, Loja, Equipe) */
+@media (min-width: 1025px) {
+    body.menu-recolhido .app-sidebar .nav-secao { position: relative; transition: color 0.1s ease; }
+    body.menu-recolhido .app-sidebar:not(.expandida) .nav-secao { color: transparent; }
+    body.menu-recolhido .app-sidebar .nav-secao::before {
+        content: ''; position: absolute; left: 2px; top: 50%;
+        width: 14px; height: 2px; margin-top: -1px; border-radius: 1px;
+        background: var(--separator);
+        opacity: 0; transition: opacity 0.1s ease;
+    }
+    body.menu-recolhido .app-sidebar:not(.expandida) .nav-secao::before { opacity: 1; }
+}
+
+/* Oportunidades: filtros numa linha só (Mostrar, Buscar e o resumo de prioridade e janela, que abre embaixo)
+   e indicadores mais baixos, para a lista começar mais cedo na tela */
+@media (min-width: 769px) {
+    #content-opportunities .opp-controls.filters-bar {
+        display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 10px 12px;
+    }
+    .opp-controls > .filter-group:first-child { flex: 3 1 340px; min-width: 0; max-width: none; }
+    .opp-controls > .filter-search { flex: 2 1 220px; min-width: 0; order: 1; }
+    .opp-controls > .queue-filter-details { order: 2; flex: 0 0 auto; }
+    .opp-controls > .queue-filter-details[open] { order: 3; flex-basis: 100%; }
+    .opp-controls > .filter-group:first-child > label,
+    .opp-controls > .filter-search > label {
+        position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden;
+        clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
+    }
+    .opp-controls > .filter-group:first-child select, .opp-controls > .filter-search input { width: 100%; }
+    .opp-controls .queue-filter-details > summary {
+        display: inline-flex; min-height: 36px; padding: 0 14px 0 10px;
+        border-radius: var(--radius-full); background: var(--fill-3);
+        font-size: var(--fs-sm); font-weight: 500; color: var(--text-primary); white-space: nowrap;
+    }
+    .opp-controls .queue-filter-details > summary:hover { background: var(--fill-2); }
+    .opp-controls .queue-filter-details[open] .queue-filter-fields {
+        margin-top: 10px; padding-top: 10px; border-top: 0.5px solid var(--separator);
+    }
+    #oppPeriodoNota { margin: 4px 2px 0; }
+    #content-opportunities .opp-view-bar { margin-bottom: 8px; }
+
+    #oppKpis .kpi-card {
+        display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start;
+        grid-template-areas: "head valor" "sub sub" "acao acao";
+        gap: 4px 8px; padding: 12px 14px;
+    }
+    #oppKpis .kpi-head { grid-area: head; align-items: flex-start; }
+    #oppKpis .kpi-icon { width: 24px; height: 24px; border-radius: 7px; }
+    #oppKpis .kpi-icon .ic { width: 14px; height: 14px; }
+    #oppKpis .kpi-value { grid-area: valor; font-size: var(--fs-xl); line-height: 24px; }
+    #oppKpis .kpi-sub {
+        grid-area: sub;
+        display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+    }
+    #oppKpis .kpi-action { grid-area: acao; }
+}
+
+/* SLA & Atendimento: a meia lua no centro do cartão; o texto aparece ao passar o mouse (no toque, embaixo dela) */
+.sla-gauge-row { justify-content: center; }
+.sla-gauge-svg-wrap { border-radius: 12px; cursor: default; }
+.sla-gauge-svg-wrap:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
+.sla-gauge-svg { width: 132px; height: 75px; }
+@media (hover: hover) { .sla-gauge-copy { display: none; } }
+@media (hover: none) {
+    .sla-gauge-row { flex-direction: column; gap: 4px; }
+    .sla-gauge-copy { text-align: center; }
+}
+
+/* Visão Geral: safras e movimentação da loja ocupam a largura toda, como as outras linhas */
+#cardSafrasBento, #cardVendasLoja { grid-column: 1 / -1; }
+
+/* Motos: categorias, marcas e ano mais baixos (menos rolagem) */
+#content-products .chart-container-tall { height: 260px; }
+
+/* Desempenho do time: título da aba de metas e a média do time alinhada com as notas das linhas */
+.time-vista-titulo { margin: 0 0 4px; font-size: var(--fs-md); font-weight: 600; color: var(--text-primary); }
+#tblRanking tfoot td { font-weight: 600; }
+/* Com as abas no cabeçalho, o subtexto de cada aba fica a 12 px delas, e não colado */
+#cardDesempenhoTime > .bento-card-head { margin-bottom: 12px; }
+.time-vista > .chart-help:first-child, .time-vista-titulo + .chart-help { margin-top: 0; }
+#tblRanking tfoot .rank-barra i { background: var(--text-muted); }
+/* Cabeçalho de cartão: abas à esquerda; ferramentas e tela cheia sempre encostadas à direita, na mesma linha */
+.bento-card-head > .bento-mini-tabs { margin-right: auto; }
+.bento-card-head .card-tools { margin-bottom: 0; align-items: center; }
+/* Selos lado a lado na célula do cliente ("aguardando vendedor" e "em estoque" ficavam colados) */
+.waiting-tag + .estoque-tag { margin-left: 8px; }
+
+/* "O que os dados estão dizendo": lista agrupada como nos Ajustes do iPhone (antes, cartões com faixa azul ao lado) */
+.insights-lista {
+    margin: 0 0 16px; padding: 0 16px;
+    background: var(--bg-card); border-radius: var(--radius-lg); box-shadow: var(--shadow-1);
+}
+.insight-linha {
+    display: grid; grid-template-columns: 30px minmax(0, 1fr) 72px 200px;   /* larguras fixas: número e ação alinhados entre as linhas */ align-items: center; gap: 4px 12px;
+    padding: 10px 0; min-height: 52px;
+}
+.insight-linha + .insight-linha { border-top: 0.5px solid var(--separator); }
+.insight-linha.insight-hidden { display: none; }
+.insight-icone {
+    display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px;
+    color: #fff; background: var(--accent-success);
+}
+.insight-linha.critical .insight-icone { background: var(--accent-danger); }
+.insight-linha.warning .insight-icone { background: var(--accent-orange); }
+.insight-icone .ic { width: 16px; height: 16px; }
+.insight-texto { min-width: 0; }
+.insight-linha .insight-title { font-size: var(--fs-md); font-weight: 600; line-height: 1.3; color: var(--text-primary); }
+.insight-linha .insight-body {
+    font-size: var(--fs-sm); line-height: 1.35; color: var(--text-muted);
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+}
+.insight-linha .insight-metric {
+    font-family: var(--font-rounded); font-size: var(--fs-lg); font-weight: 700; color: var(--text-primary);
+    font-variant-numeric: tabular-nums; white-space: nowrap; text-align: right; margin: 0;
+}
+.insight-linha .insight-action {
+    justify-self: end; display: inline-flex; align-items: center; gap: 2px; min-height: 32px; padding: 0 4px 0 10px;
+    border: 0 !important; border-radius: var(--radius-full); background: transparent;
+    color: var(--accent-primary-light); font-size: var(--fs-sm); font-weight: 500; white-space: nowrap; cursor: pointer;
+}
+.insight-linha .insight-action:hover { background: var(--fill-3); text-decoration: none; }
+.insight-linha .insight-action .ic { width: 14px; height: 14px; opacity: 0.7; }
+@media (max-width: 768px) {
+    .insights-lista { padding: 0 12px; }
+    .insight-linha { grid-template-columns: 30px minmax(0, 1fr) auto; }
+    .insight-linha > span:last-child:empty { display: none; }
+    .insight-linha .insight-action { grid-column: 2 / -1; justify-self: start; padding-left: 0; }
+}
+
+/* Submenu das vistas: embaixo da página aberta, como as pastas da barra lateral do Mac. O ícone fica na mesma coluna
+   dos ícones das páginas (não muda de lugar com o menu recolhido ou aberto) e o nome fica recuado. */
+.nav-sub { display: flex; flex-direction: column; gap: 1px; margin: 1px 0 4px; }
+.nav-sub-item {
+    display: flex; align-items: center; gap: 10px; min-height: 28px; padding: 0 10px 0 12px;
+    border: 0; border-radius: 8px; background: transparent; cursor: pointer; white-space: nowrap;
+    color: var(--text-secondary); font: inherit; font-size: var(--fs-sm); font-weight: 500; text-align: left;
+}
+.nav-sub-item .ic { width: 14px; height: 14px; flex-shrink: 0; color: var(--text-muted); }
+.nav-sub-rotulo { padding-left: 10px; transition: opacity 0.1s ease; }
+.nav-sub-item:hover { background: var(--fill-3); color: var(--text-primary); }
+.nav-sub-item.active { color: var(--accent-primary-light); font-weight: 600; }
+.nav-sub-item.active .ic { color: var(--accent-primary-light); }
+.nav-sub-item:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -2px; }
+
+/* Vistas das páginas: seletor acima dos cartões (gerado pelo interface.js) */
+.visao-switch { display: inline-flex; margin: 0 0 16px; }
+@media (max-width: 768px) { .visao-switch { display: flex; } .visao-switch .bento-tab-btn { flex: 1; justify-content: center; } }
+/* Celular: a fila reordena os blocos (filtros, resultados, lista, páginas). Com as vistas eles ficaram dentro da Fila */
+@media (max-width: 768px) {
+    #visaoFila:not([hidden]) { display: flex; flex-direction: column; }
+    #visaoFila > * { min-width: 0; max-width: 100%; }
+    #visaoFila > .table-wrapper, #visaoFila > .opp-kanban-board { order: 2; }
+    #visaoFila > .pagination { order: 3; }
+}
 
 /* ── 14. Barra de abas (só no celular) ─────────────────────────────────────── */
 .tabbar { display: none; }

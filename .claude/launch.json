@@ -35,6 +35,16 @@
         "8767"
       ],
       "port": 8767
+    },
+    {
+      "name": "sandbox-hig",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "sandbox_hig/_servir.py",
+        "--porta",
+        "8769"
+      ],
+      "port": 8769
     }
   ]
 }

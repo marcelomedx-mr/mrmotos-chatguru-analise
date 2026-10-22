@@ -1159,6 +1159,7 @@ function recolherPainel(card, recolher, salvar = true) {
 
 // Quem precisa mostrar um elemento (rolar até ele) abre o painel dele antes
 function abrirPainelDe(id) {
+    revelarVisao(document.getElementById(id));   // e a vista da página em que ele está (Procura, Compra...)
     const card = document.getElementById(id)?.closest('.chart-card.recolhido');
     if (card) recolherPainel(card, false);
 }
@@ -1188,18 +1189,29 @@ function initPaineisRecolhiveis() {
             botao.addEventListener('click', () => recolherPainel(card, !card.classList.contains('recolhido')));
             recolherPainel(card, !!paineisRecolhidos[card.dataset.painel], false);
         });
-        const barra = document.createElement('div');
-        barra.className = 'paineis-acoes';
-        barra.innerHTML = '<button type="button" class="btn-link" data-paineis="recolher">Recolher todos</button> · '
-            + '<button type="button" class="btn-link" data-paineis="expandir">Expandir todos</button>';
-        barra.addEventListener('click', e => {
-            const b = e.target.closest('[data-paineis]');
-            if (!b) return;
-            cards.forEach(c => recolherPainel(c, b.dataset.paineis === 'recolher', false));
-            salvarLocal(PAINEIS_STORAGE_KEY, paineisRecolhidos, false);
+        // Uma barra "Recolher todos · Expandir todos" por vista (Fila, Time...), valendo só para os painéis dela;
+        // página sem vistas: uma barra antes do primeiro painel
+        const porBloco = new Map();
+        cards.forEach(c => {
+            const bloco = c.closest('[data-visao-grupo]') || aba;
+            if (!porBloco.has(bloco)) porBloco.set(bloco, []);
+            porBloco.get(bloco).push(c);
         });
-        const primeiroPainel = aba.querySelector('.overview-bento-grid, .chart-card, .charts-grid-2');
-        if (primeiroPainel) aba.insertBefore(barra, primeiroPainel);
+        porBloco.forEach((doBloco, bloco) => {
+            const barra = document.createElement('div');
+            barra.className = 'paineis-acoes';
+            barra.innerHTML = '<button type="button" class="btn-link" data-paineis="recolher">Recolher todos</button> · '
+                + '<button type="button" class="btn-link" data-paineis="expandir">Expandir todos</button>';
+            barra.addEventListener('click', e => {
+                const b = e.target.closest('[data-paineis]');
+                if (!b) return;
+                doBloco.forEach(c => recolherPainel(c, b.dataset.paineis === 'recolher', false));
+                salvarLocal(PAINEIS_STORAGE_KEY, paineisRecolhidos, false);
+            });
+            if (bloco !== aba) return bloco.insertBefore(barra, bloco.firstElementChild);
+            const primeiroPainel = aba.querySelector('.overview-bento-grid, .chart-card, .charts-grid-2');
+            if (primeiroPainel) primeiroPainel.parentElement.insertBefore(barra, primeiroPainel);
+        });
     });
 }
 
@@ -1316,6 +1328,9 @@ function historicoDisponivel() {
 
 function showTab(name) {
     if (name === 'history' && !historicoDisponivel()) name = 'overview';
+    // Outra tela abre do topo, como uma página nova (antes ela abria na altura em que a anterior estava)
+    const trocouDeTela = name !== currentTab;
+    if (trocouDeTela) window.scrollTo({ top: 0, behavior: 'instant' });
     currentTab = name;
     document.querySelector('.sticky-bar').classList.toggle('history-active', name === 'history');
     document.querySelectorAll('.nav-tab').forEach(t => {
@@ -1324,6 +1339,8 @@ function showTab(name) {
         t.tabIndex = t.dataset.tab === name ? 0 : -1;
     });
     document.querySelectorAll('.tab-content').forEach(c => c.classList.toggle('active', c.id === 'content-' + name));
+    if (typeof marcarSubmenu === 'function') marcarSubmenu(name);   // vistas da tela aberta no menu lateral (interface.js)
+    if (trocouDeTela && typeof primeiraVisao === 'function') primeiraVisao(name);   // outra tela abre na 1ª vista
     try { localStorage.setItem(ABA_STORAGE_KEY, name); } catch (e) {}
     document.getElementById('navegacaoCompacta').value = name;
     const aba = document.getElementById('tab-' + name);
@@ -1752,15 +1769,10 @@ function renderCommandDeckOverview(R) {
             </div>
         `;
         document.getElementById('cmdBtnDefinirMeta')?.addEventListener('click', () => {
-            MOSTRAR_METAS = true;
             editandoMetas = true;
             showTab('sellers');
-            const cardMetas = document.getElementById('cardMetas');
-            if (cardMetas) {
-                cardMetas.hidden = false;
-                renderMetas();
-                cardMetas.scrollIntoView({ behavior: 'smooth', block: 'start' });
-            }
+            mostrarVistaTime('metas', { rolar: true });
+            renderMetas();   // já aberta, a aba não redesenha sozinha: aqui ela precisa abrir os campos de edição
         });
         document.getElementById('cmdBtnConfirmarVendas')?.addEventListener('click', () => {
             const buscaEl = document.getElementById('oppBusca');
@@ -1772,6 +1784,7 @@ function renderCommandDeckOverview(R) {
         document.getElementById('cmdBtnVerVendas')?.addEventListener('click', () => {
             const cardLoja = document.getElementById('cardVendasLoja');
             if (usarRM && cardLoja && !cardLoja.hidden) {
+                revelarVisao(cardLoja);
                 cardLoja.scrollIntoView({ behavior: 'smooth', block: 'center' });
             } else {
                 drillTo('vendas confirmadas pelo time', c => c._vendaStatus === 'confirmada');
@@ -1882,7 +1895,11 @@ function renderCommandDeckOverview(R) {
                 <span class="cmd-sub-note">Útil: <strong>${t1rUtil.length ? formatMinutes(median(t1rUtil)) : '—'}</strong></span>
             </div>
             <div class="sla-gauge-row">
-                <div class="sla-gauge-svg-wrap">
+                <div class="sla-gauge-svg-wrap" tabindex="0" aria-label="${pctRapido}% respondidos em até 15 minutos de expediente útil"
+                    data-tip-title="1ª resposta do vendedor"
+                    data-tip-hero="${pctRapido}% em até 15 min"
+                    data-tip-badge="SLA"
+                    data-tip-rows="Conta só o expediente útil | Mediana no expediente: ${t1rUtil.length ? formatMinutes(median(t1rUtil)) : '—'} | Fora de hora (mediana): ${t1rFora.length ? formatMinutes(median(t1rFora)) : '—'}">
                     <svg viewBox="0 0 120 68" class="sla-gauge-svg">
                         <path d="M 15,60 A 45,45 0 0 1 105,60" fill="none" stroke="var(--border-color)" stroke-width="9" stroke-linecap="round"/>
                         <path d="M 15,60 A 45,45 0 0 1 105,60" fill="none" stroke="${corGauge}" stroke-width="9" stroke-linecap="round" stroke-dasharray="141.37" stroke-dashoffset="${(141.37 * (1 - pctRapido / 100)).toFixed(1)}"/>
@@ -2301,7 +2318,7 @@ function renderInsights(R) {
             body: `motos consignadas voltaram ao proprietário sem venda, mas somaram ${fmt(totalLeads)} lead(s) interessados no WhatsApp. Confira a lista para recalibrar a pedida com os proprietários ou atender esses clientes com opções similares.`,
             action: ['Ver movimentação da loja', () => {
                 const loja = document.getElementById('cardVendasLoja');
-                if (loja && !loja.hidden) loja.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                if (loja && !loja.hidden) { revelarVisao(loja); loja.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
             }],
         });
     }
@@ -2350,23 +2367,24 @@ function renderInsights(R) {
         }
     }
 
+    // Lista no estilo dos Ajustes do iPhone: ícone de cor pela urgência, título e explicação, número e a ação com seta
+    const ICONE_SINAL = { critical: 'alert-circle', warning: 'alert', success: 'bulb' };
     grid.innerHTML = out.map((ins, i) => {
         const ocultar = (!insightsExpandidos && i >= 4);
-        const stripeMod = ins.type === 'critical' ? 'insight-stripe--critical' : ins.type === 'warning' ? 'insight-stripe--warning' : 'insight-stripe--success';
         const tipBadge = ins.type === 'critical' ? 'Alerta Crítico' : ins.type === 'warning' ? 'Atenção' : 'Oportunidade';
-        const tipFoot = ins.action ? ins.action[0] : '';
         return `
-        <div class="insight-card ${ins.type}${ocultar ? ' insight-hidden' : ''}"
+        <div class="insight-linha ${ins.type}${ocultar ? ' insight-hidden' : ''}"
             data-tip-title="${esc(ins.title)}"
             data-tip-hero="${esc(ins.metric)}"
             data-tip-badge="${esc(tipBadge)}"
-            data-tip-rows="${esc(ins.body)}"
-            ${tipFoot ? `data-tip-foot="${esc(tipFoot)}"` : ''}>
-            <div class="insight-stripe ${stripeMod}"></div>
-            <div class="insight-title">${esc(ins.title)}</div>
+            data-tip-rows="${esc(ins.body)}">
+            <span class="insight-icone" aria-hidden="true">${ic(ICONE_SINAL[ins.type] || 'bulb')}</span>
+            <div class="insight-texto">
+                <div class="insight-title">${esc(ins.title)}</div>
+                <div class="insight-body">${esc(ins.body)}</div>
+            </div>
             <span class="insight-metric">${esc(ins.metric)}</span>
-            <div class="insight-body">${esc(ins.body)}</div>
-            ${ins.action ? `<button type="button" class="insight-action" data-i="${i}">${esc(ins.action[0])} →</button>` : ''}
+            ${ins.action ? `<button type="button" class="insight-action" data-i="${i}">${esc(ins.action[0])}${ic('chevron-right')}</button>` : '<span></span>'}
         </div>`;
     }).join('');
 
@@ -3996,11 +4014,11 @@ function renderOpportunities(R) {
     if (pillsBar) {
         const OPP_PILLS = [
             { id: 'fila_hoje', icone: 'zap', label: 'Fila de hoje' },
-            { id: 'aguardando', icone: 'flame', label: 'Aguardando' },
+            { id: 'aguardando', icone: 'flame', label: 'Aguardando', destaque: true },   // sempre em cor de destaque (pedido do dono, 2026-10-22)
             { id: 'followups', icone: 'repeat', label: 'Follow-ups' },
             { id: 'esfriando', icone: 'snowflake', label: 'Esfriando' },
             { id: 'finreprovado', icone: 'ban', label: 'Fin. Reprovado' },
-            { id: 'chegou', label: 'Chegou' },
+            { id: 'chegou', icone: 'sparkles', label: 'Chegou' },
             { id: 'baixou', icone: 'tag', label: 'Baixou o preço' },
             { id: 'posvenda', icone: 'star', label: 'Pós-venda' },
             { id: 'recontato', icone: 'refresh', label: 'Recontato' },
@@ -4013,7 +4031,7 @@ function renderOpportunities(R) {
         pillsBar.innerHTML = OPP_PILLS.map(p => {
             const qtd = conta(p.id);
             const active = f.grupo === p.id && !f.ids ? 'active' : '';
-            return `<button type="button" class="opp-pill ${active}" data-pill-grupo="${p.id}">
+            return `<button type="button" class="opp-pill ${active}${p.destaque ? ' opp-pill--destaque' : ''}" data-pill-grupo="${p.id}" aria-pressed="${active ? 'true' : 'false'}">
                 ${p.icone ? ic(p.icone) : ''}<span>${p.label}</span>
                 <span class="opp-pill-count">${fmt(qtd)}</span>
             </button>`;
@@ -4122,7 +4140,16 @@ function renderOpportunities(R) {
         </tr>`;
     }).join('') : '<tr><td colspan="8" class="empty">Nenhum cliente com estes filtros. Amplie o grupo, a prioridade ou a janela para conferir outras pendências.</td></tr>';
 
-    renderPager('oppPagination', oppPage, pages, p => { oppPage = p; renderOpportunities(filaDaTela()); });
+    renderPager('oppPagination', oppPage, pages, p => {
+        oppPage = p;
+        renderOpportunities(filaDaTela());
+        // A página nova começa do primeiro cliente: o botão fica no pé da lista, e a lista seguia rolada até ele
+        const alvo = document.querySelector('#content-opportunities .results-bar');
+        const barra = document.querySelector('.sticky-bar');
+        const fixa = getComputedStyle(barra).position === 'sticky' ? barra.offsetHeight : 0;
+        const topo = alvo.getBoundingClientRect().top - fixa - 12;
+        if (topo < 0) window.scrollTo({ top: window.scrollY + topo, behavior: 'smooth' });
+    });
 
     // Alternância Lista vs Kanban (Decisão d: mesma lista filtrada, 1 coluna por lead, aviso mostrando 50 de N)
     const tabWrap = document.querySelector('#content-opportunities .table-wrapper');
@@ -4368,7 +4395,7 @@ function renderRankingNotas() {
     }
 
     document.getElementById('rankingInfo').textContent = R.length
-        ? `Média 0–10 da carteira atual (cordialidade, proatividade e clareza). Entra na posição quem tem ${MIN_CONVERSAS_RANKING}+ conversas avaliadas.`
+        ? `Entra na posição quem tem ${MIN_CONVERSAS_RANKING}+ conversas avaliadas.`
           + (saidos.length ? ' Ex-vendedores ficam no fim e fora da média.' : '')
         : 'Nenhuma conversa com resposta do vendedor neste filtro.';
 
@@ -4397,7 +4424,8 @@ function renderRankingNotas() {
         ? `<thead><tr><th>#</th><th>Vendedor</th><th class="num">Nota</th>${CRITERIOS_NOTA.map(([, nome]) => `<th class="num">${nome}</th>`).join('')}
             <th class="num">Avaliadas</th><th class="num" title="Diferença para a média do time">vs. time</th></tr></thead>
            <tbody>${ranqueados.map((l, i) => linha(l, i + 1)).join('')}${fora.map(l => linha(l, 0)).join('')}${saidos.map(l => linha(l, 0)).join('')}</tbody>
-           <tfoot><tr><td></td><td>Média do time</td><td class="num">${nota1(notaTime)}</td>
+           <tfoot><tr><td></td><td>Média do time</td><td class="num"><div class="rank-nota"><strong>${nota1(notaTime)}</strong>
+            <span class="rank-barra"><i style="width:${notaTime == null ? 0 : Math.max(0, Math.min(100, notaTime * 10))}%"></i></span></div></td>
             ${CRITERIOS_NOTA.map(([campo]) => `<td class="num">${atuais.length ? nota1(media(atuais, campo)) : '—'}</td>`).join('')}<td class="num">${fmt(atuais.length)}</td><td></td></tr></tfoot>`
         : '<tbody><tr><td class="empty">Sem dados no filtro atual.</td></tr></tbody>';
     document.getElementById('tblRanking').onclick = e => {
@@ -4496,7 +4524,7 @@ function onMostrarInativos(e) {
 }
 
 // ── Metas (vendas): seguem o filtro do topo; as vendas vêm do RevendaMais (decisão de 2026-10-20) ──
-// Oculto por enquanto: troque para true para o cartão voltar (dados e API de metas seguem funcionando)
+// Terceira aba do cartão "Desempenho do time" (pedido do dono em 2026-10-21); true enquanto ela estiver aberta
 let MOSTRAR_METAS = false;
 let editandoMetas = false;
 let mesDasMetas = '';   // mês que o quadro mostra (e que "Salvar metas" grava)
@@ -4533,13 +4561,12 @@ function renderMetas() {
     document.getElementById('metasInfo').textContent = (escopoCarteira
         ? 'As vendas do RevendaMais não aparecem para login de carteira.'
         : jan.comparaMeta
-            ? `Vendas lançadas no RevendaMais ${periodo}.` + (mes === mesAtual() ? ` Dia ${jan.dia} de ${jan.diasMes}: o ritmo projeta o fim do mês.` : '')
-            : `Vendas lançadas no RevendaMais ${periodo} (filtro do topo). A meta é de ${nomeMes}: escolha "Este mês" no topo para ver ritmo e % da meta.`)
-        + (temMeta ? '' : ` Nenhuma meta definida para ${nomeMes}.`)
-        + (filtrado ? ` Mostrando só ${shortName(G.vendedor)}; a linha Loja soma todos.` : '')
-        + (extras.some(l => l.rotulo.endsWith('(só no RevendaMais)')) ? ' Nomes "só no RevendaMais" não batem com nenhum vendedor do painel.' : '')
-        + (podeEditarMetas() ? '' : ' Só o gerente (login sem vendedor ligado) altera as metas.')
-        + (m.por ? ` Definidas por ${m.por} em ${formatDate(m.em)}.` : '');
+            ? `Vendas do RevendaMais ${periodo}.` + (mes === mesAtual() ? ` Dia ${jan.dia} de ${jan.diasMes}.` : '')
+            : `Vendas do RevendaMais ${periodo}. Para ver ritmo e % da meta, escolha "Este mês".`)
+        + (temMeta ? '' : ` Sem meta para ${nomeMes}.`)
+        + (filtrado ? ` Só ${shortName(G.vendedor)}; a linha Loja soma todos.` : '')
+        + (extras.some(l => l.rotulo.endsWith('(só no RevendaMais)')) ? ' "Só no RevendaMais": nome sem vendedor no painel.' : '')
+        + (podeEditarMetas() ? '' : ' Só o gerente altera as metas.');
     document.getElementById('metasAcoes').innerHTML = !podeEditarMetas() ? ''
         : editandoMetas ? '<button type="button" class="btn-export" data-metas="salvar">Salvar metas</button> <button type="button" class="btn-secondary" data-metas="cancelar">Cancelar</button>'
         : '<button type="button" class="btn-secondary" data-metas="editar">' + ic('pen') + ' Definir metas</button>';
@@ -4895,13 +4922,7 @@ function renderSellersCommandDeck(resumo, R, vendedores) {
                 return drillTo(`leads quentes aguardando ${shortName(v)}`, c => c.vendedor_principal === v && c.prioridade === 'alta' && c.ultimo_autor === 'lead');
             }
             if (e.target.closest('#cmdBtnSellersMetas')) {
-                MOSTRAR_METAS = true;
-                const cardMetas = document.getElementById('cardMetas');
-                if (cardMetas) {
-                    cardMetas.hidden = false;
-                    renderMetas();
-                    cardMetas.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }
+                mostrarVistaTime('metas', { rolar: true });
             }
             if (e.target.closest('#cmdBtnSellersVerFila')) {
                 showTab('opportunities');
@@ -4911,7 +4932,6 @@ function renderSellersCommandDeck(resumo, R, vendedores) {
 }
 
 function renderSellers(R) {
-    document.getElementById('cardMetas').hidden = !MOSTRAR_METAS;
     if (MOSTRAR_METAS && !editandoMetas) renderMetas();
     const infoRank = renderRankingNotas() || { ranqueados: [], notaTime: null, atuais: [] };
     // Quem saiu da loja fica de fora (a menos que a pessoa peça para ver): placar, boas práticas, roteiro e gráficos
@@ -4931,22 +4951,6 @@ function renderSellers(R) {
 
     const resumoExec = resumoAtendimentoTime(linhas, time, infoRank.ranqueados, infoRank.atuais);
     renderSellersCommandDeck(resumoExec, R, vendedores);
-
-    const btnToggleMetas = document.getElementById('btnToggleMetasSellers');
-    if (btnToggleMetas && !btnToggleMetas._bound) {
-        btnToggleMetas._bound = true;
-        btnToggleMetas.addEventListener('click', () => {
-            MOSTRAR_METAS = !MOSTRAR_METAS;
-            const cardMetas = document.getElementById('cardMetas');
-            if (cardMetas) {
-                cardMetas.hidden = !MOSTRAR_METAS;
-                if (MOSTRAR_METAS) {
-                    renderMetas();
-                    cardMetas.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                }
-            }
-        });
-    }
 
     renderDataTable('tblVendedores', [
         { key: 'vendedor', label: 'Vendedor', html: r => `<strong>${esc(shortName(r.vendedor))}</strong>` + (desligado(r.vendedor) ? ' <span class="tag-mini tag-parada">desligado</span>' : '') },
@@ -5751,6 +5755,7 @@ function renderProductsCommandDeck(resumo, R, modelos) {
         document.getElementById('tblModelos')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
     document.getElementById('btnScrollSemEstoque')?.addEventListener('click', () => {
+        abrirPainelDe('chartSemEstoque');
         document.getElementById('chartSemEstoque')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
     });
     document.getElementById('btnScrollGiro')?.addEventListener('click', () => {

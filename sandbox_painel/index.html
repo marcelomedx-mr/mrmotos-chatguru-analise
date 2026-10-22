@@ -225,581 +225,587 @@
 
         <!-- TAB: VISÃO GERAL (BENTO GRID EXECUTIVO V2) -->
         <section class="tab-content active" id="content-overview">
-            <!-- LINHA 1: COMMAND DECK (4 Cards Gráficos de Pulso: Vendas RM 7d/Mês, Tarefas Hoje, Velocímetro SLA, Pulso do Estoque) -->
-            <div class="overview-command-deck" id="overviewCommandDeck">
-                <div class="cmd-card" id="bentoVendasSemana"></div>
-                <div class="cmd-card" id="bentoTarefasHoje"></div>
-                <div class="cmd-card" id="bentoSlaGauge"></div>
-                <div class="cmd-card" id="bentoEstoquePulso"></div>
+            <!-- Vistas (pedido do dono em 2026-10-21 e 22): o seletor e o submenu do menu lateral saem destes grupos (interface.js) -->
+            <div class="visao-grupo" id="visaoHoje" data-visao-grupo="hoje" data-visao-nome="Hoje" data-visao-icone="zap" role="tabpanel">
+                <!-- LINHA 1: COMMAND DECK (4 Cards Gráficos de Pulso: Vendas RM 7d/Mês, Tarefas Hoje, Velocímetro SLA, Pulso do Estoque) -->
+                <div class="overview-command-deck" id="overviewCommandDeck">
+                    <div class="cmd-card" id="bentoVendasSemana"></div>
+                    <div class="cmd-card" id="bentoTarefasHoje"></div>
+                    <div class="cmd-card" id="bentoSlaGauge"></div>
+                    <div class="cmd-card" id="bentoEstoquePulso"></div>
+                </div>
+
+                <div class="overview-signals-strip">
+                    <div class="signals-strip-head">
+                        <h3 class="section-title"><svg class="ic" aria-hidden="true"><use href="#i-zap"/></svg> O que os dados estão dizendo <span class="section-nota">sinais prioritários</span></h3>
+                        <button type="button" class="btn-link" id="btnToggleInsights" hidden>Ver todos</button>
+                    </div>
+                    <div class="insights-lista" id="insightsGrid"></div>
+                </div>
             </div>
+            <div class="visao-grupo" id="visaoAnalises" data-visao-grupo="analises" data-visao-nome="Análises" data-visao-icone="pie" role="tabpanel" hidden>
+                <!-- LINHA 2: FAIXA COMPACTA DE MÉTRICAS DO PERÍODO (Estilo Meridian) + RADAR DE AÇÃO -->
+                <div class="kpi-grid kpi-grid-compact" id="kpiGrid"></div>
+                <p class="kpi-nota" id="kpiComparacao" hidden></p>
 
-            <!-- LINHA 2: FAIXA COMPACTA DE MÉTRICAS DO PERÍODO (Estilo Meridian) + RADAR DE AÇÃO -->
-            <div class="kpi-grid kpi-grid-compact" id="kpiGrid"></div>
-            <p class="kpi-nota" id="kpiComparacao" hidden></p>
-
-            <div class="overview-signals-strip">
-                <div class="signals-strip-head">
-                    <h3 class="section-title"><svg class="ic" aria-hidden="true"><use href="#i-zap"/></svg> O que os dados estão dizendo <span class="section-nota">sinais prioritários</span></h3>
-                    <button type="button" class="btn-link" id="btnToggleInsights" hidden>Ver todos</button>
-                </div>
-                <div class="insights-grid insights-grid-compact" id="insightsGrid"></div>
-            </div>
-
-            <!-- BENTO GRID MULTICOLUNA (12 COLUNAS, PROPORÇÕES BALANCEADAS, ZERO QUADROS OCULTOS) -->
-            <div class="overview-bento-grid">
-                <!-- LINHA 3: 7 COLUNAS (Evolução Semanal + Vendas RM) + 5 COLUNAS (Funil Visual & Desfecho das Conversas) -->
-                <div class="chart-card bento-span-7">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Evolução semanal — leads, propostas e vendas reais (RevendaMais)</h3>
-                        <div id="weeklySummaryPills" class="bento-rm-badges"></div>
+                <!-- BENTO GRID MULTICOLUNA (12 COLUNAS, PROPORÇÕES BALANCEADAS, ZERO QUADROS OCULTOS) -->
+                <div class="overview-bento-grid">
+                    <!-- LINHA 3: 7 COLUNAS (Evolução Semanal + Vendas RM) + 5 COLUNAS (Funil Visual & Desfecho das Conversas) -->
+                    <div class="chart-card bento-span-7">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Evolução semanal — leads, propostas e vendas reais (RevendaMais)</h3>
+                            <div id="weeklySummaryPills" class="bento-rm-badges"></div>
+                        </div>
+                        <p class="chart-help" id="chartWeeklyHelp">Semana do 1º contato e vendas reais lançadas no RevendaMais.</p>
+                        <div class="chart-container chart-container-bento-lg"><canvas id="chartWeekly"></canvas></div>
                     </div>
-                    <p class="chart-help" id="chartWeeklyHelp">Semana do 1º contato e vendas reais lançadas no RevendaMais.</p>
-                    <div class="chart-container chart-container-bento-lg"><canvas id="chartWeekly"></canvas></div>
-                </div>
 
-                <div class="chart-card bento-span-5">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Jornada do Funil &amp; Desfechos</h3>
-                        <button type="button" class="btn-link" data-goto-tab="bottlenecks">Análise completa →</button>
+                    <div class="chart-card bento-span-5">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Jornada do Funil &amp; Desfechos</h3>
+                            <button type="button" class="btn-link" data-goto-tab="bottlenecks">Análise completa →</button>
+                        </div>
+                        <div id="overviewFunnelBento" class="bento-funnel-box"></div>
                     </div>
-                    <div id="overviewFunnelBento" class="bento-funnel-box"></div>
-                </div>
 
-                <!-- LINHA 4: 4 COLUNAS (Top Motos × Estoque) + 4 COLUNAS (Gargalos, Crédito & Troca) + 4 COLUNAS (Canais: Donut + Tabela) -->
-                <div class="chart-card bento-span-4">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Top Motos Procuradas × Estoque</h3>
-                        <button type="button" class="btn-link" data-goto-tab="products">Ver modelos →</button>
+                    <!-- LINHA 4: 4 COLUNAS (Top Motos × Estoque) + 4 COLUNAS (Gargalos, Crédito & Troca) + 4 COLUNAS (Canais: Donut + Tabela) -->
+                    <div class="chart-card bento-span-4">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Top Motos Procuradas × Estoque</h3>
+                            <button type="button" class="btn-link" data-goto-tab="products">Ver modelos →</button>
+                        </div>
+                        <div id="overviewTopMotosBento" class="bento-topmotos-box"></div>
                     </div>
-                    <div id="overviewTopMotosBento" class="bento-topmotos-box"></div>
-                </div>
 
-                <div class="chart-card bento-span-4">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Gargalos, Financiamento &amp; Troca</h3>
-                        <button type="button" class="btn-link" data-goto-tab="bottlenecks">Ver gargalos →</button>
+                    <div class="chart-card bento-span-4">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Gargalos, Financiamento &amp; Troca</h3>
+                            <button type="button" class="btn-link" data-goto-tab="bottlenecks">Ver gargalos →</button>
+                        </div>
+                        <div id="overviewGargalosFinBento" class="bento-gargalos-fin-box"></div>
                     </div>
-                    <div id="overviewGargalosFinBento" class="bento-gargalos-fin-box"></div>
-                </div>
 
-                <div class="chart-card bento-span-4">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Canais de Origem &amp; Conversão</h3>
-                        <div class="bento-mini-tabs" role="group" aria-label="Modo de visualização de canais">
-                            <button type="button" class="bento-tab-btn active" data-ov-canais="grafico"><svg class="ic" aria-hidden="true"><use href="#i-pie"/></svg> Gráfico</button>
-                            <button type="button" class="bento-tab-btn" data-ov-canais="tabela"><svg class="ic" aria-hidden="true"><use href="#i-table"/></svg> Tabela</button>
+                    <div class="chart-card bento-span-4">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Canais de Origem &amp; Conversão</h3>
+                            <div class="bento-mini-tabs" role="group" aria-label="Modo de visualização de canais">
+                                <button type="button" class="bento-tab-btn active" data-ov-canais="grafico"><svg class="ic" aria-hidden="true"><use href="#i-pie"/></svg> Gráfico</button>
+                                <button type="button" class="bento-tab-btn" data-ov-canais="tabela"><svg class="ic" aria-hidden="true"><use href="#i-table"/></svg> Tabela</button>
+                            </div>
+                        </div>
+                        <div id="ovPaneCanaisGrafico" class="bento-pane">
+                            <div class="canais-donut-wrap">
+                                <canvas id="chartCanaisDonut"></canvas>
+                                <div id="canaisDonutCenter" class="canais-donut-center" aria-live="polite"></div>
+                            </div>
+                            <ul class="canais-legenda" id="canaisLegenda"></ul>
+                        </div>
+                        <div id="ovPaneCanaisTabela" class="bento-pane" hidden>
+                            <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblCanais"></table></div>
                         </div>
                     </div>
-                    <div id="ovPaneCanaisGrafico" class="bento-pane">
-                        <div class="canais-donut-wrap">
-                            <canvas id="chartCanaisDonut"></canvas>
-                            <div id="canaisDonutCenter" class="canais-donut-center" aria-live="polite"></div>
+
+                    <!-- LINHA 5: 6 COLUNAS (Mapa de Calor de Chegada) + 6 COLUNAS (Tempo de 1ª Resposta por Hora) -->
+                    <div class="chart-card bento-span-6">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Quando os leads chegam (Dia × Hora)</h3>
+                            <div id="heatmapSummaryBadges" class="bento-rm-badges"></div>
                         </div>
-                        <ul class="canais-legenda" id="canaisLegenda"></ul>
+                        <div class="heatmap heatmap-bento" id="heatmap"></div>
                     </div>
-                    <div id="ovPaneCanaisTabela" class="bento-pane" hidden>
-                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblCanais"></table></div>
-                    </div>
-                </div>
 
-                <!-- LINHA 5: 6 COLUNAS (Mapa de Calor de Chegada) + 6 COLUNAS (Tempo de 1ª Resposta por Hora) -->
-                <div class="chart-card bento-span-6">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Quando os leads chegam (Dia × Hora)</h3>
-                        <div id="heatmapSummaryBadges" class="bento-rm-badges"></div>
+                    <div class="chart-card bento-span-6">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Tempo de 1ª resposta por hora de chegada</h3>
+                            <div id="t1rHourBadges" class="bento-rm-badges"></div>
+                        </div>
+                        <div class="chart-container chart-container-bento-md"><canvas id="chartT1RHour"></canvas></div>
                     </div>
-                    <p class="chart-help">Leads por dia da semana e hora. A faixa marcada é o horário comercial.</p>
-                    <div class="heatmap heatmap-bento" id="heatmap"></div>
-                </div>
 
-                <div class="chart-card bento-span-6">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Tempo de 1ª resposta por hora de chegada</h3>
-                        <div id="t1rHourBadges" class="bento-rm-badges"></div>
+                    <!-- LINHA 6: 6 COLUNAS (Conversão por Safra) + 6 COLUNAS (Movimentação RevendaMais × Painel) -->
+                    <div class="chart-card bento-span-6" id="cardSafrasBento">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Conversão por safra — maturação em 14 e 30 dias</h3>
+                            <span class="cmd-badge">Coortes semanais</span>
+                        </div>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblSafras"></table></div>
                     </div>
-                    <p class="chart-help">Mediana do tempo até o vendedor responder, conforme a hora em que o lead chegou.</p>
-                    <div class="chart-container chart-container-bento-md"><canvas id="chartT1RHour"></canvas></div>
-                </div>
 
-                <!-- LINHA 6: 6 COLUNAS (Conversão por Safra) + 6 COLUNAS (Movimentação RevendaMais × Painel) -->
-                <div class="chart-card bento-span-6" id="cardSafrasBento">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Conversão por safra — maturação em 14 e 30 dias</h3>
-                        <span class="cmd-badge">Coortes semanais</span>
+                    <div class="chart-card bento-span-6" id="cardVendasLoja">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Movimentação da loja (RevendaMais) × Painel</h3>
+                            <div id="vendasLojaBadges" class="bento-rm-badges"></div>
+                        </div>
+                        <p class="chart-help" id="vendasLojaInfo">—</p>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblVendasLoja"></table></div>
                     </div>
-                    <p class="chart-help">Compradores que chegaram em cada semana e quantos compraram em até 14 e 30 dias.</p>
-                    <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblSafras"></table></div>
-                </div>
-
-                <div class="chart-card bento-span-6" id="cardVendasLoja">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Movimentação da loja (RevendaMais) × Painel</h3>
-                        <div id="vendasLojaBadges" class="bento-rm-badges"></div>
-                    </div>
-                    <p class="chart-help" id="vendasLojaInfo">—</p>
-                    <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblVendasLoja"></table></div>
                 </div>
             </div>
         </section>
 
         <!-- TAB: OPORTUNIDADES -->
         <section class="tab-content" id="content-opportunities">
-            <details class="queue-metrics" id="queueMetrics" open><summary>Indicadores e resultados da fila</summary><div class="kpi-grid" id="oppKpis"></div></details>
+            <div class="visao-grupo" id="visaoFila" data-visao-grupo="fila" data-visao-nome="Fila" data-visao-icone="list" role="tabpanel">
+                <!-- Indicadores da fila fora da tela (pedido do dono em 2026-10-21): os atalhos abaixo já mostram as mesmas contagens -->
+                <details class="queue-metrics" id="queueMetrics" open hidden><summary>Indicadores e resultados da fila</summary><div class="kpi-grid" id="oppKpis"></div></details>
 
-            <div class="filters-bar opp-controls">
-                <div class="filter-group">
-                    <label for="oppGrupo">Mostrar</label>
-                    <select id="oppGrupo">
-                        <option value="fila_hoje" selected>Fila de hoje (esperando resposta, plantão, follow-ups e moto que chegou)</option>
-                        <option value="hoje">Responder + follow-ups vencidos</option>
-                        <option value="aguardando">Cliente aguardando resposta</option>
-                        <option value="esfriando">Esfriando (vendedor falou por último)</option>
-                        <option value="followups">Só follow-ups (vencidos e de hoje)</option>
-                        <option value="todas">Todas as abertas</option>
-                        <option value="chegou">Chegou a moto que procuravam (últimos 7 dias)</option>
-                        <option value="baixou">Baixou o preço da moto que procuravam (últimos 7 dias)</option>
-                        <option value="posvenda">Pós-venda: satisfação, indicação e troca (quem comprou)</option>
-                        <option value="recontato">Recontato: crédito reprovado (30–45 dias), só pesquisando (60–120) e moto parecida</option>
-                        <option value="semanuncio">Já está na loja, ainda sem anúncio — quem procurava</option>
-                        <option value="estoque">Perderam por falta — a moto está no estoque</option>
-                        <option value="finreprovado">Financiamento reprovado</option>
-                        <option value="retomados">Retomadas registradas</option>
-                        <option value="confirmar">Vendas a confirmar (a IA ou o RevendaMais indicam venda)</option>
-                    </select>
+                <div class="filters-bar opp-controls">
+                    <div class="filter-group">
+                        <label for="oppGrupo">Mostrar</label>
+                        <select id="oppGrupo">
+                            <option value="fila_hoje" selected>Fila de hoje (esperando resposta, plantão, follow-ups e moto que chegou)</option>
+                            <option value="hoje">Responder + follow-ups vencidos</option>
+                            <option value="aguardando">Cliente aguardando resposta</option>
+                            <option value="esfriando">Esfriando (vendedor falou por último)</option>
+                            <option value="followups">Só follow-ups (vencidos e de hoje)</option>
+                            <option value="todas">Todas as abertas</option>
+                            <option value="chegou">Chegou a moto que procuravam (últimos 7 dias)</option>
+                            <option value="baixou">Baixou o preço da moto que procuravam (últimos 7 dias)</option>
+                            <option value="posvenda">Pós-venda: satisfação, indicação e troca (quem comprou)</option>
+                            <option value="recontato">Recontato: crédito reprovado (30–45 dias), só pesquisando (60–120) e moto parecida</option>
+                            <option value="semanuncio">Já está na loja, ainda sem anúncio — quem procurava</option>
+                            <option value="estoque">Perderam por falta — a moto está no estoque</option>
+                            <option value="finreprovado">Financiamento reprovado</option>
+                            <option value="retomados">Retomadas registradas</option>
+                            <option value="confirmar">Vendas a confirmar (a IA ou o RevendaMais indicam venda)</option>
+                        </select>
+                    </div>
+                    <details class="queue-filter-details" id="queueFilters"><summary>Prioridade e janela da fila</summary><div class="queue-filter-fields">
+                    <div class="filter-group">
+                        <label for="oppPrioridade">Prioridade de hoje</label>
+                        <select id="oppPrioridade">
+                            <option value="alta">Só alta</option>
+                            <option value="media">Só média</option>
+                            <option value="alta,media" selected>Alta + média</option>
+                            <option value="alta,media,baixa">Alta, média e baixa</option>
+                        </select>
+                    </div>
+                    <div class="filter-group">
+                        <label for="oppJanela" title="Cliente esperando: desde a mensagem dele. Follow-up: desde o dia em que venceu. Retornos combinados aparecem sempre.">Pendência parada há</label>
+                        <select id="oppJanela">
+                            <option value="3">Até 3 dias</option>
+                            <option value="7" selected>Até 7 dias</option>
+                            <option value="30">Até 30 dias</option>
+                            <option value="">Qualquer tempo</option>
+                        </select>
+                    </div>
+                    <div class="filter-group filter-check">
+                        <label title="Quem já foi retomado some da fila até a data combinada ou até o cliente escrever"><input type="checkbox" id="oppOcultarFeitos" checked> Ocultar já retomados</label>
+                    </div>
+                    </div></details>
+                    <div class="filter-group filter-search">
+                        <label for="oppBusca">Buscar</label>
+                        <input type="text" id="oppBusca" placeholder="Cliente, moto, próximo passo...">
+                    </div>
                 </div>
-                <details class="queue-filter-details" id="queueFilters" open><summary>Prioridade e janela da fila</summary><div class="queue-filter-fields">
-                <div class="filter-group">
-                    <label for="oppPrioridade">Prioridade de hoje</label>
-                    <select id="oppPrioridade">
-                        <option value="alta">Só alta</option>
-                        <option value="media">Só média</option>
-                        <option value="alta,media" selected>Alta + média</option>
-                        <option value="alta,media,baixa">Alta, média e baixa</option>
-                    </select>
-                </div>
-                <div class="filter-group">
-                    <label for="oppJanela" title="Cliente esperando: desde a mensagem dele. Follow-up: desde o dia em que venceu. Retornos combinados aparecem sempre.">Pendência parada há</label>
-                    <select id="oppJanela">
-                        <option value="3">Até 3 dias</option>
-                        <option value="7" selected>Até 7 dias</option>
-                        <option value="30">Até 30 dias</option>
-                        <option value="">Qualquer tempo</option>
-                    </select>
-                </div>
-                <div class="filter-group filter-check">
-                    <label title="Quem já foi retomado some da fila até a data combinada ou até o cliente escrever"><input type="checkbox" id="oppOcultarFeitos" checked> Ocultar já retomados</label>
-                </div>
-                </div></details>
-                <div class="filter-group filter-search">
-                    <label for="oppBusca">Buscar</label>
-                    <input type="text" id="oppBusca" placeholder="Cliente, moto, próximo passo...">
-                </div>
-            </div>
 
-            <p class="opp-nota" id="oppPeriodoNota" hidden>O período do topo vale pela última mensagem: aparece quem conversou no período, mesmo que o primeiro contato seja antigo. Em "Tudo", a fila inteira.</p>
-            <div class="results-bar">
-                <span id="oppCount">—</span>
-                <span class="results-hint">✔ registra o que aconteceu no contato (fica neste navegador). O lead volta para a fila na data combinada ou quando o cliente escrever.</span>
-                <button type="button" id="btnAtenderFila" class="btn-export" title="Um cliente por vez, com mensagem pronta e registro em um clique">▶ Atender esta fila</button>
-                <button type="button" id="btnExportFila" class="btn-secondary"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg> Exportar fila</button>
-            </div>
-            <div id="oppPillsBar" class="opp-pills-bar" role="region" aria-label="Atalhos das filas de oportunidades"></div>
-            <div class="opp-view-bar">
-                <div class="opp-view-switch" role="group" aria-label="Modo de visualização da fila">
-                    <button type="button" class="opp-view-btn active" id="btnViewLista" data-opp-view="lista"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg> Lista</button>
-                    <button type="button" class="opp-view-btn" id="btnViewKanban" data-opp-view="kanban">⊞ Kanban (Fluxo)</button>
+                <p class="opp-nota" id="oppPeriodoNota" hidden>O período do topo vale pela última mensagem: aparece quem conversou no período, mesmo que o primeiro contato seja antigo. Em "Tudo", a fila inteira.</p>
+                <div class="results-bar">
+                    <span id="oppCount">—</span>
+                    <span class="results-hint">✔ registra o que aconteceu no contato (fica neste navegador). O lead volta para a fila na data combinada ou quando o cliente escrever.</span>
+                    <button type="button" id="btnAtenderFila" class="btn-export" title="Um cliente por vez, com mensagem pronta e registro em um clique">▶ Atender esta fila</button>
+                    <button type="button" id="btnExportFila" class="btn-secondary"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg> Exportar fila</button>
                 </div>
-                <div id="oppOvernightBanner" class="opp-overnight-banner" hidden></div>
+                <div id="oppPillsBar" class="opp-pills-bar" role="region" aria-label="Atalhos das filas de oportunidades"></div>
+                <div class="opp-view-bar">
+                    <div class="opp-view-switch" role="group" aria-label="Modo de visualização da fila">
+                        <button type="button" class="opp-view-btn active" id="btnViewLista" data-opp-view="lista"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg> Lista</button>
+                        <button type="button" class="opp-view-btn" id="btnViewKanban" data-opp-view="kanban">⊞ Kanban (Fluxo)</button>
+                    </div>
+                    <div id="oppOvernightBanner" class="opp-overnight-banner" hidden></div>
+                </div>
+                <div class="table-wrapper">
+                    <table class="leads-table opp-table">
+                        <thead>
+                            <tr>
+                                <th title="Registrar retomada">✔</th>
+                                <th>Prioridade</th>
+                                <th>Cliente</th>
+                                <th>Moto / etapa</th>
+                                <th>Situação / próximo toque</th>
+                                <th>Vendedor</th>
+                                <th>Próximo passo sugerido</th>
+                                <th>Ações</th>
+                            </tr>
+                        </thead>
+                        <tbody id="oppBody"></tbody>
+                    </table>
+                </div>
+                <div id="oppKanban" class="opp-kanban-board" hidden></div>
+                <div class="pagination" id="oppPagination"></div>
             </div>
-            <div class="table-wrapper">
-                <table class="leads-table opp-table">
-                    <thead>
-                        <tr>
-                            <th title="Registrar retomada">✔</th>
-                            <th>Prioridade</th>
-                            <th>Cliente</th>
-                            <th>Moto / etapa</th>
-                            <th>Situação / próximo toque</th>
-                            <th>Vendedor</th>
-                            <th>Próximo passo sugerido</th>
-                            <th>Ações</th>
-                        </tr>
-                    </thead>
-                    <tbody id="oppBody"></tbody>
-                </table>
-            </div>
-            <div id="oppKanban" class="opp-kanban-board" hidden></div>
-            <div class="pagination" id="oppPagination"></div>
+            <div class="visao-grupo" id="visaoResultados" data-visao-grupo="resultados" data-visao-nome="Resultados" data-visao-icone="pie" role="tabpanel" hidden>
+                <div class="chart-card full-width">
+                    <h3 class="chart-title">Oportunidades abertas por vendedor</h3>
+                    <div class="chart-container"><canvas id="chartOppSeller"></canvas></div>
+                </div>
 
-            <div class="chart-card full-width">
-                <h3 class="chart-title">Oportunidades abertas por vendedor</h3>
-                <p class="chart-help">Leads com prioridade alta/média, de todos os grupos, dentro da janela escolhida. Clique para filtrar a fila pelo vendedor.</p>
-                <div class="chart-container"><canvas id="chartOppSeller"></canvas></div>
-            </div>
+                <div class="chart-card full-width">
+                    <h3 class="chart-title">Resultado das retomadas registradas</h3>
+                    <p class="chart-help" id="retomadasInfo">—</p>
+                    <div class="table-wrapper"><table class="leads-table data-table" id="tblRetomadas"></table></div>
+                </div>
 
-            <div class="chart-card full-width">
-                <h3 class="chart-title">Resultado das retomadas registradas</h3>
-                <p class="chart-help" id="retomadasInfo">—</p>
-                <div class="table-wrapper"><table class="leads-table data-table" id="tblRetomadas"></table></div>
-            </div>
+                <div class="chart-card full-width">
+                    <h3 class="chart-title">Templates de retomada — qual texto traz mais resposta</h3>
+                    <p class="chart-help">Retomadas automáticas (20 h+ sem resposta). "Responderam": o cliente escreveu antes da retomada seguinte. Não segue os filtros do topo.</p>
+                    <div class="table-wrapper"><table class="leads-table data-table" id="tblTemplates"></table></div>
+                </div>
 
-            <div class="chart-card full-width">
-                <h3 class="chart-title">Templates de retomada — qual texto traz mais resposta</h3>
-                <p class="chart-help">Mensagens automáticas enviadas depois de 20 h ou mais sem resposta do cliente, agrupadas pelo texto ({nome} e {moto} trocam de cliente para cliente). "Responderam" = o cliente escreveu antes da retomada seguinte. Base toda: esta tabela não segue os filtros do topo.</p>
-                <div class="table-wrapper"><table class="leads-table data-table" id="tblTemplates"></table></div>
-            </div>
-
-            <!-- Quando retomar (2026-10-21): gerado por scripts/cadencia_retomada.py; some quando o arquivo não existe -->
-            <div class="chart-card full-width" id="cardCadencia" hidden>
-                <h3 class="chart-title">Quando retomar — o que as conversas mostram</h3>
-                <p class="chart-help" id="cadenciaInfo">—</p>
-                <div class="overview-bento-grid">
-                    <div class="bento-span-6"><div class="table-wrapper"><table class="leads-table data-table" id="tblCadIntervalo"></table></div></div>
-                    <div class="bento-span-6"><div class="table-wrapper"><table class="leads-table data-table" id="tblCadHora"></table></div></div>
+                <!-- Quando retomar (2026-10-21): gerado por scripts/cadencia_retomada.py; some quando o arquivo não existe -->
+                <div class="chart-card full-width" id="cardCadencia" hidden>
+                    <h3 class="chart-title">Quando retomar — o que as conversas mostram</h3>
+                    <p class="chart-help" id="cadenciaInfo">—</p>
+                    <div class="overview-bento-grid">
+                        <div class="bento-span-6"><div class="table-wrapper"><table class="leads-table data-table" id="tblCadIntervalo"></table></div></div>
+                        <div class="bento-span-6"><div class="table-wrapper"><table class="leads-table data-table" id="tblCadHora"></table></div></div>
+                    </div>
                 </div>
             </div>
         </section>
 
         <!-- TAB: ESTOQUE DISPONÍVEL (o que oferecer agora; a análise de procura e giro fica na aba Motos) -->
         <section class="tab-content" id="content-stock">
-            <p class="chart-help est-fonte" id="estFonte" role="status">—</p>
-            <div class="kpi-grid kpi-grid-5" id="estKpis"></div>
+            <div class="visao-grupo" id="visaoAvenda" data-visao-grupo="avenda" data-visao-nome="À venda" data-visao-icone="tag" role="tabpanel">
+                <p class="chart-help est-fonte" id="estFonte" role="status">—</p>
+                <div class="kpi-grid kpi-grid-5" id="estKpis"></div>
 
-            <!-- Barra de ferramentas do estoque: busca, o que mostrar, marca, ordem e contagem -->
-            <div class="chart-card leads-ferramentas est-ferramentas">
-                <div class="leads-barra">
-                    <label class="leads-busca"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="estBusca" placeholder="Buscar por modelo, marca ou cor…" aria-label="Buscar no estoque"></label>
-                    <label class="est-campo"><span>Mostrar</span>
-                    <select id="estSituacao">
-                        <option value="todas" selected>Todas as disponíveis</option>
-                        <option value="interessados">Com clientes interessados</option>
-                        <option value="dossie">Com dossiê aprovado</option>
-                        <option value="semdossie">Para aprovar: com interessados e sem dossiê</option>
-                        <option value="chegaram">Chegaram nos últimos 7 dias</option>
-                        <option value="paradas">Paradas (45+ dias, pouca procura)</option>
-                        <option value="reduzidas">Com preço reduzido</option>
-                        <option value="conferir">A confirmar no site</option>
-                    </select>
-                    </label>
-                    <label class="est-campo"><span>Marca</span>
-                    <select id="estMarca"><option value="">Todas</option></select>
-                    </label>
-                    <label class="est-campo"><span>Ordenar</span>
-                    <select id="estOrdem">
-                        <option value="interessados" selected>Mais interessados</option>
-                        <option value="recentes">Chegaram por último</option>
-                        <option value="antigas">Mais tempo no site</option>
-                        <option value="menor">Menor preço</option>
-                        <option value="maior">Maior preço</option>
-                        <option value="nome">Nome</option>
-                    </select>
-                    </label>
+                <!-- Barra de ferramentas do estoque: busca, o que mostrar, marca, ordem e contagem -->
+                <div class="chart-card leads-ferramentas est-ferramentas">
+                    <div class="leads-barra">
+                        <label class="leads-busca"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="estBusca" placeholder="Buscar por modelo, marca ou cor…" aria-label="Buscar no estoque"></label>
+                        <label class="est-campo"><span>Mostrar</span>
+                        <select id="estSituacao">
+                            <option value="todas" selected>Todas as disponíveis</option>
+                            <option value="interessados">Com clientes interessados</option>
+                            <option value="dossie">Com dossiê aprovado</option>
+                            <option value="semdossie">Para aprovar: com interessados e sem dossiê</option>
+                            <option value="chegaram">Chegaram nos últimos 7 dias</option>
+                            <option value="paradas">Paradas (45+ dias, pouca procura)</option>
+                            <option value="reduzidas">Com preço reduzido</option>
+                            <option value="conferir">A confirmar no site</option>
+                        </select>
+                        </label>
+                        <label class="est-campo"><span>Marca</span>
+                        <select id="estMarca"><option value="">Todas</option></select>
+                        </label>
+                        <label class="est-campo"><span>Ordenar</span>
+                        <select id="estOrdem">
+                            <option value="interessados" selected>Mais interessados</option>
+                            <option value="recentes">Chegaram por último</option>
+                            <option value="antigas">Mais tempo no site</option>
+                            <option value="menor">Menor preço</option>
+                            <option value="maior">Maior preço</option>
+                            <option value="nome">Nome</option>
+                        </select>
+                        </label>
+                    </div>
+                    <div class="est-resultado">
+                        <span id="estCount">—</span>
+                        <button type="button" class="btn-link" id="estLimpar" hidden>Limpar filtros</button>
+                    </div>
                 </div>
-                <div class="est-resultado">
-                    <span id="estCount">—</span>
-                    <button type="button" class="btn-link" id="estLimpar" hidden>Limpar filtros</button>
-                </div>
+                <div class="estoque-grade" id="estGrade"></div>
+                <div class="pagination" id="estPaginacao"></div>
             </div>
-            <div class="estoque-grade" id="estGrade"></div>
-            <div class="pagination" id="estPaginacao"></div>
-
-            <div class="overview-bento-grid est-tabelas">
-                <div class="chart-card bento-span-6">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Em estoque, ainda sem anúncio no site</h3>
-                        <span class="badge badge-warning">Publicar</span>
-                    </div>
-                    <p class="chart-help" id="estFaltamInfo">—</p>
-                    <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblFaltamSite"></table></div>
-                </div>
-                <div class="chart-card bento-span-6">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Vendidas ou devolvidas que o site ainda anuncia</h3>
-                        <span class="badge badge-danger">Retirar</span>
-                    </div>
-                    <p class="chart-help" id="estRetirarInfo">—</p>
-                    <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblRetirarSite"></table></div>
-                </div>
-                <div class="chart-card bento-span-12">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Saíram do estoque — arquivo</h3>
-                        <div class="card-tools">
-                            <select id="estArquivoPeriodo" aria-label="Período do arquivo">
-                                <option value="30" selected>Últimos 30 dias</option>
-                                <option value="180">Últimos 180 dias</option>
-                            </select>
+            <div class="visao-grupo" id="visaoMovimento" data-visao-grupo="movimento" data-visao-nome="Movimento" data-visao-icone="repeat" role="tabpanel" hidden>
+                <div class="overview-bento-grid est-tabelas">
+                    <div class="chart-card bento-span-6">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Em estoque, ainda sem anúncio no site</h3>
+                            <span class="badge badge-warning">Publicar</span>
                         </div>
+                        <p class="chart-help" id="estFaltamInfo">—</p>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblFaltamSite"></table></div>
                     </div>
-                    <p class="chart-help" id="estArquivoInfo">—</p>
-                    <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblArquivo"></table></div>
+                    <div class="chart-card bento-span-6">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Vendidas ou devolvidas que o site ainda anuncia</h3>
+                            <span class="badge badge-danger">Retirar</span>
+                        </div>
+                        <p class="chart-help" id="estRetirarInfo">—</p>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblRetirarSite"></table></div>
+                    </div>
+                    <div class="chart-card bento-span-12">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Saíram do estoque — arquivo</h3>
+                            <div class="card-tools">
+                                <select id="estArquivoPeriodo" aria-label="Período do arquivo">
+                                    <option value="30" selected>Últimos 30 dias</option>
+                                    <option value="180">Últimos 180 dias</option>
+                                </select>
+                            </div>
+                        </div>
+                        <p class="chart-help" id="estArquivoInfo">—</p>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblArquivo"></table></div>
+                    </div>
                 </div>
             </div>
         </section>
 
         <!-- TAB: ATENDIMENTO -->
         <section class="tab-content" id="content-sellers">
-            <!-- LINHA 1: COMMAND DECK DE ATENDIMENTO (4 CARTÕES EXECUTIVOS COM HOVER TOOLTIPS) -->
-            <div class="overview-command-deck" id="sellersCommandDeck">
-                <div class="cmd-card" id="bentoSellersQualidade"></div>
-                <div class="cmd-card" id="bentoSellersVelocidade"></div>
-                <div class="cmd-card" id="bentoSellersConversao"></div>
-                <div class="cmd-card" id="bentoSellersCarga"></div>
+            <div class="visao-grupo" id="visaoTime" data-visao-grupo="time" data-visao-nome="Time" data-visao-icone="users" role="tabpanel">
+                <!-- LINHA 1: COMMAND DECK DE ATENDIMENTO (4 CARTÕES EXECUTIVOS COM HOVER TOOLTIPS) -->
+                <div class="overview-command-deck" id="sellersCommandDeck">
+                    <div class="cmd-card" id="bentoSellersQualidade"></div>
+                    <div class="cmd-card" id="bentoSellersVelocidade"></div>
+                    <div class="cmd-card" id="bentoSellersConversao"></div>
+                    <div class="cmd-card" id="bentoSellersCarga"></div>
+                </div>
+
+                <div class="overview-bento-grid">
+                    <!-- LINHA 2: Desempenho do time num card só — Ranking (nota da IA), Placar operacional e Metas do mês, nessa ordem -->
+                    <div class="chart-card bento-span-12" id="cardDesempenhoTime">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title sr-only">Desempenho do time</h3>
+                            <div class="bento-mini-tabs" role="tablist" aria-label="Desempenho do time">
+                                <button type="button" class="bento-tab-btn active" data-time-vista="ranking" role="tab" aria-selected="true" aria-controls="vistaRanking"><svg class="ic" aria-hidden="true"><use href="#i-trophy"/></svg> Ranking — nota da conversa (IA)</button>
+                                <button type="button" class="bento-tab-btn" data-time-vista="placar" role="tab" aria-selected="false" aria-controls="vistaPlacar"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg> Placar operacional do time</button>
+                                <button type="button" class="bento-tab-btn" data-time-vista="metas" role="tab" aria-selected="false" aria-controls="vistaMetas"><svg class="ic" aria-hidden="true"><use href="#i-target"/></svg> Metas do mês</button>
+                            </div>
+                            <div class="card-tools">
+                                <span class="badge badge-primary" id="rankingMediaBadge" data-vista-de="ranking">0–10</span>
+                                <div class="card-tools" id="metasAcoes" data-vista-de="metas" hidden></div>
+                            </div>
+                        </div>
+                        <div class="time-vista" id="vistaRanking" role="tabpanel">
+                            <p class="chart-help" id="rankingInfo">—</p>
+                            <div class="table-wrapper"><table class="leads-table data-table" id="tblRanking"></table></div>
+                        </div>
+                        <div class="time-vista" id="vistaPlacar" role="tabpanel" hidden>
+                            <div class="table-wrapper"><table class="leads-table data-table" id="tblVendedores"></table></div>
+                        </div>
+                        <div class="time-vista" id="vistaMetas" role="tabpanel" hidden>
+                            <h4 class="time-vista-titulo" id="metasTitulo">Metas do mês</h4>
+                            <p class="chart-help" id="metasInfo">—</p>
+                            <div class="table-wrapper"><table class="leads-table data-table" id="tblMetas"></table></div>
+                        </div>
+                        <details class="gerenciar" id="gerenciarVendedores" hidden>
+                            <summary id="gerenciarResumo"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg> Vendedores na loja</summary>
+                            <p class="chart-help" id="gerenciarNota"></p>
+                            <div class="table-wrapper"><table class="leads-table data-table" id="tblGerenciar"></table></div>
+                            <label class="gerenciar-opcao"><input type="checkbox" id="mostrarInativos"> Mostrar também os desligados no placar e nos gráficos (só neste navegador)</label>
+                            <p class="chart-help gerenciar-aviso" id="vendedoresAviso" hidden role="status"></p>
+                        </details>
+                    </div>
+                </div>
             </div>
-
-            <!-- METAS DO MÊS (expansível pelo Command Deck ou pelo botão do Placar) -->
-            <div class="chart-card full-width" id="cardMetas" hidden>
-                <div class="bento-card-head">
-                    <h3 class="chart-title" id="metasTitulo">Metas do mês</h3>
-                    <div class="card-tools" id="metasAcoes"></div>
-                </div>
-                <p class="chart-help" id="metasInfo">—</p>
-                <div class="table-wrapper"><table class="leads-table data-table" id="tblMetas"></table></div>
-            </div>
-
-            <!-- BENTO GRID 12 COLUNAS — ATENDIMENTO & PERFORMANCE DO TIME -->
-            <div class="overview-bento-grid">
-                <!-- LINHA 2: Desempenho do time num card só — Ranking (nota da IA) e Placar operacional, nessa ordem -->
-                <div class="chart-card bento-span-12" id="cardDesempenhoTime">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title sr-only">Desempenho do time</h3>
-                        <div class="bento-mini-tabs" role="tablist" aria-label="Desempenho do time">
-                            <button type="button" class="bento-tab-btn active" data-time-vista="ranking" role="tab" aria-selected="true" aria-controls="vistaRanking"><svg class="ic" aria-hidden="true"><use href="#i-trophy"/></svg> Ranking — nota da conversa (IA)</button>
-                            <button type="button" class="bento-tab-btn" data-time-vista="placar" role="tab" aria-selected="false" aria-controls="vistaPlacar"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg> Placar operacional do time</button>
+            <div class="visao-grupo" id="visaoQualidade" data-visao-grupo="qualidade" data-visao-nome="Qualidade" data-visao-icone="star" role="tabpanel" hidden>
+                <div class="overview-bento-grid">
+                    <!-- LINHA 3: 6 COLUNAS (Velocidade da 1ª Resposta) + 6 COLUNAS (Qualidade por Critério IA) -->
+                    <div class="chart-card bento-span-6">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Velocidade da 1ª resposta por vendedor</h3>
+                            <span class="badge badge-neutral">Distribuição %</span>
                         </div>
-                        <div class="card-tools">
-                            <span class="badge badge-primary" id="rankingMediaBadge" data-vista-de="ranking">0–10</span>
-                            <button type="button" class="btn-link" id="btnToggleMetasSellers" data-vista-de="placar" hidden><svg class="ic" aria-hidden="true"><use href="#i-target"/></svg> Metas do mês</button>
+                        <div class="chart-container chart-container-bento-md"><canvas id="chartT1RBuckets"></canvas></div>
+                    </div>
+
+                    <div class="chart-card bento-span-6">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Qualidade da conversa por pilar (IA, 0–10)</h3>
+                            <span class="badge badge-neutral">Cordialidade · Proatividade · Clareza</span>
                         </div>
+                        <div class="chart-container chart-container-bento-md"><canvas id="chartQualidade"></canvas></div>
                     </div>
-                    <div class="time-vista" id="vistaRanking" role="tabpanel">
-                        <p class="chart-help" id="rankingInfo">—</p>
-                        <div class="table-wrapper"><table class="leads-table data-table" id="tblRanking"></table></div>
-                    </div>
-                    <div class="time-vista" id="vistaPlacar" role="tabpanel" hidden>
-                        <p class="chart-help">Clique no vendedor para explorar os atendimentos. Passe o mouse nas linhas para o raio-x individual.</p>
-                        <div class="table-wrapper"><table class="leads-table data-table" id="tblVendedores"></table></div>
-                    </div>
-                    <details class="gerenciar" id="gerenciarVendedores" hidden>
-                        <summary id="gerenciarResumo"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg> Vendedores na loja</summary>
-                        <p class="chart-help" id="gerenciarNota"></p>
-                        <div class="table-wrapper"><table class="leads-table data-table" id="tblGerenciar"></table></div>
-                        <label class="gerenciar-opcao"><input type="checkbox" id="mostrarInativos"> Mostrar também os desligados no placar e nos gráficos (só neste navegador)</label>
-                        <p class="chart-help gerenciar-aviso" id="vendedoresAviso" hidden role="status"></p>
-                    </details>
-                </div>
-                <!-- LINHA 3: 6 COLUNAS (Velocidade da 1ª Resposta) + 6 COLUNAS (Qualidade por Critério IA) -->
-                <div class="chart-card bento-span-6">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Velocidade da 1ª resposta por vendedor</h3>
-                        <span class="badge badge-neutral">Distribuição %</span>
-                    </div>
-                    <p class="chart-help">% dos leads iniciados por cada vendedor em cada faixa de tempo corrido.</p>
-                    <div class="chart-container chart-container-bento-md"><canvas id="chartT1RBuckets"></canvas></div>
-                </div>
 
-                <div class="chart-card bento-span-6">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Qualidade da conversa por pilar (IA, 0–10)</h3>
-                        <span class="badge badge-neutral">Cordialidade · Proatividade · Clareza</span>
-                    </div>
-                    <p class="chart-help">Média nos 3 critérios da IA nas conversas em que houve resposta humana.</p>
-                    <div class="chart-container chart-container-bento-md"><canvas id="chartQualidade"></canvas></div>
-                </div>
-
-                <!-- LINHA 4: 6 COLUNAS (Roteiro do Atendimento) + 6 COLUNAS (Boas Práticas que Mais Convertem) -->
-                <div class="chart-card bento-span-6">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Checklist do roteiro comercial (IA)</h3>
-                        <span class="badge badge-info">Execução</span>
-                    </div>
-                    <p class="chart-help" id="roteiroInfo">—</p>
-                    <div class="table-wrapper"><table class="leads-table data-table" id="tblRoteiro"></table></div>
-                </div>
-
-                <div class="chart-card bento-span-6">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Boas práticas que mais convertem</h3>
-                        <span class="badge badge-success">Correlação com proposta</span>
-                    </div>
-                    <p class="chart-help" id="praticasEvidencia">—</p>
-                    <div class="table-wrapper"><table class="leads-table data-table" id="tblPraticas"></table></div>
-                </div>
-
-                <!-- LINHA 5: 6 COLUNAS (Playbook de Objeções) + 6 COLUNAS (Pontos de Atenção nos Atendimentos) -->
-                <div class="chart-card bento-span-6">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Objeções — o que funciona na loja</h3>
-                        <div class="card-tools">
-                            <select id="objecaoSel" aria-label="Objeção"></select>
+                    <!-- LINHA 4: 6 COLUNAS (Roteiro do Atendimento) + 6 COLUNAS (Boas Práticas que Mais Convertem) -->
+                    <div class="chart-card bento-span-6">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Checklist do roteiro comercial (IA)</h3>
+                            <span class="badge badge-info">Execução</span>
                         </div>
+                        <p class="chart-help" id="roteiroInfo">—</p>
+                        <div class="table-wrapper"><table class="leads-table data-table" id="tblRoteiro"></table></div>
                     </div>
-                    <p class="chart-help" id="objecoesInfo">—</p>
-                    <div class="table-wrapper"><table class="leads-table data-table" id="tblObjecoes"></table></div>
-                    <div class="respostas-lista" id="respostasLista"></div>
-                    <div class="pagination pagination-card" id="respostasPager"></div>
-                </div>
 
-                <div class="chart-card bento-span-6">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Pontos de atenção nos atendimentos</h3>
-                        <span class="badge badge-warning" id="attentionCountBadge">0 casos</span>
+                    <div class="chart-card bento-span-6">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Boas práticas que mais convertem</h3>
+                            <span class="badge badge-success">Correlação com proposta</span>
+                        </div>
+                        <p class="chart-help" id="praticasEvidencia">—</p>
+                        <div class="table-wrapper"><table class="leads-table data-table" id="tblPraticas"></table></div>
                     </div>
-                    <p class="chart-help">Conversas prioritárias em que a IA apontou falha de proatividade ou falta de seguimento. Clique para abrir a ficha.</p>
-                    <div class="attention-list attention-list-bento" id="attentionList"></div>
-                    <div class="pagination pagination-card" id="atencaoPager"></div>
+
+                    <!-- LINHA 5: 6 COLUNAS (Playbook de Objeções) + 6 COLUNAS (Pontos de Atenção nos Atendimentos) -->
+                    <div class="chart-card bento-span-6">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Objeções — o que funciona na loja</h3>
+                            <div class="card-tools">
+                                <select id="objecaoSel" aria-label="Objeção"></select>
+                            </div>
+                        </div>
+                        <p class="chart-help" id="objecoesInfo">—</p>
+                        <div class="table-wrapper"><table class="leads-table data-table" id="tblObjecoes"></table></div>
+                        <div class="respostas-lista" id="respostasLista"></div>
+                        <div class="pagination pagination-card" id="respostasPager"></div>
+                    </div>
+
+                    <div class="chart-card bento-span-6">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Pontos de atenção nos atendimentos</h3>
+                            <span class="badge badge-warning" id="attentionCountBadge">0 casos</span>
+                        </div>
+                        <p class="chart-help">Conversas prioritárias com falha de proatividade ou de seguimento, segundo a IA.</p>
+                        <div class="attention-list attention-list-bento" id="attentionList"></div>
+                        <div class="pagination pagination-card" id="atencaoPager"></div>
+                    </div>
                 </div>
             </div>
         </section>
 
         <!-- TAB: MOTOS -->
         <section class="tab-content" id="content-products">
-            <!-- LINHA 1: COMMAND DECK DE PRODUTOS & ESTOQUE (4 CARTÕES EXECUTIVOS COM HOVER TOOLTIPS) -->
-            <div class="overview-command-deck" id="productsCommandDeck">
-                <div class="cmd-card" id="bentoProdDemanda"></div>
-                <div class="cmd-card" id="bentoProdSemEstoque"></div>
-                <div class="cmd-card" id="bentoProdGiro"></div>
-                <div class="cmd-card" id="bentoProdCaptacao"></div>
+            <div class="visao-grupo" id="visaoProcura" data-visao-grupo="procura" data-visao-nome="Procura" data-visao-icone="search" role="tabpanel">
+                <!-- LINHA 1: COMMAND DECK DE PRODUTOS & ESTOQUE (4 CARTÕES EXECUTIVOS COM HOVER TOOLTIPS) -->
+                <div class="overview-command-deck" id="productsCommandDeck">
+                    <div class="cmd-card" id="bentoProdDemanda"></div>
+                    <div class="cmd-card" id="bentoProdSemEstoque"></div>
+                    <div class="cmd-card" id="bentoProdGiro"></div>
+                    <div class="cmd-card" id="bentoProdCaptacao"></div>
+                </div>
+
+
+                <div class="overview-bento-grid">
+                    <!-- LINHA 2: 7 COLUNAS (Demanda x Desfecho Top 15) + 5 COLUNAS (Perdidos Sem Estoque - O que Comprar) -->
+                    <div class="chart-card bento-span-7">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Demanda × resultado — top 15 modelos</h3>
+                            <span class="cmd-badge">Desfecho por modelo</span>
+                        </div>
+                        <div class="chart-container chart-container-xtall"><canvas id="chartModelOutcome"></canvas></div>
+                    </div>
+
+                    <div class="chart-card bento-span-5">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Procuradas e sem estoque — o que comprar</h3>
+                            <span class="badge badge-danger">Gargalo de compra</span>
+                        </div>
+                        <div class="chart-container chart-container-xtall"><canvas id="chartSemEstoque"></canvas></div>
+                    </div>
+
+                    <!-- LINHA 3: 12 COLUNAS (Ranking Detalhado de Modelos) -->
+                    <div class="chart-card bento-span-12">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Ranking de modelos</h3>
+                            <div class="card-tools">
+                                <input type="text" id="modelBusca" placeholder="Filtrar modelo ou marca..." aria-label="Filtrar modelo">
+                                <select id="modelMin" aria-label="Mínimo de leads">
+                                    <option value="1">Todos</option>
+                                    <option value="3" selected>3+ leads</option>
+                                    <option value="10">10+ leads</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblModelos"></table></div>
+                    </div>
+
+                    <!-- LINHA 4: 4 + 4 + 4 COLUNAS (Categorias + Marcas + Anos) -->
+                    <div class="chart-card bento-span-4">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Categorias — procura e avanço</h3>
+                        </div>
+                        <p class="chart-help">Barras: leads. Linha: % proposta.</p>
+                        <div class="chart-container chart-container-tall"><canvas id="chartCategorias"></canvas></div>
+                    </div>
+
+                    <div class="chart-card bento-span-4">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Marcas mais procuradas</h3>
+                        </div>
+                        <div class="chart-container chart-container-tall"><canvas id="chartMarcas"></canvas></div>
+                    </div>
+
+                    <div class="chart-card bento-span-4">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Ano da moto desejada</h3>
+                        </div>
+                        <div class="chart-container chart-container-tall"><canvas id="chartAnos"></canvas></div>
+                    </div>
+                </div>
             </div>
+            <div class="visao-grupo" id="visaoCompra" data-visao-grupo="compra" data-visao-nome="Compra e investimento" data-visao-icone="cart" role="tabpanel" hidden>
+                <!-- INDICADORES COMPACTOS DE ESTOQUE (KPIS OPERACIONAIS) -->
+                <div class="kpi-grid kpi-grid-5" id="estoqueKpis"></div>
 
-            <!-- INDICADORES COMPACTOS DE ESTOQUE (KPIS OPERACIONAIS) -->
-            <div class="kpi-grid kpi-grid-5" id="estoqueKpis"></div>
-
-            <!-- BENTO GRID 12 COLUNAS — PRODUTOS, DEMANDA & ESTOQUE -->
-            <div class="overview-bento-grid">
-                <!-- LINHA 2: 7 COLUNAS (Demanda x Desfecho Top 15) + 5 COLUNAS (Perdidos Sem Estoque - O que Comprar) -->
-                <div class="chart-card bento-span-7">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Demanda × resultado — top 15 modelos</h3>
-                        <span class="cmd-badge">Desfecho por modelo</span>
-                    </div>
-                    <p class="chart-help">Como terminou cada lead do modelo. Clique numa barra para ver os leads.</p>
-                    <div class="chart-container chart-container-xtall"><canvas id="chartModelOutcome"></canvas></div>
-                </div>
-
-                <div class="chart-card bento-span-5">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Procuradas e sem estoque — o que comprar</h3>
-                        <span class="badge badge-danger">Gargalo de compra</span>
-                    </div>
-                    <p class="chart-help">Modelos em que o motivo da perda foi "sem estoque".</p>
-                    <div class="chart-container chart-container-xtall"><canvas id="chartSemEstoque"></canvas></div>
-                </div>
-
-                <!-- LINHA 3: 12 COLUNAS (Ranking Detalhado de Modelos) -->
-                <div class="chart-card bento-span-12">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Ranking de modelos</h3>
-                        <div class="card-tools">
-                            <input type="text" id="modelBusca" placeholder="Filtrar modelo ou marca..." aria-label="Filtrar modelo">
-                            <select id="modelMin" aria-label="Mínimo de leads">
-                                <option value="1">Todos</option>
-                                <option value="3" selected>3+ leads</option>
-                                <option value="10">10+ leads</option>
-                            </select>
+                <div class="overview-bento-grid">
+                    <!-- LINHA 5: 6 + 6 COLUNAS (Giro Procura x Oferta + Captação C2B2C Match) -->
+                    <div class="chart-card bento-span-6">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Procura × oferta × giro — onde comprar mais</h3>
+                            <div class="card-tools">
+                                <select id="giroPor" aria-label="Agrupar por">
+                                    <option value="categoria" selected>Por categoria</option>
+                                    <option value="preco">Por faixa de preço</option>
+                                    <option value="marca">Por marca</option>
+                                </select>
+                            </div>
                         </div>
+                        <p class="chart-help">Demanda vs estoque. Verde: comprar mais; Vermelho: segurar/rever preço.</p>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblGiro"></table></div>
                     </div>
-                    <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblModelos"></table></div>
-                </div>
 
-                <!-- LINHA 4: 4 + 4 + 4 COLUNAS (Categorias + Marcas + Anos) -->
-                <div class="chart-card bento-span-4">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Categorias — procura e avanço</h3>
-                    </div>
-                    <p class="chart-help">Barras: leads. Linha: % proposta.</p>
-                    <div class="chart-container chart-container-tall"><canvas id="chartCategorias"></canvas></div>
-                </div>
-
-                <div class="chart-card bento-span-4">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Marcas mais procuradas</h3>
-                    </div>
-                    <p class="chart-help">Distribuição de leads por marca.</p>
-                    <div class="chart-container chart-container-tall"><canvas id="chartMarcas"></canvas></div>
-                </div>
-
-                <div class="chart-card bento-span-4">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Ano da moto desejada</h3>
-                    </div>
-                    <p class="chart-help">Faixas de ano dos modelos procurados.</p>
-                    <div class="chart-container chart-container-tall"><canvas id="chartAnos"></canvas></div>
-                </div>
-
-                <!-- LINHA 5: 6 + 6 COLUNAS (Giro Procura x Oferta + Captação C2B2C Match) -->
-                <div class="chart-card bento-span-6">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Procura × oferta × giro — onde comprar mais</h3>
-                        <div class="card-tools">
-                            <select id="giroPor" aria-label="Agrupar por">
-                                <option value="categoria" selected>Por categoria</option>
-                                <option value="preco">Por faixa de preço</option>
-                                <option value="marca">Por marca</option>
-                            </select>
+                    <div class="chart-card bento-span-6">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Captação C2B2C — motos de clientes × compradores</h3>
+                            <span class="badge badge-success">Match inteligente</span>
                         </div>
+                        <p class="chart-help" id="captacaoInfo">—</p>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblCaptacao"></table></div>
                     </div>
-                    <p class="chart-help">Demanda vs estoque. Verde: comprar mais; Vermelho: segurar/rever preço.</p>
-                    <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblGiro"></table></div>
-                </div>
 
-                <div class="chart-card bento-span-6">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Captação C2B2C — motos de clientes × compradores</h3>
-                        <span class="badge badge-success">Match inteligente</span>
-                    </div>
-                    <p class="chart-help" id="captacaoInfo">—</p>
-                    <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblCaptacao"></table></div>
-                </div>
-
-                <!-- LINHA 6: 7 + 5 COLUNAS (Estoque Atual x Quem Procurou + Saídas do Site) -->
-                <div class="chart-card bento-span-7">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Estoque atual × quem procurou</h3>
-                        <div class="card-tools">
-                            <select id="estoqueFiltro" aria-label="Quais motos mostrar">
-                                <option value="demanda" selected>Com interessados</option>
-                                <option value="todas">Todas do estoque</option>
-                                <option value="paradas">Paradas (45+ dias)</option>
-                                <option value="reduzidas">Com preço reduzido</option>
-                                <option value="chegaram">Chegaram nos últimos 7 dias</option>
-                            </select>
+                    <!-- LINHA 6: 7 + 5 COLUNAS (Estoque Atual x Quem Procurou + Saídas do Site) -->
+                    <div class="chart-card bento-span-7">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Estoque atual × quem procurou</h3>
+                            <div class="card-tools">
+                                <select id="estoqueFiltro" aria-label="Quais motos mostrar">
+                                    <option value="demanda" selected>Com interessados</option>
+                                    <option value="todas">Todas do estoque</option>
+                                    <option value="paradas">Paradas (45+ dias)</option>
+                                    <option value="reduzidas">Com preço reduzido</option>
+                                    <option value="chegaram">Chegaram nos últimos 7 dias</option>
+                                </select>
+                            </div>
                         </div>
+                        <p class="chart-help" id="estoqueInfo">—</p>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblEstoque"></table></div>
                     </div>
-                    <p class="chart-help" id="estoqueInfo">—</p>
-                    <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblEstoque"></table></div>
-                </div>
 
-                <div class="chart-card bento-span-5">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Saíram do site — o que girou</h3>
+                    <div class="chart-card bento-span-5">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Saíram do site — o que girou</h3>
+                        </div>
+                        <p class="chart-help" id="saidasInfo">—</p>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblSaidas"></table></div>
                     </div>
-                    <p class="chart-help" id="saidasInfo">—</p>
-                    <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblSaidas"></table></div>
-                </div>
 
-                <!-- Onde investir em anúncio (2026-10-21): canais com venda real e motos pelos cliques por visita no site -->
-                <div class="chart-card bento-span-12" id="cardInvestir">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Onde investir em anúncio</h3>
-                        <span class="badge badge-success">Venda real</span>
+                    <!-- Onde investir em anúncio (2026-10-21): canais com venda real e motos pelos cliques por visita no site -->
+                    <div class="chart-card bento-span-12" id="cardInvestir">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Onde investir em anúncio</h3>
+                            <span class="badge badge-success">Venda real</span>
+                        </div>
+                        <p class="chart-help" id="investirCanaisInfo">—</p>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblInvestirCanais"></table></div>
+                        <p class="chart-help" id="investirMotosInfo">—</p>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblInvestirMotos"></table></div>
                     </div>
-                    <p class="chart-help" id="investirCanaisInfo">—</p>
-                    <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblInvestirCanais"></table></div>
-                    <p class="chart-help" id="investirMotosInfo">—</p>
-                    <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblInvestirMotos"></table></div>
-                </div>
 
-                <!-- Estoque em dinheiro (2026-10-21): lista de compra e captação e efeito das reduções de preço -->
-                <div class="chart-card bento-span-12" id="cardDinheiro">
-                    <div class="bento-card-head">
-                        <h3 class="chart-title">Estoque em dinheiro — o que comprar, captar e baixar</h3>
-                        <span class="badge badge-danger">Perdas por falta</span>
+                    <!-- Estoque em dinheiro (2026-10-21): lista de compra e captação e efeito das reduções de preço -->
+                    <div class="chart-card bento-span-12" id="cardDinheiro">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Estoque em dinheiro — o que comprar, captar e baixar</h3>
+                            <span class="badge badge-danger">Perdas por falta</span>
+                        </div>
+                        <p class="chart-help" id="dinheiroInfo">—</p>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblDinheiroModelos"></table></div>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblDinheiroFaixas"></table></div>
+                        <p class="chart-help" id="reducoesInfo">—</p>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblDinheiroReducoes"></table></div>
                     </div>
-                    <p class="chart-help" id="dinheiroInfo">—</p>
-                    <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblDinheiroModelos"></table></div>
-                    <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblDinheiroFaixas"></table></div>
-                    <p class="chart-help" id="reducoesInfo">—</p>
-                    <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblDinheiroReducoes"></table></div>
                 </div>
             </div>
         </section>
@@ -821,7 +827,7 @@
                         <h3 class="chart-title">Funil — até onde os leads chegaram</h3>
                         <span class="badge badge-neutral">Cumulativo</span>
                     </div>
-                    <p class="chart-help">Cada etapa conta quem chegou nela ou além; ao lado, quanto passou da etapa anterior. "Fechamento" inclui consignações captadas — use Filtros › Negócio = "Quer comprar / trocar" para ver só vendas. Clique numa etapa para ver as conversas.</p>
+                    <p class="chart-help">"Fechamento" inclui consignações captadas: para ver só vendas, use Filtros › Negócio = "Quer comprar / trocar".</p>
                     <div id="funnelVisual" class="funil-lista"></div>
                 </div>
                 <div class="chart-card bento-span-6">
@@ -829,7 +835,7 @@
                         <h3 class="chart-title">Por que não vendeu</h3>
                         <span class="badge badge-neutral" id="funilPerdasBadge">—</span>
                     </div>
-                    <p class="chart-help">Motivo principal apontado pela IA (vendas fechadas fora). Clique numa barra para ver as conversas.</p>
+                    <p class="chart-help">Motivo principal apontado pela IA, sem as vendas fechadas.</p>
                     <ul class="funil-legenda" aria-label="Cores dos motivos">
                         <li><span class="dot funil-cor-silencio"></span>Falta de retorno</li>
                         <li><span class="dot funil-cor-dinheiro"></span>Dinheiro (preço, entrada, crédito)</li>
@@ -845,7 +851,6 @@
                         <h3 class="chart-title">Em que etapa cada motivo acontece</h3>
                         <span class="badge badge-neutral">10 principais motivos</span>
                     </div>
-                    <p class="chart-help">Perda cedo (sondagem) custa pouco; perda tarde (proposta, negociação) é onde o atendimento mais deixa dinheiro na mesa.</p>
                     <div class="chart-container chart-container-bento-lg"><canvas id="chartMotivoEtapa"></canvas></div>
                 </div>
 
@@ -855,7 +860,6 @@
                         <h3 class="chart-title">Motivos de perda por vendedor</h3>
                         <span class="badge badge-neutral">% dos leads de cada um</span>
                     </div>
-                    <p class="chart-help">Quanto mais forte a cor, maior a proporção. Clique numa célula para ver as conversas.</p>
                     <div class="table-wrapper"><table class="leads-table data-table heat-table" id="tblMotivoVendedor"></table></div>
                 </div>
 
@@ -865,7 +869,6 @@
                         <h3 class="chart-title">Financiamento</h3>
                         <span class="badge badge-neutral" id="funilFinBadge">—</span>
                     </div>
-                    <p class="chart-help">Conversas em que houve pedido ou simulação de financiamento. Clique para ver as conversas.</p>
                     <div class="chart-container chart-container-bento-md"><canvas id="chartFinanciamento"></canvas></div>
                 </div>
                 <div class="chart-card bento-span-7">

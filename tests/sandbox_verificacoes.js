@@ -53,6 +53,11 @@ window.__verificarSandbox = async function ({ celular = false } = {}) {
     if (!document.querySelector('.opp-kanban-col[data-col="recontato"]')) problemas.push('Kanban sem a coluna Recontato');
     document.getElementById('btnViewLista')?.click();
     await espera(200);
+    // Voltar do Kanban para a Lista esconde o quadro (o display: grid dele vencia o "hidden")
+    if (getComputedStyle(document.getElementById('oppKanban')).display !== 'none') problemas.push('Kanban continua na tela depois de voltar para a Lista');
+    if (document.querySelector('#visaoFila > .table-wrapper').hidden) problemas.push('lista escondida depois de voltar do Kanban');
+    // Prioridade e janela da fila começam recolhidas
+    if (document.getElementById('queueFilters').open) problemas.push('filtros de prioridade e janela abertos por padrão');
     // Cartão "Quando retomar" (gerado por scripts/cadencia_retomada.py na base de teste)
     const cadencia = document.getElementById('cardCadencia');
     if (!cadencia || cadencia.hidden || !/follow-ups medidos/.test(cadencia.textContent)) problemas.push('cartão "Quando retomar" não apareceu');
@@ -113,6 +118,133 @@ window.__verificarSandbox = async function ({ celular = false } = {}) {
         if (m.bottom < innerHeight - 1 || rodape.left < m.right - 1) problemas.push(`menu termina antes do rodapé ou o rodapé passa por baixo dele (menu até ${Math.round(m.bottom)} e ${Math.round(m.right)} px; rodapé a partir de ${Math.round(rodape.left)} px)`);
         menu.style.transition = '';
         window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+
+    // 8a. Revisão do dono (2026-10-21): fila sem o bloco de indicadores e com todos os atalhos à vista; estoque com espaço
+    // entre a busca e as motos; Visão Geral em Hoje e Análises, com a movimentação da loja nas Análises; origem dos dados
+    // no balão do ponto de conexão
+    await abrirAba('opportunities');
+    if (!document.getElementById('queueMetrics').hidden) problemas.push('fila ainda mostra o bloco de indicadores');
+    const atalhos = document.getElementById('oppPillsBar');
+    if (atalhos.scrollWidth > atalhos.clientWidth + 1) problemas.push('atalhos da fila rolam de lado em vez de quebrar linha');
+    await abrirAba('stock');
+    await espera(600);
+    const grade = document.getElementById('estGrade'), busca = document.querySelector('.est-ferramentas');
+    if (grade && busca && grade.getBoundingClientRect().top - busca.getBoundingClientRect().bottom < 8) problemas.push('grade de motos colada na barra de busca do estoque');
+    await abrirAba('overview');
+    if (document.getElementById('visaoHoje').hidden || !document.getElementById('visaoAnalises').hidden) problemas.push('Visão Geral não abre em "Hoje"');
+    document.querySelector('#content-overview [data-visao="analises"]').click();
+    await espera(400);
+    const loja = document.getElementById('cardVendasLoja');
+    if (document.getElementById('visaoAnalises').hidden) problemas.push('botão "Análises" não troca a vista');
+    else if (!loja || loja.hidden || !loja.offsetHeight) problemas.push('Movimentação da loja (RevendaMais) não aparece nas Análises');
+    // Conciliação da venda (painel lateral): abre por cima sem deixar a página inerte, e os botões recebem o clique.
+    // Antes o fundo escurecido ficava inerte e levava o painel junto: a página parecia congelada.
+    const vendaConferir = [...document.querySelectorAll('#tblVendasLoja tbody tr')].find(tr => /possíve/.test(tr.innerText));
+    if (!vendaConferir) problemas.push('Movimentação da loja sem a venda "a conferir" da base sintética');
+    else {
+        vendaConferir.click();
+        await espera(400);
+        const lateral = document.getElementById('drawerCampanhaEstoque');
+        const confirmar = lateral.querySelector('[data-conciliar-venda]');
+        const r = confirmar?.getBoundingClientRect();
+        const noPonto = r && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        if (!confirmar || lateral.closest('[inert]') || !confirmar.contains(noPonto)) problemas.push('painel de conciliação da venda abre travado (botões não recebem o clique)');
+        document.getElementById('btnFecharDrawerCampanha').click();
+        await espera(300);
+        if (!document.getElementById('drawerCampanhaBackdrop').hidden || document.querySelector('.app-shell').inert) problemas.push('painel de conciliação não fecha ou deixa a página inerte');
+    }
+    document.querySelector('#content-overview [data-visao="hoje"]').click();
+    await espera(200);
+    const balao = document.querySelector('.page-meta');
+    const pontoDados = document.querySelector('.status-botao');
+    if (!pontoDados) problemas.push('ponto de conexão sem o balão de origem dos dados');
+    else {
+        if (balao.querySelector('.header-subtitle').offsetHeight) problemas.push('origem dos dados ainda aparece na página, fora do balão');
+        pontoDados.click();
+        await espera(200);
+        if (!balao.classList.contains('aberta') || !balao.querySelector('.header-subtitle').offsetHeight) problemas.push('balão de origem dos dados não abriu');
+        document.body.click();
+        await espera(100);
+    }
+
+    // 8a2. Vistas das páginas: seletor no alto e submenu no menu lateral, só embaixo da página aberta; o submenu
+    // abre a vista; atalho para um cartão de outra vista (Motos → "Análise de giro") troca a vista sozinho
+    const VISOES = { overview: ['hoje', 'analises'], opportunities: ['fila', 'resultados'], stock: ['avenda', 'movimento'],
+        sellers: ['time', 'qualidade'], products: ['procura', 'compra'] };
+    for (const [aba, [primeira, segunda]] of Object.entries(VISOES)) {
+        await abrirAba(aba);
+        const grupos = [...document.querySelectorAll(`#content-${aba} > [data-visao-grupo]`)];
+        const visivel = () => grupos.filter(g => !g.hidden).map(g => g.dataset.visaoGrupo).join(',');
+        if (visivel() !== primeira) { problemas.push(`${aba}: abre na vista "${visivel()}", e não em "${primeira}"`); continue; }
+        if (!document.querySelector(`#content-${aba} > .visao-switch [data-visao="${segunda}"]`)) problemas.push(`${aba}: sem o seletor de vistas`);
+        const subsAbertos = [...document.querySelectorAll('.nav-sub')].filter(sub => !sub.hidden).map(sub => sub.dataset.subDe);
+        if (subsAbertos.join() !== aba) problemas.push(`${aba}: submenu aberto em "${subsAbertos.join()}"`);
+        const itemMenu = document.querySelector(`.nav-sub[data-sub-de="${aba}"] [data-visao="${segunda}"]`);
+        if (!itemMenu) { problemas.push(`${aba}: submenu sem a vista "${segunda}"`); continue; }
+        itemMenu.click();
+        await espera(250);
+        if (visivel() !== segunda) problemas.push(`${aba}: o submenu não abriu a vista "${segunda}"`);
+        if (!itemMenu.classList.contains('active')) problemas.push(`${aba}: item do submenu não ficou marcado`);
+        document.querySelector(`#content-${aba} > .visao-switch [data-visao="${primeira}"]`).click();
+        await espera(150);
+        if (visivel() !== primeira) problemas.push(`${aba}: o seletor não voltou para "${primeira}"`);
+    }
+    // Clicar numa página do menu abre sempre a primeira vista dela (pedido do dono em 2026-10-22)
+    await abrirAba('products');
+    document.querySelector('.nav-sub[data-sub-de="products"] [data-visao="compra"]').click();
+    await espera(150);
+    await abrirAba('stock');
+    await abrirAba('products');
+    if (document.getElementById('visaoProcura').hidden) problemas.push('Motos: voltar pela aba não abriu a primeira vista (Procura)');
+    document.querySelector('.nav-sub[data-sub-de="products"] [data-visao="compra"]').click();
+    await espera(150);
+    await abrirAba('products');
+    if (document.getElementById('visaoProcura').hidden) problemas.push('Motos: clicar na própria aba não voltou para a primeira vista');
+    document.getElementById('btnScrollGiro')?.click();
+    await espera(300);
+    if (document.getElementById('visaoCompra').hidden) problemas.push('Motos: "Análise de giro" não abriu a vista Compra e investimento');
+    document.querySelector('#content-products > .visao-switch [data-visao="procura"]').click();
+    await espera(150);
+
+    // 8b. Menu recolhido: um traço no lugar dos títulos das seções
+    if (!celular && document.body.classList.contains('menu-recolhido')) {
+        const traco = getComputedStyle(document.querySelector('.nav-secao'), '::before');
+        if (traco.content === 'none' || traco.opacity !== '1') problemas.push('menu recolhido sem o traço no lugar do título da seção');
+    }
+
+    // 8c. Trocar de tela abre do topo
+    await abrirAba('overview');
+    window.scrollTo({ top: 600, behavior: 'instant' });
+    await abrirAba('sellers');
+    if (scrollY > 0) problemas.push(`tela nova abriu rolada (${Math.round(scrollY)} px)`);
+
+    // 8d. Metas do mês como terceira aba do cartão do time
+    const abaMetas = document.querySelector('#cardDesempenhoTime [data-time-vista="metas"]');
+    if (!abaMetas) problemas.push('cartão do time sem a aba "Metas do mês"');
+    else {
+        abaMetas.click();
+        await espera(200);
+        if (document.getElementById('vistaMetas').hidden || !document.getElementById('vistaRanking').hidden) problemas.push('aba Metas não trocou a vista do cartão do time');
+        if (!document.querySelector('#tblMetas tfoot tr')) problemas.push('aba Metas sem a tabela de metas');
+        document.querySelector('#cardDesempenhoTime [data-time-vista="ranking"]').click();
+        await espera(100);
+    }
+
+    // 8e. Filtro de 90 dias (13 semanas): as barras do cartão de vendas cabem no cartão
+    const presetAntes = document.querySelector('.gf-preset.active');
+    const p90 = [...document.querySelectorAll('.gf-preset')].find(b => /90/.test(b.textContent));
+    if (p90) {
+        p90.click();
+        await abrirAba('overview');
+        await espera(300);
+        const barras = document.querySelector('.mini-day-bars');
+        const cartao = barras?.closest('.cmd-card')?.getBoundingClientRect();
+        const fora = barras ? [...barras.children].filter(c => c.getBoundingClientRect().right > cartao.right + 0.5).length : 0;
+        if (!barras || barras.children.length < 12) problemas.push('cartão de vendas sem as barras semanais no filtro de 90 dias');
+        else if (fora) problemas.push(`${fora} barra(s) do cartão de vendas saem do cartão no filtro de 90 dias`);
+        presetAntes?.click();
+        await espera(300);
     }
 
     // 9. Tema claro com as cores da Apple (a página pode abrir em qualquer tema: vai para o claro e volta)

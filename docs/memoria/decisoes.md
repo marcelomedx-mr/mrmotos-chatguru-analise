@@ -91,6 +91,21 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   (computador e celular) com a base sintética e o relógio do navegador fixo em 22/09/2026 17:40 e confere visual Apple,
   grupos novos, aviso de quentes, Atender, conversa, aba Motos, menu e tema claro (`tests/sandbox_verificacoes.js`).
   A base ganhou casos fixos (`CASOS` em `tests/sintetico.py`), com sorteio próprio para não mudar o resto da base.
+- **2026-10-21 · Ajustes do dono no sandbox:** Metas do mês é a 3ª aba do cartão do time (Ranking, Placar, Metas; o cartão
+  separado saiu); filtros de prioridade e janela da fila começam recolhidos; trocar de tela abre do topo; no menu recolhido
+  um traço fica no lugar de Vendas, Loja e Equipe; meia lua do SLA no centro, com o texto só ao passar o mouse; safras e
+  movimentação da loja na largura toda; gráficos de categoria, marca e ano com 260 px.
+- **2026-10-22 · Segunda rodada do dono no sandbox:** Visão Geral em duas vistas, "Hoje" (pulso e sinais) e "Análises"
+  (números do período e gráficos), lembrada por navegador; fila sem o bloco de indicadores (os atalhos já contam) e com
+  os atalhos quebrando linha; origem e validade dos dados num balão do ponto de conexão (na página só o aviso de dados
+  velhos); sinais como lista no estilo Ajustes; menos subtextos explicativos (os que repetiam o título ou ensinavam a clicar).
+- **2026-10-22 · Vistas nas páginas, com submenu no menu lateral:** Oportunidades (Fila | Resultados), Estoque (À venda |
+  Movimento), Motos (Procura | Compra e investimento) e Atendimento (Time | Qualidade), além da Visão Geral. As vistas são
+  blocos `data-visao-grupo` no `index.html`; seletor e submenu (só embaixo da página aberta) saem deles no `interface.js`.
+  Nos atalhos da fila, o selecionado fica azul nos dois temas e "Aguardando" fica sempre em laranja.
+- **2026-10-22 · Clicar numa página do menu abre sempre a primeira vista dela** (o navegador não lembra a vista); o
+  submenu abre a outra direto. Nesse dia o sandbox foi publicado na produção a pedido do dono (cópia anterior em
+  `_obsoletos/painel_publicado/2026-10-22_113701/`, `--voltar` devolve).
 - **2026-10-17 · No Kanban da fila, cada lead entra em uma única coluna, com colunas iguais aos botões da fila e as mesmas regras de `filtrarOportunidades`**, para a lista e o Kanban nunca discordarem.
 - **2026-10-17 · O tema padrão do painel segue o sistema operacional (`prefers-color-scheme`)** quando o usuário ainda não escolheu manualmente.
 

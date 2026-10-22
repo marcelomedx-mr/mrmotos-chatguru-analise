@@ -60,6 +60,43 @@
         copiarContador();
         copiarEstado();
 
+        // Origem e validade dos dados num balão que abre pelo ponto da conexão (pedido do dono em 2026-10-21).
+        // Na página fica só o aviso de dados desatualizados; o resto aparece ao clicar no ponto.
+        var meta = document.querySelector('.page-meta');
+        var ponto = faixa && faixa.querySelector('.status-dot');
+        if (meta && ponto && estado) {
+            meta.id = meta.id || 'pageMeta';
+            meta.setAttribute('role', 'dialog');
+            meta.setAttribute('aria-label', 'Sobre os dados');
+            var botao = document.createElement('button');
+            botao.type = 'button';
+            botao.className = 'status-botao';
+            botao.setAttribute('aria-expanded', 'false');
+            botao.setAttribute('aria-controls', meta.id);
+            botao.title = 'Sobre os dados';
+            faixa.insertBefore(botao, ponto);
+            botao.appendChild(ponto);
+            botao.appendChild(estado);
+            var fecharMeta = function () {
+                meta.classList.remove('aberta');
+                meta.style.top = meta.style.right = '';
+                botao.setAttribute('aria-expanded', 'false');
+            };
+            botao.addEventListener('click', function (e) {
+                e.stopPropagation();
+                if (meta.classList.contains('aberta')) return fecharMeta();
+                var r = botao.getBoundingClientRect();
+                meta.style.top = Math.round(r.bottom + 8) + 'px';
+                meta.style.right = Math.max(16, Math.round(window.innerWidth - r.right - 8)) + 'px';
+                meta.classList.add('aberta');
+                botao.setAttribute('aria-expanded', 'true');
+            });
+            document.addEventListener('click', function (e) { if (meta.classList.contains('aberta') && !meta.contains(e.target)) fecharMeta(); });
+            document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && meta.classList.contains('aberta')) { fecharMeta(); botao.focus(); } });
+            window.addEventListener('resize', fecharMeta);
+            window.addEventListener('scroll', function () { if (meta.classList.contains('aberta')) fecharMeta(); }, { passive: true });
+        }
+
         // Barra do topo: transparente no alto da página, com fio e fundo sólido depois de rolar (padrão iOS/macOS)
         var rolou = false;
         function aoRolar() {

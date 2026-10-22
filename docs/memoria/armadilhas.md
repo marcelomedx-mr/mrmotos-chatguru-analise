@@ -46,6 +46,17 @@ foi descoberta.
 - **2026-10-21 · Os scripts do painel dividem o escopo global.** Um `const` com o mesmo nome em dois arquivos
   (`operacao.js` e `app.js`, por exemplo) derruba a página inteira, e cada arquivo testado sozinho passa.
   `test_scripts_do_painel_nao_repetem_nomes` junta os scripts na ordem do `index.html` e confere.
+- **2026-10-21 · Um `display` no CSS vence o atributo `hidden`.** O Kanban (`display: grid`) seguia na tela ao voltar para
+  a Lista. O `apple.css` força `[hidden] { display: none !important }`; para mostrar algo, tire o `hidden`, não use CSS.
+- **2026-10-22 · O sandbox sintético não lia o retrato do Dossiê da base** (`retrato` devolvia None), então a Movimentação da
+  loja só aparecia vazia por causa do defeito acima. Hoje o `servidor_sandbox.py` lê o `estoque_central.json` da base sintética.
+- **2026-10-22 · Janela dentro de outro bloco deixava a página inerte.** `abrirDialogo` deixava inerte todo filho do `body`
+  que não fosse a janela; o painel lateral (`drawerCampanhaEstoque`) fica dentro do fundo escurecido, que ficava inerte e
+  levava o painel junto: página "congelada". Hoje fica inerte só quem não contém a janela (publicado em 22/10).
+- **2026-10-22 · Rodar o pytest de dentro de `sandbox_painel/` cria `.pytest_cache` ali**, e a publicação levava a pasta.
+  Hoje o `publicar_painel.py` pula pastas ocultas; rode o pytest da raiz.
+- **2026-10-22 · Erro em qualquer `init` do `DOMContentLoaded` derruba os seguintes** (o clique do "Confirmar" sumiu quando o
+  `initPaineisRecolhiveis` quebrou com as vistas). Mudou a estrutura do HTML: procure `insertBefore` e seletores com `>`.
 
 ## Testes
 
