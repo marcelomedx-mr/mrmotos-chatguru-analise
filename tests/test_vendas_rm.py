@@ -184,8 +184,15 @@ def test_gmail_confere_certificado_e_nome_do_servidor(vr, monkeypatch):
     assert contexto.verify_mode == ssl.CERT_REQUIRED and contexto.check_hostname
 
 
+# Como o Gmail marca os alertas verdadeiros ao receber (formato conferido em 2026-10-23, sem dados do alerta)
+GMAIL_OK = ("mx.google.com; dkim=pass header.i=@revendamais.com.br header.s=s1; "
+            "spf=pass smtp.mailfrom=bounces@em.revendamais.com.br; "
+            "dmarc=pass (p=NONE sp=NONE dis=NONE) header.from=revendamais.com.br")
+
+
 def mensagem(assunto, texto):
     msg = EmailMessage()
+    msg["Authentication-Results"] = GMAIL_OK
     msg["From"], msg["Subject"] = "info@revendamais.com.br", assunto
     msg.set_content(texto)
     return msg.as_bytes()
@@ -218,8 +225,10 @@ def test_script_le_o_gmail_e_grava_sem_dado_pessoal(projeto, tmp_path, monkeypat
     assert open(vr.VENDAS_PATH, encoding="utf-8").read() == salvo
 
 
-def mensagem_de(remetente, assunto, texto):
+def mensagem_de(remetente, assunto, texto, autenticacao=(GMAIL_OK,)):
     msg = EmailMessage()
+    for resultado in autenticacao:   # na ordem em que aparecem no e-mail; o Gmail põe o dele primeiro
+        msg["Authentication-Results"] = resultado
     msg["From"], msg["Subject"] = remetente, assunto
     msg.set_content(texto)
     return msg.as_bytes()
@@ -237,9 +246,37 @@ def test_so_aceita_o_endereco_do_revendamais_no_from(vr):
     assert sorted(v["rm_id"] for v in vendas) == ["7", "8"]
 
 
+def test_so_aceita_alerta_com_dmarc_aprovado_pelo_gmail(vr):
+    """Só vale o primeiro Authentication-Results (o do Gmail, no topo), do mx.google.com, com dmarc=pass para o
+    domínio do RevendaMais. O domínio publica DMARC p=NONE, então um e-mail falso ainda pode chegar à caixa."""
+    falso_no_corpo = "mx.google.com; dmarc=pass (p=NONE) header.from=revendamais.com.br"
+    casos = {
+        "7": (GMAIL_OK,),                                                                # alerta verdadeiro
+        "8": (),                                                                         # sem cabeçalho do Gmail
+        "9": ("mx.google.com; spf=fail; dmarc=fail (p=NONE) header.from=revendamais.com.br",),
+        "10": ("mx.google.com; dmarc=pass (p=NONE) header.from=outro.exemplo.test",),    # aprovado para outro domínio
+        "11": ("mx.exemplo.test; dmarc=pass (p=NONE) header.from=revendamais.com.br",),  # outro servidor
+        "12": ("mx.google.com; spf=fail; dmarc=fail (p=NONE) header.from=revendamais.com.br", falso_no_corpo),
+    }
+    caixa = CaixaFalsa([mensagem_de("info@revendamais.com.br", f"Venda - #{n} HONDA", corpo(), autenticacao=a)
+                        for n, a in casos.items()])
+    vendas = vr.buscar("loja@exemplo.com", "x", date(2026, 10, 1), b"k" * 32, conectar=lambda: caixa)
+    assert [v["rm_id"] for v in vendas] == ["7"], "o cabeçalho escrito pelo remetente (abaixo do do Gmail) não vale"
+    # Como chega de verdade: o Gmail quebra o cabeçalho em várias linhas
+    import email
+    import email.policy
+    bruto = (b"Authentication-Results: mx.google.com;\r\n"
+             b"       dkim=pass header.i=@revendamais.com.br header.s=s1;\r\n"
+             b"       spf=pass smtp.mailfrom=bounces@em.revendamais.com.br;\r\n"
+             b"       dmarc=pass (p=NONE sp=NONE dis=NONE) header.from=revendamais.com.br\r\n"
+             b"From: Revenda Mais <info@revendamais.com.br>\r\nSubject: Venda - #13 HONDA\r\n\r\nx\r\n")
+    assert vr.autenticado_pelo_gmail(email.message_from_bytes(bruto, policy=email.policy.default))
+
+
 def test_mensagem_ilegivel_e_pulada_sem_perder_as_outras(projeto, tmp_path, monkeypatch):
     """Um e-mail com charset desconhecido não derruba a leitura: é pulado, contado, e as outras vendas ficam."""
-    ruim = (b"From: info@revendamais.com.br\r\nSubject: Venda - #8 YAMAHA\r\n"
+    ruim = (b"Authentication-Results: " + GMAIL_OK.encode() + b"\r\n"
+            b"From: info@revendamais.com.br\r\nSubject: Venda - #8 YAMAHA\r\n"
             b"Content-Type: text/plain; charset=nao-existe\r\n\r\nData de Venda: 14/10/2026\r\n")
     sys.path.insert(0, projeto)
     script = carregar(os.path.join(projeto, "scripts", "00d_vendas_rm.py"), "vendas_rm_00d_ilegivel")

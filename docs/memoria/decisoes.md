@@ -124,6 +124,10 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   WhatsApp), se a compra foi a partir de 3 dias antes do 1º contato; antes disso é pós-venda e não conta.
   A decisão do time na ficha prevalece. Do alerta por e-mail fica só dia, vendedor, veículo, ano e o HMAC
   do telefone (`vendas_rm.py`); margem e valores ficam de fora por enquanto.
+- **2026-10-23 · Alerta do RevendaMais só vale com o From do RevendaMais e DMARC aprovado pelo Gmail**
+  (`do_remetente` e `autenticado_pelo_gmail` em `vendas_rm.py`): o primeiro `Authentication-Results`
+  tem de ser do `mx.google.com` com `dmarc=pass` e `header.from=revendamais.com.br`. Os alertas reais
+  passam (conferido pelo dono em 23/10); o domínio usa DMARC `p=NONE`, então e-mail falso pode chegar à caixa.
 - **2026-10-16 · Gerente ligado a vendedor define metas e liga/desliga vendedores** (`_eh_gerente` no
   servidor, `gerenteNoPainel()` no painel) e abre o painel da loja toda, não a própria fila.
 - **2026-10-16 · A conta "Marcelo - Análise de Chats por IA" conta como atendente** (primeira resposta,

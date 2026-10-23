@@ -156,11 +156,35 @@ def do_remetente(mensagem):
     return email.utils.parseaddr(str(mensagem["from"] or ""))[1].strip().lower() == REMETENTE
 
 
+SERVIDOR_QUE_AUTENTICA = "mx.google.com"
+
+
+def autenticado_pelo_gmail(mensagem):
+    """O Gmail confirmou que o e-mail veio mesmo do domínio do RevendaMais (DMARC aprovado).
+
+    Vale só o primeiro Authentication-Results, que é o que o Gmail acrescenta no topo ao receber: um remetente
+    falso pode escrever um cabeçalho desses no próprio e-mail, mas ele fica abaixo. O domínio publica DMARC
+    p=NONE (não pede para recusar falsificação), então a conferência fica aqui. Os alertas reais conferidos em
+    2026-10-23 trazem dmarc=pass com header.from=revendamais.com.br."""
+    resultados = mensagem.get_all("Authentication-Results") or []
+    if not resultados:
+        return False
+    servidor, _, metodos = str(resultados[0]).partition(";")
+    if servidor.strip().lower() != SERVIDOR_QUE_AUTENTICA:
+        return False
+    dominio = REMETENTE.split("@", 1)[1]
+    for metodo in metodos.split(";"):
+        partes = metodo.lower().split()
+        if partes and partes[0] == "dmarc=pass" and f"header.from={dominio}" in partes:
+            return True
+    return False
+
+
 def buscar(usuario, senha, desde, chave_bytes, conectar=None, ignoradas=None):
     """Alertas de venda recebidos desde o dia `desde`, já reduzidos ao que fica guardado.
 
     A busca do Gmail por FROM aceita o endereço em qualquer parte do cabeçalho; aqui o From de cada mensagem é
-    conferido de novo (do_remetente). Uma mensagem que não dá para ler é pulada e contada em `ignoradas`, sem
+    conferido de novo (do_remetente) e o DMARC tem de ter passado no Gmail (autenticado_pelo_gmail). Uma mensagem que não dá para ler é pulada e contada em `ignoradas`, sem
     perder as outras (auditoria run-2, 2026-10-23).
 
     O contexto TLS é explícito: sem ele, o imaplib usa um contexto que não confere o certificado nem o nome
@@ -177,7 +201,7 @@ def buscar(usuario, senha, desde, chave_bytes, conectar=None, ignoradas=None):
             _, partes = caixa.fetch(numero, "(BODY.PEEK[])")
             try:
                 mensagem = email.message_from_bytes(partes[0][1], policy=email.policy.default)
-                if not do_remetente(mensagem):
+                if not do_remetente(mensagem) or not autenticado_pelo_gmail(mensagem):
                     continue
                 corpo = mensagem.get_body(preferencelist=("plain", "html"))
                 venda = ler_venda(str(mensagem["subject"] or ""), corpo.get_content() if corpo else "", chave_bytes)
