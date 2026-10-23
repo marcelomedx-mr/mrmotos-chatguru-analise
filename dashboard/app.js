@@ -231,10 +231,18 @@ const NEGOCIO_CURTO = { venda_para_loja: 'Vender', consignacao: 'Consignar', tro
 // PREPARO DOS DADOS
 // ═══════════════════════════════════════════════
 
-// "MT-07", "MT 07" e "mt07" viram a mesma chave
+// "MT-07", "MT 07" e "mt07" viram a mesma chave. Guardada por texto: a abertura do painel chamava esta função
+// centenas de milhares de vezes com os mesmos nomes (4.800 conversas × estoque, a cada aplicarVendas) — 2026-10-23
+// O guardado fica na própria função: os testes copiam só ela (tests/captacao_match.js)
 function modeloKey(m) {
     if (!m || m === 'N/I') return '';
-    return m.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const guardadas = modeloKey.guardadas || (modeloKey.guardadas = new Map());
+    let chave = guardadas.get(m);
+    if (chave === undefined) {
+        chave = m.toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (guardadas.size < 50000) guardadas.set(m, chave);
+    }
+    return chave;
 }
 
 const MODELOS = {};  // chave → { nome, marca } mais frequentes
@@ -314,6 +322,9 @@ function fechamentoConferido(c) {
 // _venda conserva a hipótese de fechamento para a fila; indicadores usam confirmação do time.
 // Chamada de novo sempre que alguém confirma ou nega uma venda.
 function aplicarVendas() {
+    // Chaves do estoque uma vez por chamada, e não uma vez por conversa (4.800 × estoque). Feitas só na primeira
+    // conversa que precisa: a 1ª chamada (prepararConversas) acontece antes de ESTOQUE existir
+    let chavesEstoque = null;
     D.conversas.forEach(c => {
         if (!c._baseLocal) {
             c._baseLocal = Object.fromEntries(['funil', 'gargalo_cod', 'gargalo_desc', 'modelo', 'marca', 'vendedor_principal', 'prioridade'].map(k => [k, c[k]]));
@@ -334,8 +345,12 @@ function aplicarVendas() {
         c._mk = modeloKey(c.modelo);
         c._pedacos = null;   // o modelo pode ter sido corrigido pelo time
         c._proposta = STAGE_IDX[c.funil] >= STAGE_IDX.proposta;
-        if (c._estoque) c._estoque = ESTOQUE.filter(it => c._mk.length >= 3 && /[A-Z]/.test(c._mk)
-            && modeloKey(it.nome).includes(c._mk) && (c.marca === 'N/I' || !c.marca || modeloKey(c.marca) === modeloKey(it.marca)));
+        if (c._estoque) {
+            const marca = c.marca === 'N/I' || !c.marca ? null : modeloKey(c.marca);
+            c._estoque = c._mk.length >= 3 && /[A-Z]/.test(c._mk)
+                ? (chavesEstoque ||= ESTOQUE.map(it => ({ it, nome: modeloKey(it.nome), marca: modeloKey(it.marca) })))
+                    .filter(e => e.nome.includes(c._mk) && (marca === null || marca === e.marca)).map(e => e.it) : [];
+        }
         c._semAnuncio = SEM_ANUNCIO.filter(v => casaVeiculoRM(c, v));
         c._vendaStatus = statusVenda(c);
         c._venda = c._vendaStatus === 'confirmada' || c._vendaStatus === 'sugerida';
@@ -358,22 +373,27 @@ const VENDA_RM_DIAS_ANTES = 21, VENDA_RM_DIAS_DEPOIS = 7, VENDA_RM_FOLGA_DATA = 
 function cruzarVendasRM() {
     D.conversas.forEach(c => { c._vendaRM = null; });
     const usadas = new Set();   // uma venda confirmada no painel responde por uma venda do RevendaMais só
+    // O que cada conversa tem não muda de uma venda do RevendaMais para outra: separa uma vez só (mesma ordem)
+    const comVenda = [], abertas = [];
+    D.conversas.forEach(c => {
+        if (c.tipo_negocio === 'venda_para_loja' || c.tipo_negocio === 'consignacao') return;
+        const venda = vendaConfirmada(c);
+        if (venda) comVenda.push({ c, venda, motoVendida: pedacosModelo(venda.moto) });
+        else if (!vendas[c.id] && c._proposta && (c.ultima_msg_iso || '').slice(0, 10)) abertas.push(c);
+    });
     VENDAS_RM.forEach(v => {
         v._confirmada = null;
         v._candidatos = [];
         const candidatos = [];
-        D.conversas.forEach(c => {
-            if (usadas.has(c.id) || c.tipo_negocio === 'venda_para_loja' || c.tipo_negocio === 'consignacao') return;
-            const venda = vendaConfirmada(c);
-            if (venda) {
-                const motoVendida = pedacosModelo(venda.moto);
-                const mesmaMoto = casaVeiculoRM(c, v) || (v._modelo.size > 0 && [...v._modelo].every(p => motoVendida.has(p)));
-                if (!v._confirmada && mesmaMoto && venda.data && Math.abs(diasEntre(venda.data, v.data)) <= VENDA_RM_FOLGA_DATA) v._confirmada = c;
-                return;
-            }
-            if (vendas[c.id] || !c._proposta || !casaVeiculoRM(c, v)) return;
-            const ultima = (c.ultima_msg_iso || '').slice(0, 10);
-            if (!ultima) return;
+        for (const { c, venda, motoVendida } of comVenda) {
+            if (v._confirmada) break;
+            if (usadas.has(c.id)) continue;
+            const mesmaMoto = casaVeiculoRM(c, v) || (v._modelo.size > 0 && [...v._modelo].every(p => motoVendida.has(p)));
+            if (mesmaMoto && venda.data && Math.abs(diasEntre(venda.data, v.data)) <= VENDA_RM_FOLGA_DATA) v._confirmada = c;
+        }
+        if (!v._confirmada) abertas.forEach(c => {
+            if (usadas.has(c.id) || !casaVeiculoRM(c, v)) return;
+            const ultima = c.ultima_msg_iso.slice(0, 10);
             const antes = diasEntre(ultima, v.data);   // > 0: a última mensagem foi antes da venda
             if (antes > VENDA_RM_DIAS_ANTES || antes < -VENDA_RM_DIAS_DEPOIS) return;
             candidatos.push({ c, pontos: STAGE_IDX[c.funil] * 100 - Math.abs(antes) });
@@ -1297,6 +1317,7 @@ document.addEventListener('DOMContentLoaded', () => {
     let aba = 'overview';
     try { aba = localStorage.getItem(ABA_STORAGE_KEY) || 'overview'; } catch (e) {}
     showTab(document.getElementById('tab-' + aba) ? aba : 'overview');
+    document.getElementById('carregandoDados')?.remove();   // painel desenhado: some o "Carregando os dados"
     sincronizar();
     // Aba deixada aberta de um dia para o outro: confere a cada minuto e ao voltar para a aba
     setInterval(virouODia, 60000);

@@ -1294,6 +1294,20 @@ details > summary::-webkit-details-marker { display: none; }
     #visaoFila > .pagination { order: 3; }
 }
 
+/* Aviso de carregamento: some quando o painel termina de desenhar (app.js) */
+.carregando-dados {
+    display: flex; align-items: center; justify-content: center; gap: 10px; width: fit-content;
+    margin: 24px auto; padding: 10px 18px; border-radius: var(--radius-full);
+    background: var(--bg-card); box-shadow: var(--shadow-1);
+    font-size: var(--fs-md); font-weight: 500; color: var(--text-secondary);
+}
+.carregando-roda {
+    width: 16px; height: 16px; border-radius: 50%;
+    border: 2px solid var(--fill-1); border-top-color: var(--accent-primary);
+    animation: carregando-gira 0.8s linear infinite;
+}
+@keyframes carregando-gira { to { transform: rotate(360deg); } }
+
 /* ── 14. Barra de abas (só no celular) ─────────────────────────────────────── */
 .tabbar { display: none; }
 .tabbar-item {

@@ -21,6 +21,45 @@ window.__verificarSandbox = async function ({ celular = false } = {}) {
     if (!alerta || alerta.hidden || !alerta.textContent.includes('Otávio')) problemas.push('aviso de quente sem resposta não mostrou o caso fixo');
     if (!/^\(\d+\) /.test(document.title)) problemas.push(`título da aba sem o número de quentes: "${document.title}"`);
 
+    // 2b. O aviso "Carregando os dados" some quando o painel termina de desenhar
+    if (document.getElementById('carregandoDados')) problemas.push('aviso "Carregando os dados" continua na tela depois de abrir');
+
+    // 2c. Abertura mais leve (2026-10-23): o cruzamento com o RevendaMais e com o estoque dá o mesmo resultado que a
+    // versão antiga (aqui reescrita como referência), que repetia o trabalho por conversa a cada venda e a cada moto
+    {
+        const chave = m => (!m || m === 'N/I') ? '' : m.toUpperCase().replace(/[^A-Z0-9]/g, '');
+        const esperado = VENDAS_RM.map(v => {
+            let confirmada = null; const candidatos = [];
+            D.conversas.forEach(c => {
+                if (c.tipo_negocio === 'venda_para_loja' || c.tipo_negocio === 'consignacao') return;
+                const venda = vendaConfirmada(c);
+                if (venda) {
+                    const motoVendida = pedacosModelo(venda.moto);
+                    const mesma = casaVeiculoRM(c, v) || (v._modelo.size > 0 && [...v._modelo].every(p => motoVendida.has(p)));
+                    if (!confirmada && mesma && venda.data && Math.abs(diasEntre(venda.data, v.data)) <= VENDA_RM_FOLGA_DATA) confirmada = c;
+                    return;
+                }
+                if (vendas[c.id] || !c._proposta || !casaVeiculoRM(c, v)) return;
+                const ultima = (c.ultima_msg_iso || '').slice(0, 10);
+                if (!ultima) return;
+                const antes = diasEntre(ultima, v.data);
+                if (antes > VENDA_RM_DIAS_ANTES || antes < -VENDA_RM_DIAS_DEPOIS) return;
+                candidatos.push({ c, pontos: STAGE_IDX[c.funil] * 100 - Math.abs(antes) });
+            });
+            return confirmada ? 'c:' + confirmada.id : candidatos.sort((x, y) => y.pontos - x.pontos).slice(0, 3).map(x => x.c.id).join(',');
+        });
+        const obtido = VENDAS_RM.map(v => v._confirmada ? 'c:' + v._confirmada.id : v._candidatos.map(c => c.id).join(','));
+        if (VENDAS_RM.length < 2) problemas.push('base sintética sem as vendas do RevendaMais para conferir o cruzamento');
+        if (JSON.stringify(esperado) !== JSON.stringify(obtido)) problemas.push(`cruzamento com o RevendaMais mudou: ${JSON.stringify(obtido)} em vez de ${JSON.stringify(esperado)}`);
+        const estoqueDiferente = D.conversas.filter(c => Array.isArray(c._estoque)).filter(c => {
+            const ref = ESTOQUE.filter(it => c._mk.length >= 3 && /[A-Z]/.test(c._mk) && chave(it.nome).includes(c._mk)
+                && (c.marca === 'N/I' || !c.marca || chave(c.marca) === chave(it.marca)));
+            return ref.length !== c._estoque.length || ref.some((it, i) => it !== c._estoque[i]);
+        });
+        if (estoqueDiferente.length) problemas.push(`${estoqueDiferente.length} conversa(s) com o estoque compatível diferente da regra`);
+        if (!D.conversas.some(c => (c._estoque || []).length)) problemas.push('nenhuma conversa casou com o estoque na base sintética');
+    }
+
     // 3. Todas as telas abrem sem rolagem lateral
     for (const aba of ['overview', 'opportunities', 'stock', 'sellers', 'products', 'bottlenecks', 'leads']) {
         await abrirAba(aba);

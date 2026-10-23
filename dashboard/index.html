@@ -222,6 +222,9 @@
 
     <!-- MAIN CONTENT -->
     <main class="main-content">
+        <!-- Aparece já com a página e some quando o painel termina de desenhar (app.js): sem ele, a tela parecia
+             travada enquanto os dados (~2 MB) baixavam e a pessoa recarregava, começando tudo de novo (2026-10-23) -->
+        <p class="carregando-dados" id="carregandoDados" role="status" aria-live="polite"><span class="carregando-roda" aria-hidden="true"></span> Carregando os dados do painel…</p>
 
         <!-- TAB: VISÃO GERAL (BENTO GRID EXECUTIVO V2) -->
         <section class="tab-content active" id="content-overview">
