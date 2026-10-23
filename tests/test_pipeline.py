@@ -8,6 +8,8 @@ import os
 import shutil
 from datetime import datetime, timedelta
 
+import pytest
+
 from conftest import carregar
 import sintetico
 
@@ -194,3 +196,33 @@ def test_templates_chegam_ao_painel(base_pronta):
     tpl = dados["templates_retomada"]
     assert tpl and "{nome}" in tpl[0]["texto"] and tpl[0]["enviados"] >= 3
     assert "_retomadas" not in dados["conversas"][0]
+
+
+def test_troca_do_painel_tenta_de_novo_se_o_arquivo_estiver_em_uso(projeto, monkeypatch):
+    """No Windows o os.replace falha enquanto outro programa lê o data.js: o 03 tenta de novo em vez de
+    descartar a geração do painel; outros erros continuam saindo na hora."""
+    analise = carregar(os.path.join(projeto, "scripts", "03_analisar_conversas.py"), "analise_troca")
+    monkeypatch.setattr(analise, "ESPERA_TROCA_SEGUNDOS", 0)
+    destino = os.path.join(projeto, "dashboard", "data.js")
+    trocar = os.replace
+    falhas = []
+
+    def em_uso_duas_vezes(origem, alvo):
+        if len(falhas) < 2:
+            falhas.append(alvo)
+            raise PermissionError(13, "arquivo em uso")
+        return trocar(origem, alvo)
+
+    monkeypatch.setattr(analise.os, "replace", em_uso_duas_vezes)
+    analise.gravar_js_do_painel(destino, "// teste\n", "const DASHBOARD_DATA", {"conversas": [3]})
+    assert len(falhas) == 2
+    assert open(destino, encoding="utf-8").read().endswith('const DASHBOARD_DATA = {"conversas":[3]};\n')
+
+    def sempre_em_uso(origem, alvo):
+        raise PermissionError(13, "arquivo em uso")
+
+    monkeypatch.setattr(analise.os, "replace", sempre_em_uso)
+    with pytest.raises(PermissionError):
+        analise.gravar_js_do_painel(destino, "// teste\n", "const DASHBOARD_DATA", {"conversas": [4]})
+    assert open(destino, encoding="utf-8").read().endswith('{"conversas":[3]};\n'), "o painel anterior continua"
+    assert not os.path.exists(os.path.join(projeto, "dados", "data.js.tmp")), "o temporário é apagado"

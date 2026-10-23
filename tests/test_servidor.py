@@ -232,6 +232,31 @@ def test_login_cookie_saida_e_revogacao(servidor):
     assert via_cookie('GET', '/api/eu') == 401
 
 
+def test_cookie_lido_com_limite_de_tamanho(servidor):
+    """A sessão sai do cabeçalho Cookie por um split simples e só até COOKIE_MAX_BYTES: cabeçalho maior
+    é tratado como sem sessão, antes de qualquer outro processamento."""
+    m, porta, _ = servidor
+    assert m.token_da_sessao("mrmotos_sessao=abc") == "abc"
+    assert m.token_da_sessao("tema=escuro; mrmotos_sessao=abc; outro=1") == "abc"
+    assert m.token_da_sessao('mrmotos_sessao="abc"') == "abc"
+    assert m.token_da_sessao("outro=1") is None and m.token_da_sessao("") is None and m.token_da_sessao(None) is None
+    assert m.token_da_sessao("mrmotos_sessao=") is None
+    grande = "preferencia=" + "x" * m.COOKIE_MAX_BYTES + "; mrmotos_sessao=abc"
+    assert m.token_da_sessao(grande) is None
+
+    _, cab, _ = pedir(porta, 'POST', '/api/login', corpo={'usuario': 'ana', 'senha': 'senha-segura-123'})
+    cookie = cab['Set-Cookie'].split(';')[0]
+    def eu(cabecalho_cookie):
+        con = http.client.HTTPConnection('127.0.0.1', porta, timeout=10)
+        con.request('GET', '/api/eu', headers={'Cookie': cabecalho_cookie, 'Sec-Fetch-Mode': 'cors'})
+        r = con.getresponse()
+        r.read()
+        return r.status
+    assert eu(cookie) == 200
+    assert eu("tema=escuro; " + cookie) == 200
+    assert eu("preferencia=" + "x" * m.COOKIE_MAX_BYTES + "; " + cookie) == 401
+
+
 def test_correcoes_auditadas_e_transferencia_so_gerente(servidor):
     m, porta, dados = servidor
     assert pedir(porta, 'POST', '/api/ajustes', 'beto', {'id': 'c1', 'campos': {'funil': 'proposta'}})[0] == 200
@@ -853,3 +878,146 @@ def test_codigo_do_painel_revalida_e_dados_seguem_sem_cache(servidor):
     for caminho in ("/data.js", "/api/eu"):
         status, cab, _ = pedir_com(caminho, {"If-None-Match": marca, "Accept-Encoding": "gzip"}, "ana")
         assert status == 200 and cab["Cache-Control"] == "no-store" and "ETag" not in cab, caminho
+
+
+def test_rotacao_do_log_que_falha_nao_fecha_o_log(projeto, tmp_path, monkeypatch):
+    """Se a troca para servidor.log.1 falhar (no Windows: outro programa com o arquivo aberto), o log segue no
+    mesmo arquivo. Antes ficava fechado, e todo print seguinte derrubava respostas e a vigia."""
+    sys.path.insert(0, projeto)
+    m = carregar(os.path.join(projeto, "servidor.py"), "servidor_log_teste")
+    sys.path.remove(projeto)
+    monkeypatch.setattr(m, "LOG_MAX_BYTES", 10)
+    caminho = str(tmp_path / "dados" / "servidor.log")
+    log = m.LogRotativo(caminho)
+    os.makedirs(caminho + ".1")   # destino ocupado: a troca falha em qualquer sistema
+    log.write("primeira linha, passa do limite\n")
+    log.write("segunda linha\n")   # aqui a troca falha
+    log.write("terceira linha\n")
+    log.flush()
+    texto = open(caminho, encoding="utf-8").read()
+    assert "segunda linha" in texto and "terceira linha" in texto
+    assert os.path.isdir(caminho + ".1")
+    # Com o caminho livre de novo, volta a girar depois da espera
+    os.rmdir(caminho + ".1")
+    log.proxima_rotacao = 0.0
+    log.write("quarta linha\n")
+    assert os.path.isfile(caminho + ".1") and "quarta linha" in open(caminho, encoding="utf-8").read()
+
+
+def test_limite_de_conexoes_por_endereco(projeto, monkeypatch):
+    """Um endereço sozinho não ocupa todas as vagas; o loopback (equipe pelo tailscale serve) fica fora da conta."""
+    sys.path.insert(0, projeto)
+    m = carregar(os.path.join(projeto, "servidor.py"), "servidor_por_endereco")
+    sys.path.remove(projeto)
+    monkeypatch.setattr(m.ServidorPainel, "MAX_POR_ENDERECO", 2)
+    srv = m.ServidorPainel(("127.0.0.1", 0), m.PainelHandler)
+    try:
+        assert srv.reservar_endereco("192.168.1.50") and srv.reservar_endereco("192.168.1.50")
+        assert not srv.reservar_endereco("192.168.1.50"), "terceira conexão do mesmo aparelho é recusada"
+        assert srv.reservar_endereco("192.168.1.51"), "outro aparelho continua entrando"
+        srv.liberar_endereco("192.168.1.50")
+        assert srv.reservar_endereco("192.168.1.50"), "ao fechar uma, a vaga volta"
+        assert all(srv.reservar_endereco("127.0.0.1") for _ in range(10)), "loopback não tem limite por endereço"
+        for _ in range(3):
+            srv.liberar_endereco("192.168.1.50")
+        srv.liberar_endereco("192.168.1.51")
+        assert srv._por_endereco == {}, "sem conexões abertas, nada fica guardado"
+    finally:
+        srv.server_close()
+
+
+def test_tentativa_de_senha_reservada_antes_de_conferir(projeto, monkeypatch):
+    """Conferências em andamento já contam no limite: com MAX_FALHAS reservas abertas, a próxima é recusada antes
+    do PBKDF2. Senha certa devolve a vaga; senha errada vira falha registrada."""
+    sys.path.insert(0, projeto)
+    m = carregar(os.path.join(projeto, "servidor.py"), "servidor_tentativas")
+    sys.path.remove(projeto)
+    monkeypatch.setattr(m, "MAX_FALHAS", 3)
+    ip = "192.168.1.60"
+    assert all(m.reservar_tentativa(ip) for _ in range(3))
+    assert not m.reservar_tentativa(ip), "três conferências abertas: a quarta espera"
+    m.encerrar_tentativa(ip, falhou=False)          # senha certa: vaga devolvida, nada registrado
+    assert m.reservar_tentativa(ip)
+    for _ in range(3):
+        m.encerrar_tentativa(ip, falhou=True)        # senhas erradas: viram falhas
+    assert m.ip_bloqueado(ip) and not m.reservar_tentativa(ip)
+    assert ip not in m._tentativas, "nenhuma reserva fica presa"
+    assert m.reservar_tentativa("192.168.1.61"), "outro aparelho não é afetado"
+
+
+def test_gravacao_so_para_conversa_do_painel_e_sem_regravar_sem_mudanca(servidor):
+    """Com dados no painel, só se grava para conversa que existe nele (ou que já tem registro, para corrigir ou
+    apagar); pedido que não muda nada não regrava o arquivo nem o registro de auditoria."""
+    m, porta, dados = servidor
+    arq = os.path.join(m.DASHBOARD_DIR, 'data.js')
+    def painel(ids):
+        with open(arq, 'w', encoding='utf-8') as f:
+            f.write('const DASHBOARD_DATA = ' + json.dumps({'conversas': [{'id': i} for i in ids]}) + ';')
+    painel(['c1', 'c2'])
+    retomada = {'resultado': 'tentativa', 'proximo_em': None}
+    assert pedir(porta, 'POST', '/api/retomadas', 'ana', dict(retomada, id='c1'))[0] == 200
+    for rota, corpo in (('/api/retomadas', retomada), ('/api/vendas', {'status': 'negada'}),
+                        ('/api/ajustes', {'campos': {'funil': 'proposta'}})):
+        assert pedir(porta, 'POST', rota, 'ana', dict(corpo, id='inventada'))[0] == 404, rota
+    assert 'inventada' not in m.carregar(m.RETOMADAS_PATH, {})
+
+    # Registro de conversa que saiu do painel ainda pode ser apagado
+    assert pedir(porta, 'POST', '/api/vendas', 'ana', {'id': 'c2', 'status': 'negada'})[0] == 200
+    painel(['c1'])
+    assert pedir(porta, 'POST', '/api/vendas', 'ana', {'id': 'c2', 'status': None})[0] == 200
+    assert 'c2' not in m.carregar(m.VENDAS_PATH, {})
+
+    # Nada muda: nem o arquivo nem a auditoria
+    log = dados / 'registros_log.jsonl'
+    linhas = log.read_text(encoding='utf-8').count('\n')
+    antes = os.stat(m.VENDAS_PATH).st_mtime_ns
+    assert pedir(porta, 'POST', '/api/vendas', 'ana', {'id': 'c1', 'status': None})[0] == 200
+    assert pedir(porta, 'POST', '/api/ajustes', 'ana', {'id': 'c1', 'campos': {}})[0] == 200
+    assert pedir(porta, 'POST', '/api/ajustes', 'ana', {'id': 'c1', 'campos': {'funil': 'proposta'}})[0] == 200
+    linhas_com_ajuste = log.read_text(encoding='utf-8').count('\n')
+    assert linhas_com_ajuste == linhas + 1, "só o ajuste que mudou algo foi auditado"
+    assert pedir(porta, 'POST', '/api/ajustes', 'ana', {'id': 'c1', 'campos': {'funil': 'proposta'}})[0] == 200
+    assert log.read_text(encoding='utf-8').count('\n') == linhas_com_ajuste, "o mesmo ajuste de novo não regrava"
+    assert os.stat(m.VENDAS_PATH).st_mtime_ns == antes
+
+
+def test_cache_gzip_por_arquivo_real_e_com_limite(projeto, tmp_path, monkeypatch):
+    """Grafias diferentes do mesmo arquivo usam a mesma entrada; o cache não passa de CACHE_GZIP_MAX."""
+    import gzip
+    sys.path.insert(0, projeto)
+    m = carregar(os.path.join(projeto, "servidor.py"), "servidor_cache_gzip")
+    sys.path.remove(projeto)
+    pasta = tmp_path / "painel"
+    (pasta / "sub").mkdir(parents=True)
+    (pasta / "app.js").write_text("console.log('painel');" * 50, encoding="utf-8")
+    grafias = [str(pasta / "app.js"), str(pasta / "." / "app.js"), str(pasta / "sub" / ".." / "app.js")]
+    if os.name == "nt":   # no Windows (NTFS) maiúsculas não mudam o arquivo
+        grafias.append(str(pasta / "APP.JS"))
+    for g in grafias:
+        assert gzip.decompress(m.comprimido(g)).decode("utf-8").startswith("console.log")
+    assert len(m._cache_gzip) == 1
+    monkeypatch.setattr(m, "CACHE_GZIP_MAX", 3)
+    for i in range(6):
+        arq = pasta / f"arquivo{i}.js"
+        arq.write_text(f"var x{i} = {i};", encoding="utf-8")
+        m.comprimido(str(arq))
+    assert len(m._cache_gzip) == 3
+    assert os.path.normcase(os.path.realpath(str(pasta / "arquivo5.js"))) in m._cache_gzip, "o mais novo fica"
+
+
+def test_data_js_sem_gzip_sai_da_memoria(servidor, monkeypatch):
+    """data.js e mensagens.js pedidos sem gzip são lidos inteiros e o arquivo é fechado antes do envio: o envio
+    direto do http.server (que segura o arquivo aberto) não é usado para eles."""
+    m, porta, _ = servidor
+    conteudo = 'const DASHBOARD_DATA = ' + json.dumps({'conversas': [{'id': 'c1', 'nome': 'Cliente Inventado'}]}) + ';'
+    with open(os.path.join(m.DASHBOARD_DIR, 'data.js'), 'w', encoding='utf-8') as f:
+        f.write(conteudo)
+
+    def nao_usar(*a, **k):
+        raise AssertionError("data.js não pode sair pelo envio direto do http.server")
+
+    monkeypatch.setattr(m.http.server.SimpleHTTPRequestHandler, "do_GET", nao_usar)
+    status, cab, corpo = pedir(porta, 'GET', '/data.js', 'ana')
+    assert status == 200 and corpo.decode('utf-8') == conteudo
+    assert cab['Content-Length'] == str(len(conteudo.encode('utf-8'))) and 'Content-Encoding' not in cab
+    assert pedir(porta, 'GET', '/mensagens.js', 'ana')[0] == 404

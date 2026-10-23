@@ -321,8 +321,10 @@ def extract_vehicle_from_text(text):
     # Extrair anos mencionados (1990-2029)
     years = re.findall(r'\b(19[89]\d|20[0-2]\d)\b', text)
     
-    # Extrair valores monetários
-    values = re.findall(r'R\$\s*[\d.,]+|(\d{1,3}(?:\.\d{3})*(?:,\d{2})?)\s*(?:mil|reais|conto)', text, re.IGNORECASE)
+    # Extrair valores monetários. O (?<![\d.]) só deixa a captura começar no início de um número: sem ele, cada
+    # dígito de um número longo recomeçava a busca e o tempo crescia com o quadrado do tamanho do texto do
+    # cliente (auditoria run-2, 2026-10-23). O campo não entra no hash nem no texto da IA: mudar não reclassifica.
+    values = re.findall(r'R\$\s*[\d.,]+|(?<![\d.])(\d{1,3}(?:\.\d{3})*(?:,\d{2})?)\s*(?:mil|reais|conto)', text, re.IGNORECASE)
     
     return {
         'veiculos_mencionados': vehicles,

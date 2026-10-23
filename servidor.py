@@ -79,7 +79,6 @@ import historico_ia
 import estoque_central
 import vendas_rm   # vendedor de cada venda do RevendaMais (quadro de metas)
 import dossie_motor
-from http.cookies import SimpleCookie
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 DASHBOARD_DIR = os.path.join(BASE, "dashboard")
@@ -426,19 +425,26 @@ def caminho_suspeito(caminho):
     return ":" in nome or nome.endswith(".tmp")
 
 
-_cache_gzip = {}   # caminho → (mtime, bytes comprimidos); o atualizar.py troca o arquivo e o mtime muda
+_cache_gzip = {}   # caminho real → (mtime, bytes comprimidos); o atualizar.py troca o arquivo e o mtime muda
+CACHE_GZIP_MAX = 64   # o painel tem ~20 arquivos; acima disso sai o mais antigo
 
 
 def comprimido(caminho):
+    # Chave pelo caminho real e sem diferença de maiúsculas: no NTFS, "App.JS" e "app.js" são o mesmo arquivo e
+    # antes cada grafia guardava uma cópia nova, sem limite (auditoria run-2, 2026-10-23)
+    chave = os.path.normcase(os.path.realpath(caminho))
     mtime = os.path.getmtime(caminho)
     with _lock:
-        em_cache = _cache_gzip.get(caminho)
+        em_cache = _cache_gzip.get(chave)
         if em_cache and em_cache[0] == mtime:
             return em_cache[1]
     with open(caminho, "rb") as f:
         corpo = gzip.compress(f.read(), compresslevel=6)
     with _lock:
-        _cache_gzip[caminho] = (mtime, corpo)
+        _cache_gzip.pop(chave, None)
+        while len(_cache_gzip) >= CACHE_GZIP_MAX:
+            _cache_gzip.pop(next(iter(_cache_gzip)))
+        _cache_gzip[chave] = (mtime, corpo)
     return corpo
 
 
@@ -491,6 +497,23 @@ def ips_deste_computador():
     return _ips_locais["ips"]
 
 
+COOKIE_MAX_BYTES = 4096   # o painel só usa mrmotos_sessao (~45 caracteres); bem mais que isso não é do painel
+
+
+def token_da_sessao(cabecalho):
+    """Valor de mrmotos_sessao no cabeçalho Cookie, lido com um split simples (custo linear) e só até
+    COOKIE_MAX_BYTES. O SimpleCookie da biblioteca padrão ficava lento com cabeçalhos grandes montados de
+    propósito, antes do login (auditoria run-2, 2026-10-23). Cabeçalho maior que o limite: sem sessão."""
+    if not cabecalho or len(cabecalho) > COOKIE_MAX_BYTES:
+        return None
+    for parte in cabecalho.split(";"):
+        nome, sep, valor = parte.strip().partition("=")
+        if sep and nome == "mrmotos_sessao":
+            valor = valor.strip().strip('"')
+            return valor or None
+    return None
+
+
 def ip_bloqueado(ip):
     agora = time.time()
     with _lock:
@@ -501,6 +524,33 @@ def ip_bloqueado(ip):
 def registrar_falha(ip):
     with _lock:
         _falhas.setdefault(ip, []).append(time.time())
+
+
+_tentativas = {}   # ip → tentativas de senha em andamento (já contam no limite)
+
+
+def reservar_tentativa(ip):
+    """Reserva a vez de conferir uma senha. Conta as falhas da janela mais as conferências em andamento, então
+    pedidos simultâneos não passam do MAX_FALHAS enquanto o PBKDF2 roda (auditoria run-2, 2026-10-23)."""
+    agora = time.time()
+    with _lock:
+        _falhas[ip] = [t for t in _falhas.get(ip, []) if agora - t < JANELA_FALHAS]
+        if len(_falhas[ip]) + _tentativas.get(ip, 0) >= MAX_FALHAS:
+            return False
+        _tentativas[ip] = _tentativas.get(ip, 0) + 1
+        return True
+
+
+def encerrar_tentativa(ip, falhou):
+    """Devolve a reserva; se a senha estava errada, ela vira falha registrada."""
+    with _lock:
+        restantes = _tentativas.get(ip, 0) - 1
+        if restantes > 0:
+            _tentativas[ip] = restantes
+        else:
+            _tentativas.pop(ip, None)
+        if falhou:
+            _falhas.setdefault(ip, []).append(time.time())
 
 
 # ──────────────────────────────────────────────
@@ -526,18 +576,50 @@ class ServidorPainel(http.server.ThreadingHTTPServer):
     # de uma vez, o Windows recusava o excesso e o proxy devolvia 502; com um script faltando, o painel ficava parado
     # em "Carregando os dados" (2026-10-23: 2 de 15 pedidos simultâneos com 502, 31 de 60)
     request_queue_size = 128
+    # Conexões abertas ao mesmo tempo por endereço (auditoria run-2, 2026-10-23): um aparelho sozinho não ocupa
+    # todas as vagas. Um navegador abre ~6 por site. O loopback fica fora: pelo tailscale serve, toda a equipe
+    # chega como 127.0.0.1.
+    MAX_POR_ENDERECO = 30
+    LOOPBACK = ("127.0.0.1", "::1")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._vagas = threading.BoundedSemaphore(self.MAX_CONEXOES)
+        self._por_endereco = {}
+        self._trava_enderecos = threading.Lock()
+
+    def reservar_endereco(self, ip):
+        if ip in self.LOOPBACK:
+            return True
+        with self._trava_enderecos:
+            abertas = self._por_endereco.get(ip, 0)
+            if abertas >= self.MAX_POR_ENDERECO:
+                return False
+            self._por_endereco[ip] = abertas + 1
+            return True
+
+    def liberar_endereco(self, ip):
+        if ip in self.LOOPBACK:
+            return
+        with self._trava_enderecos:
+            abertas = self._por_endereco.get(ip, 0) - 1
+            if abertas > 0:
+                self._por_endereco[ip] = abertas
+            else:
+                self._por_endereco.pop(ip, None)
 
     def process_request(self, request, client_address):
+        ip = client_address[0]
+        if not self.reservar_endereco(ip):
+            return self.shutdown_request(request)
         if not self._vagas.acquire(blocking=False):
+            self.liberar_endereco(ip)
             return self.shutdown_request(request)
         try:
             super().process_request(request, client_address)
         except BaseException:
             self._vagas.release()
+            self.liberar_endereco(ip)
             raise
 
     def process_request_thread(self, request, client_address):
@@ -545,6 +627,7 @@ class ServidorPainel(http.server.ThreadingHTTPServer):
             super().process_request_thread(request, client_address)
         finally:
             self._vagas.release()
+            self.liberar_endereco(client_address[0])
 
 
 class PainelHandler(http.server.SimpleHTTPRequestHandler):
@@ -631,24 +714,26 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             self.send_error(429, "Muitas tentativas. Aguarde alguns minutos.")
             return False
         usuarios = usuarios_atuais()
-        cookie = SimpleCookie()
-        try:
-            cookie.load(self.headers.get('Cookie', ''))
-        except Exception:
-            pass
-        token = cookie.get('mrmotos_sessao')
+        token = token_da_sessao(self.headers.get('Cookie'))
         with _lock:
-            sessao = _cookies.get(token.value if token else '')
+            sessao = _cookies.get(token or '')
             self.usuario = sessao[0] if sessao and sessao[1] > time.time() and usuarios.get(sessao[0], {}).get('hash') == sessao[2] else None
         # Navegadores usam só cookie: credenciais Basic guardadas pela versão antiga
         # não podem reabrir a sessão automaticamente depois de clicar em Sair.
-        if not self.usuario and not self.headers.get('Sec-Fetch-Mode'):
-            self.usuario = autenticar(self.headers.get("Authorization"), usuarios)
+        if not self.usuario and not self.headers.get('Sec-Fetch-Mode') and self.headers.get("Authorization"):
+            if not reservar_tentativa(ip):
+                self.send_error(429, "Muitas tentativas. Aguarde alguns minutos.")
+                return False
+            falhou = True
+            try:
+                self.usuario = autenticar(self.headers.get("Authorization"), usuarios)
+                falhou = not self.usuario
+            finally:
+                encerrar_tentativa(ip, falhou)
+            if falhou:
+                time.sleep(1)
         if self.usuario:
             return True
-        if self.headers.get("Authorization") and not self.headers.get('Sec-Fetch-Mode'):
-            registrar_falha(ip)
-            time.sleep(1)
         self.send_response(401 if self.path.startswith('/api/') else 303)
         if not self.path.startswith('/api/'):
             self.send_header('Location', '/login.html')
@@ -765,7 +850,25 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
                 return
         if "gzip" in self.headers.get("Accept-Encoding", "") and self._enviar_comprimido():
             return
+        caminho = self.translate_path(self.path)
+        if os.path.basename(caminho).lower() in ("data.js", "mensagens.js"):
+            return self._enviar_da_memoria(caminho)
         return super().do_GET()
+
+    def _enviar_da_memoria(self, caminho):
+        """data.js e mensagens.js sem gzip: lidos inteiros e o arquivo fechado antes de enviar. O envio direto do
+        http.server segurava o arquivo aberto enquanto o cliente lia, e no Windows o os.replace do 03 falhava se o
+        cliente parasse de ler (auditoria run-2, 2026-10-23)."""
+        try:
+            with open(caminho, "rb") as f:
+                corpo = f.read()
+        except OSError:
+            return self.send_error(404, "Arquivo não encontrado")
+        self.send_response(200)
+        self.send_header("Content-Type", self.guess_type(caminho))
+        self.send_header("Content-Length", str(len(corpo)))
+        self.end_headers()
+        self.wfile.write(corpo)
 
     def _get_primeiro_acesso(self):
         """Confere o link antes da página mostrar o formulário (não bloqueia por IP aqui: recarregar a
@@ -883,6 +986,16 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         permitidos = self._ids_carteira()
         return permitidos is None or cid in permitidos
 
+    def _lead_existe(self, cid):
+        """Gravação só para conversa que está no painel, ou que já tem registro (para poder corrigir ou apagar).
+        Sem isso, qualquer login criava chaves sem fim e cada gravação regravava o arquivo inteiro sob a trava
+        global (auditoria run-2, 2026-10-23). Sem dados no painel (data.js ausente), não há com o que conferir."""
+        conversas = self._dados_painel().get('conversas') or []
+        if not conversas or any(c.get('id') == cid for c in conversas):
+            return True
+        caminho = {'/api/ajustes': AJUSTES_PATH, '/api/retomadas': RETOMADAS_PATH, '/api/vendas': VENDAS_PATH}.get(self.path)
+        return bool(caminho) and cid in carregar(caminho, {})
+
     def _filtrar_registros(self, registros):
         permitidos = self._ids_carteira()
         if permitidos is None:
@@ -921,10 +1034,10 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         if self.path == '/api/login':
             return self._post_login(req)
         if self.path == '/api/sair':
-            cookie = SimpleCookie(self.headers.get('Cookie', ''))
+            token = token_da_sessao(self.headers.get('Cookie'))
             with _lock:
-                if cookie.get('mrmotos_sessao'):
-                    _cookies.pop(cookie['mrmotos_sessao'].value, None)
+                if token:
+                    _cookies.pop(token, None)
             self.send_response(200)
             self.send_header('Set-Cookie', 'mrmotos_sessao=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0')
             self.send_header('Content-Length', '0')
@@ -941,6 +1054,8 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         chat_id = str(req["id"])
         if not self._pode_lead(chat_id):
             return self._json(403, {'erro': 'conversa fora da sua carteira'})
+        if not self._lead_existe(chat_id):
+            return self._json(404, {'erro': 'conversa não encontrada no painel'})
         agora = datetime.now().strftime("%Y-%m-%dT%H:%M")
         if self.path == '/api/ajustes':
             return self._post_ajustes(chat_id, req, agora)
@@ -956,9 +1071,15 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             return self._json(400, {'erro': 'login inválido'})
         cabecalho = 'Basic ' + base64.b64encode(f'{nome}:{senha}'.encode('utf-8')).decode()
         usuarios = usuarios_atuais()
-        usuario = autenticar(cabecalho, usuarios)
+        ip = self.origem()
+        if not reservar_tentativa(ip):
+            return self._json(429, {'erro': 'Muitas tentativas. Aguarde alguns minutos.'})
+        usuario = None
+        try:
+            usuario = autenticar(cabecalho, usuarios)
+        finally:
+            encerrar_tentativa(ip, falhou=not usuario)
         if not usuario:
-            registrar_falha(self.origem())
             return self._json(401, {'erro': 'Usuário ou senha inválidos.'})
         token = secrets.token_urlsafe(32)
         with _lock:
@@ -1005,6 +1126,10 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             depois = {'campos': campos, 'por': self.usuario, 'em': agora,
                       'obs': texto(req.get('obs'), 300), 'total_msgs': conversa_atual.get('total_msgs'),
                       'ultima_msg_iso': conversa_atual.get('ultima_msg_iso')} if campos else None
+            # Nada mudou: não regrava o arquivo nem o registro de auditoria
+            if (antes is None and depois is None) or (antes and depois and antes.get('campos') == depois['campos']
+                                                      and antes.get('obs') == depois['obs']):
+                return self._json(200, {'ajuste': antes})
             auditar('ajuste_lead', cid, self.usuario, antes, depois)
             if depois:
                 ajustes[cid] = depois
@@ -1156,6 +1281,8 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             return self._json(400, {"erro": "status inválido"})
         with _lock:
             dados = carregar(VENDAS_PATH, {})
+            if venda is None and chat_id not in dados:
+                return self._json(200, {"ok": True, "venda": None})   # nada a apagar: não regrava nem audita
             auditar("venda", chat_id, self.usuario, dados.get(chat_id), venda)
             if venda:
                 dados[chat_id] = venda
@@ -1169,17 +1296,25 @@ class LogRotativo:
     """Arquivo de log que passa para .1 ao chegar em LOG_MAX_BYTES, também com o servidor rodando
     há semanas (antes só trocava ao iniciar)."""
 
+    ESPERA_NOVA_ROTACAO = 60   # segundos até tentar girar de novo quando a troca falhou
+
     def __init__(self, caminho):
         self.caminho = caminho
         self.trava = threading.Lock()
+        self.proxima_rotacao = 0.0
         os.makedirs(os.path.dirname(caminho), exist_ok=True)
         self.f = open(caminho, "a", encoding="utf-8", buffering=1)
 
     def write(self, texto):
         with self.trava:
-            if self.f.tell() > LOG_MAX_BYTES:
+            if self.f.tell() > LOG_MAX_BYTES and time.monotonic() >= self.proxima_rotacao:
                 self.f.close()
-                os.replace(self.caminho, self.caminho + ".1")
+                try:
+                    os.replace(self.caminho, self.caminho + ".1")
+                except OSError:
+                    # Outro programa com o .log ou o .1 aberto (Windows): segue no mesmo arquivo. Antes o arquivo
+                    # ficava fechado e toda resposta e a vigia caíam no print seguinte (auditoria run-2, 2026-10-23).
+                    self.proxima_rotacao = time.monotonic() + self.ESPERA_NOVA_ROTACAO
                 self.f = open(self.caminho, "a", encoding="utf-8", buffering=1)
             return self.f.write(texto)
 

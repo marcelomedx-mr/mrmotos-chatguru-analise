@@ -63,7 +63,10 @@ def anonimizar_payload(texto):
         etiquetas = re.findall(r'\b(?:COMPROU|TROCA|VENDER|CONSIGNAÇÃO|CONSIGNACAO|INSTAGRAM|FACEBOOK|INDICAÇÃO|INDICACAO)\b', m[2], re.I)
         return m[1] + ': [cliente]' + (' • etiquetas: ' + ', '.join(dict.fromkeys(t.upper() for t in etiquetas)) if etiquetas else '')
     texto = re.sub(r'(?im)^(Chat|Nome do chat(?: no ChatGuru)?):([^\n]*)', chat, texto)
-    texto = re.sub(r'(?i)\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b', '[e-mail]', texto)
+    # Partes com tamanho máximo (64 antes do @, o limite do padrão de e-mail) e só quando há @: sem limite, um texto
+    # longo do cliente fazia a busca recomeçar em cada posição (auditoria run-2, 2026-10-23). Só muda o envio.
+    if '@' in texto:
+        texto = re.sub(r'(?i)\b[\w.+-]{1,64}@[\w.-]{1,255}\.[a-z]{2,}\b', '[e-mail]', texto)
     # Endereço explicitamente identificado; preserva cidade/DDD e critérios de compra.
     texto = re.sub(r'(?im)\b(?:rua|avenida|av\.|alameda|travessa)\s+[^\n,;]{3,100}(?:,?\s*\d{1,6})?', '[endereço]', texto)
     # Placa Mercosul (ABC1D23) sempre; a antiga (ABC1234) só com hífen ou depois de "placa", porque

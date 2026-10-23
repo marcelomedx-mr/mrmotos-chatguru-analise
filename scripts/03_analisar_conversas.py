@@ -10,6 +10,7 @@ import json
 import re
 import os
 import sys
+import time
 from datetime import datetime, timedelta
 from collections import defaultdict, Counter
 
@@ -1130,6 +1131,23 @@ def compras_revendamais(resultados):
     return compras
 
 
+TENTATIVAS_TROCA = 5
+ESPERA_TROCA_SEGUNDOS = 1.0
+
+
+def trocar_com_nova_tentativa(tmp, destino):
+    """os.replace com novas tentativas: no Windows ele falha (PermissionError) enquanto outro programa lê o
+    destino, como um antivírus ou um download em andamento. Antes, uma falha dessas descartava a geração inteira
+    do painel (auditoria run-2, 2026-10-23)."""
+    for tentativa in range(TENTATIVAS_TROCA):
+        try:
+            return os.replace(tmp, destino)
+        except PermissionError:
+            if tentativa == TENTATIVAS_TROCA - 1:
+                raise
+            time.sleep(ESPERA_TROCA_SEGUNDOS)
+
+
 def gravar_js_do_painel(destino, cabecalho, variavel, dados):
     """Grava ao lado e troca de uma vez: o servidor nunca entrega um arquivo pela metade. A cópia temporária
     (com os dados de todos os vendedores) fica em dados/, no mesmo disco, e não na pasta servida pelo painel,
@@ -1143,7 +1161,7 @@ def gravar_js_do_painel(destino, cabecalho, variavel, dados):
             f.write(variavel + " = ")
             json.dump(dados, f, ensure_ascii=False, separators=(',', ':'))
             f.write(";\n")
-        os.replace(tmp, destino)
+        trocar_com_nova_tentativa(tmp, destino)
     finally:
         if os.path.exists(tmp):
             os.remove(tmp)

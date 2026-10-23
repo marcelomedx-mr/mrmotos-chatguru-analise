@@ -14,6 +14,7 @@ Nada daqui vai para a IA: o cruzamento acontece no 03, depois da classificação
 """
 import email
 import email.policy
+import email.utils
 import hashlib
 import hmac
 import html
@@ -22,6 +23,7 @@ import json
 import os
 import re
 import secrets
+import ssl
 import sys
 import unicodedata
 from datetime import date, datetime, timedelta
@@ -82,9 +84,15 @@ def impressao(telefone, chave_bytes):
 
 # ---------------------------------------------------------------- leitura do e-mail
 
+CORPO_MAX = 200_000   # caracteres lidos de cada e-mail; um alerta real tem poucos KB
+
+
 def texto_plano(corpo):
-    """Corpo do e-mail (HTML, Markdown ou texto) numa linha só, sem marcação."""
-    texto = re.sub(r"<[^>]+>", " ", corpo or "")
+    """Corpo do e-mail (HTML, Markdown ou texto) numa linha só, sem marcação.
+
+    Lê só o começo (CORPO_MAX) e a etiqueta HTML não atravessa outro "<": assim o custo é linear no tamanho do
+    e-mail (auditoria run-2, 2026-10-23)."""
+    texto = re.sub(r"<[^<>]*>", " ", (corpo or "")[:CORPO_MAX])
     texto = html.unescape(texto)
     return re.sub(r"\s+", " ", re.sub(r"[*#`\\]", " ", texto)).strip()
 
@@ -105,14 +113,15 @@ def ler_venda(assunto, corpo, chave_bytes):
         data = datetime.strptime(dia, "%d/%m/%Y").date().isoformat()
     except ValueError:
         return None
-    vendedor = _campo(texto, r"Vendedor:\s*(.*?)\s*-\s*Ve[ií]culo:")
+    # Campos com tamanho máximo: um nome de vendedor ou de moto tem dezenas de caracteres, não milhares
+    vendedor = _campo(texto, r"Vendedor:\s*(.{0,200}?)\s*-\s*Ve[ií]culo:")
     cliente = texto.split("Cliente", 1)[1] if "Cliente" in texto else ""
     telefone = _campo(cliente, r"Telefone:\s*([+\d()\s.-]*)")
     return {
         "rm_id": m.group(1),
         "data": data,
         "vendedor": None if vendedor.casefold() in VENDEDORES_GENERICOS else vendedor,
-        "veiculo": _campo(texto, r"Ve[ií]culo:\s*(.+?)\s*-\s*Ano:") or None,
+        "veiculo": _campo(texto, r"Ve[ií]culo:\s*(.{1,200}?)\s*-\s*Ano:") or None,
         "ano": _campo(texto, r"\bAno:\s*(\d{4}(?:/\d{4})?)") or None,
         "tel": impressao(telefone, chave_bytes),
     }
@@ -142,9 +151,22 @@ def _pasta_todos(caixa):
     return "INBOX"
 
 
-def buscar(usuario, senha, desde, chave_bytes, conectar=None):
-    """Alertas de venda recebidos desde o dia `desde`, já reduzidos ao que fica guardado."""
-    caixa = (conectar or (lambda: imaplib.IMAP4_SSL("imap.gmail.com", timeout=60)))()
+def do_remetente(mensagem):
+    """O endereço do From é o do RevendaMais (não basta o nome de exibição ou o texto conter o endereço)."""
+    return email.utils.parseaddr(str(mensagem["from"] or ""))[1].strip().lower() == REMETENTE
+
+
+def buscar(usuario, senha, desde, chave_bytes, conectar=None, ignoradas=None):
+    """Alertas de venda recebidos desde o dia `desde`, já reduzidos ao que fica guardado.
+
+    A busca do Gmail por FROM aceita o endereço em qualquer parte do cabeçalho; aqui o From de cada mensagem é
+    conferido de novo (do_remetente). Uma mensagem que não dá para ler é pulada e contada em `ignoradas`, sem
+    perder as outras (auditoria run-2, 2026-10-23).
+
+    O contexto TLS é explícito: sem ele, o imaplib usa um contexto que não confere o certificado nem o nome
+    do servidor, e a senha de app iria para quem estivesse no meio do caminho (auditoria run-2, 2026-10-23)."""
+    caixa = (conectar or (lambda: imaplib.IMAP4_SSL("imap.gmail.com", timeout=60,
+                                                    ssl_context=ssl.create_default_context())))()
     vendas = []
     try:
         caixa.login(usuario, senha.replace(" ", ""))
@@ -153,9 +175,16 @@ def buscar(usuario, senha, desde, chave_bytes, conectar=None):
                                   "SINCE", f"{desde.day:02d}-{MESES[desde.month - 1]}-{desde.year}")
         for numero in (achados[0] or b"").split():
             _, partes = caixa.fetch(numero, "(BODY.PEEK[])")
-            mensagem = email.message_from_bytes(partes[0][1], policy=email.policy.default)
-            corpo = mensagem.get_body(preferencelist=("plain", "html"))
-            venda = ler_venda(str(mensagem["subject"] or ""), corpo.get_content() if corpo else "", chave_bytes)
+            try:
+                mensagem = email.message_from_bytes(partes[0][1], policy=email.policy.default)
+                if not do_remetente(mensagem):
+                    continue
+                corpo = mensagem.get_body(preferencelist=("plain", "html"))
+                venda = ler_venda(str(mensagem["subject"] or ""), corpo.get_content() if corpo else "", chave_bytes)
+            except Exception as e:  # noqa: BLE001 - mensagem malformada (charset desconhecido, estrutura quebrada)
+                if ignoradas is not None:
+                    ignoradas.append(type(e).__name__)
+                continue
             if venda:
                 vendas.append(venda)
     finally:

@@ -4,6 +4,7 @@ com as conversas. Todos os nomes, números e valores daqui são inventados."""
 
 import json
 import os
+import ssl
 import sys
 from datetime import date
 from email.message import EmailMessage
@@ -166,6 +167,23 @@ class CaixaFalsa:
         self.saiu = True
 
 
+def test_gmail_confere_certificado_e_nome_do_servidor(vr, monkeypatch):
+    """A senha de app só vai para o imap.gmail.com de verdade: contexto TLS que confere certificado e nome."""
+    pedidos = []
+
+    def imap_falso(host, **kw):
+        pedidos.append((host, kw))
+        return CaixaFalsa([])
+
+    monkeypatch.setattr(vr.imaplib, "IMAP4_SSL", imap_falso)
+    assert vr.buscar("loja@exemplo.com", "abcd efgh", date(2026, 10, 1), b"k" * 32) == []
+    (host, kw), = pedidos
+    assert host == "imap.gmail.com"
+    contexto = kw.get("ssl_context")
+    assert contexto is not None, "sem ssl_context o imaplib não confere o certificado"
+    assert contexto.verify_mode == ssl.CERT_REQUIRED and contexto.check_hostname
+
+
 def mensagem(assunto, texto):
     msg = EmailMessage()
     msg["From"], msg["Subject"] = "info@revendamais.com.br", assunto
@@ -198,3 +216,51 @@ def test_script_le_o_gmail_e_grava_sem_dado_pessoal(projeto, tmp_path, monkeypat
     # Falha na leitura: mantém o que já tinha
     assert script.main(conectar=lambda: CaixaFalsa([], falhar=True)) == 1
     assert open(vr.VENDAS_PATH, encoding="utf-8").read() == salvo
+
+
+def mensagem_de(remetente, assunto, texto):
+    msg = EmailMessage()
+    msg["From"], msg["Subject"] = remetente, assunto
+    msg.set_content(texto)
+    return msg.as_bytes()
+
+
+def test_so_aceita_o_endereco_do_revendamais_no_from(vr):
+    """A busca do Gmail por FROM aceita o endereço em qualquer parte do cabeçalho; o From é conferido de novo."""
+    caixa = CaixaFalsa([
+        mensagem_de("info@revendamais.com.br", "Venda - #7 HONDA", corpo()),
+        mensagem_de("RevendaMais <INFO@RevendaMais.com.br>", "Venda - #8 HONDA", corpo()),
+        mensagem_de('"info@revendamais.com.br" <alguem@exemplo.test>', "Venda - #9 HONDA", corpo()),
+        mensagem_de("info@revendamais.com.br.exemplo.test", "Venda - #10 HONDA", corpo()),
+    ])
+    vendas = vr.buscar("loja@exemplo.com", "x", date(2026, 10, 1), b"k" * 32, conectar=lambda: caixa)
+    assert sorted(v["rm_id"] for v in vendas) == ["7", "8"]
+
+
+def test_mensagem_ilegivel_e_pulada_sem_perder_as_outras(projeto, tmp_path, monkeypatch):
+    """Um e-mail com charset desconhecido não derruba a leitura: é pulado, contado, e as outras vendas ficam."""
+    ruim = (b"From: info@revendamais.com.br\r\nSubject: Venda - #8 YAMAHA\r\n"
+            b"Content-Type: text/plain; charset=nao-existe\r\n\r\nData de Venda: 14/10/2026\r\n")
+    sys.path.insert(0, projeto)
+    script = carregar(os.path.join(projeto, "scripts", "00d_vendas_rm.py"), "vendas_rm_00d_ilegivel")
+    sys.path.remove(projeto)
+    vr = script.vendas_rm
+    monkeypatch.setattr(vr, "VENDAS_PATH", str(tmp_path / "dados" / "vendas_rm.json"))
+    monkeypatch.setattr(vr, "CHAVE_PATH", str(tmp_path / "dados" / "chave_telefones.bin"))
+    ignoradas = []
+    vendas = vr.buscar("loja@exemplo.com", "x", date(2026, 10, 1), b"k" * 32,
+                       conectar=lambda: CaixaFalsa([ruim, mensagem("Venda - #7 HONDA", corpo())]), ignoradas=ignoradas)
+    assert [v["rm_id"] for v in vendas] == ["7"] and ignoradas == ["LookupError"]
+    # O script grava o que leu e não falha por causa da mensagem ruim
+    monkeypatch.setattr(vr, "credenciais", lambda: ("loja@exemplo.com", "abcd efgh"))
+    assert script.main(conectar=lambda: CaixaFalsa([ruim, mensagem("Venda - #7 HONDA", corpo())])) == 0
+    assert [v["rm_id"] for v in json.load(open(vr.VENDAS_PATH, encoding="utf-8"))["vendas"]] == ["7"]
+
+
+def test_corpo_lido_ate_o_limite_e_etiquetas_html_removidas(vr):
+    assert vr.texto_plano("<p>Data</p><b>Venda</b>") == "Data Venda"
+    assert len(vr.texto_plano("a" * (vr.CORPO_MAX + 500))) == vr.CORPO_MAX
+    html_corpo = "<html><body><p>" + corpo().replace("\n", "<br>") + "</p></body></html>"
+    venda = vr.ler_venda("Venda - #7 HONDA", html_corpo, b"k" * 32)
+    assert venda["data"] == "2026-10-14" and venda["vendedor"] == "FULANA DE TAL VENDEDORA"
+    assert venda["veiculo"] == "HONDA CB 500 X" and venda["ano"] == "2023/2023"

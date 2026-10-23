@@ -40,6 +40,12 @@ foi descoberta.
 - **2026-10-21 · Python no Windows grava CRLF.** `open(p, 'w')` em modo texto troca cada `\n` por `\r\n`, e o
   repositório é LF (`eol=lf`): o arquivo inteiro aparece como mudado. Ao editar por script, use
   `open(p, 'w', newline='')` ou modo binário; confira com `git ls-files --eol`.
+- **2026-10-23 · `imaplib.IMAP4_SSL` (e smtplib, poplib) sem `ssl_context` não confere o certificado.** O padrão
+  do Python é um contexto sem verificação. Toda conexão TLS de e-mail passa
+  `ssl_context=ssl.create_default_context()` (`vendas_rm.py`, com teste).
+- **2026-10-23 · `wsl` chamado pelo Git Bash recebe caminhos convertidos.** `/srv/x` vira `C:/Program Files/Git/srv/x`
+  e o comando roda na pasta atual (já criou uma pasta `C:` dentro do projeto). Use `MSYS_NO_PATHCONV=1 wsl ...`
+  ou chame pelo PowerShell. A sandbox da auditoria fica na distro `auditoria` (`/opt/audit-tools/README.md`).
 
 ## Painel (JavaScript)
 

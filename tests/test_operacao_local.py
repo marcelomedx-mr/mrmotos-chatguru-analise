@@ -77,6 +77,27 @@ def test_anonimiza_celular_com_9_separado_e_com_55_sem_espaco(projeto):
     assert m.anonimizar_payload(texto) == texto
 
 
+def test_email_mascarado_com_partes_de_tamanho_limitado(projeto):
+    """E-mails comuns seguem mascarados; a regra só roda com @ no texto e cada parte tem tamanho máximo."""
+    m = modulo(projeto)
+    for email in ('ana@exemplo.com', 'ana.souza+loja@exemplo.com.br', 'joao_1990@mail.exemplo.net'):
+        r = m.anonimizar_payload(f'LEAD: meu e-mail é {email}, obrigado\n')
+        assert email not in r and '[e-mail]' in r and 'obrigado' in r, (email, r)
+    sem_arroba = 'LEAD: modelo a.b.c-d+e, versão 2.0, R$ 25.900\n'
+    assert m.anonimizar_payload(sem_arroba) == sem_arroba
+    assert '[e-mail]' in m.anonimizar_payload('x' * 64 + '@exemplo.com')
+
+
+def test_valores_do_01_comecam_no_inicio_do_numero(projeto):
+    """A busca de valores só começa no início de um número: valores comuns saem iguais e um pedaço do meio
+    de um número maior não vira valor."""
+    pre = carregar(os.path.join(projeto, 'scripts', '01_preprocessar.py'), 'pre_valores')
+    texto = 'custa R$ 25.000 ou 25 mil, entrada 1.500,00 reais, sobra 30 conto'
+    assert pre.extract_vehicle_from_text(texto)['valores_mencionados'] == ['25', '1.500,00', '30']
+    assert pre.extract_vehicle_from_text('pedido 12345 mil')['valores_mencionados'] == []
+    assert pre.extract_vehicle_from_text('quero gastar 12.500 reais')['valores_mencionados'] == ['12.500']
+
+
 def test_consumo_inclui_invalidas_e_nao_duplica_evento(projeto, monkeypatch):
     m = modulo(projeto)
     m.registrar_uso('classificacao', 'm', {'entrada': 100, 'saida': 10}, 'invalida', evento='lote-a-c1')
