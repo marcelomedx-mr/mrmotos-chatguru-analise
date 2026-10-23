@@ -80,6 +80,11 @@ foi descoberta.
 
 ## Painel e portas
 
+- **2026-10-23 · Servidor HTTP do Python com a fila padrão (5) quebra atrás do Tailscale.** O proxy pede os ~15
+  arquivos da página de uma vez, o Windows recusa o excesso e o proxy devolve 502: o painel parava em
+  "Carregando os dados" e o pedido nem aparecia no log. `ServidorPainel.request_queue_size = 128`; teste de
+  rajada em `test_servidor.py`. Servidor novo (sandbox, Dossiê) precisa do mesmo cuidado.
+
 - **2026-10-19 · O servidor do painel serve tudo o que está na pasta de estáticos.** O sandbox guardava
   cópias de logins e vendas em `sandbox_painel/_dados_teste/`, e elas abriam pela URL. Hoje o
   `servidor_sandbox.py` recusa caminhos com `_`; não guarde dados em pasta servida sem um bloqueio assim.
