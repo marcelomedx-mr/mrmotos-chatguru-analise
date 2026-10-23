@@ -7,6 +7,7 @@ import http.server
 import json
 import os
 import sys
+import re
 import threading
 
 import pytest
@@ -69,6 +70,26 @@ def test_token_do_convite_nao_vai_para_o_log(servidor, monkeypatch):
     pedir(porta, "GET", "/api/primeiro-acesso?usuario=novo&token=SEGREDO-DO-CONVITE")
     assert "token=***" in log.getvalue()
     assert "SEGREDO-DO-CONVITE" not in log.getvalue()
+
+
+def test_senha_no_endereco_nao_vai_para_o_log(servidor, monkeypatch):
+    # Com o login.js sem carregar, o formulário ia por GET e a senha aparecia no endereço e no log (2026-10-23)
+    import io
+    _, porta, _ = servidor
+    log = io.StringIO()
+    monkeypatch.setattr(sys, "stderr", log)
+    pedir(porta, "GET", "/login.html?username=ana&password=SENHA-DE-TESTE")
+    assert "password=***" in log.getvalue() and "SENHA-DE-TESTE" not in log.getvalue()
+
+
+@pytest.mark.parametrize("pasta", ["dashboard", "sandbox_painel"])
+@pytest.mark.parametrize("pagina", ["login.html", "primeiro-acesso.html"])
+def test_formulario_de_senha_vai_por_post(pasta, pagina):
+    # Sem o script da página, o navegador envia o formulário sozinho: por POST, a senha vai no corpo, não no endereço
+    raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(raiz, pasta, pagina), encoding="utf-8") as f:
+        formularios = re.findall(r"<form\s[^>]*>", f.read())
+    assert formularios and all(re.search(r'method="post"', fm, re.I) for fm in formularios), formularios
 
 
 def test_pedido_lento_vai_para_o_log_com_o_tempo(servidor, monkeypatch):

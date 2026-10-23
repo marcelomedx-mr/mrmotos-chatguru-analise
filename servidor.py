@@ -381,7 +381,9 @@ ARQUIVOS_DO_PAINEL = frozenset({
 # --sem-senha: só pelo endereço local. Outro nome apontado para 127.0.0.1 (DNS rebinding) deixaria a página
 # de qualquer site ler e gravar os dados como gerente
 RE_HOST_LOCAL = re.compile(r'(?i)(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?')
-RE_SEGREDO_NA_URL = re.compile(r'(?i)\b(token|senha)=[^&\s"]+')   # mascarado no servidor.log
+# Mascarado no servidor.log. "password" e "pass": com o login.js sem carregar, o formulário ia por GET com a senha
+# no endereço (2026-10-23); hoje ele vai por POST, e isto fica de garantia
+RE_SEGREDO_NA_URL = re.compile(r'(?i)\b(token|senha|password|pass)=[^&\s"]+')
 
 
 def etag_codigo(caminho):
