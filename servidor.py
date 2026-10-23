@@ -522,6 +522,10 @@ class ServidorPainel(http.server.ThreadingHTTPServer):
     do PainelHandler para o pedido chegar, impede que alguém abra conexões sem mandar nada e prenda todas
     as threads (slowloris), derrubando o painel, a vigia e o Dossiê que rodam no mesmo processo."""
     MAX_CONEXOES = 200
+    # Fila de conexões esperando o accept. O padrão do Python é 5: o proxy do Tailscale pede os ~15 arquivos da página
+    # de uma vez, o Windows recusava o excesso e o proxy devolvia 502; com um script faltando, o painel ficava parado
+    # em "Carregando os dados" (2026-10-23: 2 de 15 pedidos simultâneos com 502, 31 de 60)
+    request_queue_size = 128
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

@@ -69,6 +69,25 @@ async function esperarPorta(url, tentativas = 75) {
             if (prints) await page.screenshot({ path: path.join(prints, `sandbox-${nome}.png`), fullPage: nome === 'computador' });
             await contexto.close();
         }
+        // Script que não carrega (o proxy do Tailscale devolvia 502 com muitos pedidos juntos, 2026-10-23): a página
+        // recarrega sozinha uma vez; se falhar sempre, troca o "Carregando os dados" por um aviso com "Tentar de novo"
+        for (const [cenario, falhas] of [['uma falha', 1], ['sempre falha', 99]]) {
+            const contexto = await browser.newContext({ viewport: { width: 1300, height: 800 }, bypassCSP: true });
+            const page = await contexto.newPage();
+            let restantes = falhas;
+            await page.route('**/app.js', r => (restantes-- > 0 ? r.fulfill({ status: 502, body: 'Bad Gateway' }) : r.continue()));
+            await page.goto(url, { waitUntil: 'load' });
+            if (falhas === 1) {
+                const pronta = await page.waitForFunction(() => typeof modoServidor !== 'undefined' && modoServidor && !document.getElementById('carregandoDados'),
+                    null, { timeout: 20000 }).then(() => true, () => false);
+                if (!pronta) problemas.push(`[${cenario}] o painel não se recuperou sozinho de um script que falhou`);
+            } else {
+                const aviso = await page.waitForFunction(() => /Tentar de novo/.test(document.getElementById('carregandoDados')?.textContent || ''),
+                    null, { timeout: 20000 }).then(() => true, () => false);
+                if (!aviso) problemas.push(`[${cenario}] sem o aviso "Tentar de novo" quando o script falha sempre`);
+            }
+            await contexto.close();
+        }
     } catch (e) {
         problemas.push('falha no teste: ' + e.message);
     } finally {

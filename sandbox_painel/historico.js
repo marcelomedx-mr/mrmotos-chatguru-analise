@@ -36,7 +36,7 @@ function renderHistorico() {
 async function atualizarConsumoHistorico() {
     if (!modoServidor || !gerenteNoPainel()) return;
     try {
-        const resposta = await fetch('/api/uso-tokens');
+        const resposta = await fetch('/api/uso-tokens', { signal: AbortSignal.timeout(10000) });
         if (!resposta.ok) throw new Error('Consumo indisponível');
         ultimoUso = await resposta.json();
         renderConsumo(ultimoUso);

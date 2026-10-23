@@ -1307,6 +1307,7 @@ details > summary::-webkit-details-marker { display: none; }
     animation: carregando-gira 0.8s linear infinite;
 }
 @keyframes carregando-gira { to { transform: rotate(360deg); } }
+.carregando-dados.carregando-falhou { color: var(--accent-danger-light); }
 
 /* ── 14. Barra de abas (só no celular) ─────────────────────────────────────── */
 .tabbar { display: none; }

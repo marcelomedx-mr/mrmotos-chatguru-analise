@@ -72,6 +72,42 @@ def test_token_do_convite_nao_vai_para_o_log(servidor, monkeypatch):
     assert "SEGREDO-DO-CONVITE" not in log.getvalue()
 
 
+def test_rajada_de_conexoes_nao_e_recusada(projeto):
+    """O proxy do Tailscale pede os ~15 arquivos da página ao mesmo tempo. Com a fila padrão do Python (5), o Windows
+    recusava o excesso, o proxy devolvia 502 e, sem um dos scripts, o painel ficava em "Carregando" (2026-10-23)."""
+    import time
+    import urllib.request
+    sys.path.insert(0, projeto)
+    m = carregar(os.path.join(projeto, 'servidor.py'), 'servidor_rajada')
+    sys.path.remove(projeto)
+    assert m.ServidorPainel.request_queue_size >= 64
+    srv = m.ServidorPainel(('127.0.0.1', 0), m.PainelHandler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    porta, n = srv.server_address[1], 60
+    barreira, resultados = threading.Barrier(n), []
+    # Aquecimento: o 1º pedido de um processo novo prepara o Python (tipos de arquivo etc.) e segura os outros
+    with urllib.request.urlopen(f'http://127.0.0.1:{porta}/login.html', timeout=20) as r:
+        assert r.status == 200
+
+    def pedir_um():
+        barreira.wait()
+        inicio = time.monotonic()
+        try:
+            with urllib.request.urlopen(f'http://127.0.0.1:{porta}/login.html', timeout=20) as r:
+                resultados.append((r.status, time.monotonic() - inicio))
+        except OSError as e:
+            resultados.append((type(e).__name__, time.monotonic() - inicio))
+    try:
+        threads = [threading.Thread(target=pedir_um) for _ in range(n)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+    finally:
+        srv.shutdown()
+    assert [r for r, _ in resultados].count(200) == n, resultados
+    # Com a fila cheia, a conexão só entra na nova tentativa do sistema (1 s ou mais): ninguém pode depender dela
+    assert max(t for _, t in resultados) < 2.5, max(t for _, t in resultados)
+
+
 def test_senha_no_endereco_nao_vai_para_o_log(servidor, monkeypatch):
     # Com o login.js sem carregar, o formulário ia por GET e a senha aparecia no endereço e no log (2026-10-23)
     import io

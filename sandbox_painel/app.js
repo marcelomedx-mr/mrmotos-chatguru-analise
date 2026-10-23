@@ -3312,8 +3312,12 @@ async function sincronizar() {
         }
         acompanharAtualizacao();
         if (gerenteNoPainel()) {
-            const uso = await fetch('/api/uso-tokens');
-            if (uso.ok) { ultimoUso = await uso.json(); renderConsumo(ultimoUso); }
+            // Consumo da IA é extra: se demorar ou falhar, o painel segue conectado (sem prazo, o pedido podia
+            // ficar preso e ocupar uma das poucas conexões do navegador)
+            try {
+                const uso = await fetch('/api/uso-tokens', { signal: AbortSignal.timeout(10000) });
+                if (uso.ok) { ultimoUso = await uso.json(); renderConsumo(ultimoUso); }
+            } catch (e) { /* tenta de novo na próxima sincronização */ }
         }
     } catch (e) { if (estadoConexao !== 'expirada') definirConexao('offline'); }
 }
@@ -6766,7 +6770,7 @@ async function mensagensDe(id) {
     if (location.protocol.startsWith('http') && !modoServidor) throw new Error('Sem conexão com o servidor');
     if (modoServidor && !window.MENSAGENS) {
         if (!conversasCache[id]) {
-            const r = await fetch('/api/conversa/' + encodeURIComponent(id));
+            const r = await fetch('/api/conversa/' + encodeURIComponent(id), { signal: AbortSignal.timeout(20000) });
             if (!r.ok) throw new Error('conversa indisponível');
             conversasCache[id] = (await r.json()).mensagens || [];
         }
