@@ -6485,6 +6485,8 @@ function initLeads() {
 
 function initModal() {
     document.getElementById('btnCloseModal').addEventListener('click', closeLeadModal);
+    document.getElementById('mAnterior').addEventListener('click', e => moverFicha(-1, e.currentTarget));
+    document.getElementById('mProximo').addEventListener('click', e => moverFicha(1, e.currentTarget));
     const modalEl = document.getElementById('leadModal');
     modalEl.addEventListener('click', e => { if (e.target === modalEl) closeLeadModal(); });
 
@@ -6513,6 +6515,11 @@ function initModal() {
             return;
         }
         const digitando = e.target.closest && e.target.closest('input, textarea, select, [contenteditable="true"]');
+        if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && fichaLista && dialogosAtivos.at(-1) === 'leadModal'
+            && !digitando && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+            e.preventDefault();
+            return moverFicha(e.key === 'ArrowRight' ? 1 : -1);
+        }
         if (digitando || e.ctrlKey || e.metaKey || e.altKey || drawerCampanhaAberta() || retomadaAberta() || fichaAberta() || buscaAberta() || dialogosAtivos.at(-1) === 'systemModal') return;
         if (atenderAberto()) return atTecla(e);
         if (e.key === '/') { e.preventDefault(); abrirBusca(); }
@@ -6530,7 +6537,9 @@ function initModal() {
         if (!alvo) return;
         const acao = e.target.closest('a, button, input, select, label, [data-action]');
         if (acao && acao !== alvo && alvo.contains(acao)) return;   // links e botões da linha fazem a própria ação
-        openLeadModal(alvo.dataset.ficha);
+        // Do Explorar Leads, a ficha anda pela lista filtrada inteira (todas as páginas) com ← → ou os botões
+        const daTabela = alvo.closest('#leadsTableBody');
+        openLeadModal(alvo.dataset.ficha, daTabela ? filteredLeads.map(c => c.id) : null);
     });
 }
 
@@ -6640,10 +6649,14 @@ function renderTable() {
     }).join('') : '<tr><td colspan="11" class="empty">Nenhum lead com esses filtros.</td></tr>';
 }
 
-function openLeadModal(leadId) {
+function openLeadModal(leadId, lista = null) {
     const c = D.conversas.find(conv => conv.id === leadId);
     if (!c) return;
+    // Redesenhar a mesma ficha aberta (ex.: depois de salvar uma conferência) mantém a navegação
+    const redesenho = !lista && fichaAberta() && modalLeadId === c.id;
+    if (!redesenho) fichaLista = lista && lista.includes(c.id) ? lista : null;
     modalLeadId = c.id;
+    atualizarNavFicha();
 
     document.getElementById('mAvatar').textContent = (c.nome || 'L').charAt(0).toUpperCase();
     document.getElementById('mNome').textContent = c.nome;
@@ -6876,6 +6889,38 @@ function closeLeadModal() {
     document.getElementById('leadModal').style.display = 'none';
     fecharDialogo('leadModal');
     document.body.style.overflow = atenderAberto() ? 'hidden' : 'auto';   // a ficha pode abrir por cima do atendimento
+    // Depois de andar pelas fichas, o foco volta para a linha do último contato visto (a de origem pode ter saído da página)
+    if (fichaLista) document.querySelector(`#leadsTableBody tr[data-ficha="${CSS.escape(modalLeadId)}"]`)?.focus();
+    fichaLista = null;
+}
+
+// Ficha aberta pelo Explorar Leads: lista de ids na ordem da tabela (filtros e ordenação de quando abriu)
+let fichaLista = null;
+
+function atualizarNavFicha() {
+    const nav = document.getElementById('mNav');
+    nav.hidden = !fichaLista;
+    if (!fichaLista) return;
+    const i = fichaLista.indexOf(modalLeadId);
+    document.getElementById('mPosicao').textContent = `${fmt(i + 1)} de ${fmt(fichaLista.length)}`;
+    document.getElementById('mAnterior').disabled = i <= 0;
+    document.getElementById('mProximo').disabled = i >= fichaLista.length - 1;
+}
+
+// Vai para o contato anterior (-1) ou o próximo (+1). Para no primeiro e no último (não dá a volta).
+function moverFicha(passo, botao = null) {
+    if (!fichaLista) return;
+    const novo = fichaLista.indexOf(modalLeadId) + passo;
+    if (novo < 0 || novo >= fichaLista.length) return;
+    const id = fichaLista[novo];
+    openLeadModal(id, fichaLista);
+    document.querySelector('#leadModal .modal-container').scrollTop = 0;
+    // A tabela acompanha: ao fechar, a página aberta é a do contato que está na ficha
+    const naTabela = filteredLeads.findIndex(c => c.id === id);
+    const pagina = naTabela >= 0 ? Math.floor(naTabela / PAGE_SIZE) + 1 : currentPage;
+    if (pagina !== currentPage) { currentPage = pagina; renderTable(); renderPagination(); }
+    // Clicando no botão, o foco fica nele (abrir a ficha manda o foco para o ×); no fim da lista, vai para o outro
+    if (botao) (botao.disabled ? document.getElementById(botao.id === 'mProximo' ? 'mAnterior' : 'mProximo') : botao).focus();
 }
 
 window.openLeadModal = openLeadModal;

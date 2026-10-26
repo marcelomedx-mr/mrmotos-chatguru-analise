@@ -1133,7 +1133,15 @@
                         </div>
                     </div>
                 </div>
-                <button class="modal-close" id="btnCloseModal" type="button" title="Fechar (Esc)" aria-label="Fechar a ficha">&times;</button>
+                <div class="modal-header-direita">
+                    <!-- Aberta pelo Explorar Leads: anda pela lista filtrada com estes botões ou com ← → -->
+                    <div class="modal-nav" id="mNav" hidden>
+                        <button type="button" class="btn-tool btn-icone" id="mAnterior" title="Contato anterior (←)" aria-label="Contato anterior"><svg class="ic" aria-hidden="true"><use href="#i-chevron-left"/></svg></button>
+                        <span class="atender-posicao" id="mPosicao" aria-live="polite"></span>
+                        <button type="button" class="btn-tool btn-icone" id="mProximo" title="Próximo contato (→)" aria-label="Próximo contato"><svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
+                    </div>
+                    <button class="modal-close" id="btnCloseModal" type="button" title="Fechar (Esc)" aria-label="Fechar a ficha">&times;</button>
+                </div>
             </div>
 
             <div class="modal-body">

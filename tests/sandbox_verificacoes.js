@@ -134,6 +134,39 @@ window.__verificarSandbox = async function ({ celular = false } = {}) {
     await espera(900);
     const conversa = document.getElementById('mConversa');
     if (!conversa || !conversa.querySelector('.msg') || !conversa.querySelector('.wa-dia')) problemas.push('ficha sem a conversa no formato do WhatsApp');
+
+    // 6b. Ficha aberta pelo Explorar Leads: ← → passam para o contato anterior e o próximo da lista filtrada
+    {
+        const tecla = key => (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+        const nomeNaFicha = () => document.getElementById('mNome')?.textContent;
+        const posicao = () => document.getElementById('mPosicao')?.textContent || '';
+        const nav = document.getElementById('mNav');
+        if (!nav || nav.hidden) problemas.push('ficha do Explorar Leads sem os botões de anterior e próximo');
+        else if (filteredLeads.length > 1) {
+            if (!/^1 de /.test(posicao()) || !document.getElementById('mAnterior').disabled) problemas.push(`ficha do 1º lead não mostra "1 de ..." com o anterior desligado: "${posicao()}"`);
+            tecla('ArrowRight');
+            await espera(300);
+            if (modalLeadId !== filteredLeads[1].id || nomeNaFicha() !== filteredLeads[1].nome || !/^2 de /.test(posicao())) problemas.push(`seta → não abriu o 2º lead da lista (ficha: "${nomeNaFicha()}", posição "${posicao()}")`);
+            tecla('ArrowLeft');
+            await espera(300);
+            if (modalLeadId !== filteredLeads[0].id) problemas.push(`seta ← não voltou para o 1º lead (ficha: "${nomeNaFicha()}")`);
+            tecla('ArrowLeft');   // no primeiro, ← não faz nada
+            await espera(200);
+            if (modalLeadId !== filteredLeads[0].id) problemas.push('seta ← no 1º lead saiu da ficha dele');
+            document.getElementById('mProximo').click();
+            await espera(300);
+            if (modalLeadId !== filteredLeads[1].id) problemas.push('botão "Próximo contato" não abriu o 2º lead');
+        }
+        document.querySelector('#leadModal .modal-close')?.click();
+        await espera(300);
+        // Aberta de outro lugar (busca, fila, estoque), a ficha não tem lista para andar
+        openLeadModal(filteredLeads[0]?.id);
+        await espera(300);
+        if (!document.getElementById('mNav')?.hidden) problemas.push('ficha aberta fora do Explorar Leads mostra anterior e próximo');
+        tecla('ArrowRight');
+        await espera(200);
+        if (filteredLeads[0] && modalLeadId !== filteredLeads[0].id) problemas.push('seta → trocou a ficha aberta fora do Explorar Leads');
+    }
     document.querySelector('#leadModal .modal-close')?.click();
     await espera(300);
 
