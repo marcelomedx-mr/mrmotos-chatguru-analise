@@ -56,6 +56,7 @@ let sortField = 'primeira_msg_iso';
 let sortDir = 'desc';
 let drill = null;            // filtro vindo de clique em gráfico: { label, fn }
 let oppPage = 1;
+let oppListaIds = [];   // a fila de Oportunidades da tela (todas as páginas), para as setas da ficha
 let currentTab = 'overview';
 // Abas que dependem dos dados e dos filtros do topo (o Histórico da IA tem ciclo próprio)
 const ABAS_DADOS = ['overview', 'opportunities', 'stock', 'sellers', 'products', 'bottlenecks', 'leads'];
@@ -4129,6 +4130,7 @@ function renderOpportunities(R) {
 
     const lista = ordemDaFila(filtrarOportunidades(R, f), f);
     atualizarBotaoAtender(lista);   // é a mesma lista que o botão Atender abre
+    oppListaIds = lista.map(c => c.id);
 
     document.getElementById('oppCount').textContent = `${fmt(lista.length)} oportunidade(s)`;
     const pages = Math.max(1, Math.ceil(lista.length / OPP_PAGE_SIZE));
@@ -6537,9 +6539,8 @@ function initModal() {
         if (!alvo) return;
         const acao = e.target.closest('a, button, input, select, label, [data-action]');
         if (acao && acao !== alvo && alvo.contains(acao)) return;   // links e botões da linha fazem a própria ação
-        // Do Explorar Leads, a ficha anda pela lista filtrada inteira (todas as páginas) com ← → ou os botões
-        const daTabela = alvo.closest('#leadsTableBody');
-        openLeadModal(alvo.dataset.ficha, daTabela ? filteredLeads.map(c => c.id) : null);
+        const origem = origemDaFicha(alvo);
+        openLeadModal(alvo.dataset.ficha, origem && listaDaOrigem(origem, alvo), origem);
     });
 }
 
@@ -6649,12 +6650,15 @@ function renderTable() {
     }).join('') : '<tr><td colspan="11" class="empty">Nenhum lead com esses filtros.</td></tr>';
 }
 
-function openLeadModal(leadId, lista = null) {
+function openLeadModal(leadId, lista = null, origem = null) {
     const c = D.conversas.find(conv => conv.id === leadId);
     if (!c) return;
     // Redesenhar a mesma ficha aberta (ex.: depois de salvar uma conferência) mantém a navegação
     const redesenho = !lista && fichaAberta() && modalLeadId === c.id;
-    if (!redesenho) fichaLista = lista && lista.includes(c.id) ? lista : null;
+    if (!redesenho) {
+        fichaLista = lista && lista.includes(c.id) ? lista : null;
+        fichaOrigem = fichaLista && origem;
+    }
     modalLeadId = c.id;
     atualizarNavFicha();
 
@@ -6889,13 +6893,44 @@ function closeLeadModal() {
     document.getElementById('leadModal').style.display = 'none';
     fecharDialogo('leadModal');
     document.body.style.overflow = atenderAberto() ? 'hidden' : 'auto';   // a ficha pode abrir por cima do atendimento
-    // Depois de andar pelas fichas, o foco volta para a linha do último contato visto (a de origem pode ter saído da página)
-    if (fichaLista) document.querySelector(`#leadsTableBody tr[data-ficha="${CSS.escape(modalLeadId)}"]`)?.focus();
+    // Depois de andar pelas fichas, o foco volta para o último contato visto (o de origem pode ter saído da página)
+    if (fichaLista) {
+        const el = document.querySelector(`${ORIGENS_FICHA[fichaOrigem]} [data-ficha="${CSS.escape(modalLeadId)}"]`);
+        (el && !el.matches('button, a, [tabindex]') ? el.querySelector('button[data-ficha]') : el)?.focus();
+    }
     fichaLista = null;
+    fichaOrigem = null;
 }
 
-// Ficha aberta pelo Explorar Leads: lista de ids na ordem da tabela (filtros e ordenação de quando abriu)
-let fichaLista = null;
+// Ficha aberta por uma lista que dá para percorrer com ← →: ids na ordem da tela (filtros e ordenação de quando abriu).
+// Explorar Leads e a lista de Oportunidades andam pela lista inteira (todas as páginas); no quadro de
+// Oportunidades, pelos cartões da mesma coluna. Aberta de outro lugar (busca, estoque, atendimento), não há setas.
+let fichaLista = null, fichaOrigem = null;
+const ORIGENS_FICHA = { leads: '#leadsTableBody', opp: '#oppBody', kanban: '#oppKanban' };
+
+function origemDaFicha(alvo) {
+    return Object.keys(ORIGENS_FICHA).find(o => alvo.closest(ORIGENS_FICHA[o])) || null;
+}
+
+function listaDaOrigem(origem, alvo) {
+    if (origem === 'leads') return filteredLeads.map(c => c.id);
+    if (origem === 'opp') return oppListaIds.slice();
+    const coluna = alvo.closest('.opp-kanban-col');
+    return coluna ? [...new Set([...coluna.querySelectorAll('[data-ficha]')].map(el => el.dataset.ficha))] : null;
+}
+
+// A tabela acompanha a ficha: ao fechar, a página aberta é a do contato que está nela
+function acompanharPagina(id) {
+    if (fichaOrigem === 'leads') {
+        const i = filteredLeads.findIndex(c => c.id === id);
+        const pagina = i >= 0 ? Math.floor(i / PAGE_SIZE) + 1 : currentPage;
+        if (pagina !== currentPage) { currentPage = pagina; renderTable(); renderPagination(); }
+    } else if (fichaOrigem === 'opp') {
+        const i = oppListaIds.indexOf(id);
+        const pagina = i >= 0 ? Math.floor(i / OPP_PAGE_SIZE) + 1 : oppPage;
+        if (pagina !== oppPage) { oppPage = pagina; renderOpportunities(filaDaTela()); }
+    }
+}
 
 function atualizarNavFicha() {
     const nav = document.getElementById('mNav');
@@ -6913,12 +6948,9 @@ function moverFicha(passo, botao = null) {
     const novo = fichaLista.indexOf(modalLeadId) + passo;
     if (novo < 0 || novo >= fichaLista.length) return;
     const id = fichaLista[novo];
-    openLeadModal(id, fichaLista);
+    openLeadModal(id, fichaLista, fichaOrigem);
     document.querySelector('#leadModal .modal-container').scrollTop = 0;
-    // A tabela acompanha: ao fechar, a página aberta é a do contato que está na ficha
-    const naTabela = filteredLeads.findIndex(c => c.id === id);
-    const pagina = naTabela >= 0 ? Math.floor(naTabela / PAGE_SIZE) + 1 : currentPage;
-    if (pagina !== currentPage) { currentPage = pagina; renderTable(); renderPagination(); }
+    acompanharPagina(id);
     // Clicando no botão, o foco fica nele (abrir a ficha manda o foco para o ×); no fim da lista, vai para o outro
     if (botao) (botao.disabled ? document.getElementById(botao.id === 'mProximo' ? 'mAnterior' : 'mProximo') : botao).focus();
 }

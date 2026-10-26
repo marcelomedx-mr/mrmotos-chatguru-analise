@@ -170,6 +170,68 @@ window.__verificarSandbox = async function ({ celular = false } = {}) {
     document.querySelector('#leadModal .modal-close')?.click();
     await espera(300);
 
+    // 6c. Ficha aberta por Oportunidades: na lista, ← → andam pela fila inteira (a tabela troca de página junto);
+    // no quadro, pelos cartões da mesma coluna
+    {
+        const tecla = key => (document.activeElement || document.body).dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+        const fechar = async () => { document.querySelector('#leadModal .modal-close')?.click(); await espera(300); };
+        await abrirAba('opportunities');
+        document.getElementById('btnViewLista')?.click();
+        await espera(300);
+        const ids = oppListaIds.slice();
+        document.querySelector('#oppBody tr[data-ficha]')?.click();
+        await espera(500);
+        if (ids.length < 2) problemas.push(`fila de Oportunidades curta demais para testar as setas (${ids.length})`);
+        else if (document.getElementById('mNav').hidden || !document.getElementById('mPosicao').textContent.startsWith(`1 de ${ids.length}`)) {
+            problemas.push(`ficha aberta por Oportunidades sem "1 de ${ids.length}": "${document.getElementById('mPosicao').textContent}"`);
+        } else {
+            tecla('ArrowRight');
+            await espera(300);
+            if (modalLeadId !== ids[1]) problemas.push('seta → na ficha de Oportunidades não abriu o 2º cliente da fila');
+        }
+        await fechar();
+        // Fila longa (todos os grupos, prioridades e dias) para passar da 1ª para a 2ª página
+        const filtroFila = (grupo, prio, janela) => {
+            document.getElementById('oppPrioridade').value = prio;
+            document.getElementById('oppJanela').value = janela;
+            const sel = document.getElementById('oppGrupo');
+            sel.value = grupo;
+            sel.dispatchEvent(new Event('change'));
+        };
+        filtroFila('todas', 'alta,media,baixa', '');
+        await espera(400);
+        const longa = oppListaIds.slice();
+        if (longa.length <= OPP_PAGE_SIZE) problemas.push(`fila de Oportunidades sem 2ª página para testar as setas (${longa.length})`);
+        else {
+            const ids = longa;
+            // do último da 1ª página para o 1º da 2ª: a tabela acompanha e o foco volta para a linha dele
+            document.querySelector(`#oppBody tr[data-ficha="${CSS.escape(ids[OPP_PAGE_SIZE - 1])}"]`)?.click();
+            await espera(500);
+            tecla('ArrowRight');
+            await espera(500);
+            if (modalLeadId !== ids[OPP_PAGE_SIZE] || oppPage !== 2) problemas.push(`seta → no fim da página de Oportunidades não foi para o 1º da página 2 (página ${oppPage})`);
+            await fechar();
+            if (!document.activeElement?.closest(`#oppBody tr[data-ficha="${CSS.escape(ids[OPP_PAGE_SIZE])}"]`)) problemas.push('ao fechar a ficha, o foco não voltou para a linha do último cliente visto em Oportunidades');
+        }
+        filtroFila('fila_hoje', 'alta,media', '7');
+        await espera(300);
+        document.getElementById('btnViewKanban')?.click();
+        await espera(400);
+        const coluna = [...document.querySelectorAll('#oppKanban .opp-kanban-col')].find(col => col.querySelectorAll('.opp-kanban-card').length >= 2);
+        if (coluna) {
+            const cartoes = [...coluna.querySelectorAll('.opp-kanban-card')].map(el => el.dataset.ficha);
+            coluna.querySelector('.opp-kanban-card .opp-kanban-card-name').click();
+            await espera(500);
+            if (!document.getElementById('mPosicao').textContent.startsWith(`1 de ${cartoes.length}`)) problemas.push(`ficha aberta pelo quadro não mostra "1 de ${cartoes.length}" da coluna: "${document.getElementById('mPosicao').textContent}"`);
+            tecla('ArrowRight');
+            await espera(300);
+            if (modalLeadId !== cartoes[1]) problemas.push('seta → na ficha aberta pelo quadro não foi para o próximo cartão da coluna');
+            await fechar();
+        }
+        document.getElementById('btnViewLista')?.click();
+        await espera(300);
+    }
+
     // 7. Aba Motos: estoque em dinheiro e onde investir
     await abrirAba('products');
     await espera(400);

@@ -193,9 +193,10 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
 - **2026-10-19 · A ordem da fila só muda pela "chance de compra" depois de passar no teste de volta no tempo**
   (`scripts/chance_compra.py --backtest`; regra de adoção no roteiro, seção Inteligência de dados). No 1º
   teste não passou: ganho pequeno com só 24 compradores.
-- **2026-10-26 · Setas na ficha só pelo Explorar Leads (sandbox, pedido do dono):** aberta por uma linha da tabela, a ficha
-  passa para o contato anterior/próximo com ← → ou ‹ › ("3 de 120"), na ordem e nos filtros da tabela, sem dar a volta no fim.
-  Aberta de outro lugar (busca, fila, estoque) não tem setas. Ao fechar, a tabela está na página do último contato visto.
+- **2026-10-26 · Setas na ficha pelo Explorar Leads e por Oportunidades (pedido do dono):** a ficha passa para o contato
+  anterior/próximo com ← → ou ‹ › ("3 de 120"), na ordem e nos filtros da tela, sem dar a volta no fim. Nas tabelas, a lista
+  inteira (todas as páginas; ao fechar, a página é a do último visto); no quadro de Oportunidades, a coluna do cartão.
+  Aberta de outro lugar (busca, estoque, atendimento) não tem setas.
 
 ## Forma de trabalhar com agentes
 
