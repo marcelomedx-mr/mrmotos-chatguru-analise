@@ -7,7 +7,7 @@ Por isso o script:
   - sem --confirmar, só mostra o que mudaria (não grava nada);
   - antes de trocar, guarda a interface atual em _obsoletos/painel_publicado/AAAA-MM-DD_HHMMSS/;
   - grava cada arquivo novo ao lado (".novo") e só então troca, para ninguém abrir um arquivo pela metade;
-  - nunca mexe em data.js e mensagens.js (dados) nem nas pastas do sandbox que começam com "_" ou ".".
+  - nunca mexe em data.js, mensagens.js e cadencia_retomada.js (dados) nem nas pastas do sandbox que começam com "_" ou ".".
 
     python scripts/publicar_painel.py                 # mostra o que mudaria
     python scripts/publicar_painel.py --confirmar     # publica (com cópia de segurança)
@@ -25,7 +25,8 @@ import sys
 from datetime import datetime
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DADOS = {'data.js', 'mensagens.js'}
+# Dados gerados direto em dashboard/ pelo atualizar.py: a cópia do sandbox é mais velha e não pode substituir
+DADOS = {'data.js', 'mensagens.js', 'cadencia_retomada.js'}
 
 
 def arquivos_da_interface(origem):

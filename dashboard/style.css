@@ -1132,6 +1132,15 @@ button.funil-linha:hover, button.funil-linha:focus-visible { background: var(--b
 .modal-header-info > div:last-child { min-width: 0; }
 .modal-lead-name, .modal-lead-meta { overflow-wrap: anywhere; }
 .modal-close, .modal-avatar { flex-shrink: 0; }
+/* Anterior / "3 de 120" / próximo ao lado do × (ficha aberta pelo Explorar Leads) */
+.modal-header-direita { display: flex; align-items: center; gap: 0.75rem; flex-shrink: 0; margin-left: 0.75rem; }
+.modal-nav { display: flex; align-items: center; gap: 0.25rem; }
+.modal-nav[hidden] { display: none; }
+.modal-nav .atender-posicao { min-width: 4.5rem; text-align: center; }
+@media (max-width: 600px) {
+    .modal-header-direita { flex-direction: column-reverse; align-items: flex-end; gap: 0.5rem; margin-left: 0.5rem; }
+    .modal-nav .atender-posicao { min-width: 0; font-size: var(--fs-xs); }
+}
 
 .modal-avatar {
     width: 48px;

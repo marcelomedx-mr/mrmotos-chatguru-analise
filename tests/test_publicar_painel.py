@@ -59,6 +59,17 @@ def test_publicar_guarda_a_anterior_troca_e_nao_toca_nos_dados(tmp_path):
     assert (copias / '2026-10-19_153000' / 'app.js').read_text(encoding='utf-8') == 'app antigo'
 
 
+def test_publicar_nao_troca_a_cadencia_medida_da_producao(tmp_path):
+    # cadencia_retomada.js é dado: o atualizar.py regrava o da produção. Em 26/10 o do sandbox (de 23/10) ia
+    # substituir o de hoje na publicação.
+    sandbox, prod, copias = montar(tmp_path)
+    escrever(sandbox, 'cadencia_retomada.js', 'CADENCIA DE 23/10')
+    escrever(prod, 'cadencia_retomada.js', 'CADENCIA DE HOJE')
+    _, rels = pp.publicar(str(sandbox), str(prod), str(copias))
+    assert 'cadencia_retomada.js' not in rels
+    assert (prod / 'cadencia_retomada.js').read_text(encoding='utf-8') == 'CADENCIA DE HOJE'
+
+
 def test_publicar_de_novo_sem_mudanca_nao_faz_nada(tmp_path):
     sandbox, prod, copias = montar(tmp_path)
     pp.publicar(str(sandbox), str(prod), str(copias), agora=datetime(2026, 10, 19, 15, 30))

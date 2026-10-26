@@ -59,6 +59,8 @@ foi descoberta.
 - **2026-10-22 · Janela dentro de outro bloco deixava a página inerte.** `abrirDialogo` deixava inerte todo filho do `body`
   que não fosse a janela; o painel lateral (`drawerCampanhaEstoque`) fica dentro do fundo escurecido, que ficava inerte e
   levava o painel junto: página "congelada". Hoje fica inerte só quem não contém a janela (publicado em 22/10).
+- **2026-10-26 · A publicação levava `cadencia_retomada.js` velho para a produção.** É dado (o `atualizar.py` regrava o de
+  `dashboard/`), mas o script só protegia `data.js` e `mensagens.js`. Hoje está na lista `DADOS`; arquivo de dados novo vai lá também.
 - **2026-10-22 · Rodar o pytest de dentro de `sandbox_painel/` cria `.pytest_cache` ali**, e a publicação levava a pasta.
   Hoje o `publicar_painel.py` pula pastas ocultas; rode o pytest da raiz.
 - **2026-10-22 · Erro em qualquer `init` do `DOMContentLoaded` derruba os seguintes** (o clique do "Confirmar" sumiu quando o
