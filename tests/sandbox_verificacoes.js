@@ -271,6 +271,21 @@ window.__verificarSandbox = async function ({ celular = false } = {}) {
     await espera(600);
     const grade = document.getElementById('estGrade'), busca = document.querySelector('.est-ferramentas');
     if (grade && busca && grade.getBoundingClientRect().top - busca.getBoundingClientRect().bottom < 8) problemas.push('grade de motos colada na barra de busca do estoque');
+    // 8b. Foto do card sempre quadrada (2026-10-27): o site passou a ter fotos em pé e deitadas, e uma foto alta
+    // esticava a caixa (o card é uma coluna flex). A base sintética não tem foto: os cards de teste entram aqui.
+    if (grade) {
+        const svg = (w, h) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="${w}" height="${h}" fill="gray"/></svg>`);
+        const teste = document.createElement('div');
+        teste.className = 'estoque-grade';
+        teste.innerHTML = [[600, 1100], [1200, 600], [800, 800]].map(([w, h]) =>
+            `<article class="estoque-card"><a class="estoque-foto" href="#"><img src="${svg(w, h)}" alt=""></a><div class="estoque-corpo"><p>x</p></div></article>`).join('');
+        grade.after(teste);
+        await Promise.all([...teste.querySelectorAll('img')].map(i => i.decode().catch(() => {})));
+        const caixas = [...teste.querySelectorAll('.estoque-foto')].map(a => a.getBoundingClientRect());
+        if (caixas.some(c => Math.abs(c.width - c.height) > 1 || Math.abs(c.height - caixas[0].height) > 1))
+            problemas.push('fotos do estoque não ficam quadradas e do mesmo tamanho: ' + caixas.map(c => `${Math.round(c.width)}x${Math.round(c.height)}`).join(', '));
+        teste.remove();
+    }
     await abrirAba('overview');
     if (document.getElementById('visaoHoje').hidden || !document.getElementById('visaoAnalises').hidden) problemas.push('Visão Geral não abre em "Hoje"');
     document.querySelector('#content-overview [data-visao="analises"]').click();

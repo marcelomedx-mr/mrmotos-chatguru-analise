@@ -197,6 +197,8 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   anterior/próximo com ← → ou ‹ › ("3 de 120"), na ordem e nos filtros da tela, sem dar a volta no fim. Nas tabelas, a lista
   inteira (todas as páginas; ao fechar, a página é a do último visto); no quadro de Oportunidades, a coluna do cartão.
   Aberta de outro lugar (busca, estoque, atendimento) não tem setas.
+- **2026-10-27 · Foto do card do Estoque sempre quadrada, cortada no centro (pedido do dono):** o site passou a ter fotos
+  em vários formatos e os cards ficavam de alturas diferentes. Teste em `tests/sandbox_verificacoes.js` (8b).
 
 ## Forma de trabalhar com agentes
 

@@ -2009,9 +2009,11 @@ button.funil-linha:hover, button.funil-linha:focus-visible { background: var(--b
 .estoque-card:hover { border-color: var(--border-color); }
 .estoque-card[data-abrir] { cursor: pointer; }
 .estoque-anuncio { align-self: flex-start; font-size: var(--fs-xs); color: var(--text-muted); }
-.estoque-foto { display: block; aspect-ratio: 4 / 3; background: var(--bg-input); }
-.estoque-foto img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.estoque-sem-foto { display: flex; align-items: center; justify-content: center; height: 100%; padding: 0.5rem; color: var(--text-muted); font-size: var(--fs-sm); font-weight: 600; letter-spacing: 0.05em; text-transform: none; text-align: center; }
+/* Foto sempre quadrada, cortada no centro (2026-10-27). A foto fica por cima da caixa (absolute): dentro da
+   coluna flex do card, uma foto alta esticava a caixa e o aspect-ratio não valia. */
+.estoque-foto { display: block; flex: none; aspect-ratio: 1 / 1; overflow: hidden; background: var(--bg-input); }
+.estoque-foto img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; }
+.estoque-sem-foto { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 0.5rem; color: var(--text-muted); font-size: var(--fs-sm); font-weight: 600; letter-spacing: 0.05em; text-transform: none; text-align: center; }
 .estoque-corpo { display: flex; flex: 1; flex-direction: column; gap: 0.35rem; min-width: 0; padding: 0.8rem; }
 .estoque-tags { display: flex; flex-wrap: wrap; gap: 4px; }
 .estoque-tags .tag-mini { margin-left: 0; }
