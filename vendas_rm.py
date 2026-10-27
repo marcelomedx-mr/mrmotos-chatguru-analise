@@ -237,8 +237,22 @@ class DossieSemResposta(Exception):
     """A rota de vendas do Dossiê não respondeu ou respondeu algo que não dá para usar."""
 
 
+def _variavel(nome):
+    """Do ambiente ou, no Windows, do registro do usuário (o setx grava lá, e o servidor que já estava rodando não
+    enxerga): assim a troca vale na próxima atualização, sem reiniciar o painel nem deslogar ninguém."""
+    valor = os.environ.get(nome)
+    if valor is None and sys.platform == "win32":
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
+                valor = winreg.QueryValueEx(k, nome)[0]
+        except OSError:
+            pass
+    return (valor or "").strip()
+
+
 def fonte():
-    return "dossie" if (os.environ.get("MRMOTOS_VENDAS_RM_FONTE") or "").strip().lower() == "dossie" else "gmail"
+    return "dossie" if _variavel("MRMOTOS_VENDAS_RM_FONTE").lower() == "dossie" else "gmail"
 
 
 def url_dossie():

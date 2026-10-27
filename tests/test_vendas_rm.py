@@ -305,6 +305,12 @@ def test_corpo_lido_ate_o_limite_e_etiquetas_html_removidas(vr):
 
 # ---------------------------------------------------------------- leitor único: vendas pelo Dossiê (specs/007)
 
+@pytest.fixture(autouse=True)
+def fonte_padrao(monkeypatch):
+    """Os testes não dependem da chave gravada no registro desta máquina."""
+    monkeypatch.setenv("MRMOTOS_VENDAS_RM_FONTE", "")
+
+
 class RespostaFalsa:
     def __init__(self, corpo):
         self.corpo = corpo if isinstance(corpo, bytes) else json.dumps(corpo).encode("utf-8")
@@ -376,7 +382,7 @@ def test_voltar_ao_gmail_depois_do_dossie_nao_quebra(projeto, tmp_path, monkeypa
     script, vr = script_00d(projeto, tmp_path, monkeypatch, "vendas_rm_00d_volta")
     monkeypatch.setenv("MRMOTOS_VENDAS_RM_FONTE", "dossie")
     assert script.main(abrir=lambda url: RespostaFalsa(ROTA)) == 0
-    monkeypatch.delenv("MRMOTOS_VENDAS_RM_FONTE")
+    monkeypatch.setenv("MRMOTOS_VENDAS_RM_FONTE", "gmail")
     assert vr.fonte() == "gmail"
     monkeypatch.setattr(vr, "credenciais", lambda: ("loja@exemplo.com", "abcd"))
     assert script.main(conectar=lambda: CaixaFalsa([mensagem("Venda - #7 HONDA CB 500 X - ABC1D23", corpo())])) == 0
@@ -395,3 +401,13 @@ def test_historico_do_gmail_anterior_ao_dossie_continua(projeto, tmp_path, monke
     assert script.main(abrir=lambda url: RespostaFalsa(ROTA)) == 0   # a segunda leitura não duplica
     vendas = json.load(open(vr.VENDAS_PATH, encoding="utf-8"))["vendas"]
     assert [v.get("rm_id") or v["id"] for v in vendas] == ["5", "rm-1", "rm-2"]
+
+
+def test_a_chave_vale_do_ambiente_ou_do_registro_sem_reiniciar(vr, monkeypatch):
+    monkeypatch.setenv("MRMOTOS_VENDAS_RM_FONTE", " Dossie ")
+    assert vr.fonte() == "dossie"
+    monkeypatch.setenv("MRMOTOS_VENDAS_RM_FONTE", "gmail")
+    assert vr.fonte() == "gmail"
+    monkeypatch.delenv("MRMOTOS_VENDAS_RM_FONTE")
+    monkeypatch.setattr(vr.sys, "platform", "linux")   # sem registro: sem a variável, é o Gmail
+    assert vr.fonte() == "gmail"
