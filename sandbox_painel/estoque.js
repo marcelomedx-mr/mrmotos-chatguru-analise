@@ -821,6 +821,13 @@ function onEstoqueAcao(e) {
 
 document.addEventListener('DOMContentLoaded', () => {
     initDrawerCampanha();
+    document.addEventListener('click', e => {
+        const botao = e.target.closest('[data-copiar-codigo]');
+        if (!botao) return;
+        e.stopPropagation();
+        e.preventDefault();
+        copyText(botao.dataset.copiarCodigo, botao);
+    }, true);
     document.getElementById('content-stock').addEventListener('click', onEstoqueAcao);
     document.getElementById('mEstoque').addEventListener('click', onEstoqueAcao);
     document.getElementById('estBusca').addEventListener('input', debounce(() => { estPagina = 1; desenharGradeEstoque(); }, 200));
@@ -853,6 +860,7 @@ function renderEstoqueAgora(R) {
     desenharGradeEstoque();
     renderFaltamNoSite();
     renderRetirarDoSite();
+    renderCodigosSite();
     renderArquivoEstoque();
 }
 
@@ -1055,7 +1063,7 @@ function desenharGradeEstoque() {
 function renderFaltamNoSite() {
     const est = D.estoque || {};
     const linhas = SEM_ANUNCIO.map(v => ({
-        v, moto: v.veiculo, ano: v.ano, cor: v.cor ? v.cor.toLowerCase() : null, km: v.km, entrada: v.entrada,
+        v, codigo: v.codigo || null, moto: v.veiculo, ano: v.ano, cor: v.cor ? v.cor.toLowerCase() : null, km: v.km, entrada: v.entrada,
         dias: v.entrada ? diasEntre(v.entrada, hojeISO()) : null,
         clientes: estLinhas.filter(c => esperaSemAnuncio(c) && c._semAnuncio.includes(v)).length,
     }));
@@ -1066,6 +1074,8 @@ function renderFaltamNoSite() {
         : 'Tudo o que entrou no estoque pelo RevendaMais já está anunciado no site.')
         + (atePublicar.length >= 3 ? ` Nas ${atePublicar.length} motos com as duas datas conhecidas, o anúncio foi ao ar em mediana ${Math.round(median(atePublicar))} dia(s) depois da entrada.` : '');
     renderDataTable('tblFaltamSite', [
+        { key: 'codigo', label: 'Código', html: l => htmlCodigo(l.codigo),
+          title: 'Código da moto (MR21001), dado pelo Dossiê na entrada. Copie e cole no campo Código do anúncio no /admin do site' },
         { key: 'moto', label: 'Moto' },
         { key: 'ano', label: 'Ano' },
         { key: 'cor', label: 'Cor' },
@@ -1083,7 +1093,7 @@ function renderFaltamNoSite() {
 
 function renderRetirarDoSite() {
     const linhas = ((D.estoque || {}).retirar_do_site || []).map(x => ({
-        x, moto: x.titulo || x.url, motivo: MOTIVO_SAIDA[x.motivo] || '—', data: x.data,
+        x, codigo: x.codigo || null, moto: x.titulo || x.url, motivo: MOTIVO_SAIDA[x.motivo] || '—', data: x.data,
         origem: x.origem === 'revendamais' ? 'RevendaMais' : 'marcada no Dossiê',
     }));
     document.getElementById('estRetirarInfo').textContent = linhas.length
@@ -1094,7 +1104,40 @@ function renderRetirarDoSite() {
         { key: 'motivo', label: 'Motivo' },
         { key: 'data', label: 'Saiu em', fmt: formatDia },
         { key: 'origem', label: 'Registro', title: 'De onde veio a saída: alerta do RevendaMais ou marcação da equipe no Dossiê' },
+        { key: 'codigo', label: 'Código', html: l => htmlCodigo(l.codigo) },
+        { key: 'acao', label: 'Tirar do site', html: () => `<a class="btn-action" href="${ADMIN_SITE}" target="_blank" rel="noopener"
+            title="Abra o anúncio no painel do site e mude a situação para Vendida (decisão de 27/10: o sistema avisa, uma pessoa confirma)">Abrir o /admin ↗</a>` },
     ], linhas, { sort: 'data' });
+}
+
+// Código da moto (specs/004-codigo-moto): mostrado com um botão de copiar; sem código, um traço
+const ADMIN_SITE = SITE_LOJA + '/admin/#/collections/motos';
+function htmlCodigo(codigo) {
+    if (!codigo) return '<span class="cell-sub">—</span>';
+    return `<span class="codigo-moto">${esc(codigo)}</span> <button type="button" class="btn-action btn-copiar-codigo" data-copiar-codigo="${esc(codigo)}" title="Copiar o código">copiar</button>`;
+}
+
+// Anúncios do site com problema de código: o Dossiê não liga anúncio e moto na dúvida (sem código, código
+// desconhecido, repetido ou já usado em outro anúncio). Aparece depois da carga inicial dos códigos.
+const DIVERGENCIA_CODIGO = {
+    sem_codigo: 'Anúncio sem código', codigo_invalido: 'Código fora do formato MR + 5 números',
+    codigo_desconhecido: 'Código que o Dossiê não emitiu', codigo_repetido: 'Mesmo código em dois anúncios',
+    codigo_em_outro_anuncio: 'Código já ligado a outro anúncio',
+};
+function renderCodigosSite() {
+    const est = D.estoque || {};
+    const linhas = (est.divergencias_codigo || []).map(d => ({
+        d, problema: DIVERGENCIA_CODIGO[d.tipo] || d.tipo, anuncio: d.slug, codigo: d.codigo,
+    }));
+    document.getElementById('estCodigoInfo').textContent = !est.codigos_ativos
+        ? 'Aparece depois da carga inicial dos códigos das motos (MR21001), feita no Dossiê.'
+        : linhas.length ? `${linhas.length} anúncio(s) do site sem ligação certa com uma moto do estoque. Corrija o campo Código no /admin do site.`
+        : 'Todos os anúncios do site têm um código certo.';
+    renderDataTable('tblCodigoSite', [
+        { key: 'problema', label: 'Problema' },
+        { key: 'anuncio', label: 'Anúncio', html: l => `<a href="${esc(linkDoSite(SITE_LOJA + '/motos/' + encodeURIComponent(l.anuncio) + '/'))}" target="_blank" rel="noopener">${esc(l.anuncio)} ↗</a>` },
+        { key: 'codigo', label: 'Código no anúncio', html: l => l.codigo ? esc(l.codigo) : '<span class="cell-sub">—</span>' },
+    ], linhas, { sort: 'problema' });
 }
 
 function interessadosDeSaida(s) {

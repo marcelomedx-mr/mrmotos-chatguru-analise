@@ -699,6 +699,33 @@ def test_estoque_ao_vivo_exige_login_e_serve_gerente_e_vendedor(com_dossie):
     assert not any(p in bruto for p in PLACAS) and "RM-SEGREDO" not in bruto
 
 
+def test_visitas_site_exige_login_e_guarda_a_leitura(servidor, monkeypatch):
+    """Rota de produção da procura no site (commit 4020893): só com login, relida a cada 15 minutos, sem a senha."""
+    m, porta, dados = servidor
+    monkeypatch.setattr(m, "DADOS_DIR", str(dados))
+    monkeypatch.setattr(m, "_visitas", {"ate": 0.0, "dados": None})
+    leituras = []
+
+    def atualizar(pasta):
+        leituras.append(pasta)
+        return {"lido_em": "2026-10-27T10:00:00", "motos": {"cb-500x-2024": {"visitas7d": 12, "whatsapp7d": 2}}}, None
+    monkeypatch.setattr(m.visitas_site, "atualizar", atualizar)
+    assert pedir(porta, "GET", "/api/visitas-site")[0] == 401
+    codigo, _, corpo = pedir(porta, "GET", "/api/visitas-site", "beto")
+    assert codigo == 200 and corpo["motos"]["cb-500x-2024"]["visitas7d"] == 12 and corpo["erro"] is None
+    pedir(porta, "GET", "/api/visitas-site", "ana")
+    assert leituras == [str(dados)]   # a segunda consulta usa a leitura guardada (15 minutos)
+
+
+def test_visitas_site_sem_senha_responde_com_o_motivo(servidor, monkeypatch):
+    m, porta, dados = servidor
+    monkeypatch.setattr(m, "DADOS_DIR", str(dados))
+    monkeypatch.setattr(m, "_visitas", {"ate": 0.0, "dados": None})
+    monkeypatch.setattr(m.visitas_site, "senha", lambda: None)
+    codigo, _, corpo = pedir(porta, "GET", "/api/visitas-site", "ana")
+    assert codigo == 200 and corpo["motos"] == {} and "MRMOTOS_METRICAS_TOKEN" in corpo["erro"]
+
+
 def test_estoque_ao_vivo_traz_o_vendedor_das_vendas_rm(com_dossie, monkeypatch):
     """Quadro de metas (2026-10-20): cada venda do RevendaMais chega com o vendedor do e-mail da venda, nada mais."""
     m, porta, dados, _ = com_dossie

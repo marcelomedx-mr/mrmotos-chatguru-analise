@@ -5678,3 +5678,7 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
     .app-sidebar { position: fixed; top: 0; bottom: 0; left: 0; width: var(--sidebar-w); height: auto; }
     .footer { margin-left: var(--menu-ocupa); }
 }
+
+/* Código da moto (MR21001), specs/004-codigo-moto */
+.codigo-moto { font-family: ui-monospace, 'SF Mono', Consolas, monospace; font-weight: 600; letter-spacing: .02em; white-space: nowrap; }
+.btn-copiar-codigo { padding: 2px 8px; font-size: 12px; }

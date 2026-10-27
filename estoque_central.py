@@ -18,6 +18,13 @@ Cuidados que não são opcionais:
     RevendaMais nunca entram no retrato; cliente, vendedor e valores o Dossiê nem guarda.
 
 Pasta do Dossiê: variável MRMOTOS_DOSSIE_DIR (padrão: "@MR Motos - Dossiê" ao lado deste projeto).
+
+De onde vem o retrato (etapa 3 do ../DADOS.md: o dono do estoque publica, o painel não abre o banco dele):
+  MRMOTOS_ESTOQUE_FONTE=api    lê GET /api/estoque do Dossiê (MRMOTOS_DOSSIE_URL, padrão http://127.0.0.1:8765).
+                               Se a rota falhar, usa o último retrato gravado em dados/estoque_central.json,
+                               marcado "erro" e com o aviso "não consegui consultar o Dossiê às HH:MM".
+  MRMOTOS_ESTOQUE_FONTE=banco  (padrão até a troca ir para a produção) lê o banco do Dossiê, como sempre.
+                               É também o caminho para voltar atrás.
 """
 
 import hashlib
@@ -25,11 +32,13 @@ import json
 import os
 import re
 import sqlite3
+import urllib.request
 from datetime import datetime, timedelta
 from pathlib import Path
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 VERSAO = 1
+VERSOES_ACEITAS = (1, 2)   # 2: o Dossiê manda o código da moto (MR21001), specs/004-codigo-moto
 SAIDAS_DIAS = 180   # saídas desse período entram no painel (giro, arquivo)
 MOTIVOS = {"vendida": "venda", "devolvida": "devolucao"}
 FORA = ("vendida", "devolvida", "fora_do_site")
@@ -121,7 +130,63 @@ def _aprovado_em_disco(pasta, moto):
 # RETRATO: o que o Dossiê sabe do estoque agora
 # ──────────────────────────────────────────────
 
+class DossieSemResposta(OSError):
+    """A rota /api/estoque do Dossiê não respondeu um retrato válido (OSError: quem chama já mantém a última leitura)."""
+
+
+def fonte():
+    return "api" if (os.environ.get("MRMOTOS_ESTOQUE_FONTE") or "").strip().lower() == "api" else "banco"
+
+
+def url_dossie():
+    return (os.environ.get("MRMOTOS_DOSSIE_URL") or "http://127.0.0.1:8765").rstrip("/")
+
+
+CHAVES_RETRATO = ("versao", "gerado_em", "fontes", "motos", "faltam_no_site", "retirar_do_site", "saidas",
+                  "vendas_rm", "devolucoes_rm", "fora_do_site", "cobertura_dossie")
+
+
+def retrato_api(timeout=5):
+    """O retrato publicado pelo Dossiê em GET /api/estoque. DossieSemResposta em qualquer falha."""
+    try:
+        with urllib.request.urlopen(url_dossie() + "/api/estoque", timeout=timeout) as r:
+            dados = json.loads(r.read().decode("utf-8"))
+    except (OSError, ValueError) as erro:   # urllib.error.URLError e timeout são OSError
+        raise DossieSemResposta(f"o Dossiê não respondeu ({type(erro).__name__})") from None
+    if not isinstance(dados, dict) or dados.get("versao") not in VERSOES_ACEITAS or any(k not in dados for k in CHAVES_RETRATO):
+        raise DossieSemResposta("o Dossiê respondeu num formato que este painel não conhece")
+    return dados
+
+
+def retrato_reserva(motivo_hora=None):
+    """O último retrato gravado (dados/estoque_central.json), marcado como leitura que falhou. None se não há."""
+    gravado = ler_json(os.path.join(BASE, "dados", "estoque_central.json"))
+    if not isinstance(gravado, dict) or gravado.get("versao") not in VERSOES_ACEITAS:
+        return None
+    hora = motivo_hora or datetime.now().strftime("%H:%M")
+    gravado["fontes"] = dict(gravado.get("fontes") or {}, dossie="erro", falhou_em=hora,
+                             aviso=f"não consegui consultar o Dossiê às {hora}")
+    return gravado
+
+
 def retrato(dossie_dir=None):
+    """O retrato do estoque, pela fonte escolhida (fonte()).
+
+    Banco: None se o Dossiê não está nesta máquina; sqlite3.Error se o banco não pôde ser lido.
+    Rota: com `dossie_dir` (os scripts que gravam o retrato), falha vira DossieSemResposta e quem chama mantém a
+    última leitura; sem `dossie_dir` (o servidor ao vivo), falha usa o retrato gravado, marcado "erro"."""
+    if fonte() == "api":
+        try:
+            return retrato_api()
+        except DossieSemResposta:
+            reserva = None if dossie_dir else retrato_reserva()
+            if reserva is None:
+                raise
+            return reserva
+    return retrato_banco(dossie_dir)
+
+
+def retrato_banco(dossie_dir=None):
     """Lê o banco do Dossiê e devolve o retrato do estoque. None se o Dossiê não está nesta máquina;
     sqlite3.Error se o banco não pôde ser lido (quem chama decide manter a última leitura)."""
     pasta = dossie_dir or pasta_dossie()
@@ -317,6 +382,7 @@ def montar(dados_dir, central=None):
             it.update(desde=desde, desde_inicio=False, km=None, documentacao_ok=None,
                       precos=[[desde, it["preco"]]] if desde and it.get("preco") else [])
         it["slug"] = m["slug"] if m else None
+        it["codigo"] = m.get("codigo") if m else None   # retrato versão 2 do Dossiê
         it["cor"] = m.get("cor") if m else None
         it["entrada_rm"] = m.get("entrada_rm") if m else None
         it["dossie"] = m.get("dossie") if m else None
@@ -404,11 +470,14 @@ def montar(dados_dir, central=None):
         "gerado_em": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
         "fontes": {"dossie": fontes.get("dossie") or "ausente", "site_listado_em": listado,
                    "alertas_ate": fontes.get("alertas_ate"), "ultima_rodada_em": fontes.get("ultima_rodada_em"),
-                   "site_painel_em": lido_site},
+                   "site_painel_em": lido_site, "aviso": fontes.get("aviso")},
         "faltam_no_site": central.get("faltam_no_site") or [],
         "retirar_do_site": retirar,
         "vendas_rm": [v for v in central.get("vendas_rm") or [] if v["data"] >= limite],
         "devolucoes_rm": [v for v in central.get("devolucoes_rm") or [] if v["data"] >= limite],
+        # Código da moto (retrato versão 2 do Dossiê): anúncios do site sem ligação certa e se os códigos já existem
+        "codigos_ativos": bool(central.get("codigos_ativos")),
+        "divergencias_codigo": central.get("divergencias_codigo") or [],
         "cobertura_dossie": {"aprovados": sum(1 for it in itens if (it.get("dossie") or {}).get("estado") == "aprovado"),
                              "disponiveis": len(itens)} if central else None,
     }

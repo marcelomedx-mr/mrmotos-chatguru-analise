@@ -7,6 +7,10 @@ Fluxo: `raw/` → `scripts/00a` (junta enviadas + recebidas) → `00_audios` (tr
 → `02_classificar_ia` (Gemini) → `03_analisar_conversas` → `dashboard/`, servido por `servidor.py`
 (com `vigiar.py` e `dossie_motor.py` rodando dentro dele). Uso do dia a dia: `COMO_USAR.md`.
 
+## Dados entre sistemas
+
+Antes de mexer em dados, estoque, vendas, leads ou integração com outro sistema, leia ../DADOS.md (combinado aprovado em 26/10/2026): o Painel é o centro, cada dado tem um dono, código da moto MR21001, portas e o que nunca atravessa.
+
 ## Antes de mexer, leia
 
 - `docs/memoria/decisoes.md`: o que o dono já decidiu. Não proponha desfazer como se fosse bug.
