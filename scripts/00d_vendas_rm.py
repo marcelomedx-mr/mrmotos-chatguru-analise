@@ -42,6 +42,10 @@ def do_dossie(abrir=None):
     except vendas_rm.DossieSemResposta as e:
         print(f"   Vendas do RevendaMais: {e}; mantendo a última leitura.")
         return 1
+    # Histórico: as vendas lidas do Gmail antes da primeira que o Dossiê conhece ficam (o Dossiê começou depois)
+    inicio = min((v["data"] for v in vendas), default="9999")
+    anteriores = (vendas_rm.ler_arquivo() or {}).get("vendas") or []
+    vendas = [v for v in anteriores if v.get("rm_id") and v.get("data", "9999") < inicio] + vendas
     gravar(vendas_rm.VENDAS_PATH, {"lido_em": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), "fonte": "dossie",
                                    "vendas": vendas})
     com_tel = sum(1 for v in vendas if v.get("tel"))

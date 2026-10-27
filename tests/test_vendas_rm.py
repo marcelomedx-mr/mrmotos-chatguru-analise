@@ -382,3 +382,16 @@ def test_voltar_ao_gmail_depois_do_dossie_nao_quebra(projeto, tmp_path, monkeypa
     assert script.main(conectar=lambda: CaixaFalsa([mensagem("Venda - #7 HONDA CB 500 X - ABC1D23", corpo())])) == 0
     dados = json.load(open(vr.VENDAS_PATH, encoding="utf-8"))
     assert [v["rm_id"] for v in dados["vendas"]] == ["7"] and "fonte" not in dados
+
+
+def test_historico_do_gmail_anterior_ao_dossie_continua(projeto, tmp_path, monkeypatch):
+    """O Dossiê começou a guardar vendas depois do Painel: o que o Gmail já deu antes da 1ª venda dele fica."""
+    script, vr = script_00d(projeto, tmp_path, monkeypatch, "vendas_rm_00d_historico")
+    script.gravar(vr.VENDAS_PATH, {"vendas": [
+        {"rm_id": "5", "data": "2026-06-01", "vendedor": "ANTIGA", "veiculo": "X", "ano": None, "tel": None},
+        {"rm_id": "6", "data": "2026-10-14", "vendedor": "REPETIDA", "veiculo": "X", "ano": None, "tel": None}]})
+    monkeypatch.setenv("MRMOTOS_VENDAS_RM_FONTE", "dossie")
+    assert script.main(abrir=lambda url: RespostaFalsa(ROTA)) == 0
+    assert script.main(abrir=lambda url: RespostaFalsa(ROTA)) == 0   # a segunda leitura não duplica
+    vendas = json.load(open(vr.VENDAS_PATH, encoding="utf-8"))["vendas"]
+    assert [v.get("rm_id") or v["id"] for v in vendas] == ["5", "rm-1", "rm-2"]
