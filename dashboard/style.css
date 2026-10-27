@@ -2021,6 +2021,9 @@ button.funil-linha:hover, button.funil-linha:focus-visible { background: var(--b
 .estoque-card .estoque-nome a { color: var(--text-primary); text-decoration: none; }
 .estoque-card .estoque-nome a:hover { text-decoration: underline; }
 .estoque-detalhes { margin: 0; font-size: var(--fs-xs); color: var(--text-muted); }
+.estoque-visitas { margin: 0; font-size: var(--fs-xs); color: var(--text-secondary, var(--text-muted)); }
+.estoque-visitas .ic { width: 0.9em; height: 0.9em; vertical-align: -0.12em; margin-right: 0.15rem; }
+.estoque-visitas-periodo { color: var(--text-muted); }
 .estoque-card .estoque-preco { margin: 0; font-size: var(--fs-lg); }
 .estoque-reducao { margin-left: 0.35rem; font-size: var(--fs-xs); font-weight: 600; color: var(--accent-warning-light); white-space: nowrap; }
 .estoque-card .estoque-interessados { align-self: flex-start; margin: 0; font-size: var(--fs-xs); font-weight: 600; color: var(--accent-primary-light); text-align: left; }

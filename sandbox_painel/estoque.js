@@ -14,6 +14,73 @@ const SITE_LOJA = 'https://mrmotos.com.br/';
 function linkDoSite(url) { return typeof url === 'string' && url.startsWith(SITE_LOJA) ? url : '#'; }
 function fotoDoSite(url) { return typeof url === 'string' && url.startsWith(SITE_LOJA) ? url : ''; }
 
+// ── Procura no site: visitas, cliques no WhatsApp e simulações de cada anúncio (/api/visitas-site) ──
+// Só contagens por anúncio, sem dado de cliente. A chave é o endereço do anúncio (/motos/<slug>/).
+// Sem a rota (servidor sem a senha do site, ou painel aberto como arquivo) a aba segue como antes.
+const VISITAS_MUITAS = 20;   // visitas em 7 dias a partir das quais "vista e ninguém chamou" chama atenção
+// "Pouco vista" só compara quando o site já tem movimento: média de 10+ visitas por moto na semana.
+// Pouco vista = até 20% dessa média, com 7+ dias no site. Antes disso (site novo) nenhuma recebe o selo.
+const VISITAS_MEDIA_MINIMA = 10;
+const VISITAS_FRACAO_POUCA = 0.2;
+let VISITAS_SITE = null;     // {lido_em, motos: {slug: {visitas7d, whatsapp7d, ...}}, erro}
+let ultimaBuscaVisitas = 0;
+
+function slugDoAnuncio(url) {
+    const m = /\/(?:motos|produtos)\/([a-z0-9-]{1,150})\/?(?:[?#].*)?$/.exec(url || '');
+    return m ? m[1] : null;
+}
+
+// null = ainda sem leitura do site; anúncio sem nenhum registro conta como zero
+function visitasDa(it) {
+    if (!VISITAS_SITE || !VISITAS_SITE.motos) return null;
+    const s = slugDoAnuncio(it.url);
+    if (!s) return null;
+    return VISITAS_SITE.motos[s] || { visitas7d: 0, whatsapp7d: 0, simulacoes7d: 0, visitas30d: 0, whatsapp30d: 0, simulacoes30d: 0, conversao30d: 0 };
+}
+
+// Muito vista no site e ninguém chamou (nem no WhatsApp do anúncio, nem no filtro): preço, fotos ou texto
+function vistaSemContato(it) {
+    const v = visitasDa(it);
+    return !!v && v.visitas7d >= VISITAS_MUITAS && !v.whatsapp7d && !estInteressados.get(it.url);
+}
+
+function mediaVisitasSemana() {
+    if (!VISITAS_SITE || !ESTOQUE.length) return 0;
+    return ESTOQUE.reduce((soma, it) => soma + ((visitasDa(it) || {}).visitas7d || 0), 0) / ESTOQUE.length;
+}
+
+function poucoVista(it) {
+    const v = visitasDa(it), media = mediaVisitasSemana();
+    return !!v && media >= VISITAS_MEDIA_MINIMA && v.visitas7d <= media * VISITAS_FRACAO_POUCA && (diasNoSite(it) ?? 0) >= 7;
+}
+
+async function buscarVisitasSite() {
+    if (!location.protocol.startsWith('http') || Date.now() - ultimaBuscaVisitas < 5 * 60000) return;
+    ultimaBuscaVisitas = Date.now();
+    try {
+        const r = await fetch('/api/visitas-site', { signal: AbortSignal.timeout(20000) });
+        if (!r.ok) return;
+        VISITAS_SITE = await r.json();
+    } catch (e) { return; }
+    if (document.getElementById('estGrade')) {
+        renderFonteEstoque();
+        desenharGradeEstoque();
+    }
+}
+
+function linhaVisitas(it) {
+    const v = visitasDa(it);
+    if (!v) return '';
+    const plural = (n, um, varios) => `${fmt(n)} ${n === 1 ? um : varios}`;
+    const titulo = `Últimos 30 dias no site: ${plural(v.visitas30d, 'visita', 'visitas')}, ${plural(v.whatsapp30d, 'clique', 'cliques')} no WhatsApp`
+        + `, ${plural(v.simulacoes30d, 'simulação', 'simulações')}${v.visitas30d ? ` (${String(v.conversao30d).replace('.', ',')}% chamaram no WhatsApp)` : ''}.`
+        + ' Cada visitante conta uma vez por dia.';
+    const partes = [plural(v.visitas7d, 'visita', 'visitas')];
+    if (v.whatsapp7d) partes.push(`${fmt(v.whatsapp7d)} WhatsApp`);
+    if (v.simulacoes7d) partes.push(plural(v.simulacoes7d, 'simulação', 'simulações'));
+    return `<p class="estoque-visitas" title="${esc(titulo)}">${ic('globe')} ${esc(partes.join(' • '))} <span class="estoque-visitas-periodo">(site, 7 dias)</span></p>`;
+}
+
 function dossieAprovado(it) {
     return !!(it.dossie && it.dossie.estado === 'aprovado' && /^[a-z0-9-]+$/.test(it.slug || ''));
 }
@@ -782,6 +849,7 @@ function renderEstoqueAgora(R) {
     renderFonteEstoque();
     renderKpisEstoque();
     popularMarcasEstoque();
+    buscarVisitasSite();
     desenharGradeEstoque();
     renderFaltamNoSite();
     renderRetirarDoSite();
@@ -795,6 +863,7 @@ function renderFonteEstoque() {
         : estoqueAoVivo ? 'Ao vivo' : 'Leitura da última atualização do painel'];
     if (est.lido_em) partes.push(`site conferido em ${formatDate(est.lido_em)}`);
     if (f.alertas_ate) partes.push(`RevendaMais até ${formatDia(f.alertas_ate)}`);
+    if (VISITAS_SITE && VISITAS_SITE.lido_em) partes.push(`visitas do site de ${formatDate(VISITAS_SITE.lido_em)}${VISITAS_SITE.sintetico ? ' (simuladas)' : ''}`);
     let alerta = '';
     const conferido = [f.site_listado_em, f.ultima_rodada_em].filter(Boolean).sort().pop();
     if (est.fontes && f.dossie === 'ausente') alerta = 'Sistema de Dossiê não encontrado neste computador: sem vendas, devoluções e dossiês aprovados.';
@@ -879,6 +948,8 @@ const SITUACOES_ESTOQUE = {
     paradas: it => motoParada(it),
     reduzidas: it => reducaoPreco(it) > 0,
     conferir: it => it.conferida === false,
+    vistasemcontato: vistaSemContato,
+    poucovista: poucoVista,
 };
 
 const ORDENS_ESTOQUE = {
@@ -888,6 +959,7 @@ const ORDENS_ESTOQUE = {
     menor: (a, b) => (a.preco ?? Infinity) - (b.preco ?? Infinity),
     maior: (a, b) => (b.preco ?? -1) - (a.preco ?? -1),
     nome: (a, b) => a.nome.localeCompare(b.nome),
+    vistas: (a, b) => ((visitasDa(b) || {}).visitas7d ?? -1) - ((visitasDa(a) || {}).visitas7d ?? -1) || a.nome.localeCompare(b.nome),
 };
 
 function estoqueFiltrado() {
@@ -920,6 +992,8 @@ function cardMotoEstoque(it) {
         chegouAgora(it) && '<span class="tag-mini tag-novo">' + ic('sparkles') + ' chegou</span>',
         termometroGiro,
         motoParada(it) && '<span class="tag-mini tag-parada">' + ic('snowflake') + ' parada</span>',
+        vistaSemContato(it) && '<span class="tag-mini tag-conferir" title="Muito vista no site nos últimos 7 dias e ninguém chamou: vale revisar preço, fotos e texto do anúncio">' + ic('globe') + ' vista, sem contato</span>',
+        poucoVista(it) && '<span class="tag-mini" title="Quase ninguém abriu o anúncio nos últimos 7 dias: vale divulgar ou destacar">' + ic('globe') + ' pouco vista</span>',
         dossieAprovado(it) && '<span class="tag-mini tag-dossie">' + ic('file-text') + ' dossiê aprovado</span>',
         it.conferida === false && '<span class="tag-mini tag-conferir" title="Não apareceu na leitura mais recente do site: confirme antes de oferecer">' + ic('alert') + ' confirmar no site</span>',
     ].filter(Boolean).join('');
@@ -948,6 +1022,7 @@ function cardMotoEstoque(it) {
             ${detalhes.length ? `<p class="estoque-detalhes"${entrada ? ` title="${esc(entrada)}"` : ''}>${esc(detalhes.join(' • '))}</p>` : ''}
             <p class="estoque-preco">${it.preco ? 'R$ ' + fmt(Math.round(it.preco)) : 'Preço sob consulta'}${reducao
                 ? ` <span class="estoque-reducao" title="${esc(historicoPrecos(it))}">▼ R$ ${fmt(Math.round(reducao))}</span>` : ''}</p>
+            ${linhaVisitas(it)}
             ${btnInteresse}
             ${painel && anuncio !== '#' ? `<a class="estoque-anuncio" href="${esc(anuncio)}" target="_blank" rel="noopener">${ic('external')} ver anúncio no site</a>` : ''}
             ${acoesDossie(it)}

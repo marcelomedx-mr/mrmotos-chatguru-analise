@@ -34,6 +34,8 @@ API usada pelo painel (POST só com Content-Type: application/json):
     GET  /api/conversa/ID → {"mensagens": [...]} só a conversa pedida (a ficha não baixa o mensagens.js inteiro)
     GET  /api/estoque     → o estoque de agora (mesma forma do bloco "estoque" do data.js), lido ao vivo do sistema
                             de Dossiê pela central (estoque_central.py); sem o Dossiê, só a última leitura do site
+    GET  /api/visitas-site → {"lido_em", "motos": {slug: {visitas7d, whatsapp7d, simulacoes7d, ...30d}}, "erro"}
+                            procura de cada anúncio no site (visitas_site.py), relida a cada 15 minutos
     GET  /api/dossie/SLUG/pdf → o PDF do dossiê aprovado da moto, conferido na hora (aprovado, no site, íntegro);
                             com ?abrir=1 abre no navegador em vez de baixar
 
@@ -77,6 +79,7 @@ import vigiar   # vigia da pasta raw/ (mesmo diretório)
 import operacao_local
 import historico_ia
 import estoque_central
+import visitas_site
 import vendas_rm   # vendedor de cada venda do RevendaMais (quadro de metas)
 import dossie_motor
 
@@ -452,6 +455,23 @@ _estoque = {"ate": 0.0, "dados": None, "bom": None}   # última resposta e últi
 _lock_estoque = threading.Lock()   # trava própria: ler o banco do Dossiê não pode segurar login nem gravações
 
 
+VISITAS_SEGUNDOS = 15 * 60   # procura no site (visitas, WhatsApp, simulações): relida a cada 15 minutos
+_visitas = {"ate": 0.0, "dados": None}
+_lock_visitas = threading.Lock()
+
+
+def visitas_ao_vivo():
+    """Procura de cada anúncio no site (mrmotos.com.br/api/metricas), guardada em dados/visitas_site.json.
+    Só contagens por anúncio. Sem a senha MRMOTOS_METRICAS_TOKEN ou sem internet: a última leitura guardada."""
+    with _lock_visitas:
+        if _visitas["dados"] is not None and time.monotonic() < _visitas["ate"]:
+            return _visitas["dados"]
+        dados, erro = visitas_site.atualizar(DADOS_DIR)
+        resposta = dict(dados or {"lido_em": None, "motos": {}}, erro=erro)
+        _visitas.update(ate=time.monotonic() + VISITAS_SEGUNDOS, dados=resposta)
+        return resposta
+
+
 def estoque_ao_vivo():
     """O estoque de agora: banco do Dossiê (somente leitura) + leitura do site e histórico daqui.
 
@@ -564,7 +584,8 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' 
        "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 LENTO_SEGUNDOS = 2.0   # resposta que demora isso ou mais vai para o log com o tempo (log_request)
 # Consultas que cada aba aberta faz a cada minuto: com resposta normal, não vão para o log
-CONSULTAS_ROTINA = ("/api/status", "/api/retomadas", "/api/vendas", "/api/eu", "/api/metas", "/api/vendedores", "/api/estoque")
+CONSULTAS_ROTINA = ("/api/status", "/api/retomadas", "/api/vendas", "/api/eu", "/api/metas", "/api/vendedores", "/api/estoque",
+                    "/api/visitas-site")
 
 
 class ServidorPainel(http.server.ThreadingHTTPServer):
@@ -809,6 +830,8 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             return self._json(200, {"mensagens": conversa(chat_id)})
         if caminho == "/api/estoque":
             return self._json(200, dict(estoque_ao_vivo(), painel_dossie=self._painel_dossie()))
+        if caminho == "/api/visitas-site":
+            return self._json(200, visitas_ao_vivo())
         if caminho.startswith("/api/dossie/"):
             return self._get_dossie(caminho)
         if self.path == "/api/status":

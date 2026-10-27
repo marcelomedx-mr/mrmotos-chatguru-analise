@@ -28,16 +28,21 @@ import argparse
 import http.server
 import json
 import os
+import hashlib
 import shutil
 import sys
+import threading
+import time
 from urllib.parse import unquote
 
 import servidor
+import visitas_site
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 SANDBOX_DIR = os.path.join(BASE, "sandbox_painel")
 REAL_DASHBOARD_DIR = os.path.join(BASE, "dashboard")   # no modo sintético, aponta para a base sintética
 SANDBOX_DADOS_DIR = os.path.join(SANDBOX_DIR, "_dados_teste")
+SINTETICO = False
 
 ARQUIVOS_COPIADOS = (
     "retomadas.json",
@@ -68,6 +73,8 @@ def configurar(sintetico=None):
         sintetico = os.path.abspath(sintetico)
         if not os.path.exists(os.path.join(sintetico, "dashboard", "data.js")):
             sys.exit(f"Base sintética não encontrada em {sintetico}. Gere com: python tests/sintetico.py {sintetico}")
+        global SINTETICO
+        SINTETICO = True
         REAL_DASHBOARD_DIR = os.path.join(sintetico, "dashboard")
         SANDBOX_DADOS_DIR = os.path.join(SANDBOX_DIR, "_dados_sintetico")
         origem_dados = os.path.join(sintetico, "dados")
@@ -131,6 +138,52 @@ def _conversa_real(chat_id):
         return servidor._cache_mensagens["dados"].get(chat_id, [])
 
 
+# ── Procura no site (visitas, WhatsApp, simulações por anúncio) ──
+# Só no sandbox por enquanto. A leitura real vai para a pasta de dados do sandbox (nunca para dados/).
+VISITAS_SEGUNDOS = 15 * 60
+_visitas = {"ate": 0.0, "dados": None}
+_lock_visitas = threading.Lock()
+
+
+def _slug_do_link(url):
+    partes = [p for p in (url or "").split("?")[0].split("/") if p]
+    return partes[-1] if len(partes) >= 2 and partes[-2] in ("motos", "produtos") else None
+
+
+def visitas_sinteticas():
+    """Números inventados (estáveis) para as motos da base sintética: servem para desenhar e testar a tela."""
+    try:
+        with open(os.path.join(servidor.DADOS_DIR, "estoque.json"), encoding="utf-8") as f:
+            itens = json.load(f).get("itens", [])
+    except (OSError, ValueError):
+        itens = []
+    resposta = {"motos": []}
+    for it in itens:
+        slug = _slug_do_link(it.get("url"))
+        if not slug:
+            continue
+        h = hashlib.sha256(slug.encode()).digest()
+        v7 = h[0] % 60
+        resposta["motos"].append({"slug": slug, "visitas7d": v7, "whatsapp7d": v7 * (h[1] % 20) // 100,
+                                  "simulacoes7d": v7 * (h[2] % 10) // 100, "visitas30d": v7 * 3 + h[3] % 40,
+                                  "whatsapp30d": (v7 * 3) * (h[1] % 20) // 100, "simulacoes30d": (v7 * 3) * (h[2] % 10) // 100})
+    return visitas_site.normalizar(resposta)
+
+
+def visitas_ao_vivo():
+    """Última leitura da procura no site, relida a cada 15 minutos. Sem senha ou sem internet: a última guardada."""
+    with _lock_visitas:
+        if _visitas["dados"] is not None and time.monotonic() < _visitas["ate"]:
+            return _visitas["dados"]
+        if SINTETICO:
+            dados, erro = visitas_sinteticas(), None
+        else:
+            dados, erro = visitas_site.atualizar(SANDBOX_DADOS_DIR)
+        resposta = dict(dados or {"lido_em": None, "motos": {}}, erro=erro, sintetico=SINTETICO)
+        _visitas.update(ate=time.monotonic() + VISITAS_SEGUNDOS, dados=resposta)
+        return resposta
+
+
 def caminho_privado(caminho_url):
     """Pastas e arquivos com `_` no início (cópias de dados, base sintética) não saem por HTTP."""
     caminho = unquote(caminho_url.split("?", 1)[0].split("#", 1)[0]).replace("\\", "/")
@@ -142,6 +195,13 @@ class SandboxHandler(servidor.PainelHandler):
 
     def __init__(self, *args, **kwargs):
         http.server.SimpleHTTPRequestHandler.__init__(self, *args, directory=SANDBOX_DIR, **kwargs)
+
+    def do_GET(self):
+        if self.path.split("?")[0] == "/api/visitas-site":
+            if not self._checar_acesso():
+                return
+            return self._json(200, visitas_ao_vivo())
+        return super().do_GET()
 
     def translate_path(self, path):
         if caminho_privado(path):
