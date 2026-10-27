@@ -11,6 +11,12 @@ A leitura é direto no Gmail (IMAP, só leitura: não marca como lido nem apaga)
 definidas pelo dono nas variáveis MRMOTOS_GMAIL_USUARIO e MRMOTOS_GMAIL_SENHA_APP.
 
 Nada daqui vai para a IA: o cruzamento acontece no 03, depois da classificação.
+
+De onde vêm as vendas (specs/007-leitor-unico-revendamais: o Dossiê é o único leitor do RevendaMais):
+  MRMOTOS_VENDAS_RM_FONTE=dossie  lê GET /api/vendas-rm do Dossiê (MRMOTOS_DOSSIE_URL, padrão http://127.0.0.1:8765),
+                                  que já traz o vendedor e a impressão do comprador (mesma chave, mesmo cálculo).
+                                  Se a rota falhar, fica a última leitura gravada.
+  sem a variável (padrão)         lê o Gmail, como sempre. É também o caminho para voltar atrás.
 """
 import email
 import email.policy
@@ -26,6 +32,7 @@ import secrets
 import ssl
 import sys
 import unicodedata
+import urllib.request
 from datetime import date, datetime, timedelta
 
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -217,6 +224,53 @@ def buscar(usuario, senha, desde, chave_bytes, conectar=None, ignoradas=None):
         except Exception:  # noqa: BLE001 - a conexão já pode ter caído
             pass
     return vendas
+
+
+# ---------------------------------------------------------------- leitura pelo Dossiê
+
+VERSAO_DOSSIE = 1
+RE_IMPRESSAO = re.compile(r"^[0-9a-f]{24}$")
+RE_DIA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+class DossieSemResposta(Exception):
+    """A rota de vendas do Dossiê não respondeu ou respondeu algo que não dá para usar."""
+
+
+def fonte():
+    return "dossie" if (os.environ.get("MRMOTOS_VENDAS_RM_FONTE") or "").strip().lower() == "dossie" else "gmail"
+
+
+def url_dossie():
+    return (os.environ.get("MRMOTOS_DOSSIE_URL") or "http://127.0.0.1:8765").rstrip("/")
+
+
+def _texto(valor, limite=200):
+    return valor.strip()[:limite] or None if isinstance(valor, str) else None
+
+
+def ler_do_dossie(abrir=None, timeout=10):
+    """Vendas publicadas pelo Dossiê, no formato do vendas_rm.json (com `id` opaco no lugar do número do RevendaMais).
+
+    Venda com campo estranho é pulada (a impressão tem de ser 24 hexadecimais; o dia, AAAA-MM-DD): o Painel não
+    confia às cegas no que chega pela rede. Qualquer falha da rota vira DossieSemResposta."""
+    abrir = abrir or (lambda url: urllib.request.urlopen(url, timeout=timeout))
+    try:
+        with abrir(url_dossie() + "/api/vendas-rm") as r:
+            dados = json.loads(r.read().decode("utf-8"))
+    except (OSError, ValueError) as erro:   # urllib.error.URLError e timeout são OSError
+        raise DossieSemResposta(f"o Dossiê não respondeu ({type(erro).__name__})") from None
+    if not isinstance(dados, dict) or dados.get("versao") != VERSAO_DOSSIE or not isinstance(dados.get("vendas"), list):
+        raise DossieSemResposta("a rota de vendas do Dossiê mudou de formato")
+    vendas = []
+    for v in dados["vendas"]:
+        if not isinstance(v, dict) or not isinstance(v.get("data"), str) or not RE_DIA.match(v["data"]):
+            continue
+        tel = v.get("tel") if isinstance(v.get("tel"), str) and RE_IMPRESSAO.match(v["tel"]) else None
+        vendas.append({"id": _texto(v.get("id"), 40), "data": v["data"], "vendedor": _texto(v.get("vendedor")),
+                       "veiculo": _texto(v.get("veiculo")), "ano": _texto(v.get("ano"), 9), "tel": tel,
+                       "codigo": _texto(v.get("codigo"), 10)})
+    return vendas, bool(dados.get("com_impressao"))
 
 
 def mesclar(antigas, novas):

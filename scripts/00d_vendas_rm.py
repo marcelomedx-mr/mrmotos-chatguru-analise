@@ -8,6 +8,9 @@ impressão para reconhecer o comprador numa conversa do WhatsApp. Nada daqui vai
 Códigos de saída: 0 = lido; 2 = Gmail não configurado (MRMOTOS_GMAIL_USUARIO e MRMOTOS_GMAIL_SENHA_APP),
 o painel segue como antes; 1 = não foi possível ler (mantém a última leitura).
 
+Com MRMOTOS_VENDAS_RM_FONTE=dossie as vendas vêm da rota /api/vendas-rm do Dossiê (leitor único do RevendaMais,
+specs/007-leitor-unico-revendamais) e o Gmail não é aberto; sem a variável, volta a ler o Gmail.
+
 Uso:  python 00d_vendas_rm.py
 """
 
@@ -32,17 +35,35 @@ def gravar(caminho, dados):
     os.replace(caminho + ".tmp", caminho)
 
 
-def main(conectar=None):
+def do_dossie(abrir=None):
+    """Leitor único (specs/007): as vendas vêm prontas do Dossiê e substituem a lista; o Gmail não é aberto."""
+    try:
+        vendas, com_impressao = vendas_rm.ler_do_dossie(abrir=abrir)
+    except vendas_rm.DossieSemResposta as e:
+        print(f"   Vendas do RevendaMais: {e}; mantendo a última leitura.")
+        return 1
+    gravar(vendas_rm.VENDAS_PATH, {"lido_em": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), "fonte": "dossie",
+                                   "vendas": vendas})
+    com_tel = sum(1 for v in vendas if v.get("tel"))
+    aviso = "" if com_impressao else " [AVISO] o Dossiê está sem a chave dos telefones: vendas novas sem comprador."
+    print(f"   [OK] Vendas do RevendaMais (pelo Dossiê): {len(vendas)}, {com_tel} com telefone do comprador.{aviso}")
+    return 0
+
+
+def main(conectar=None, abrir=None):
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")   # console/arquivo do Windows em cp1252
     except AttributeError:
         pass
+    if vendas_rm.fonte() == "dossie":
+        return do_dossie(abrir)
     acesso = vendas_rm.credenciais()
     if not acesso:
         print("   Gmail não configurado (MRMOTOS_GMAIL_USUARIO e MRMOTOS_GMAIL_SENHA_APP): vendas do RevendaMais não lidas.")
         return AUSENTE
     anterior = vendas_rm.ler_arquivo() or {}
-    vendas = anterior.get("vendas") or []
+    # Ao voltar do leitor pelo Dossiê, as vendas dele (sem número do RevendaMais) dão lugar à releitura do Gmail
+    vendas = [v for v in anterior.get("vendas") or [] if v.get("rm_id")]
     desde = vendas_rm.inicio_da_leitura(vendas)
     ignoradas = []
     try:

@@ -301,3 +301,84 @@ def test_corpo_lido_ate_o_limite_e_etiquetas_html_removidas(vr):
     venda = vr.ler_venda("Venda - #7 HONDA", html_corpo, b"k" * 32)
     assert venda["data"] == "2026-10-14" and venda["vendedor"] == "FULANA DE TAL VENDEDORA"
     assert venda["veiculo"] == "HONDA CB 500 X" and venda["ano"] == "2023/2023"
+
+
+# ---------------------------------------------------------------- leitor único: vendas pelo Dossiê (specs/007)
+
+class RespostaFalsa:
+    def __init__(self, corpo):
+        self.corpo = corpo if isinstance(corpo, bytes) else json.dumps(corpo).encode("utf-8")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def read(self):
+        return self.corpo
+
+
+IMPRESSAO = "0123456789abcdef01234567"
+ROTA = {"versao": 1, "com_impressao": True, "vendas": [
+    {"id": "rm-1", "data": "2026-10-14", "veiculo": "HONDA CB 500 X", "ano": "2023/2023", "vendedor": "FULANA",
+     "tel": IMPRESSAO, "codigo": "MR21001"},
+    {"id": "rm-2", "data": "2026-10-15", "veiculo": "YAMAHA", "ano": None, "vendedor": None, "tel": "nao-e-impressao",
+     "codigo": None},
+    {"id": "rm-3", "data": "ontem", "veiculo": "X"},   # dia estranho: pulada
+]}
+
+
+def script_00d(projeto, tmp_path, monkeypatch, nome):
+    sys.path.insert(0, projeto)
+    script = carregar(os.path.join(projeto, "scripts", "00d_vendas_rm.py"), nome)
+    sys.path.remove(projeto)
+    vr = script.vendas_rm
+    monkeypatch.setattr(vr, "VENDAS_PATH", str(tmp_path / "dados" / "vendas_rm.json"))
+    monkeypatch.setattr(vr, "CHAVE_PATH", str(tmp_path / "dados" / "chave_telefones.bin"))
+    return script, vr
+
+
+def test_com_a_chave_dossie_as_vendas_vem_da_rota_e_o_gmail_nao_e_aberto(projeto, tmp_path, monkeypatch):
+    script, vr = script_00d(projeto, tmp_path, monkeypatch, "vendas_rm_00d_dossie")
+    monkeypatch.setenv("MRMOTOS_VENDAS_RM_FONTE", "dossie")
+    monkeypatch.setenv("MRMOTOS_DOSSIE_URL", "http://127.0.0.1:8768/")
+    pedidos = []
+    monkeypatch.setattr(vr, "credenciais", lambda: pytest.fail("o Gmail não deve ser aberto"))
+    assert script.main(abrir=lambda url: pedidos.append(url) or RespostaFalsa(ROTA)) == 0
+    assert pedidos == ["http://127.0.0.1:8768/api/vendas-rm"]
+    dados = json.load(open(vr.VENDAS_PATH, encoding="utf-8"))
+    assert dados["fonte"] == "dossie"
+    assert [(v["id"], v["vendedor"], v["tel"], v["codigo"]) for v in dados["vendas"]] == [
+        ("rm-1", "FULANA", IMPRESSAO, "MR21001"), ("rm-2", None, None, None)]
+    assert not any("rm_id" in v for v in dados["vendas"])
+    # O cruzamento com as conversas continua igual: a impressão é a mesma do Gmail (mesma chave)
+    assert vr.cruzar([("c1", IMPRESSAO, "2026-10-10")], dados["vendas"])["c1"]["vendedor"] == "FULANA"
+
+
+@pytest.mark.parametrize("resposta", [OSError("recusou"), b"nao e json", {"versao": 2, "vendas": []}, {"versao": 1}])
+def test_rota_do_dossie_com_falha_mantem_a_ultima_leitura(projeto, tmp_path, monkeypatch, resposta):
+    script, vr = script_00d(projeto, tmp_path, monkeypatch, "vendas_rm_00d_dossie_falha")
+    monkeypatch.setenv("MRMOTOS_VENDAS_RM_FONTE", "dossie")
+    assert script.main(abrir=lambda url: RespostaFalsa(ROTA)) == 0
+    salvo = open(vr.VENDAS_PATH, encoding="utf-8").read()
+
+    def abrir(url):
+        if isinstance(resposta, Exception):
+            raise resposta
+        return RespostaFalsa(resposta)
+    assert script.main(abrir=abrir) == 1
+    assert open(vr.VENDAS_PATH, encoding="utf-8").read() == salvo
+
+
+def test_voltar_ao_gmail_depois_do_dossie_nao_quebra(projeto, tmp_path, monkeypatch):
+    """Rollback: sem a variável, o leitor do Gmail volta; as vendas do Dossiê (sem número do RevendaMais) saem."""
+    script, vr = script_00d(projeto, tmp_path, monkeypatch, "vendas_rm_00d_volta")
+    monkeypatch.setenv("MRMOTOS_VENDAS_RM_FONTE", "dossie")
+    assert script.main(abrir=lambda url: RespostaFalsa(ROTA)) == 0
+    monkeypatch.delenv("MRMOTOS_VENDAS_RM_FONTE")
+    assert vr.fonte() == "gmail"
+    monkeypatch.setattr(vr, "credenciais", lambda: ("loja@exemplo.com", "abcd"))
+    assert script.main(conectar=lambda: CaixaFalsa([mensagem("Venda - #7 HONDA CB 500 X - ABC1D23", corpo())])) == 0
+    dados = json.load(open(vr.VENDAS_PATH, encoding="utf-8"))
+    assert [v["rm_id"] for v in dados["vendas"]] == ["7"] and "fonte" not in dados
