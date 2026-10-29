@@ -36,6 +36,12 @@ API usada pelo painel (POST só com Content-Type: application/json):
                             de Dossiê pela central (estoque_central.py); sem o Dossiê, só a última leitura do site
     GET  /api/visitas-site → {"lido_em", "motos": {slug: {visitas7d, whatsapp7d, simulacoes7d, ...30d}}, "erro"}
                             procura de cada anúncio no site (visitas_site.py), relida a cada 15 minutos
+    GET  /api/instagram-estoque → {"lido_em", "motos": {codigo: {posts, views, alcance, dias_sem_post, ...}},
+                            "por_anuncio", "erro"}: Instagram de cada moto, lido do ig-intel (instagram_estoque.py)
+                            a cada 10 minutos
+    GET  /api/instagram-estoque/MR21001/posts → {"codigo", "posts": [...], "erro"}: todos os posts da moto, para
+                            a ficha da moto; o de maior alcance vem com "mais_visto"
+    GET  /api/instagram-estoque/capa/ID → a capa (JPEG) de um post, pelo token do painel (que não vai ao navegador)
     GET  /api/dossie/SLUG/pdf → o PDF do dossiê aprovado da moto, conferido na hora (aprovado, no site, íntegro);
                             com ?abrir=1 abre no navegador em vez de baixar
 
@@ -80,6 +86,7 @@ import operacao_local
 import historico_ia
 import estoque_central
 import visitas_site
+import instagram_estoque   # Instagram de cada moto, lido do ig-intel (specs/008)
 import vendas_rm   # vendedor de cada venda do RevendaMais (quadro de metas)
 import dossie_motor
 
@@ -472,6 +479,62 @@ def visitas_ao_vivo():
         return resposta
 
 
+# ── Instagram de cada moto, lido do ig-intel (specs/008): números do card, posts e capas da ficha da moto ──
+# Só números e links públicos dos posts, ligados pelo código da moto: nenhum dado de cliente, placa ou rm_id.
+# Token de leitura em MRMOTOS_IGINTEL_TOKEN_PAINEL (setx do dono). Sem ele ou com o ig-intel fora: a última leitura.
+INSTAGRAM_SEGUNDOS = 10 * 60
+_instagram = {"ate": 0.0, "dados": None}
+_lock_instagram = threading.Lock()
+POSTS_INSTAGRAM_SEGUNDOS, POSTS_INSTAGRAM_ERRO_SEGUNDOS = 10 * 60, 60   # a leitura que falhou tenta de novo em 1 minuto
+CAPAS_INSTAGRAM_MAX, CAPAS_INSTAGRAM_SEGUNDOS = 300, 60 * 60
+_posts_instagram, _capas_instagram = {}, {}
+_lock_posts_instagram = threading.Lock()
+RE_POSTS_INSTAGRAM = re.compile(r"^/api/instagram-estoque/(MR\d{5})/posts$")
+RE_CAPA_INSTAGRAM = re.compile(r"^/api/instagram-estoque/capa/([1-9]\d{0,11})$")
+
+
+def instagram_ao_vivo():
+    """Instagram de cada moto do estoque, guardado em dados/instagram_estoque.json e relido a cada 10 minutos."""
+    with _lock_instagram:
+        if _instagram["dados"] is not None and time.monotonic() < _instagram["ate"]:
+            return _instagram["dados"]
+        dados, erro = instagram_estoque.atualizar(DADOS_DIR)
+        resposta = dict(dados or {"lido_em": None, "motos": {}, "por_anuncio": {}}, erro=erro)
+        _instagram.update(ate=time.monotonic() + INSTAGRAM_SEGUNDOS, dados=resposta)
+        return resposta
+
+
+def posts_instagram_ao_vivo(codigo):
+    """Todos os posts de uma moto, lidos só quando alguém abre a ficha dela (nada vai para o disco)."""
+    with _lock_posts_instagram:
+        guardado = _posts_instagram.get(codigo)
+        if guardado and time.monotonic() < guardado[0]:
+            return guardado[1]
+    dados, erro = instagram_estoque.posts_da_moto(codigo)
+    resposta = dict(dados or {"codigo": codigo, "posts": []}, erro=erro)
+    with _lock_posts_instagram:
+        if len(_posts_instagram) > 500:
+            _posts_instagram.clear()
+        _posts_instagram[codigo] = (time.monotonic() + (POSTS_INSTAGRAM_ERRO_SEGUNDOS if erro else POSTS_INSTAGRAM_SEGUNDOS), resposta)
+    return resposta
+
+
+def capa_instagram_ao_vivo(post_id):
+    """A capa de um post pelo ig-intel, guardada 1 hora na memória (no máximo CAPAS_INSTAGRAM_MAX capas)."""
+    with _lock_posts_instagram:
+        guardada = _capas_instagram.get(post_id)
+        if guardada and time.monotonic() < guardada[0]:
+            return guardada[1]
+    chave = instagram_estoque.token()
+    capa = instagram_estoque.buscar_capa(chave, post_id) if chave else None
+    if capa:
+        with _lock_posts_instagram:
+            if len(_capas_instagram) >= CAPAS_INSTAGRAM_MAX:
+                _capas_instagram.pop(next(iter(_capas_instagram)))   # sai a mais antiga
+            _capas_instagram[post_id] = (time.monotonic() + CAPAS_INSTAGRAM_SEGUNDOS, capa)
+    return capa
+
+
 def estoque_ao_vivo():
     """O estoque de agora: banco do Dossiê (somente leitura) + leitura do site e histórico daqui.
 
@@ -585,7 +648,9 @@ CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' 
 LENTO_SEGUNDOS = 2.0   # resposta que demora isso ou mais vai para o log com o tempo (log_request)
 # Consultas que cada aba aberta faz a cada minuto: com resposta normal, não vão para o log
 CONSULTAS_ROTINA = ("/api/status", "/api/retomadas", "/api/vendas", "/api/eu", "/api/metas", "/api/vendedores", "/api/estoque",
-                    "/api/visitas-site")
+                    "/api/visitas-site", "/api/instagram-estoque")
+# A ficha da moto pede os posts e uma capa por post: também não vão para o log quando dão certo
+CONSULTAS_ROTINA_PREFIXOS = ("/api/instagram-estoque/",)
 
 
 class ServidorPainel(http.server.ThreadingHTTPServer):
@@ -681,7 +746,9 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         demora = time.monotonic() - getattr(self, "_inicio", time.monotonic())
         if demora >= LENTO_SEGUNDOS:
             return self.log_message('"%s" %s %s (lento: %.1f s)', self.requestline, str(code), str(size), demora)
-        if self.command == "GET" and self.path.split("?")[0] in CONSULTAS_ROTINA and str(code).startswith(("2", "3")):
+        # Pedido malformado chega aqui sem command nem path: só olha a rota de um GET
+        rota = getattr(self, "path", "").split("?")[0] if self.command == "GET" else ""
+        if rota and (rota in CONSULTAS_ROTINA or rota.startswith(CONSULTAS_ROTINA_PREFIXOS)) and str(code).startswith(("2", "3")):
             return
         super().log_request(code, size)
 
@@ -771,6 +838,18 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         if self.command != 'HEAD':
             self.wfile.write(corpo)
 
+    def _capa_instagram(self, post_id):
+        """A capa do post na ficha da moto; sem capa (ig-intel fora, sem token), 404 e a ficha mostra o ícone."""
+        imagem = capa_instagram_ao_vivo(post_id)
+        if not imagem:
+            return self._json(404, {"erro": "capa indisponível"})
+        self.send_response(200)
+        self.send_header("Content-Type", "image/jpeg")
+        self.send_header("Content-Length", str(len(imagem)))
+        self.end_headers()
+        if self.command != 'HEAD':
+            self.wfile.write(imagem)
+
     def list_directory(self, path):
         self.send_error(404)          # sem listagem de pastas
         return None
@@ -832,6 +911,16 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             return self._json(200, dict(estoque_ao_vivo(), painel_dossie=self._painel_dossie()))
         if caminho == "/api/visitas-site":
             return self._json(200, visitas_ao_vivo())
+        if caminho == "/api/instagram-estoque":
+            return self._json(200, instagram_ao_vivo())
+        rota = RE_POSTS_INSTAGRAM.match(caminho)
+        if rota:
+            return self._json(200, posts_instagram_ao_vivo(rota[1]))
+        rota = RE_CAPA_INSTAGRAM.match(caminho)
+        if rota:
+            return self._capa_instagram(int(rota[1]))
+        if caminho.startswith("/api/instagram-estoque"):
+            return self._json(404, {"erro": "endereço do Instagram inválido"})
         if caminho.startswith("/api/dossie/"):
             return self._get_dossie(caminho)
         if self.path == "/api/status":

@@ -726,6 +726,64 @@ def test_visitas_site_sem_senha_responde_com_o_motivo(servidor, monkeypatch):
     assert codigo == 200 and corpo["motos"] == {} and "MRMOTOS_METRICAS_TOKEN" in corpo["erro"]
 
 
+def test_instagram_estoque_exige_login_e_guarda_a_leitura(servidor, monkeypatch):
+    """Instagram de cada moto (specs/008, T15): só com login, lido do ig-intel a cada 10 minutos, gravado em dados/."""
+    m, porta, dados = servidor
+    monkeypatch.setattr(m, "DADOS_DIR", str(dados))
+    monkeypatch.setattr(m, "_instagram", {"ate": 0.0, "dados": None})
+    leituras = []
+
+    def atualizar(pasta):
+        leituras.append(pasta)
+        return {"lido_em": "2026-10-28T14:00", "motos": {"MR21001": {"posts": 3, "views": 48480}}, "por_anuncio": {}}, None
+    monkeypatch.setattr(m.instagram_estoque, "atualizar", atualizar)
+    assert pedir(porta, "GET", "/api/instagram-estoque")[0] == 401
+    codigo, _, corpo = pedir(porta, "GET", "/api/instagram-estoque", "beto")
+    assert codigo == 200 and corpo["motos"]["MR21001"]["views"] == 48480 and corpo["erro"] is None
+    pedir(porta, "GET", "/api/instagram-estoque", "ana")
+    assert leituras == [str(dados)]   # a segunda consulta usa a leitura guardada
+
+
+def test_posts_da_moto_na_ficha_exige_login_e_codigo_valido(servidor, monkeypatch):
+    m, porta, _ = servidor
+    monkeypatch.setattr(m, "_posts_instagram", {})
+    pedidos = []
+
+    def posts_da_moto(codigo):
+        pedidos.append(codigo)
+        return {"codigo": codigo, "posts": [{"id": 31, "link": "https://www.instagram.com/p/C1/", "mais_visto": True}]}, None
+    monkeypatch.setattr(m.instagram_estoque, "posts_da_moto", posts_da_moto)
+    assert pedir(porta, "GET", "/api/instagram-estoque/MR21001/posts")[0] == 401
+    codigo, _, corpo = pedir(porta, "GET", "/api/instagram-estoque/MR21001/posts", "beto")
+    assert codigo == 200 and corpo["posts"][0]["mais_visto"] is True and corpo["erro"] is None
+    pedir(porta, "GET", "/api/instagram-estoque/MR21001/posts", "ana")
+    for ruim in ("/api/instagram-estoque/MR2100/posts", "/api/instagram-estoque/..%2Ftokens/posts", "/api/instagram-estoque/MR21001"):
+        assert pedir(porta, "GET", ruim, "ana")[0] == 404
+    assert pedidos == ["MR21001"]   # guardada; código inválido não chega ao ig-intel
+
+
+def test_capa_do_post_pelo_servidor_sem_expor_o_token(servidor, monkeypatch):
+    m, porta, _ = servidor
+    monkeypatch.setattr(m, "_capas_instagram", {})
+    jpeg = b"\xff\xd8\xff\xe0" + b"x" * 50
+    chaves = []
+
+    def buscar_capa(chave, post_id):
+        chaves.append(chave)
+        return jpeg if post_id == 31 else None
+    monkeypatch.setattr(m.instagram_estoque, "token", lambda: "igi_SEGREDO")
+    monkeypatch.setattr(m.instagram_estoque, "buscar_capa", buscar_capa)
+    assert pedir(porta, "GET", "/api/instagram-estoque/capa/31")[0] == 401
+    codigo, cab, corpo = pedir(porta, "GET", "/api/instagram-estoque/capa/31", "beto")
+    assert codigo == 200 and corpo == jpeg and cab["Content-Type"] == "image/jpeg"
+    assert "Content-Security-Policy" in cab and cab["X-Content-Type-Options"] == "nosniff"
+    assert "igi_SEGREDO" not in json.dumps(cab)
+    assert pedir(porta, "GET", "/api/instagram-estoque/capa/32", "beto")[0] == 404   # sem capa: a ficha mostra o ícone
+    assert pedir(porta, "GET", "/api/instagram-estoque/capa/0", "beto")[0] == 404
+    pedir(porta, "GET", "/api/instagram-estoque/capa/31", "ana")
+    assert chaves == ["igi_SEGREDO", "igi_SEGREDO"]   # a 31 foi guardada; a 32 tentou e não tinha
+
+
 def test_estoque_ao_vivo_traz_o_vendedor_das_vendas_rm(com_dossie, monkeypatch):
     """Quadro de metas (2026-10-20): cada venda do RevendaMais chega com o vendedor do e-mail da venda, nada mais."""
     m, porta, dados, _ = com_dossie
