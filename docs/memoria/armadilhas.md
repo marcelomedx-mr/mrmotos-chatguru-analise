@@ -85,6 +85,10 @@ foi descoberta.
   medir a ordem dos pedidos, use `page.on('request')` no script do teste.
 - **2026-10-21 · A base sintética do pytest é uma só para a sessão** (`base_pronta`) e os testes de navegador
   gravam registros nela: quem depende do estado inicial copia a base e apaga `dados/retomadas.json` e afins.
+- **2026-10-28 · Com `MRMOTOS_ESTOQUE_FONTE=api` no ambiente (o `setx` da etapa 3), 10 testes do estoque falham.**
+  Os testes de `test_estoque_central.py`, `test_estoque_e_trava.py` e `test_servidor.py` passam a ler o Dossiê
+  de produção (8765) em vez dos dados de teste. Rode com a variável desligada no terminal, ou isole-a no
+  `conftest.py`. Com ela desligada, a bateria passa inteira (361 em 28/10).
 
 ## Painel e portas
 

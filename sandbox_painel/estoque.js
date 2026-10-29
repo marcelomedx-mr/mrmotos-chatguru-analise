@@ -68,17 +68,114 @@ async function buscarVisitasSite() {
     }
 }
 
-function linhaVisitas(it) {
+function comPlural(n, um, varios) { return `${fmt(n)} ${n === 1 ? um : varios}`; }
+
+// Número curto para o quadro do card: 9.876, 48,5 mil, 123 mil, 1,2 mi (o número inteiro fica no título)
+function numeroCurto(n) {
+    if (n == null || !isFinite(n)) return '';
+    // arredonda uma vez só: uma casa abaixo de 100, nenhuma de 100 em diante
+    const curto = (v, unidade) => `${(Math.abs(v) >= 99.95 ? Math.round(v) : Math.round(v * 10) / 10).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} ${unidade}`;
+    if (Math.abs(n) < 10000) return fmt(n);
+    if (Math.abs(n) < 999500) return curto(n / 1000, 'mil');
+    return curto(n / 1e6, 'mi');
+}
+
+// Uma coluna do quadro de números: rótulo pequeno, número em destaque e até duas linhas de detalhe
+function colunaQuadro(classe, titulo, rotulo, numero, unidade, detalhes, alerta = false) {
+    return `<div class="estoque-quadro-col ${classe}" title="${esc(titulo)}">
+        <span class="estoque-quadro-rotulo">${rotulo}</span>
+        <span class="estoque-quadro-valor${alerta ? ' estoque-quadro-alerta' : ''}"><strong>${esc(numero)}</strong>${unidade ? ` ${esc(unidade)}` : ''}</span>
+        ${detalhes.filter(Boolean).map(d => `<span class="estoque-quadro-sub">${esc(d)}</span>`).join('')}
+    </div>`;
+}
+
+// Site, últimos 7 dias: visitas em destaque; WhatsApp e simulações embaixo; os 30 dias no título
+function colunaSite(it) {
     const v = visitasDa(it);
     if (!v) return '';
-    const plural = (n, um, varios) => `${fmt(n)} ${n === 1 ? um : varios}`;
-    const titulo = `Últimos 30 dias no site: ${plural(v.visitas30d, 'visita', 'visitas')}, ${plural(v.whatsapp30d, 'clique', 'cliques')} no WhatsApp`
-        + `, ${plural(v.simulacoes30d, 'simulação', 'simulações')}${v.visitas30d ? ` (${String(v.conversao30d).replace('.', ',')}% chamaram no WhatsApp)` : ''}.`
-        + ' Cada visitante conta uma vez por dia.';
-    const partes = [plural(v.visitas7d, 'visita', 'visitas')];
-    if (v.whatsapp7d) partes.push(`${fmt(v.whatsapp7d)} WhatsApp`);
-    if (v.simulacoes7d) partes.push(plural(v.simulacoes7d, 'simulação', 'simulações'));
-    return `<p class="estoque-visitas" title="${esc(titulo)}">${ic('globe')} ${esc(partes.join(' • '))} <span class="estoque-visitas-periodo">(site, 7 dias)</span></p>`;
+    const titulo = `Últimos 7 dias no site: ${comPlural(v.visitas7d, 'visita', 'visitas')}, ${comPlural(v.whatsapp7d, 'clique', 'cliques')} no WhatsApp`
+        + `, ${comPlural(v.simulacoes7d, 'simulação', 'simulações')}. Últimos 30 dias: ${comPlural(v.visitas30d, 'visita', 'visitas')}`
+        + `, ${comPlural(v.whatsapp30d, 'clique', 'cliques')} no WhatsApp, ${comPlural(v.simulacoes30d, 'simulação', 'simulações')}`
+        + `${v.visitas30d ? ` (${String(v.conversao30d).replace('.', ',')}% chamaram no WhatsApp)` : ''}. Cada visitante conta uma vez por dia.`;
+    return colunaQuadro('estoque-visitas', titulo, `${ic('globe')} Site · 7 dias`, numeroCurto(v.visitas7d), v.visitas7d === 1 ? 'visita' : 'visitas', [
+        v.whatsapp7d ? `${fmt(v.whatsapp7d)} WhatsApp` : 'sem WhatsApp',
+        v.simulacoes7d ? comPlural(v.simulacoes7d, 'simulação', 'simulações') : '',
+    ]);
+}
+
+// ── Instagram de cada moto: posts, último post e a soma das visualizações (/api/instagram-estoque, specs/008 T12) ──
+// O ig-intel é o dono do vínculo post ↔ código da moto: aqui só se mostra o que ele devolve, pronto (a soma das
+// visualizações vem do ig-intel). A chave é o código (MR21001) ou, sem código, o endereço do anúncio.
+// Sem a rota (servidor sem o token do ig-intel, ou painel aberto como arquivo) a aba segue como antes.
+const INSTAGRAM_SEM_POST_DIAS = 14;   // a partir daqui o card ganha o selo "sem post"
+const LINK_INSTAGRAM = 'https://www.instagram.com/';
+let INSTAGRAM_ESTOQUE = null;        // {lido_em, motos: {codigo: {posts, views, dias_sem_post, ...}}, por_anuncio, erro}
+let ultimaBuscaInstagram = 0;
+
+function linkDoInstagram(url) { return typeof url === 'string' && url.startsWith(LINK_INSTAGRAM) ? url : ''; }
+
+// O código da moto no ig-intel: o do Dossiê ou, sem ele, o que o ig-intel ligou ao endereço do anúncio
+function codigoInstagram(it) {
+    return it.codigo || ((INSTAGRAM_ESTOQUE || {}).por_anuncio || {})[it.url] || '';
+}
+
+// null = sem leitura do ig-intel ou moto que ele não conhece
+function instagramDa(it) {
+    if (!INSTAGRAM_ESTOQUE || !INSTAGRAM_ESTOQUE.motos) return null;
+    const codigo = codigoInstagram(it);
+    return codigo ? INSTAGRAM_ESTOQUE.motos[codigo] || null : null;
+}
+
+function semPostHaMuito(it) {
+    const g = instagramDa(it);
+    return !!g && g.dias_sem_post != null && g.dias_sem_post >= INSTAGRAM_SEM_POST_DIAS;
+}
+
+async function buscarInstagramEstoque() {
+    if (!location.protocol.startsWith('http') || Date.now() - ultimaBuscaInstagram < 5 * 60000) return;
+    ultimaBuscaInstagram = Date.now();
+    try {
+        const r = await fetch('/api/instagram-estoque', { signal: AbortSignal.timeout(20000) });
+        if (!r.ok) return;
+        INSTAGRAM_ESTOQUE = await r.json();
+    } catch (e) { return; }
+    if (document.getElementById('estGrade')) {
+        renderFonteEstoque();
+        desenharGradeEstoque();
+    }
+}
+
+// Instagram, somando todos os posts da moto: visualizações em destaque; posts e último post embaixo.
+// Moto que nunca teve post mostra "sem post" (em destaque de alerta a partir de INSTAGRAM_SEM_POST_DIAS no estoque)
+function colunaInstagram(it) {
+    const g = instagramDa(it);
+    if (!g) return '';
+    const dias = g.dias_sem_post;
+    if (!g.posts) {
+        const atrasada = dias != null && dias >= INSTAGRAM_SEM_POST_DIAS;
+        const titulo = 'Nenhum post do Instagram ligado a esta moto pelo ig-intel'
+            + (dias != null ? `; ${comPlural(dias, 'dia', 'dias')} no estoque` : '') + '.';
+        // Os dias do ig-intel contam de quando ele conheceu o código da moto, que pode ser bem depois da entrada
+        // na loja: no card só o "vale postar"; a contagem fica no título
+        return colunaQuadro('estoque-instagram', titulo, `${ic('camera')} Instagram`, 'sem post', '',
+            [atrasada ? 'vale postar' : ''], atrasada);
+    }
+    const titulo = `Posts do Instagram ligados a esta moto pelo ig-intel: ${comPlural(g.posts, 'post', 'posts')}`
+        + (g.views != null ? `, ${comPlural(g.views, 'visualização', 'visualizações')} somadas` : '')
+        + (g.alcance != null ? `, alcance somado de ${fmt(g.alcance)}` : '')
+        + (g.ultimo_post ? `; último post em ${formatDia(g.ultimo_post)}` : '') + '.';
+    const ultimo = dias == null ? '' : dias === 0 ? 'último hoje' : `último há ${comPlural(dias, 'dia', 'dias')}`;
+    // "em 3 posts": as visualizações são a soma de todos os posts da moto, não de um período
+    return colunaQuadro('estoque-instagram', titulo, `${ic('camera')} Instagram`,
+        g.views != null ? numeroCurto(g.views) : comPlural(g.posts, 'post', 'posts'), g.views != null ? (g.views === 1 ? 'visualização' : 'visualizações') : '',
+        [g.views != null ? `em ${comPlural(g.posts, 'post', 'posts')}` : '', ultimo]);
+}
+
+// "Posts (N)" no card: abre a ficha da moto direto na parte do Instagram, com todos os posts
+function botaoPostsCard(it) {
+    const g = instagramDa(it);
+    if (!g || !g.posts || !it.url) return '';
+    return `<button type="button" class="estoque-botao estoque-instagram-posts" data-est-acao="posts" data-url="${esc(it.url)}" title="Abre a ficha da moto nos posts do Instagram">${ic('camera')} Posts (${fmt(g.posts)})</button>`;
 }
 
 function dossieAprovado(it) {
@@ -128,10 +225,68 @@ function acoesDossie(it) {
         : '<span class="estoque-dossie-estado">' + ic('file-text') + ' Dossiê aprovado. O arquivo abre pelo servidor do painel.</span>';
     const copiar = it.dossie.mensagem
         ? `<button type="button" class="btn-action" data-est-acao="copiar" data-slug="${esc(it.slug)}" title="Texto pronto para mandar junto com o PDF">Copiar mensagem</button>` : '';
-    // O PDF e a mensagem levam o preço aprovado; se o site já mostra outro, o vendedor precisa saber antes de enviar
-    const outroPreco = it.dossie.preco && it.preco && Math.round(it.dossie.preco) !== Math.round(it.preco)
+    return `<div class="estoque-acoes">${baixar}${copiar}${avisoOutroPreco(it)}</div>`;
+}
+
+// O PDF e a mensagem levam o preço aprovado; se o site já mostra outro, o vendedor precisa saber antes de enviar
+function avisoOutroPreco(it) {
+    return it.dossie && it.dossie.preco && it.preco && Math.round(it.dossie.preco) !== Math.round(it.preco)
         ? `<span class="estoque-dossie-aviso">${ic('alert')} O dossiê traz R$ ${fmt(Math.round(it.dossie.preco))} e o site, R$ ${fmt(Math.round(it.preco))}. Confirme o preço antes de enviar.</span>` : '';
-    return `<div class="estoque-acoes">${baixar}${copiar}${outroPreco}</div>`;
+}
+
+// O mesmo PDF aprovado, como arquivo para baixar (sem ?abrir=1 o servidor manda como anexo)
+function linkBaixarPdf(it) {
+    return `/api/dossie/${encodeURIComponent(it.slug)}/pdf`;
+}
+
+// No card do estoque, o estado do dossiê numa linha curta. Aprovado vira selo e ganha "Copiar mensagem";
+// o arquivo sai pelo botão "Baixar PDF" da fileira de ações do card
+function linhaDossieCard(it) {
+    if (!it.dossie) return '';
+    if (!dossieAprovado(it)) return `<p class="estoque-dossie-linha estoque-dossie-estado" title="O dossiê desta moto ainda não foi aprovado para envio ao cliente">${ic('file-text')} Dossiê em revisão</p>`;
+    const copiar = it.dossie.mensagem
+        ? `<button type="button" class="btn-link estoque-copiar" data-est-acao="copiar" data-slug="${esc(it.slug)}" title="Texto pronto para mandar junto com o PDF">Copiar mensagem</button>` : '';
+    const semServidor = estoqueAoVivo ? '' : ' title="O PDF sai pelo servidor do painel"';
+    return `<div class="estoque-dossie-linha"><span class="tag-mini tag-dossie"${semServidor}>${ic('file-text')} dossiê aprovado</span>${copiar}${avisoOutroPreco(it)}</div>`;
+}
+
+// Nome do arquivo que o servidor mandou (o UTF-8 primeiro, que guarda os acentos)
+function nomeDoPdf(cabecalho) {
+    const m = /filename\*=UTF-8''([^;]+)/i.exec(cabecalho || '') || /filename="([^"]+)"/i.exec(cabecalho || '');
+    if (!m) return '';
+    try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; }
+}
+
+// Baixa o PDF aprovado sem sair do painel nem abrir outra página. O servidor confere na hora se o dossiê
+// continua aprovado e íntegro; se não, o motivo dele aparece no aviso, em vez de um arquivo quebrado
+async function baixarDossiePdf(it, botao) {
+    if (botao.disabled) return;
+    const conteudo = botao.innerHTML;
+    botao.disabled = true;
+    botao.innerHTML = `${ic('download')} Baixando…`;
+    try {
+        const r = await fetch(linkBaixarPdf(it), { signal: AbortSignal.timeout(30000) });
+        if (!r.ok || !/application\/pdf/i.test(r.headers.get('Content-Type') || '')) {
+            let erro = '';
+            try { erro = (await r.json()).erro || ''; } catch (e) { /* resposta sem JSON */ }
+            mostrarAviso(erro || 'Não consegui baixar o PDF agora. Tente de novo em instantes.');
+            return;
+        }
+        const arquivo = URL.createObjectURL(await r.blob());
+        const a = document.createElement('a');
+        a.href = arquivo;
+        a.download = nomeDoPdf(r.headers.get('Content-Disposition')) || `dossie-${it.slug}.pdf`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(arquivo), 60000);
+        mostrarAviso('PDF baixado.');
+    } catch (e) {
+        mostrarAviso('Não consegui baixar o PDF agora. Tente de novo em instantes.');
+    } finally {
+        botao.disabled = false;
+        botao.innerHTML = conteudo;
+    }
 }
 
 let drawerContext = null;
@@ -557,6 +712,193 @@ function abrirRadarCompradoresMoto(it) {
     });
 }
 
+// ── Ficha da moto (pedido do dono, 2026-10-28) ──
+// O clique no card abre, no painel lateral, tudo o que o card resume: os avisos por escrito, o dossiê, a procura
+// (filtro e site, 7 e 30 dias) e todos os posts do Instagram, com o mais visto marcado. "Posts (N)" no card abre a
+// ficha direto na parte do Instagram. Os posts vêm do ig-intel só quando a ficha abre, guardados 5 minutos.
+const TIPO_POST = { reel: 'Reels', video: 'Vídeo', carousel: 'Carrossel', image: 'Foto' };
+const POSTS_MOTO = new Map();   // código → {em, dados}
+const RE_CAPA_POST = /^\/api\/instagram-estoque\/capa\/[1-9]\d{0,11}$/;
+
+// Km, cor e há quanto tempo está na loja (ou no site): no card e no alto da ficha
+function detalhesDaMoto(it) {
+    return [it.km != null && `${fmt(it.km)} km`, it.cor && it.cor.toLowerCase(),
+        it.entrada_rm ? `na loja há ${tempoNaLojaTexto(it)}` : diasNoSite(it) != null && `no site há ${idadeTexto(it)}`].filter(Boolean);
+}
+
+function secaoFicha(id, icone, titulo, corpo) {
+    return `<section class="ficha-secao" id="${id}" aria-labelledby="${id}Titulo">
+        <h4 class="ficha-secao-titulo" id="${id}Titulo">${ic(icone)} ${esc(titulo)}</h4>${corpo}</section>`;
+}
+
+function vezesONormal(lift) {
+    return `${lift.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}× o normal`;
+}
+
+function cabecalhoFicha(it) {
+    const foto = fotoDoSite(it.imagem), reducao = reducaoPreco(it), detalhes = detalhesDaMoto(it);
+    return `<div class="radar-sub-wrapper"><div class="radar-moto-header">
+        ${foto ? `<img src="${esc(foto)}" class="radar-moto-thumb" alt="">` : ''}
+        <div class="radar-moto-info">
+            <div class="radar-moto-preco"><span>${it.preco ? 'R$ ' + fmt(Math.round(it.preco)) : 'Preço sob consulta'}</span>
+                ${reducao ? `<span class="radar-moto-reducao" title="${esc(historicoPrecos(it))}">▼ R$ ${fmt(Math.round(reducao))}</span>` : ''}</div>
+            <div class="radar-moto-dias">${esc(detalhes.join(' • '))}</div>
+            ${it.codigo ? `<div class="radar-moto-dias">${htmlCodigo(it.codigo)}</div>` : ''}
+        </div>
+    </div></div>`;
+}
+
+// Todos os avisos da moto escritos, não só o primeiro (o selo da foto mostra um e o "+N")
+function parteAvisosFicha(it) {
+    const avisos = avisosDaMoto(it);
+    if (!avisos.length) return '';
+    return secaoFicha('fichaAvisos', 'alert', 'Avisos', `<ul class="ficha-avisos">${avisos.map(a =>
+        `<li><span class="tag-mini ${a.classe}">${ic(a.icone)} ${esc(a.texto)}</span> <span>${esc(a.dica)}</span></li>`).join('')}</ul>`);
+}
+
+function parteDossieFicha(it) {
+    const painel = linkPainelDossie(it);
+    const abrirPainel = painel ? `<a class="estoque-botao" href="${esc(painel)}" target="_blank" rel="noopener" title="Revisar, editar ou aprovar no painel do Dossiê">${ic('external')} Abrir no Dossiê</a>` : '';
+    const comPainel = abrirPainel ? `<div class="ficha-botoes">${abrirPainel}</div>` : '';
+    if (!it.dossie) return abrirPainel ? secaoFicha('fichaDossie', 'file-text', 'Dossiê', `<p class="ficha-nota">Sem dossiê.</p>${comPainel}`) : '';
+    if (!dossieAprovado(it)) return secaoFicha('fichaDossie', 'file-text', 'Dossiê', `<p class="ficha-nota">Em revisão, ainda não aprovado para envio.</p>${comPainel}`);
+    const botoes = [
+        estoqueAoVivo && `<button type="button" class="estoque-botao estoque-botao-pdf" data-ficha-acao="pdf" title="Baixa o PDF do dossiê aprovado, sem abrir outra página">${ic('download')} Baixar PDF</button>`,
+        it.dossie.mensagem && `<button type="button" class="estoque-botao" data-ficha-acao="copiar" title="Texto pronto para mandar junto com o PDF">${ic('clipboard')} Copiar mensagem</button>`,
+        abrirPainel,
+    ].filter(Boolean).join('');
+    return secaoFicha('fichaDossie', 'file-text', 'Dossiê', `<p class="ficha-nota"><span class="tag-mini tag-dossie">${ic('file-text')} aprovado</span>${estoqueAoVivo ? '' : ' O PDF sai pelo servidor do painel.'}</p>
+        ${avisoOutroPreco(it)}${botoes ? `<div class="ficha-botoes">${botoes}</div>` : ''}`);
+}
+
+// Procura: quem pediu no filtro e o movimento do anúncio no site, 7 e 30 dias lado a lado
+function parteProcuraFicha(it) {
+    const n = estInteressados.get(it.url) || 0;
+    const parecidos = n ? 0 : clustersCompradoresMoto(it).matchCategoria.length;
+    const interesse = n
+        ? `<strong>${fmt(n)}</strong> ${n === 1 ? 'interessado' : 'interessados'} no filtro <span class="ficha-nota">(pediram este modelo, sem compra, com conversa nos últimos 120 dias)</span>`
+        : parecidos ? `<strong>${fmt(parecidos)}</strong> ${parecidos === 1 ? 'cliente busca' : 'clientes buscam'} moto parecida <span class="ficha-nota">(mesma categoria e faixa de orçamento)</span>`
+        : '<span class="ficha-nota">Sem interessados no filtro.</span>';
+    const v = visitasDa(it);
+    const linha = (rotulo, a, b) => `<tr><th scope="row">${rotulo}</th><td>${fmt(a || 0)}</td><td>${fmt(b || 0)}</td></tr>`;
+    const site = v ? `<table class="ficha-tabela"><thead><tr><th scope="col">${ic('globe')} Site</th><th scope="col">7 dias</th><th scope="col">30 dias</th></tr></thead><tbody>
+            ${linha('Visitas', v.visitas7d, v.visitas30d)}${linha('WhatsApp', v.whatsapp7d, v.whatsapp30d)}${linha('Simulações', v.simulacoes7d, v.simulacoes30d)}
+        </tbody></table>
+        <p class="ficha-nota">Cada visitante conta uma vez por dia.${v.visitas30d && v.conversao30d != null ? ` Em 30 dias, ${esc(String(v.conversao30d).replace('.', ','))}% chamaram no WhatsApp.` : ''}</p>` : '';
+    const anuncio = linkDoSite(it.url);
+    const botoes = [
+        (n || parecidos) && `<button type="button" class="estoque-botao" data-ficha-acao="compradores">${ic('target')} Ver compradores</button>`,
+        anuncio !== '#' && `<a class="estoque-botao" href="${esc(anuncio)}" target="_blank" rel="noopener">${ic('external')} Anúncio no site</a>`,
+    ].filter(Boolean).join('');
+    return secaoFicha('fichaProcura', 'target', 'Procura', `<p class="ficha-interesse">${interesse}</p>${site}${botoes ? `<div class="ficha-botoes">${botoes}</div>` : ''}`);
+}
+
+function parteInstagramFicha(it) {
+    const g = instagramDa(it);
+    if (!g) return secaoFicha('fichaInstagram', 'camera', 'Instagram',
+        `<p class="ficha-nota">${INSTAGRAM_ESTOQUE ? 'O ig-intel ainda não conhece esta moto.' : 'Sem leitura do Instagram agora.'}</p>`);
+    if (!g.posts) {
+        const atrasada = g.dias_sem_post != null && g.dias_sem_post >= INSTAGRAM_SEM_POST_DIAS;
+        return secaoFicha('fichaInstagram', 'camera', 'Instagram', `<p class="ficha-nota${atrasada ? ' ficha-alerta' : ''}">Nenhum post ainda${atrasada
+            ? `: ${comPlural(g.dias_sem_post, 'dia', 'dias')} no estoque, vale postar` : ''}.</p>`);
+    }
+    const resumo = [comPlural(g.posts, 'post', 'posts'),
+        g.views != null && `${comPlural(g.views, 'visualização', 'visualizações')} somadas`,
+        g.alcance != null && `alcance somado de ${fmt(g.alcance)}`,
+        g.dias_sem_post != null && (g.dias_sem_post === 0 ? 'último hoje' : `último há ${comPlural(g.dias_sem_post, 'dia', 'dias')}`)].filter(Boolean).join(' · ');
+    return secaoFicha('fichaInstagram', 'camera', 'Instagram', `<p class="ficha-nota">${esc(resumo)}</p>
+        <div id="fichaPosts" class="ficha-posts-caixa" aria-live="polite"><p class="ficha-nota">Carregando os posts…</p></div>`);
+}
+
+// Um post: capa, tipo, data, visualizações e alcance; "N× o normal" compara com os posts do mesmo formato
+function itemPostFicha(p) {
+    const link = linkDoInstagram(p.link);
+    const tipo = TIPO_POST[p.tipo] || 'Post';
+    const numeros = [
+        p.views != null && `${numeroCurto(p.views)} ${p.views === 1 ? 'visualização' : 'visualizações'}`,
+        p.alcance != null && `${numeroCurto(p.alcance)} de alcance`,
+    ].filter(Boolean).join(' · ');
+    const titulo = [
+        `${tipo} de ${p.dia ? formatDia(p.dia) : 'data desconhecida'}`,
+        p.views != null && comPlural(p.views, 'visualização', 'visualizações'),
+        p.alcance != null && `alcance de ${fmt(p.alcance)} (pessoas diferentes que viram)`,
+        p.lift != null && `${vezesONormal(p.lift)}: comparado com a mediana dos 30 posts anteriores do mesmo formato, na mesma idade`
+            + `${p.lift_idade ? ` (${p.lift_idade})` : ''}${p.provisorio ? '; o número ainda vai mudar' : ''}`,
+        p.mais_visto && 'O de maior alcance entre os posts desta moto',
+    ].filter(Boolean).join('\n');
+    const capa = p.capa && RE_CAPA_POST.test(p.capa)
+        ? `<img class="ficha-post-capa" src="${esc(p.capa)}" alt="" loading="lazy">`
+        : `<span class="ficha-post-capa ficha-post-sem-capa">${ic('camera')}</span>`;
+    const conteudo = `${capa}<span class="ficha-post-info">
+            <span class="ficha-post-topo"><strong>${esc(tipo)}</strong> · ${esc(p.dia ? formatDia(p.dia) : 'sem data')}${p.mais_visto ? ' <span class="tag-mini ficha-post-mais-visto">mais visto</span>' : ''}</span>
+            <span class="ficha-post-numeros">${esc(numeros || 'sem números ainda')}</span>
+            ${p.lift != null ? `<span class="ficha-post-normal">${esc(vezesONormal(p.lift))}${p.provisorio ? ' · ainda subindo' : ''}</span>` : ''}
+        </span>`;
+    const classe = `ficha-post${p.mais_visto ? ' ficha-post-destaque' : ''}`;
+    return `<li>${link
+        ? `<a class="${classe}" href="${esc(link)}" target="_blank" rel="noopener" title="${esc(titulo)}">${conteudo}</a>`
+        : `<div class="${classe}" title="${esc(titulo)}">${conteudo}</div>`}</li>`;
+}
+
+function listaPostsFicha(dados) {
+    const posts = (dados && dados.posts) || [];
+    if (!posts.length) return '<p class="ficha-nota">O ig-intel não tem posts ligados a esta moto.</p>';
+    return `<ul class="ficha-posts">${posts.map(itemPostFicha).join('')}</ul>`;
+}
+
+function fichaMotoHtml(it) {
+    return parteAvisosFicha(it) + parteDossieFicha(it) + parteProcuraFicha(it) + parteInstagramFicha(it);
+}
+
+// Rola o corpo do painel até a parte pedida (só o painel rola; a página fica parada)
+function irParaParteDaFicha(id) {
+    const corpo = document.getElementById('drawerCampanhaBody'), parte = document.getElementById(id);
+    if (!corpo || !parte) return;
+    corpo.scrollTop += parte.getBoundingClientRect().top - corpo.getBoundingClientRect().top - 8;
+    if (drawerContext && drawerContext.tipo === 'ficha') drawerContext.rolagem = corpo.scrollTop;
+}
+
+function abrirFichaMoto(it, parte = '') {
+    if (!it) return;
+    drawerContext = { tipo: 'ficha', it, parte, rolagem: 0 };
+    abrirDrawerCampanha({ tag: 'Ficha da moto', tagClass: 'badge-primary', titulo: it.nome, subHtml: cabecalhoFicha(it), bodyHtml: fichaMotoHtml(it) });
+    const corpo = document.getElementById('drawerCampanhaBody');
+    if (corpo) corpo.scrollTop = 0;
+    if (parte) requestAnimationFrame(() => irParaParteDaFicha(parte));
+    carregarPostsFicha(it);
+}
+
+async function carregarPostsFicha(it) {
+    const g = instagramDa(it), codigo = codigoInstagram(it);
+    if (!g || !g.posts || !codigo) return;
+    const caixa = () => (drawerContext && drawerContext.tipo === 'ficha' && drawerContext.it === it ? document.getElementById('fichaPosts') : null);
+    let guardado = POSTS_MOTO.get(codigo);
+    if (!guardado || Date.now() - guardado.em > 5 * 60000) {
+        let dados = null, erro = '';
+        if (!location.protocol.startsWith('http')) erro = 'Os posts aparecem quando o painel abre pelo servidor.';
+        else {
+            try {
+                const r = await fetch(`/api/instagram-estoque/${encodeURIComponent(codigo)}/posts`, { signal: AbortSignal.timeout(20000) });
+                dados = await r.json();
+                if (!r.ok || dados.erro) erro = `Não consegui ler os posts agora${dados.erro ? ` (${dados.erro})` : ''}.`;
+            } catch (e) { erro = 'Não consegui ler os posts agora. Tente de novo em instantes.'; }
+        }
+        if (erro) {
+            const el = caixa();
+            if (el) el.innerHTML = `<p class="ficha-nota">${esc(erro)}</p>`;
+            return;
+        }
+        guardado = { em: Date.now(), dados };
+        POSTS_MOTO.set(codigo, guardado);
+    }
+    const el = caixa();
+    if (!el) return;
+    el.innerHTML = listaPostsFicha(guardado.dados);
+    // Aberta pelo "Posts": com a lista no lugar, a parte do Instagram volta ao topo (se ninguém rolou antes)
+    const corpo = document.getElementById('drawerCampanhaBody');
+    if (drawerContext.parte && corpo && corpo.scrollTop === drawerContext.rolagem) irParaParteDaFicha(drawerContext.parte);
+}
+
 function abrirPreVendaFaltamNoSite(l) {
     const clientes = estLinhas.filter(c => esperaSemAnuncio(c) && c._semAnuncio.some(x => x.nome === l.v.nome && x.entrada === l.v.entrada));
     const ids = clientes.map(c => c.id);
@@ -690,6 +1032,16 @@ function onDrawerClick(e) {
         return;
     }
 
+    const fichaBotao = e.target.closest('[data-ficha-acao]');
+    if (fichaBotao) {
+        const it = drawerContext && drawerContext.tipo === 'ficha' ? drawerContext.it : null;
+        const acao = fichaBotao.dataset.fichaAcao;
+        if (it && acao === 'compradores') abrirRadarCompradoresMoto(it);
+        if (it && acao === 'pdf' && dossieAprovado(it)) baixarDossiePdf(it, fichaBotao);
+        if (it && acao === 'copiar' && dossieAprovado(it)) copyText(it.dossie.mensagem, fichaBotao);
+        return;
+    }
+
     if (e.target.closest('[data-radar-atender]')) {
         if (drawerContext?.tipo === 'radar' && drawerContext.todosIds?.length) {
             dispararAtendimentoEspecifico(drawerContext.todosIds, `Compradores: ${drawerContext.it.nome}`);
@@ -785,6 +1137,15 @@ function initDrawerCampanha() {
     const drawerEl = document.getElementById('drawerCampanhaEstoque');
     if (drawerEl) {
         drawerEl.addEventListener('click', onDrawerClick);
+        // Capa de post que não carregou (ig-intel fora, capa expirada): fica o ícone no lugar
+        drawerEl.addEventListener('error', e => {
+            if (e.target.classList && e.target.classList.contains('ficha-post-capa') && e.target.tagName === 'IMG') {
+                const icone = document.createElement('span');
+                icone.className = 'ficha-post-capa ficha-post-sem-capa';
+                icone.innerHTML = ic('camera');
+                e.target.replaceWith(icone);
+            }
+        }, true);
     }
     document.addEventListener('keydown', e => {
         if (e.key === 'Escape') {
@@ -804,9 +1165,15 @@ function onEstoqueAcao(e) {
     }
     const el = e.target.closest('[data-est-acao]');
     if (!el) {
-        // O card inteiro abre a moto (no painel do Dossiê, ou o anúncio); links e botões de dentro fazem o que dizem
-        const card = e.target.closest('.estoque-card[data-abrir]');
-        if (card && !e.target.closest('a, button')) window.open(card.dataset.abrir, '_blank', 'noopener');
+        // O card inteiro abre a ficha da moto; links e botões de dentro fazem o que dizem. Quem só selecionou um
+        // texto do card (para copiar) não abre nada
+        const card = e.target.closest('.estoque-card[data-url]');
+        if (card && !e.target.closest('a, button') && !String(window.getSelection ? window.getSelection() : '').trim())
+            abrirFichaMoto(ESTOQUE.find(x => x.url === card.dataset.url));
+        return;
+    }
+    if (el.dataset.estAcao === 'ficha' || el.dataset.estAcao === 'posts') {
+        abrirFichaMoto(ESTOQUE.find(x => x.url === el.dataset.url), el.dataset.estAcao === 'posts' ? 'fichaInstagram' : '');
         return;
     }
     if (el.dataset.estAcao === 'leads') {
@@ -817,6 +1184,7 @@ function onEstoqueAcao(e) {
     }
     const it = ESTOQUE.find(x => x.slug === el.dataset.slug);
     if (it && dossieAprovado(it) && el.dataset.estAcao === 'copiar') copyText(it.dossie.mensagem, el);
+    if (it && dossieAprovado(it) && el.dataset.estAcao === 'pdf') baixarDossiePdf(it, el);
 }
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -857,6 +1225,7 @@ function renderEstoqueAgora(R) {
     renderKpisEstoque();
     popularMarcasEstoque();
     buscarVisitasSite();
+    buscarInstagramEstoque();
     desenharGradeEstoque();
     renderFaltamNoSite();
     renderRetirarDoSite();
@@ -872,6 +1241,10 @@ function renderFonteEstoque() {
     if (est.lido_em) partes.push(`site conferido em ${formatDate(est.lido_em)}`);
     if (f.alertas_ate) partes.push(`RevendaMais até ${formatDia(f.alertas_ate)}`);
     if (VISITAS_SITE && VISITAS_SITE.lido_em) partes.push(`visitas do site de ${formatDate(VISITAS_SITE.lido_em)}${VISITAS_SITE.sintetico ? ' (simuladas)' : ''}`);
+    if (INSTAGRAM_ESTOQUE && INSTAGRAM_ESTOQUE.lido_em) {
+        partes.push(`Instagram de ${formatDate(INSTAGRAM_ESTOQUE.lido_em)}${INSTAGRAM_ESTOQUE.sintetico ? ' (simulado)' : ''}`
+            + (INSTAGRAM_ESTOQUE.erro ? ' (não consegui consultar o ig-intel agora)' : ''));
+    }
     let alerta = '';
     const conferido = [f.site_listado_em, f.ultima_rodada_em].filter(Boolean).sort().pop();
     if (est.fontes && f.dossie === 'ausente') alerta = 'Sistema de Dossiê não encontrado neste computador: sem vendas, devoluções e dossiês aprovados.';
@@ -958,6 +1331,7 @@ const SITUACOES_ESTOQUE = {
     conferir: it => it.conferida === false,
     vistasemcontato: vistaSemContato,
     poucovista: poucoVista,
+    sempost: semPostHaMuito,
 };
 
 const ORDENS_ESTOQUE = {
@@ -968,6 +1342,7 @@ const ORDENS_ESTOQUE = {
     maior: (a, b) => (b.preco ?? -1) - (a.preco ?? -1),
     nome: (a, b) => a.nome.localeCompare(b.nome),
     vistas: (a, b) => ((visitasDa(b) || {}).visitas7d ?? -1) - ((visitasDa(a) || {}).visitas7d ?? -1) || a.nome.localeCompare(b.nome),
+    instagram: (a, b) => ((instagramDa(b) || {}).views ?? -1) - ((instagramDa(a) || {}).views ?? -1) || a.nome.localeCompare(b.nome),
 };
 
 function estoqueFiltrado() {
@@ -981,61 +1356,91 @@ function estoqueFiltrado() {
 }
 
 function cardMotoEstoque(it) {
-    const foto = fotoDoSite(it.imagem), anuncio = linkDoSite(it.url), painel = linkPainelDossie(it);
-    const link = esc(painel || anuncio);
-    const destino = painel ? 'Abrir a moto no painel do Dossiê' : 'Abrir o anúncio no site';
+    const foto = fotoDoSite(it.imagem), anuncio = linkDoSite(it.url);
     const n = estInteressados.get(it.url) || 0;
     const reducao = reducaoPreco(it);
-    const detalhes = [it.km != null && `${fmt(it.km)} km`, it.cor && it.cor.toLowerCase(),
-        it.entrada_rm ? `na loja há ${tempoNaLojaTexto(it)}` : diasNoSite(it) != null && `no site há ${idadeTexto(it)}`].filter(Boolean);
+    const detalhes = detalhesDaMoto(it);
     const publicar = diasAtePublicar(it);
     const entrada = it.entrada_rm ? `Entrou no estoque em ${formatDia(it.entrada_rm)} (RevendaMais)${publicar != null ? `; o anúncio foi ao ar ${publicar} dia(s) depois` : ''}` : '';
-    const dLoja = typeof diasNaLoja === 'function' ? diasNaLoja(it) : null;
-    const termometroGiro = dLoja != null ? (
-        dLoja <= 15 ? `<span class="tag-mini tag-dossie">${ic('zap')} giro rápido (${dLoja}d)</span>`
-        : dLoja <= 29 ? `<span class="tag-mini">${ic('timer')} ${dLoja}d na loja</span>`
-        : ''
-    ) : '';
-    const etiquetas = [
-        chegouAgora(it) && '<span class="tag-mini tag-novo">' + ic('sparkles') + ' chegou</span>',
-        termometroGiro,
-        motoParada(it) && '<span class="tag-mini tag-parada">' + ic('snowflake') + ' parada</span>',
-        vistaSemContato(it) && '<span class="tag-mini tag-conferir" title="Muito vista no site nos últimos 7 dias e ninguém chamou: vale revisar preço, fotos e texto do anúncio">' + ic('globe') + ' vista, sem contato</span>',
-        poucoVista(it) && '<span class="tag-mini" title="Quase ninguém abriu o anúncio nos últimos 7 dias: vale divulgar ou destacar">' + ic('globe') + ' pouco vista</span>',
-        dossieAprovado(it) && '<span class="tag-mini tag-dossie">' + ic('file-text') + ' dossiê aprovado</span>',
-        it.conferida === false && '<span class="tag-mini tag-conferir" title="Não apareceu na leitura mais recente do site: confirme antes de oferecer">' + ic('alert') + ' confirmar no site</span>',
-    ].filter(Boolean).join('');
+    const selo = seloDaFoto(it);
 
-    let btnInteresse = '';
+    // Interessados em destaque no alto do quadro; o botão "Compradores" abre a mesma lista
+    let interesse, tituloInteresse = '';
     if (n > 0) {
-        btnInteresse = `<button type="button" class="btn-link estoque-interessados" data-est-acao="leads" data-url="${esc(it.url)}"
-                    title="Clientes do filtro que pediram este modelo, ainda sem compra, com conversa nos últimos 120 dias">${ic('target')} Radar de Compradores (${fmt(n)}) →</button>`;
+        tituloInteresse = 'Clientes do filtro que pediram este modelo, ainda sem compra, com conversa nos últimos 120 dias';
+        interesse = `<strong>${fmt(n)}</strong> ${n === 1 ? 'interessado' : 'interessados'}`;
     } else {
-        const cl = clustersCompradoresMoto(it);
-        if (cl.matchCategoria.length > 0) {
-            btnInteresse = `<button type="button" class="btn-link estoque-interessados" data-est-acao="leads" data-url="${esc(it.url)}"
-                    title="Clientes que buscam motos desta mesma categoria e faixa de orçamento">${ic('search')} Ver Match de Categoria →</button>`;
+        const parecidos = clustersCompradoresMoto(it).matchCategoria.length;
+        if (parecidos > 0) {
+            tituloInteresse = 'Clientes que buscam motos desta mesma categoria e faixa de orçamento';
+            interesse = `<strong>${fmt(parecidos)}</strong> ${parecidos === 1 ? 'busca parecida' : 'buscam parecida'}`;
         } else {
-            btnInteresse = '<span class="estoque-sem-interesse">Sem interessados no filtro</span>';
+            interesse = '<span class="estoque-sem-interesse">Sem interessados no filtro</span>';
         }
     }
+    const colunas = colunaSite(it) + colunaInstagram(it);
+    const quadro = `<div class="estoque-quadro">
+            <p class="estoque-quadro-interesse"${tituloInteresse ? ` title="${esc(tituloInteresse)}"` : ''}>${ic('target')} ${interesse}</p>
+            ${colunas ? `<div class="estoque-quadro-grade">${colunas}</div>` : ''}
+        </div>`;
 
-    return `<article class="estoque-card"${link !== '#' ? ` data-abrir="${link}"` : ''}>
-        <a class="estoque-foto" href="${link}" target="_blank" rel="noopener" title="${destino}">
+    const botoes = [
+        dossieAprovado(it) && estoqueAoVivo && `<button type="button" class="estoque-botao estoque-botao-pdf" data-est-acao="pdf" data-slug="${esc(it.slug)}" title="Baixa o PDF do dossiê aprovado, sem abrir outra página">${ic('download')} Baixar PDF</button>`,
+        tituloInteresse && `<button type="button" class="estoque-botao estoque-interessados" data-est-acao="leads" data-url="${esc(it.url)}" title="${esc(tituloInteresse)}">${ic('target')} Compradores</button>`,
+        anuncio !== '#' && `<a class="estoque-botao estoque-anuncio" href="${esc(anuncio)}" target="_blank" rel="noopener" title="Abrir o anúncio no site">${ic('external')} Anúncio</a>`,
+        botaoPostsCard(it),
+    ].filter(Boolean).join('');
+
+    // O card inteiro (e o nome, que é o botão para quem usa o teclado) abre a ficha da moto no painel lateral
+    const ficha = it.url ? ` data-url="${esc(it.url)}"` : '';
+    return `<article class="estoque-card"${ficha}>
+        <div class="estoque-foto">
             ${foto ? `<img src="${esc(foto)}" alt="" loading="lazy">` : `<span class="estoque-sem-foto">${esc(it.marca || 'Sem foto')}</span>`}
-            ${etiquetas ? `<span class="estoque-tags estoque-tags-foto">${etiquetas}</span>` : ''}
-        </a>
+            ${selo ? `<span class="estoque-tags estoque-tags-foto">${selo}</span>` : ''}
+        </div>
         <div class="estoque-corpo">
-            <h4 class="estoque-nome"><a href="${link}" target="_blank" rel="noopener" title="${destino}">${esc(it.nome)}</a></h4>
+            <h4 class="estoque-nome">${it.url
+                ? `<button type="button" class="estoque-nome-botao" data-est-acao="ficha" data-url="${esc(it.url)}" title="Abrir a ficha da moto">${esc(it.nome)}</button>`
+                : esc(it.nome)}</h4>
             ${detalhes.length ? `<p class="estoque-detalhes"${entrada ? ` title="${esc(entrada)}"` : ''}>${esc(detalhes.join(' • '))}</p>` : ''}
             <p class="estoque-preco">${it.preco ? 'R$ ' + fmt(Math.round(it.preco)) : 'Preço sob consulta'}${reducao
                 ? ` <span class="estoque-reducao" title="${esc(historicoPrecos(it))}">▼ R$ ${fmt(Math.round(reducao))}</span>` : ''}</p>
-            ${linhaVisitas(it)}
-            ${btnInteresse}
-            ${painel && anuncio !== '#' ? `<a class="estoque-anuncio" href="${esc(anuncio)}" target="_blank" rel="noopener">${ic('external')} ver anúncio no site</a>` : ''}
-            ${acoesDossie(it)}
+            ${quadro}
+            ${botoes ? `<div class="estoque-botoes">${botoes}</div>` : ''}
+            ${linhaDossieCard(it)}
         </div>
     </article>`;
+}
+
+// Os avisos da moto, do mais urgente para o menos. A foto mostra só o primeiro; os outros ficam no título
+// do selo (e o "+N" diz quantos são)
+function avisosDaMoto(it) {
+    const g = instagramDa(it);
+    return [
+        it.conferida === false && { classe: 'tag-conferir', icone: 'alert', texto: 'confirmar no site',
+            dica: 'Não apareceu na leitura mais recente do site: confirme antes de oferecer' },
+        semPostHaMuito(it) && (g.posts
+            ? { classe: 'tag-conferir', icone: 'camera', texto: `sem post há ${g.dias_sem_post}d`,
+                dica: `Sem post no Instagram há ${g.dias_sem_post} dias: vale postar` }
+            : { classe: 'tag-conferir', icone: 'camera', texto: 'nunca postada',
+                dica: `Nenhum post no Instagram em ${g.dias_sem_post} dias no estoque: vale postar` }),
+        motoParada(it) && { classe: 'tag-parada', icone: 'snowflake', texto: 'parada',
+            dica: 'Muito tempo no site e quase ninguém procurou' },
+        vistaSemContato(it) && { classe: 'tag-conferir', icone: 'globe', texto: 'vista, sem contato',
+            dica: 'Muito vista no site nos últimos 7 dias e ninguém chamou: vale revisar preço, fotos e texto do anúncio' },
+        poucoVista(it) && { classe: '', icone: 'globe', texto: 'pouco vista',
+            dica: 'Quase ninguém abriu o anúncio nos últimos 7 dias: vale divulgar ou destacar' },
+        chegouAgora(it) && { classe: 'tag-novo', icone: 'sparkles', texto: 'chegou', dica: 'Chegou ao site nos últimos dias' },
+    ].filter(Boolean);
+}
+
+function seloDaFoto(it) {
+    const avisos = avisosDaMoto(it);
+    if (!avisos.length) return '';
+    const [primeiro, ...outros] = avisos;
+    const dica = avisos.map(a => `${a.texto}: ${a.dica}`).join('\n');
+    return `<span class="tag-mini ${primeiro.classe}" title="${esc(dica)}">${ic(primeiro.icone)} ${esc(primeiro.texto)}`
+        + `${outros.length ? ` <span class="estoque-selo-mais">+${outros.length}</span>` : ''}</span>`;
 }
 
 function desenharGradeEstoque() {

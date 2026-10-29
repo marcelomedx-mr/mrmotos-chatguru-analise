@@ -29,12 +29,14 @@ import http.server
 import json
 import os
 import hashlib
+import re
 import shutil
 import sys
 import threading
 import time
 from urllib.parse import unquote
 
+import instagram_estoque
 import servidor
 import visitas_site
 
@@ -184,6 +186,113 @@ def visitas_ao_vivo():
         return resposta
 
 
+# ── Instagram de cada moto (posts, dias sem post, soma das visualizações), lido do ig-intel (specs/008, T12) ──
+# Só no sandbox por enquanto. A leitura real vai para a pasta de dados do sandbox (nunca para dados/).
+INSTAGRAM_SEGUNDOS = 10 * 60
+_instagram = {"ate": 0.0, "dados": None}
+_lock_instagram = threading.Lock()
+
+
+def instagram_sintetico():
+    """Números inventados (estáveis) para as motos da base sintética, no formato da rota do ig-intel.
+    A base sintética ainda não tem o código da moto: o card acha os números pelo endereço do anúncio."""
+    try:
+        with open(os.path.join(servidor.DADOS_DIR, "estoque_central.json"), encoding="utf-8") as f:
+            motos = json.load(f).get("motos", [])
+    except (OSError, ValueError):
+        motos = []
+    hoje = time.strftime("%Y-%m-%d")
+    itens = []
+    for i, m in enumerate(motos):
+        url = m.get("url") or ""
+        if not url:
+            continue
+        h = hashlib.sha256(url.encode()).digest()
+        posts = h[0] % 9
+        dias = h[1] % 40
+        ultimo = time.strftime("%Y-%m-%d", time.localtime(time.time() - dias * 86400)) if posts else None
+        itens.append({"code": f"MR29{i:03d}", "posts": posts, "last_post_day": ultimo,
+                      "days_without_post": dias if posts else 30 + h[1] % 20,
+                      "views": posts * (500 + (h[2] * 37) % 4000) if posts else None,
+                      "reach": posts * (300 + (h[3] * 29) % 2500) if posts else None, "ad_url": url,
+                      "best_post": {"permalink": f"https://www.instagram.com/reel/SINT{i:03d}/"} if posts else None})
+    return instagram_estoque.normalizar({"source": {"read_at": hoje + "T09:00:00.000Z"}, "items": itens})
+
+
+def instagram_ao_vivo():
+    """Última leitura do Instagram do estoque, relida a cada 10 minutos. Sem token ou ig-intel fora: a última guardada."""
+    with _lock_instagram:
+        if _instagram["dados"] is not None and time.monotonic() < _instagram["ate"]:
+            return _instagram["dados"]
+        if SINTETICO:
+            dados, erro = instagram_sintetico(), None
+        else:
+            dados, erro = instagram_estoque.atualizar(SANDBOX_DADOS_DIR)
+        resposta = dict(dados or {"lido_em": None, "motos": {}, "por_anuncio": {}}, erro=erro, sintetico=SINTETICO)
+        _instagram.update(ate=time.monotonic() + INSTAGRAM_SEGUNDOS, dados=resposta)
+        return resposta
+
+
+# ── Ficha da moto (pedido do dono, 2026-10-28): todos os posts de uma moto e a capa de cada um, lidos do ig-intel
+# só quando a ficha abre. A leitura que deu certo vale 10 minutos; a que falhou, 1 minuto (para tentar de novo logo).
+POSTS_SEGUNDOS, POSTS_ERRO_SEGUNDOS = 10 * 60, 60
+CAPAS_MAX, CAPAS_SEGUNDOS = 300, 60 * 60
+_posts, _capas = {}, {}
+_lock_posts = threading.Lock()
+ROTA_POSTS = re.compile(r"^/api/instagram-estoque/(MR\d{5})/posts$")
+ROTA_CAPA = re.compile(r"^/api/instagram-estoque/capa/([1-9]\d{0,11})$")
+
+
+def posts_sinteticos(codigo):
+    """Posts inventados (estáveis) para uma moto da base sintética: tantos quantos o card mostra, sem capa."""
+    moto = (instagram_sintetico().get("motos") or {}).get(codigo)
+    if not moto:
+        return {"codigo": codigo, "posts": []}
+    tipos = ("reel", "carousel", "image")
+    itens = []
+    for k in range(moto["posts"]):
+        h = hashlib.sha256(f"{codigo}-{k}".encode()).digest()
+        dia = time.strftime("%Y-%m-%d", time.localtime(time.time() - (moto["dias_sem_post"] + k * 9) * 86400))
+        itens.append({"post_id": int.from_bytes(h[:3], "big") + 1, "permalink": f"https://www.instagram.com/p/SINT{codigo}{k}/",
+                      "media_type": tipos[h[0] % 3], "published_day": dia, "views": 300 + h[1] * 40,
+                      "reach": 200 + h[2] * 25, "lift": round(0.3 + h[3] / 100, 2), "lift_age": "D7" if k else "D3",
+                      "lift_is_provisional": k == 0, "has_thumbnail": False})
+    return instagram_estoque.normalizar_posts({"items": itens}, codigo)
+
+
+def posts_ao_vivo(codigo):
+    with _lock_posts:
+        guardado = _posts.get(codigo)
+        if guardado and time.monotonic() < guardado[0]:
+            return guardado[1]
+    if SINTETICO:
+        dados, erro = posts_sinteticos(codigo), None
+    else:
+        dados, erro = instagram_estoque.posts_da_moto(codigo)
+    resposta = dict(dados or {"codigo": codigo, "posts": []}, erro=erro, sintetico=SINTETICO)
+    with _lock_posts:
+        if len(_posts) > 500:
+            _posts.clear()
+        _posts[codigo] = (time.monotonic() + (POSTS_ERRO_SEGUNDOS if erro else POSTS_SEGUNDOS), resposta)
+    return resposta
+
+
+def capa_ao_vivo(post_id):
+    """A capa do post pelo ig-intel (com o token do painel, que não vai para o navegador), guardada 1 hora."""
+    with _lock_posts:
+        guardada = _capas.get(post_id)
+        if guardada and time.monotonic() < guardada[0]:
+            return guardada[1]
+    chave = None if SINTETICO else instagram_estoque.token()
+    capa = instagram_estoque.buscar_capa(chave, post_id) if chave else None
+    if capa:
+        with _lock_posts:
+            if len(_capas) >= CAPAS_MAX:
+                _capas.pop(next(iter(_capas)))   # sai a mais antiga
+            _capas[post_id] = (time.monotonic() + CAPAS_SEGUNDOS, capa)
+    return capa
+
+
 def caminho_privado(caminho_url):
     """Pastas e arquivos com `_` no início (cópias de dados, base sintética) não saem por HTTP."""
     caminho = unquote(caminho_url.split("?", 1)[0].split("#", 1)[0]).replace("\\", "/")
@@ -201,6 +310,26 @@ class SandboxHandler(servidor.PainelHandler):
             if not self._checar_acesso():
                 return
             return self._json(200, visitas_ao_vivo())
+        if self.path.split("?")[0] == "/api/instagram-estoque":
+            if not self._checar_acesso():
+                return
+            return self._json(200, instagram_ao_vivo())
+        posts, capa = ROTA_POSTS.match(self.path.split("?")[0]), ROTA_CAPA.match(self.path.split("?")[0])
+        if posts or capa:
+            if not self._checar_acesso():
+                return
+            if posts:
+                return self._json(200, posts_ao_vivo(posts[1]))
+            imagem = capa_ao_vivo(int(capa[1]))
+            if not imagem:
+                return self._json(404, {"erro": "capa indisponível"})
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(imagem)))
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(imagem)
+            return
         return super().do_GET()
 
     def translate_path(self, path):

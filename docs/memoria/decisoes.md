@@ -199,6 +199,17 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   Aberta de outro lugar (busca, estoque, atendimento) não tem setas.
 - **2026-10-27 · Foto do card do Estoque sempre quadrada, cortada no centro (pedido do dono):** o site passou a ter fotos
   em vários formatos e os cards ficavam de alturas diferentes. Teste em `tests/sandbox_verificacoes.js` (8b).
+- **2026-10-28 · Card do Estoque mais enxuto, com PDF baixado direto (pedido do dono):** um selo só na foto, o mais urgente
+  (confirmar no site > sem post/nunca postada > parada > vista sem contato > pouco vista > chegou; os outros no título, com
+  "+N"); quadro fixo com interessados, site (7 dias) e Instagram (soma de todos os posts, número curto como "48,5 mil");
+  botões Baixar PDF, Compradores, Anúncio e Posts (abre a ficha, abaixo); Dossiê numa linha curta. Sai o selo "giro rápido" (marcava só a moto
+  recém-chegada). O PDF baixa sem abrir outra página; recusa do servidor vira aviso. Testes em `tests/card_estoque.js` e
+  `tests/sandbox_verificacoes.js` (8c).
+- **2026-10-28 · Ficha da moto no painel lateral (pedido do dono):** o clique no card (e no nome) abre a ficha, não mais o
+  anúncio; ela traz todos os avisos escritos, o dossiê (PDF, mensagem, "Abrir no Dossiê"), a procura (filtro e site em 7
+  e 30 dias) e todos os posts do Instagram. O botão "Post" do card virou "Posts (N)" e abre a ficha nessa parte. O "mais
+  visto" é o post de maior alcance (pessoas diferentes; dá para comparar reels com carrossel), não o de maior lift: em
+  28/10, o lift apontava um carrossel em 7 das 21 motos com post. Posts e capas lidos do ig-intel só quando a ficha abre.
 
 ## Forma de trabalhar com agentes
 

@@ -286,6 +286,94 @@ window.__verificarSandbox = async function ({ celular = false } = {}) {
             problemas.push('fotos do estoque não ficam quadradas e do mesmo tamanho: ' + caixas.map(c => `${Math.round(c.width)}x${Math.round(c.height)}`).join(', '));
         teste.remove();
     }
+    // 8c. Instagram de cada moto (specs/008 T12, 2026-10-28): posts, soma das visualizações e último post, vindos do
+    // ig-intel (na base sintética, números inventados pelo servidor do sandbox, achados pelo endereço do anúncio).
+    // Card novo (pedido do dono, 2026-10-28): quadro de números (interessados, site e Instagram), um selo só na foto,
+    // botões numa fileira e o PDF do dossiê baixado direto, sem abrir outra página
+    {
+        for (let i = 0; i < 20 && !document.querySelector('#estGrade .estoque-instagram'); i++) await espera(150);
+        const colunas = [...document.querySelectorAll('#estGrade .estoque-quadro .estoque-instagram')];
+        if (!colunas.length) problemas.push('cards do estoque sem a coluna do Instagram');
+        else if (!colunas.some(l => /visualizaç/.test(l.textContent))) problemas.push('coluna do Instagram sem a soma das visualizações');
+        const cards = [...document.querySelectorAll('#estGrade .estoque-card')];
+        // Ficha da moto (pedido do dono, 2026-10-28): o clique no card abre o painel lateral com a moto; "Posts (N)"
+        // abre a ficha já na parte do Instagram, com os N posts (lidos na hora, aqui inventados pelo servidor) e o
+        // de maior alcance marcado "mais visto"
+        {
+            const lateral = document.getElementById('drawerCampanhaEstoque');
+            const fechar = async () => { document.getElementById('btnFecharDrawerCampanha').click(); await espera(350); };
+            const comFicha = cards.find(c => c.dataset.url);
+            if (!comFicha) problemas.push('card do estoque sem a ficha da moto');
+            else {
+                comFicha.querySelector('.estoque-preco').click();
+                await espera(450);
+                if (!lateral.classList.contains('open') || !/Ficha da moto/.test(document.getElementById('drawerCampanhaTag').textContent))
+                    problemas.push('clique no card não abre a ficha da moto');
+                else if (!lateral.querySelector('#fichaProcura') || !lateral.querySelector('#fichaInstagram'))
+                    problemas.push('ficha da moto sem a procura ou sem o Instagram');
+                await fechar();
+            }
+            const botaoPosts = document.querySelector('#estGrade [data-est-acao="posts"]');
+            if (!botaoPosts) problemas.push('card com post no Instagram sem o botão "Posts"');
+            else {
+                const n = +(/\((\d+)\)/.exec(botaoPosts.textContent) || [])[1];
+                botaoPosts.click();
+                for (let i = 0; i < 20 && !lateral.querySelector('#fichaPosts .ficha-posts'); i++) await espera(150);
+                await espera(200);
+                const posts = [...lateral.querySelectorAll('#fichaPosts .ficha-post')];
+                const caixa = document.getElementById('drawerCampanhaBody'), corpo = caixa.getBoundingClientRect();
+                const parte = lateral.querySelector('#fichaInstagram')?.getBoundingClientRect();
+                // no alto do painel, ou o mais alto que dá (ficha curta, que não rola até lá)
+                const noFim = caixa.scrollTop >= caixa.scrollHeight - caixa.clientHeight - 2;
+                if (posts.length !== n) problemas.push(`ficha com ${posts.length} post(s) e o botão dizia ${n}`);
+                if (n >= 2 && lateral.querySelectorAll('#fichaPosts .ficha-post-mais-visto').length !== 1) problemas.push('ficha sem um "mais visto" só');
+                if (posts.some(p => p.tagName === 'A' && !p.href.startsWith('https://www.instagram.com/'))) problemas.push('post da ficha com link fora do Instagram');
+                if (!parte || parte.top < corpo.top - 2 || parte.top > corpo.bottom - 40 || (parte.top > corpo.top + 60 && !noFim))
+                    problemas.push('"Posts" não abre a ficha na parte do Instagram');
+                await fechar();
+            }
+            if (lateral.classList.contains('open') || !document.getElementById('drawerCampanhaBackdrop').hidden) problemas.push('ficha da moto não fecha');
+        }
+        if (cards.some(c => !c.querySelector('.estoque-quadro .estoque-quadro-interesse'))) problemas.push('card do estoque sem o quadro de números');
+        if (cards.some(c => c.querySelectorAll('.estoque-tags-foto .tag-mini').length > 1)) problemas.push('card do estoque com mais de um selo na foto');
+        if (cards.some(c => /giro rápido/.test(c.textContent))) problemas.push('card do estoque ainda com o selo "giro rápido"');
+        if (cards.some(c => /sem post há/.test(c.querySelector('.estoque-tags-foto')?.textContent || '')
+            && /^sem post$/.test(c.querySelector('.estoque-instagram .estoque-quadro-valor')?.textContent.trim() || '')))
+            problemas.push('moto que nunca teve post com o selo "sem post há N dias" em vez de "nunca postada"');
+        if (estoqueAoVivo && cards.some(c => c.querySelector('.tag-dossie') && !c.querySelector('[data-est-acao="pdf"]')))
+            problemas.push('card com dossiê aprovado sem o botão de baixar o PDF');
+        if (cards.some(c => !c.querySelector('.tag-dossie') && c.querySelector('[data-est-acao="pdf"]')))
+            problemas.push('botão de baixar o PDF em moto sem dossiê aprovado');
+        // O botão baixa o arquivo com o nome que o servidor deu; se o servidor recusar, o motivo vira aviso e nada
+        // é baixado. O servidor aqui é simulado: o teste não baixa nenhum dossiê de verdade
+        const fetchOriginal = window.fetch, clickOriginal = HTMLAnchorElement.prototype.click, avisoOriginal = window.mostrarAviso;
+        const baixados = [], avisos = [];
+        try {
+            HTMLAnchorElement.prototype.click = function () { if (this.download) baixados.push(this.download); else clickOriginal.call(this); };
+            window.mostrarAviso = t => avisos.push(t);
+            window.fetch = async url => (url === '/api/dossie/moto-teste/pdf'
+                ? new Response(new Blob(['%PDF-1.4']), { status: 200, headers: { 'Content-Type': 'application/pdf',
+                    'Content-Disposition': `attachment; filename="Dossie Teste.pdf"; filename*=UTF-8''Dossi%C3%AA%20Teste.pdf` } })
+                : fetchOriginal(url));
+            const botao = document.createElement('button');
+            botao.innerHTML = 'Baixar PDF';
+            await baixarDossiePdf({ slug: 'moto-teste' }, botao);
+            if (baixados[0] !== 'Dossiê Teste.pdf') problemas.push(`PDF do dossiê não baixou com o nome do servidor: ${JSON.stringify(baixados)}`);
+            if (botao.disabled || botao.innerHTML !== 'Baixar PDF') problemas.push('botão do PDF não volta ao normal depois de baixar');
+            window.fetch = async () => new Response(JSON.stringify({ erro: 'O dossiê mudou depois da aprovação.' }),
+                { status: 409, headers: { 'Content-Type': 'application/json' } });
+            await baixarDossiePdf({ slug: 'moto-teste' }, botao);
+            if (baixados.length !== 1) problemas.push('PDF recusado pelo servidor virou arquivo baixado');
+            if (!avisos.includes('O dossiê mudou depois da aprovação.')) problemas.push('PDF recusado sem o motivo do servidor no aviso');
+        } finally {
+            window.fetch = fetchOriginal;
+            HTMLAnchorElement.prototype.click = clickOriginal;
+            window.mostrarAviso = avisoOriginal;
+        }
+        if (!/Instagram de /.test(document.getElementById('estFonte').textContent)) problemas.push('origem dos dados do estoque sem a hora do Instagram');
+        if (!document.querySelector('#estOrdem option[value="instagram"]') || !document.querySelector('#estSituacao option[value="sempost"]'))
+            problemas.push('estoque sem a ordem por visualizações no Instagram ou o filtro "sem post"');
+    }
     await abrirAba('overview');
     if (document.getElementById('visaoHoje').hidden || !document.getElementById('visaoAnalises').hidden) problemas.push('Visão Geral não abre em "Hoje"');
     document.querySelector('#content-overview [data-visao="analises"]').click();
