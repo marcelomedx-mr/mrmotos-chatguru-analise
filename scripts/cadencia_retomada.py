@@ -169,7 +169,11 @@ def main():
     ap.add_argument('--sandbox', action='store_true', help='grava também sandbox_painel/cadencia_retomada.js')
     ap.add_argument('--painel', action='store_true', help='grava também dashboard/cadencia_retomada.js (produção)')
     args = ap.parse_args()
-    import chance_compra
+    # Pelo caminho, não pelo nome: as etapas rodam com python -P (a pasta do script fica fora do import)
+    import importlib.util
+    _spec = importlib.util.spec_from_file_location("chance_compra", os.path.join(os.path.dirname(os.path.abspath(__file__)), "chance_compra.py"))
+    chance_compra = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(chance_compra)
     leads, _periodo_rm = chance_compra.carregar_da_pasta(BASE)
     tab = analisar(leads)
     tab['gerado_em'] = datetime.now().strftime('%Y-%m-%dT%H:%M')

@@ -6,6 +6,8 @@ servidor.py — publica o painel na rede com login, e guarda as retomadas e vend
     python servidor.py --convidar-usuario aliny --vendedor aliny   # ela mesma escolhe a senha, pelo link
     python servidor.py --convidar-usuario marcelo --dias-convite 3   # link válido por menos tempo (padrão 7 dias)
     python servidor.py --vincular aliny aliny      # liga (ou troca) o vendedor de um login que já existe
+    python servidor.py --escopo aliny equipe       # vendedor que pode ver a loja toda (sem isso, só a carteira dele)
+    python servidor.py --gerente fulano sim        # metas, vendedores, transferência e a loja toda ("nao" desmarca)
     python servidor.py --listar-usuarios
     python servidor.py --remover-usuario marcelo
     python servidor.py                             # sobe em http://0.0.0.0:8080 (rede local)
@@ -47,9 +49,9 @@ API usada pelo painel (POST só com Content-Type: application/json):
 
 O servidor também mantém o sistema de Dossiê ligado e em dia (dossie_motor.py): liga o painel dele se estiver fora
 do ar e pede a conferência do site/RevendaMais e a rodada completa nos intervalos certos. /api/status mostra a situação.
-    POST /api/metas       ← {"mes": "AAAA-MM", "loja": 20|null, "vendedores": {"nome": 8}}  (só login sem vendedor ligado)
+    POST /api/metas       ← {"mes": "AAAA-MM", "loja": 20|null, "vendedores": {"nome": 8}}  (só gerente: --gerente USUARIO sim, ou o login do dono)
     GET  /api/vendedores  → {"nome do vendedor": {"desde": "AAAA-MM-DD", "por", "em"}}  só os desligados
-    POST /api/vendedores  ← {"vendedor": "nome", "ativo": true|false}  (só login sem vendedor ligado); a resposta
+    POST /api/vendedores  ← {"vendedor": "nome", "ativo": true|false}  (só gerente: --gerente USUARIO sim, ou o login do dono); a resposta
                             traz "logins_ligados": logins de painel que ainda apontam para o vendedor desligado
     GET  /api/primeiro-acesso?usuario=...&token=...  → {"usuario","vendedor"} se o convite valer (sem login)
     POST /api/primeiro-acesso ← {"usuario","token","senha"}  define a senha e consome o convite (sem login;
@@ -115,7 +117,13 @@ RE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 RE_DIA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 RE_MINUTO = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$")
 
-ITERACOES = 200_000
+# PBKDF2-SHA256: 600 mil iterações (recomendação da OWASP, auditoria P-09 de 2026-11-01). Login guardado antes,
+# sem o campo "iteracoes", usa as 200 mil de antes e é refeito com as 600 mil no próximo login certo (refazer_hash)
+ITERACOES = 600_000
+ITERACOES_LEGADO = 200_000
+SALT_FALSO = "5a" * 16     # usuário que não existe também roda um PBKDF2: o tempo da resposta não entrega quem existe
+DONO = "marcelo"           # o login do dono é gerente pelo nome (decisão de 2026-10-15), mesmo ligado a um vendedor
+CAMPOS_DO_LOGIN = ("vendedor", "escopo", "gerente")   # sobrevivem à troca de senha
 MAX_FALHAS = 10            # tentativas erradas por IP...
 JANELA_FALHAS = 10 * 60    # ...dentro de 10 minutos bloqueiam o IP pela janela
 CONVITE_DIAS_PADRAO = 7    # validade do link de "criar minha senha" (--dias-convite muda por convite)
@@ -143,8 +151,39 @@ def salvar(path, dados):
     os.replace(tmp, path)
 
 
-def hash_senha(senha, salt):
-    return hashlib.pbkdf2_hmac("sha256", senha.encode("utf-8"), bytes.fromhex(salt), ITERACOES).hex()
+def hash_senha(senha, salt, iteracoes=None):
+    return hashlib.pbkdf2_hmac("sha256", senha.encode("utf-8"), bytes.fromhex(salt), iteracoes or ITERACOES).hex()
+
+
+def iteracoes_do(u):
+    """Iterações com que o hash deste login foi feito (sem o campo: as 200 mil de antes de 2026-11-01)."""
+    n = u.get("iteracoes") if isinstance(u, dict) else None
+    return n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else ITERACOES_LEGADO
+
+
+def registro_de_senha(senha, antigo=None):
+    """Registro novo do login com a senha dada, guardando vendedor, escopo e marcação de gerente do antigo."""
+    salt = secrets.token_hex(16)
+    novo = {"salt": salt, "hash": hash_senha(senha, salt, ITERACOES), "iteracoes": ITERACOES,
+            "criado_em": datetime.now().strftime("%Y-%m-%d %H:%M")}
+    for campo in CAMPOS_DO_LOGIN:
+        if (antigo or {}).get(campo):
+            novo[campo] = antigo[campo]
+    return novo
+
+
+def eh_gerente(nome, u):
+    """Gerente só com marcação explícita ("gerente": true, --gerente USUARIO sim) ou o login do dono. Antes, login
+    sem vendedor ligado virava gerente sozinho (auditoria P-04, 2026-11-01)."""
+    return nome == DONO or (isinstance(u, dict) and bool(u.get("gerente")))
+
+
+def so_carteira(nome, u):
+    """Login ligado a vendedor vê só a própria carteira, a não ser que seja gerente ou liberado com --escopo equipe.
+    Antes, sem --escopo carteira, o vendedor via a loja toda, inclusive mensagens.js (auditoria P-04, 2026-11-01)."""
+    if not isinstance(u, dict) or not u.get("vendedor") or eh_gerente(nome, u):
+        return False
+    return u.get("escopo") != "equipe"
 
 
 def vendedores_conhecidos():
@@ -175,7 +214,6 @@ def resolver_vendedor(busca):
 
 def criar_usuario(nome, vendedor=None):
     usuarios = carregar(USUARIOS_PATH, {})
-    escopo = usuarios.get(nome, {}).get('escopo')
     vendedor = resolver_vendedor(vendedor) if vendedor else usuarios.get(nome, {}).get("vendedor")
     senha = getpass.getpass(f"Senha para '{nome}' (mín. 10 caracteres): ")
     if len(senha) < 10:
@@ -183,12 +221,7 @@ def criar_usuario(nome, vendedor=None):
     if senha != getpass.getpass("Repita a senha: "):
         sys.exit("As senhas não conferem.")
     usuarios = carregar(USUARIOS_PATH, {})
-    salt = secrets.token_hex(16)
-    usuarios[nome] = {"salt": salt, "hash": hash_senha(senha, salt), "criado_em": datetime.now().strftime("%Y-%m-%d %H:%M")}
-    if vendedor:
-        usuarios[nome]["vendedor"] = vendedor
-    if escopo:
-        usuarios[nome]['escopo'] = escopo
+    usuarios[nome] = registro_de_senha(senha, dict(usuarios.get(nome, {}), vendedor=vendedor))
     salvar(USUARIOS_PATH, usuarios)
     print(f"Usuário '{nome}' salvo" + (f", ligado a {vendedor}" if vendedor else "") + f". Usuários: {', '.join(usuarios)}")
 
@@ -245,7 +278,7 @@ def vincular(nome, vendedor):
     else:
         usuarios[nome]["vendedor"] = resolver_vendedor(vendedor)
     salvar(USUARIOS_PATH, usuarios)
-    print(f"'{nome}' → {usuarios[nome].get('vendedor') or 'sem vendedor (vê o time todo)'}")
+    print(f"'{nome}' → {usuarios[nome].get('vendedor') or 'sem vendedor (vê a equipe; gerente só com --gerente)'}")
 
 
 def listar_usuarios():
@@ -254,7 +287,8 @@ def listar_usuarios():
         print("Nenhum usuário cadastrado.")
     for nome, u in usuarios.items():
         pendente = " — convite pendente (ainda sem senha)" if not u.get("hash") else ""
-        print(f"  {nome:<16} {u.get('vendedor') or '(time todo)'}{pendente}")
+        papel = "gerente" if eh_gerente(nome, u) else ("só a carteira" if so_carteira(nome, u) else "vê a equipe")
+        print(f"  {nome:<16} {u.get('vendedor') or '(sem vendedor)'} — {papel}{pendente}")
 
 
 def remover_usuario(nome):
@@ -299,11 +333,37 @@ def autenticar(cabecalho, usuarios):
     except Exception:
         return None
     u = usuarios.get(nome)
-    if u and u.get("hash") and hmac.compare_digest(hash_senha(senha, u["salt"]), u["hash"]):
-        with _lock:
-            _sessoes[chave] = (nome, time.time() + SESSAO_SEGUNDOS, u["hash"])
-        return nome
-    return None
+    if not (isinstance(u, dict) and u.get("hash") and u.get("salt")):
+        hash_senha(senha, SALT_FALSO)          # mesmo custo de um login que existe: o tempo não entrega quem existe
+        return None
+    try:
+        certo = hmac.compare_digest(hash_senha(senha, u["salt"], iteracoes_do(u)), u["hash"])
+    except (ValueError, TypeError):            # salt ou hash corrompido no arquivo
+        return None
+    if not certo:
+        return None
+    novo_hash = refazer_hash(nome, senha, u) if iteracoes_do(u) < ITERACOES else u["hash"]
+    with _lock:
+        _sessoes[chave] = (nome, time.time() + SESSAO_SEGUNDOS, novo_hash)
+    return nome
+
+
+def refazer_hash(nome, senha, u):
+    """Hash feito com menos iterações que ITERACOES: refaz com a senha certa que acabou de chegar (sem pedir senha
+    nova). As sessões abertas com o hash antigo passam para o novo, para ninguém ser deslogado. Devolve o hash que vale."""
+    with _lock:
+        usuarios = carregar(USUARIOS_PATH, {})
+        atual = usuarios.get(nome)
+        if not isinstance(atual, dict) or atual.get("hash") != u["hash"]:
+            return (atual or {}).get("hash") or u["hash"]      # trocou de senha no meio: vale o que está no arquivo
+        salt = secrets.token_hex(16)
+        atual.update(salt=salt, hash=hash_senha(senha, salt, ITERACOES), iteracoes=ITERACOES)
+        salvar(USUARIOS_PATH, usuarios)
+        for tabela in (_cookies, _sessoes):
+            for chave, sessao in list(tabela.items()):
+                if sessao[0] == nome and sessao[2] == u["hash"]:
+                    tabela[chave] = (sessao[0], sessao[1], atual["hash"])
+        return atual["hash"]
 
 
 def migrar_retomados():
@@ -653,6 +713,9 @@ def encerrar_tentativa(ip, falhou):
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
        "font-src 'self' https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self'; "
        "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+# Recursos do navegador que o painel não usa ficam desligados para a página e para o que ela embutir (P-10).
+# Só nomes que o Chromium conhece: nome desconhecido vira erro no console
+PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=(), payment=(), usb=(), display-capture=()"
 LENTO_SEGUNDOS = 2.0   # resposta que demora isso ou mais vai para o log com o tempo (log_request)
 # Consultas que cada aba aberta faz a cada minuto: com resposta normal, não vão para o log
 CONSULTAS_ROTINA = ("/api/status", "/api/retomadas", "/api/vendas", "/api/eu", "/api/metas", "/api/vendedores", "/api/estoque",
@@ -794,6 +857,9 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         # Outro site não consegue embutir o painel (clique enganado) nem carregar data.js como script
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Permissions-Policy", PERMISSIONS_POLICY)
+        if self._atras_de_https():
+            self.send_header("Strict-Transport-Security", "max-age=31536000")
         # O PDF aberto direto numa aba é mostrado pelo leitor do navegador, que a política das páginas do painel
         # (object-src 'none') pode barrar; um PDF não é página: segue sem ela, com os demais cabeçalhos
         if not getattr(self, "_pdf_em_aba", False):
@@ -801,11 +867,24 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         self._pdf_em_aba = False
         super().end_headers()
 
+    def _atras_de_https(self):
+        """O pedido chegou por https (túnel da Cloudflare ou tailscale serve, que conectam por localhost e avisam
+        com X-Forwarded-Proto). De fora do computador o cabeçalho não vale: qualquer um o escreveria."""
+        cabecalhos = getattr(self, "headers", None)
+        return (self.client_address[0] in ("127.0.0.1", "::1") and cabecalhos is not None
+                and cabecalhos.get("X-Forwarded-Proto") == "https")
+
     def _checar_acesso(self):
         if self.sem_senha:
             self.usuario = "local"
             return True
         if acesso_cloudflare.host_publico(self.headers.get("Host")):
+            # O cloudflared entrega pelo localhost. Host veredus vindo de outra máquina é alguém da rede batendo
+            # direto na 8080 com um login assinado copiado (auditoria P-07, 2026-11-01): recusado
+            if not acesso_cloudflare.conexao_do_tunel(self.client_address[0]):
+                self.usuario = None
+                self.send_error(403, "Entre pelo login da MR Motos em veredus.com.br.")
+                return False
             entrou = self._acesso_veredus()
             if entrou is not None:          # True: entrou pelo e-mail; False: recusado (resposta já enviada)
                 return entrou               # None: e-mail sem usuário ligado, segue para a senha do painel
@@ -1103,21 +1182,22 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             super().do_HEAD()
 
     def _carteira(self):
-        u = usuarios_atuais().get(self.usuario, {})
-        return bool(u.get('vendedor') and u.get('escopo') == 'carteira')
+        return so_carteira(self.usuario, usuarios_atuais().get(self.usuario, {}))
 
     def _eh_gerente(self, u=None):
-        """Gerente: login sem vendedor ligado, marcado como gerente, ou o do dono, mesmo ligado a um vendedor."""
+        """Gerente: marcado como gerente ou o login do dono, mesmo ligado a um vendedor (eh_gerente)."""
+        if self.sem_senha:      # --sem-senha (só localhost, para testes): como antes, vê e faz tudo
+            return True
         if u is None:
             u = usuarios_atuais().get(self.usuario, {})
-        return self.usuario == 'marcelo' or bool(u.get('gerente')) or not u.get('vendedor')
+        return eh_gerente(self.usuario, u)
 
     def _dados_painel(self):
         return dados_painel()
 
     def _ids_carteira(self, dados=None):
         u = usuarios_atuais().get(self.usuario, {})
-        if not (u.get('vendedor') and u.get('escopo') == 'carteira'):
+        if not so_carteira(self.usuario, u):
             return None
         ajustes = carregar(AJUSTES_PATH, {})
         return {c['id'] for c in (dados or self._dados_painel()).get('conversas', [])
@@ -1179,10 +1259,16 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             with _lock:
                 if token:
                     _cookies.pop(token, None)
+            # Pelo veredus, o login da Cloudflare entraria de novo sozinho: o painel manda para o logout dela
+            # (auditoria P-08, 2026-11-01). Pelo endereço local e Tailscale, volta para a tela de senha.
+            destino = '/cdn-cgi/access/logout' if acesso_cloudflare.host_publico(self.headers.get('Host')) else '/login.html'
+            corpo = json.dumps({'ok': True, 'destino': destino}).encode('utf-8')
             self.send_response(200)
             self.send_header('Set-Cookie', 'mrmotos_sessao=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0')
-            self.send_header('Content-Length', '0')
+            self.send_header('Content-Type', 'application/json; charset=utf-8')
+            self.send_header('Content-Length', str(len(corpo)))
             self.end_headers()
+            self.wfile.write(corpo)
             return
         if publico:
             return self._post_primeiro_acesso(req)
@@ -1223,11 +1309,13 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         if not usuario:
             return self._json(401, {'erro': 'Usuário ou senha inválidos.'})
         token = secrets.token_urlsafe(32)
+        # hash relido: o login pode ter acabado de refazer o hash antigo (refazer_hash). Fora da _lock (não é reentrante)
+        hash_atual = usuarios_atuais().get(usuario, {}).get('hash')
         with _lock:
             for chave, sessao in list(_cookies.items()):
                 if sessao[1] <= time.time():
                     _cookies.pop(chave, None)
-            _cookies[token] = (usuario, time.time() + COOKIE_SEGUNDOS, usuarios[usuario]['hash'])
+            _cookies[token] = (usuario, time.time() + COOKIE_SEGUNDOS, hash_atual)
         self.send_response(200)
         # Tailscale termina TLS na máquina local. Não confia no cabeçalho de um cliente externo.
         seguro = self.client_address[0] in ('127.0.0.1', '::1') and self.headers.get('X-Forwarded-Proto') == 'https'
@@ -1238,7 +1326,6 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
     def _post_ajustes(self, cid, req, agora):
         campos = req.get('campos')
         u = usuarios_atuais().get(self.usuario, {})
-        vendedor_login = u.get('vendedor')
         eh_gerente = self._eh_gerente(u)
         conversa_atual = next((c for c in self._dados_painel().get('conversas', []) if c['id'] == cid), {})
         enums = {'funil': {'sem_atendimento', 'primeiro_contato', 'sondagem', 'simulacao', 'proposta', 'negociacao', 'fechamento'},
@@ -1252,7 +1339,7 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         for k, v in campos.items():
             if not isinstance(v, str) or not v.strip() or len(v) > 100 or (k in enums and v not in enums[k]):
                 return self._json(400, {'erro': 'valor de correção inválido'})
-        if 'responsavel' in campos and vendedor_login and not eh_gerente:
+        if 'responsavel' in campos and not eh_gerente:
             return self._json(403, {'erro': 'somente o gerente transfere a carteira'})
         if 'responsavel' in campos:
             conhecidos = {v for c in self._dados_painel().get('conversas', []) for v in c.get('vendedores', [])}
@@ -1262,7 +1349,7 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             ajustes = carregar(AJUSTES_PATH, {})
             antes = ajustes.get(cid)
             # Vendedor pode corrigir análise, mas não apagar uma transferência definida pelo gerente.
-            if vendedor_login and not eh_gerente and (antes or {}).get('campos', {}).get('responsavel'):
+            if not eh_gerente and (antes or {}).get('campos', {}).get('responsavel'):
                 campos['responsavel'] = antes['campos']['responsavel']
             depois = {'campos': campos, 'por': self.usuario, 'em': agora,
                       'obs': texto(req.get('obs'), 300), 'total_msgs': conversa_atual.get('total_msgs'),
@@ -1293,14 +1380,7 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             usuarios = carregar(USUARIOS_PATH, {})
             valido = convite_valido(usuarios, nome, token)
             if valido:
-                vendedor = usuarios[nome].get("vendedor")
-                escopo = usuarios[nome].get('escopo')
-                salt = secrets.token_hex(16)
-                usuarios[nome] = {"salt": salt, "hash": hash_senha(senha, salt), "criado_em": datetime.now().strftime("%Y-%m-%d %H:%M")}
-                if vendedor:
-                    usuarios[nome]["vendedor"] = vendedor
-                if escopo:
-                    usuarios[nome]['escopo'] = escopo
+                usuarios[nome] = registro_de_senha(senha, usuarios[nome])
                 salvar(USUARIOS_PATH, usuarios)
                 auditar("usuario_senha_definida", nome, nome, None, {"em": usuarios[nome]["criado_em"]})
         if not valido:
@@ -1503,7 +1583,23 @@ def main():
     ap.add_argument("--listar-usuarios", action="store_true")
     ap.add_argument("--remover-usuario", metavar="NOME")
     ap.add_argument('--escopo', nargs=2, metavar=('USUARIO', 'carteira|equipe'), help='restringe um login à carteira no servidor ou libera a equipe')
+    ap.add_argument('--gerente', nargs=2, metavar=('USUARIO', 'sim|nao'),
+                    help='marca (ou desmarca) um login como gerente: metas, vendedores, transferência e a loja toda')
     args = ap.parse_args()
+
+    if args.gerente:
+        nome, valor = args.gerente
+        usuarios = carregar(USUARIOS_PATH, {})
+        if nome not in usuarios or valor not in ('sim', 'nao'):
+            sys.exit('Informe um usuário existente e sim ou nao.')
+        if valor == 'sim':
+            usuarios[nome]['gerente'] = True
+        else:
+            usuarios[nome].pop('gerente', None)
+        salvar(USUARIOS_PATH, usuarios)
+        aviso = ' (o login do dono continua gerente pelo nome)' if nome == DONO and valor == 'nao' else ''
+        print(f"{nome}: {'gerente' if valor == 'sim' else 'não é gerente'}{aviso}. Vale na hora, sem reiniciar.")
+        return
 
     if args.escopo:
         nome, escopo = args.escopo

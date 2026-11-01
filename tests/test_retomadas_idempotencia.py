@@ -42,6 +42,7 @@ def test_mesma_operacao_com_outro_conteudo_exige_nova_chave(servidor, alteracao)
 
 def test_chave_e_limitada_ao_usuario_e_cliente(servidor):
     m, porta, _ = servidor
+    equipe = m.carregar(m.USUARIOS_PATH, {}); equipe['beto']['escopo'] = 'equipe'; m.salvar(m.USUARIOS_PATH, equipe)   # vendedor liberado para a equipe (P-04)
     for usuario, campos in [("ana", {}), ("beto", {}), ("ana", {"id": "c2"}),
                             ("ana", {"operacao_id": OPERACAO + "-nova"})]:
         assert pedir(porta, "POST", "/api/retomadas", usuario, contato(**campos))[0] == 200

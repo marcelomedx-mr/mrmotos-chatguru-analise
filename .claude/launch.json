@@ -37,6 +37,17 @@
       "port": 8767
     },
     {
+      "name": "sandbox-sellflux",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "servidor_sandbox.py",
+        "--porta",
+        "8767",
+        "--sellflux"
+      ],
+      "port": 8767
+    },
+    {
       "name": "sandbox-hig",
       "runtimeExecutable": "python",
       "runtimeArgs": [

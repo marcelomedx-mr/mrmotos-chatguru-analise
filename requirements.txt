@@ -1,3 +1,6 @@
-# Python 3.10+
-google-genai>=2.25   # classificação e transcrição com Gemini (scripts 00 e 02)
-cryptography>=42     # confere o login assinado da Cloudflare (acesso_cloudflare.py, specs/011)
+# Python 3.10+ (CI em 3.11, esta máquina em 3.14). Faixas a partir do instalado em 2026-11-01 (pip show):
+# google-genai 2.25.0, cryptography 50.0.1, httpx 0.28.1. O teto evita que uma versão maior nova entre sem teste
+# (auditoria P-10); ao atualizar de propósito, rode a bateria e suba o teto.
+google-genai>=2.25,<3     # classificação e transcrição com Gemini (scripts 00 e 02)
+cryptography>=42,<51      # confere o login assinado da Cloudflare (acesso_cloudflare.py, specs/011)
+httpx>=0.28,<1            # erros de rede do Gemini (02_classificar_ia.py); já vem com o google-genai

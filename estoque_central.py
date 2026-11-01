@@ -180,8 +180,9 @@ HISTORICO_SEGUNDOS = 15 * 60   # o servidor recopia a rota no máximo a cada 15 
 
 
 def _registro(nome):
-    """Valor gravado pelo setx (registro do usuário no Windows); None fora do Windows ou se não há."""
-    if sys.platform != "win32":
+    """Valor gravado pelo setx (registro do usuário no Windows); None fora do Windows ou se não há.
+    Com MRMOTOS_SEM_REGISTRO=1 (os testes, tests/conftest.py) só o ambiente vale, como em atualizar.variavel."""
+    if sys.platform != "win32" or os.environ.get("MRMOTOS_SEM_REGISTRO") == "1":
         return None
     try:
         import winreg

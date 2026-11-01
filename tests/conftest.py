@@ -22,23 +22,14 @@ def carregar(caminho, nome=None):
 
 
 @pytest.fixture(autouse=True)
-def _chave_do_historico_so_do_teste(monkeypatch):
-    """A chave MRMOTOS_ESTOQUE_HISTORICO_FONTE é lida primeiro do registro do Windows (onde o setx grava): nos testes
-    vale só o ambiente que o teste definir, mesmo que o dono já tenha ligado a chave nesta máquina.
-    Pelo mesmo motivo saem MRMOTOS_ESTOQUE_FONTE e MRMOTOS_DOSSIE_URL: com MRMOTOS_ESTOQUE_FONTE=api no ambiente da
-    máquina, os testes que não sobem um Dossiê falso consultavam o Dossiê de produção (porta 8765) e falhavam com o
-    estoque real. Quem testa a rota define as duas (test_estoque_rota.py)."""
-    for nome in ("MRMOTOS_ESTOQUE_HISTORICO_FONTE", "MRMOTOS_ESTOQUE_FONTE", "MRMOTOS_DOSSIE_URL"):
+def _fontes_de_estoque_e_vendas_so_do_teste(monkeypatch):
+    """Com MRMOTOS_ESTOQUE_FONTE=api ou MRMOTOS_VENDAS_RM_FONTE=dossie no ambiente da máquina, os testes que não sobem
+    um Dossiê falso consultavam o Dossiê de produção (porta 8765) e falhavam com o estoque real. Saem também
+    MRMOTOS_DOSSIE_URL e a chave do histórico (MRMOTOS_ESTOQUE_HISTORICO_FONTE; o registro do Windows, onde o setx
+    grava, fica de fora pelo MRMOTOS_SEM_REGISTRO=1 abaixo). Quem testa as rotas define as suas (test_estoque_rota.py,
+    test_estoque_historico_dossie.py, test_vendas_rm.py)."""
+    for nome in ("MRMOTOS_ESTOQUE_HISTORICO_FONTE", "MRMOTOS_ESTOQUE_FONTE", "MRMOTOS_VENDAS_RM_FONTE", "MRMOTOS_DOSSIE_URL"):
         monkeypatch.delenv(nome, raising=False)
-    if sys.platform == "win32":
-        import winreg
-        original = winreg.QueryValueEx
-
-        def consulta(chave, nome):
-            if nome == "MRMOTOS_ESTOQUE_HISTORICO_FONTE":
-                raise FileNotFoundError(nome)
-            return original(chave, nome)
-        monkeypatch.setattr(winreg, "QueryValueEx", consulta)
 
 
 @pytest.fixture
@@ -51,3 +42,15 @@ def projeto(tmp_path):
 def base_pronta(tmp_path_factory):
     """Pipeline completo (juntar → pré-processar → IA simulada → painel) sobre a base sintética."""
     return sintetico.montar_base(str(tmp_path_factory.mktemp("base") / "projeto"))
+
+
+@pytest.fixture(autouse=True)
+def _chaves_da_maquina_fora(monkeypatch):
+    """As chaves que valem do registro do Windows (atualizar.variavel) não podem mudar o resultado dos testes:
+    com o setx do dono (ex.: MRMOTOS_CHATGURU_CSV=0), os testes do ChatGuru passariam a ignorar os CSVs."""
+    monkeypatch.setenv("MRMOTOS_SEM_REGISTRO", "1")
+    for nome in ("MRMOTOS_CHATGURU_CSV", "MRMOTOS_SELLFLUX_LEITURA",
+                 # login único pelo veredus (acesso_cloudflare._var também lê o registro)
+                 "MRMOTOS_ACESSO_AUD", "MRMOTOS_ACCESS_AUD", "MRMOTOS_ACCESS_EQUIPE"):
+        monkeypatch.setenv(nome, "")   # registra o estado de antes: o atualizar.main grava a chave resolvida no ambiente
+        monkeypatch.delenv(nome)

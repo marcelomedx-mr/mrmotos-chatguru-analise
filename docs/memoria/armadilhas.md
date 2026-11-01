@@ -146,6 +146,14 @@ foi descoberta.
 - **Mudança em Python só vale depois de reiniciar o servidor.** Em 14/10 o servidor estava ligado
   desde antes do botão "Financiamento negado"; a tela mostrava o botão, mas o servidor recusava o
   registro. Depois de mexer em Python, peça ao dono para reiniciar.
+- **2026-11-01 · …mas os scripts que a vigia roda em subprocesso valem na próxima rodada, sem reiniciar.**
+  `atualizar.py` (o `main`), `scripts/00_audios`, `01`, `02`, `03` e `00s` são abertos de novo a cada rodada: salvar
+  um deles já muda a produção. Esperam o reinício só os módulos importados pelo `servidor.py` (`vigiar.py`, o `00a`
+  dentro da vigia, `estoque_central`, `vendas_rm`, `acesso_cloudflare`…). Mudança nesses scripts precisa deixar o
+  caminho padrão igual ao de antes (teste).
+- **2026-11-01 · Chave lida do registro do Windows muda o resultado dos testes.** `atualizar.variavel` lê o registro
+  antes do ambiente (setx vale sem reiniciar); o `tests/conftest.py` liga `MRMOTOS_SEM_REGISTRO=1` e tira
+  `MRMOTOS_CHATGURU_CSV` e `MRMOTOS_SELLFLUX_LEITURA` em todo teste. Chave nova lida do registro entra nessa lista.
 
 ## Modelos com o gabarito de vendas
 
@@ -160,3 +168,24 @@ foi descoberta.
 - **2026-10-16 · Revisões automáticas erram números de linha, inflam a gravidade e trazem achados
   falsos.** Numa revisão de 8 agentes, um achado era falso (formato de data do Dossiê) e vários
   números de linha apontavam para outro trecho. Confira cada achado no código antes de corrigir.
+
+## SellFlux
+
+- **2026-10-22 · O Cloudflare do SellFlux (app.vertachat.com) bloqueia o `urllib` do Python com o
+  erro 1010 (403).** Com o mesmo token, o `curl` passa. Um script que chame a API precisa usar `curl`
+  ou definir um User-Agent próprio. O 403 não é problema de token.
+- **2026-10-22 · No CRM, toda escrita e o `crmBoardList` exigem `acting_user_id` = o `user_id` dono
+  da chave.** Com outro id da equipe, a resposta é "sem permissão".
+- **2026-10-29 · Resposta dada pelo app do Instagram não sai na leitura das conversas.** A tela do SellFlux mostra,
+  o canal conta como enviada, mas `chatMessages` (qualquer filtro), `aiAgentsAttendanceMessages`,
+  `leadActivityDigest` e os `GET` da REST (`apis.sellflux.app/api/v1/contact/...`) só trazem as do cliente:
+  o lead parece "sem retorno". Mensagem sem tipo nem campo de mídia (foto vem como link no texto) e texto cortado
+  em 500 caracteres. Detalhe em `D:\@MR Motos\specs\010-sellflux-leitura\spec.md`.
+- **2026-10-29 · Chave trocada com `setx` não chega aos processos já abertos.** O ambiente guarda o valor de quando
+  o processo abriu: a chave nova do SellFlux estava no registro e o processo ainda mandava a antiga ("Chave não
+  encontrada"). O `00s_sellflux.py` lê primeiro o registro do usuário. Colar com Ctrl+V no `Read-Host -AsSecureString`
+  grava um caractere de controle, não a chave: grave pela área de transferência (`Get-Clipboard`).
+- **2026-11-01 · Link de mídia vindo de cliente virava caminho de arquivo.** O filtro de host aceitava
+  `xcdninstagram.com` e o nome do arquivo saía do link (barra invertida gravava fora de `dados/audios`). Agora
+  `midia_segura.py` confere host (lista exata, conferida nos CSVs), nome, pasta, tamanho, tipo e redirecionamento, e
+  as etapas rodam com `python -P`. Script novo em `scripts/` que importe vizinho: carregue pelo caminho (importlib).

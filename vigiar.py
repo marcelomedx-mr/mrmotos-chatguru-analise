@@ -10,6 +10,10 @@ metade, espera a outra por até 3 minutos, baixando os áudios dela nesse meio t
 estoque do site uma vez por dia (a partir das 7h) mesmo sem exportação nova, para o histórico de
 estoque não ter buracos.
 
+Com MRMOTOS_SELLFLUX_LEITURA=1 lê também o SellFlux a cada 10 min (spec 010). Com MRMOTOS_CHATGURU_CSV=0 (decisão
+de 01/11/2026, para quando o WhatsApp passar para o SellFlux) deixa os CSVs do ChatGuru em raw/ sem processar e a
+checagem diária vira uma rodada completa. As duas chaves valem do registro (setx), sem reiniciar.
+
     python vigiar.py            # vigia até Ctrl+C
     (o servidor.py já vigia a pasta sozinho; use este só se não estiver usando o servidor)
 
@@ -46,6 +50,11 @@ HISTORICO_ESTOQUE_PATH = os.path.join(BASE, "dados", "estoque_historico.json")
 LIMITE_ATUALIZACAO = 60 * 60   # s
 LIMITE_TAREFA_CURTA = 15 * 60  # s: estoque diário e download de áudios
 EXPIROU = -9                   # código gravado no log quando a vigia encerra um processo travado
+# Leitura do SellFlux (spec 010): só com MRMOTOS_SELLFLUX_LEITURA=1 (o dono liga depois do teste no sandbox).
+# O leitor grava raw/SellFlux_juntado_*.csv, que esta vigia processa como qualquer exportação, numa rodada leve.
+SELLFLUX_INTERVALO = 10 * 60   # s entre leituras
+SELLFLUX_LIBEROU_IA = 11       # saída do 00s: conversa parada há 30 min, pode ir para a IA
+_ultima_sellflux = 0.0
 
 _spec = importlib.util.spec_from_file_location("juntar", os.path.join(BASE, "scripts", "00a_juntar_exportacoes.py"))
 _juntar = importlib.util.module_from_spec(_spec)
@@ -173,11 +182,12 @@ def registrar_log(titulo, proc):
         log.write(proc.stdout + proc.stderr)
 
 
-def rodar_atualizacao(arquivos, avisar=print, avisos_entrada=None):
+def rodar_atualizacao(arquivos, avisar=print, avisos_entrada=None, so_conversas=False):
     """Roda o atualizar.py uma vez (nunca duas ao mesmo tempo), só com esses arquivos.
     Retorna True se deu certo, False se falhou e None se outra atualização (fora da vigia, ex.: um
     terminal) estava rodando: aí nada foi feito e a vigia tenta de novo na próxima volta.
-    avisos_entrada: avisos da vigia (ex.: metade da exportação sem par) que o atualizar.py repassa ao painel."""
+    avisos_entrada: avisos da vigia (ex.: metade da exportação sem par) que o atualizar.py repassa ao painel.
+    so_conversas: rodada leve (atualizar.py --so-conversas), para as leituras do SellFlux."""
     if not _rodando.acquire(blocking=False):
         return False
     inicio = time.time()
@@ -188,8 +198,8 @@ def rodar_atualizacao(arquivos, avisar=print, avisos_entrada=None):
         avisar(f"[vigia] {datetime.now():%H:%M:%S} processando {', '.join(nomes) or 'só o histórico'}...")
         env = dict(os.environ, PYTHONIOENCODING="utf-8", MRMOTOS_ARQUIVOS_RAW=json.dumps(nomes),
                    MRMOTOS_AVISOS_ENTRADA=json.dumps(avisos_entrada or []))
-        proc = executar([sys.executable, os.path.join(BASE, "atualizar.py"), "--sem-abrir"], LIMITE_ATUALIZACAO,
-                        cwd=BASE, env=env)
+        proc = executar([sys.executable, os.path.join(BASE, "atualizar.py"), "--sem-abrir"]
+                        + (["--so-conversas"] if so_conversas else []), LIMITE_ATUALIZACAO, cwd=BASE, env=env)
         if proc.returncode == _atualizar.OCUPADO:
             gravar_status(em_andamento=False, aguardando_outra=True)
             avisar(f"[vigia] {datetime.now():%H:%M:%S} outra atualização está rodando (terminal?); tento de novo em seguida")
@@ -237,15 +247,83 @@ def checar_estoque_diario(avisar=print):
     if time.monotonic() - _ultima_checagem_estoque < ESPERA_NOVA_CHECAGEM and _ultima_checagem_estoque:
         return
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
-    proc = executar([sys.executable, os.path.join(BASE, "atualizar.py"), "--so-estoque"], LIMITE_TAREFA_CURTA,
-                    cwd=BASE, env=env)
+    if _atualizar.chatguru_csv_ligado():
+        args, limite, titulo = ["--so-estoque"], LIMITE_TAREFA_CURTA, "estoque (checagem diária, sem exportação nova)"
+    else:
+        # MRMOTOS_CHATGURU_CSV=0: sem exportação do ChatGuru nenhuma rodada completa viria mais (o SellFlux só faz
+        # rodadas leves). A diária vira completa, sem arquivos: estoque, Dossiê, vendas, cadência e o backup semanal
+        args, limite, titulo = ["--sem-abrir"], LIMITE_ATUALIZACAO, "rodada diária completa (ChatGuru desligado)"
+        env["MRMOTOS_ARQUIVOS_RAW"] = "[]"
+    proc = executar([sys.executable, os.path.join(BASE, "atualizar.py")] + args, limite, cwd=BASE, env=env)
     if proc.returncode == _atualizar.OCUPADO:
         return   # uma atualização normal está rodando; tenta de novo no próximo laço
     _ultima_checagem_estoque = time.monotonic()
-    registrar_log("estoque (checagem diária, sem exportação nova)", proc)
+    registrar_log(titulo, proc)
     ok = proc.returncode == 0
-    avisar(f"[vigia] {datetime.now():%H:%M:%S} checagem diária do estoque {'concluída' if ok else 'FALHOU'}"
+    avisar(f"[vigia] {datetime.now():%H:%M:%S} {titulo.split(' (')[0]} {'concluída' if ok else 'FALHOU'}"
            + ("" if ok else f" — veja {LOG_PATH}"))
+
+
+def sellflux_ligado():
+    """Do registro ou do ambiente (_atualizar.variavel): setx MRMOTOS_SELLFLUX_LEITURA 0 desliga sem reiniciar."""
+    return _atualizar.variavel("MRMOTOS_SELLFLUX_LEITURA") == "1"
+
+
+def separar_chatguru(prontos):
+    """Com MRMOTOS_CHATGURU_CSV=0, os CSVs do ChatGuru saem da rodada e ficam em raw/ sem processar; só os do leitor
+    do SellFlux seguem. Devolve (os que seguem, os parados). Ligado (padrão), todos seguem."""
+    if _atualizar.chatguru_csv_ligado():
+        return list(prontos), []
+    return [c for c in prontos if _atualizar.do_sellflux(c)], [c for c in prontos if not _atualizar.do_sellflux(c)]
+
+
+def so_do_sellflux(arquivos):
+    """Rodada só com arquivos do leitor do SellFlux: vai na versão leve do atualizar.py."""
+    return bool(arquivos) and all(os.path.basename(a).startswith("SellFlux_") for a in arquivos)
+
+
+def checar_sellflux(avisar=print):
+    """Roda o leitor do SellFlux (scripts/00s_sellflux.py) no máximo a cada SELLFLUX_INTERVALO, só com
+    MRMOTOS_SELLFLUX_LEITURA=1. Devolve o código do leitor, ou None quando não rodou. O CSV que ele grava em raw/
+    é pego pela vigia na volta seguinte; a saída SELLFLUX_LIBEROU_IA pede uma rodada leve sem arquivo novo."""
+    global _ultima_sellflux
+    if not sellflux_ligado():
+        return None
+    if _ultima_sellflux and time.monotonic() - _ultima_sellflux < SELLFLUX_INTERVALO:
+        return None
+    _ultima_sellflux = time.monotonic()
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    proc = executar([sys.executable, "-P", os.path.join(BASE, "scripts", "00s_sellflux.py")], LIMITE_TAREFA_CURTA, cwd=BASE, env=env)
+    if proc.returncode != 0:   # nada novo não enche o log a cada 10 min
+        registrar_log("SellFlux (leitura das conversas)", proc)
+    if proc.returncode not in (0, 10, SELLFLUX_LIBEROU_IA):
+        avisar(f"[vigia] {datetime.now():%H:%M:%S} leitura do SellFlux FALHOU — veja {LOG_PATH}")
+    return proc.returncode
+
+
+SELLFLUX_AVISO_FALHA = 60 * 60   # s: entre rodadas leves que levam ao painel o aviso de leitura falha
+_ultimo_aviso_falha = 0.0
+_painel_com_falha = False   # a última rodada leve levou ao painel "não consegui consultar o SellFlux"
+
+
+def precisa_rodada_leve(codigo):
+    """Depois de uma leitura do SellFlux: rodada leve (só conversas, sem arquivo) quando uma conversa liberou a IA;
+    quando a leitura falhou e o painel ainda não mostra isso (o cabeçalho lê a falha do estado do leitor pelo 03,
+    no máximo 1x por hora enquanto continuar falhando); e uma vez quando a leitura volta sem novidade, para o aviso
+    sair do painel."""
+    global _ultimo_aviso_falha, _painel_com_falha
+    if codigo is None:
+        return False
+    if codigo in (0, 10, SELLFLUX_LIBEROU_IA):
+        voltou = _painel_com_falha and codigo == 0
+        _painel_com_falha = False   # com 10 ou 11 a rodada já vem, e o 03 grava a leitura boa
+        _ultimo_aviso_falha = 0.0   # falha nova depois de uma leitura boa aparece logo
+        return codigo == SELLFLUX_LIBEROU_IA or voltou
+    if _ultimo_aviso_falha and time.monotonic() - _ultimo_aviso_falha < SELLFLUX_AVISO_FALHA:
+        return False
+    _ultimo_aviso_falha = time.monotonic()
+    _painel_com_falha = True
+    return True
 
 
 def capturar_audios(arquivos, avisar=print, motivo="atualização em andamento"):
@@ -254,7 +332,7 @@ def capturar_audios(arquivos, avisar=print, motivo="atualização em andamento")
     nomes = [os.path.basename(a) for a in arquivos]
     avisar(f"[vigia] {datetime.now():%H:%M:%S} {motivo}: baixando já os áudios de {', '.join(nomes)}")
     env = dict(os.environ, PYTHONIOENCODING="utf-8", MRMOTOS_ARQUIVOS_RAW=json.dumps(nomes))
-    proc = executar([sys.executable, os.path.join(BASE, "scripts", "00_audios.py"), "--so-baixar"],
+    proc = executar([sys.executable, "-P", os.path.join(BASE, "scripts", "00_audios.py"), "--so-baixar"],
                     LIMITE_TAREFA_CURTA, cwd=os.path.join(BASE, "scripts"), env=env)
     registrar_log("áudios de " + ", ".join(nomes), proc)
 
@@ -302,6 +380,7 @@ def _vigiar(parar=None, avisar=print):
     # (alguém apagou ou trocou um dos arquivos, como o COMO_USAR orienta), os outros voltam a ser tentados
     falhas = {}
     capturados = set()   # arquivos cujos áudios já foram baixados durante outra atualização
+    parados_avisados = set()   # CSVs do ChatGuru deixados em raw/ com a análise desligada (avisa uma vez cada)
     atual = {"thread": None, "arquivos": []}
     avisar(f"[vigia] observando {RAW_DIR} (a cada {INTERVALO} s)")
 
@@ -321,6 +400,14 @@ def _vigiar(parar=None, avisar=print):
             # Os arquivos da rodada em curso ficam de fora: o pipeline está lendo e movendo eles
             prontos = [c for c in csvs_prontos() if assinatura(c) and assinatura(c) not in falhas
                        and not (em_curso and c in atual["arquivos"])]
+            prontos, parados = separar_chatguru(prontos)
+            novos_parados = [c for c in parados if assinatura(c) not in parados_avisados]
+            if novos_parados:
+                parados_avisados.update(assinatura(c) for c in novos_parados)
+                texto = (f"Análise do ChatGuru desligada (MRMOTOS_CHATGURU_CSV=0): "
+                         f"{', '.join(os.path.basename(c) for c in novos_parados)} ficou em raw/ sem processar")
+                avisar(f"[vigia] {datetime.now():%H:%M:%S} {texto}")
+                gravar_status(aviso_vigia={"texto": texto, "em": datetime.now().strftime("%Y-%m-%dT%H:%M:%S")})
             # Enviadas + recebidas viram um arquivo só; metade sem par espera a outra; CSV que não é
             # da exportação vai para raw/rejeitados/
             prontos, aguardando, avisos_par = _juntar.juntar(prontos, espera_par_s=ESPERA_PAR, avisar=avisar)
@@ -341,7 +428,7 @@ def _vigiar(parar=None, avisar=print):
                 sigs = {c: assinatura(c) for c in prontos}
 
                 def trabalho(arquivos=prontos, sigs=sigs, avisos=avisos_par):
-                    if rodar_atualizacao(arquivos, avisar, avisos) is False:
+                    if rodar_atualizacao(arquivos, avisar, avisos, so_conversas=so_do_sellflux(arquivos)) is False:
                         rodada = frozenset(os.path.basename(c) for c in arquivos)
                         falhas.update({s: rodada for c, s in sigs.items() if os.path.exists(c)})
 
@@ -350,6 +437,12 @@ def _vigiar(parar=None, avisar=print):
                 atual["thread"].start()
             elif not em_curso:
                 checar_estoque_diario(avisar)
+                # Conversa do SellFlux parada há 30 min: rodada leve, sem arquivo novo, para a IA classificá-la.
+                # Leitura que falhou também (no máximo 1x por hora): o painel passa a mostrar "não consegui consultar"
+                if precisa_rodada_leve(checar_sellflux(avisar)):
+                    atual["arquivos"] = []
+                    atual["thread"] = threading.Thread(target=rodar_atualizacao, args=([], avisar, None, True), daemon=True)
+                    atual["thread"].start()
         except Exception as e:   # a vigia não pode morrer por um erro pontual
             avisar(f"[vigia] erro: {e}")
         (parar.wait(INTERVALO) if parar else time.sleep(INTERVALO))

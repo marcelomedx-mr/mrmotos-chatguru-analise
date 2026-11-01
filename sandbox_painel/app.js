@@ -13,6 +13,8 @@ const OPP_PAGE_SIZE = 30;
 // Pode ser definido pelo botão "⚙️ Link ChatGuru" (fica salvo no navegador) ou fixado aqui.
 const CHATGURU_URL_TEMPLATE_PADRAO = 'https://s20.chatguru.app/chats#{id}';
 const CHATGURU_STORAGE_KEY = 'mrmotos.chatguruUrlTemplate';
+// Conversa lida do SellFlux (spec 010): Chat_ID "sf_<id>" abre no SellFlux, no endereço /chats/<id>.
+const SELLFLUX_URL_TEMPLATE_PADRAO = 'https://app.vertachat.com/chats/{id}';
 const FILTROS_STORAGE_KEY = 'mrmotos.filtrosGlobais';
 const RETOMADOS_STORAGE_KEY = 'mrmotos.retomados';   // formato antigo, migrado para RETOMADAS
 const RETOMADAS_STORAGE_KEY = 'mrmotos.retomadas';
@@ -1328,11 +1330,16 @@ document.addEventListener('DOMContentLoaded', () => {
 // Tudo depende de exportação manual do ChatGuru: mostrar de quando são os dados evita decidir com base velha
 function renderFrescor() {
     const el = document.getElementById('headerFreshness');
-    if (!D.meta.data_referencia_iso) return;
-    const horas = (Date.now() - REF) / 3600000;
+    // Com o SellFlux junto, a idade da base é a da última exportação do ChatGuru (chatguru_ate). Com a análise do
+    // ChatGuru desligada (MRMOTOS_CHATGURU_CSV=0, meta.chatguru_csv false), vale a última mensagem e não se pede exportação
+    const comChatguru = D.meta.chatguru_csv !== false;
+    const refChatguru = comChatguru ? (D.meta.chatguru_ate || D.meta.data_referencia_iso) : D.meta.data_referencia_iso;
+    if (!refChatguru) return;
+    const horas = (Date.now() - new Date(refChatguru)) / 3600000;
     const quando = horas < 1 ? 'há menos de 1 h' : horas < 48 ? `há ${Math.round(horas)} h` : `há ${Math.round(horas / 24)} dias`;
-    el.textContent = `Dados até ${formatDate(D.meta.data_referencia_iso)} (${quando})`
-        + (horas > 24 ? ' — exporte mensagens e contatos do ChatGuru para raw/. Atualização automática.' : '');
+    el.textContent = `Dados até ${formatDate(refChatguru)} (${quando})`
+        + (D.meta.sellflux ? ` · ${textoSellflux(D.meta.sellflux)}` : '')
+        + (horas > 24 && comChatguru ? ' — exporte mensagens e contatos do ChatGuru para raw/. Atualização automática.' : '');
     el.classList.toggle('stale', horas > 24);
 }
 
@@ -4175,8 +4182,8 @@ function renderOpportunities(R) {
             <td data-label="Vendedor">${esc(shortName(c.vendedor_principal))}${desligado(c.vendedor_principal) ? ' <span class="tag-mini tag-parada" title="Vendedor desligado: lead para outro vendedor assumir">desligado</span>' : ''}</td>
             <td class="cell-next" data-label="Próximo passo">${esc(c.proximo_passo || '—')}</td>
             <td class="cell-actions">
-                <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir conversa no ChatGuru" aria-label="Abrir a conversa de ${esc(c.nome)} no ChatGuru">${ic('message')}</a>
-                <a class="btn-icon btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener" title="Abrir no WhatsApp" aria-label="Abrir ${esc(c.nome)} no WhatsApp">${ic('phone')}</a>
+                <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir conversa no ${sistemaDaConversa(c.id)}" aria-label="Abrir a conversa de ${esc(c.nome)} no ${sistemaDaConversa(c.id)}">${ic('message')}</a>
+                ${c.whatsapp ? `<a class="btn-icon btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener" title="Abrir no WhatsApp" aria-label="Abrir ${esc(c.nome)} no WhatsApp">${ic('phone')}</a>` : ''}
                 ${mensagemSugerida(c) ? `<button type="button" class="btn-icon" data-action="msg" data-id="${esc(c.id)}" title="${esc('Copiar mensagem sugerida:\n' + mensagemSugerida(c))}" aria-label="Copiar a mensagem sugerida para ${esc(c.nome)}">${ic('mail')}</button>` : ''}
                 ${comDossie ? `<a class="btn-icon" href="${esc(linkDossiePdf(comDossie))}" target="_blank" rel="noopener" title="${esc('Abrir o dossiê aprovado (PDF) da ' + comDossie.nome)}" aria-label="${esc('Abrir o dossiê aprovado (PDF) da ' + comDossie.nome)}">${ic('file-text')}</a>` : ''}
                 <button type="button" class="btn-view-lead" data-ficha="${esc(c.id)}">Ficha</button>
@@ -4253,7 +4260,7 @@ function renderOpportunities(R) {
                                     <div class="opp-kanban-card-seller">${esc(shortName(c.vendedor_principal))}</div>
                                     <div class="opp-kanban-card-actions">
                                         ${botao}
-                                        <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir ChatGuru">${ic('message')}</a>
+                                        <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir no ${sistemaDaConversa(c.id)}">${ic('message')}</a>
                                         <button type="button" class="btn-view-lead drawer-c2b-btn" data-ficha="${esc(c.id)}">Ficha</button>
                                     </div>
                                 </div>
@@ -6642,8 +6649,8 @@ function renderTable() {
             <td>${esc(shortName(c.vendedor_principal))}</td>
             <td>${esc(c.canal)}</td>
             <td class="cell-actions">
-                <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir conversa no ChatGuru" aria-label="Abrir a conversa de ${esc(c.nome)} no ChatGuru">${ic('message')}</a>
-                <a class="btn-icon btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener" title="Abrir no WhatsApp" aria-label="Abrir ${esc(c.nome)} no WhatsApp">${ic('phone')}</a>
+                <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir conversa no ${sistemaDaConversa(c.id)}" aria-label="Abrir a conversa de ${esc(c.nome)} no ${sistemaDaConversa(c.id)}">${ic('message')}</a>
+                ${c.whatsapp ? `<a class="btn-icon btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener" title="Abrir no WhatsApp" aria-label="Abrir ${esc(c.nome)} no WhatsApp">${ic('phone')}</a>` : ''}
                 <button type="button" class="btn-view-lead" data-ficha="${esc(c.id)}">Ficha</button>
             </td>
         </tr>`;
@@ -6669,10 +6676,14 @@ function openLeadModal(leadId, lista = null, origem = null) {
     cg.href = chatguruUrl(c.id) || '#';
     cg.dataset.id = c.id;
     cg.dataset.action = 'chatguru';
-    document.getElementById('mLinkWhatsapp').href = whatsappUrl(c);
+    document.getElementById('mLinkChatguruTexto').textContent = `Abrir no ${sistemaDaConversa(c.id)}`;
+    const zap = document.getElementById('mLinkWhatsapp');
+    zap.href = whatsappUrl(c);
+    zap.hidden = !c.whatsapp;   // lead do Instagram não tem telefone
     const cp = document.getElementById('mCopyPhone');
     cp.dataset.id = c.id;
     cp.dataset.action = 'copy';
+    cp.hidden = !c.telefone;
 
     const bFunil = document.getElementById('mBadgeFunil');
     bFunil.className = `badge badge-funnel-${c.funil}`;
@@ -7071,8 +7082,31 @@ function exportCSV() {
 
 
 // ═══════════════════════════════════════════════
-// LINKS (ChatGuru / WhatsApp)
+// LINKS (ChatGuru / SellFlux / WhatsApp)
 // ═══════════════════════════════════════════════
+
+function ehSellflux(id) {
+    return /^sf_\d+$/.test(String(id || ''));
+}
+
+// Onde a conversa está: o rótulo dos botões ("Abrir no SellFlux" / "Abrir no ChatGuru")
+function sistemaDaConversa(id) {
+    return ehSellflux(id) ? 'SellFlux' : 'ChatGuru';
+}
+
+// A leitura do SellFlux (meta.sellflux: o 03 lê do estado do leitor; no sandbox, o servidor_sandbox --sellflux): de quando é
+// e se a última falhou. Hora local do navegador.
+function textoSellflux(sf) {
+    if (!sf) return '';
+    const hora = iso => {
+        const d = new Date(iso || '');
+        return isNaN(d) ? '' : d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    };
+    if (sf.falha && sf.falha.em) {
+        return `não consegui consultar o SellFlux às ${hora(sf.falha.em)}` + (sf.lido_em ? ` (última leitura às ${hora(sf.lido_em)})` : '');
+    }
+    return sf.lido_em ? `SellFlux lido às ${hora(sf.lido_em)}` : 'SellFlux ainda não lido';
+}
 
 function getChatguruTemplate() {
     try {
@@ -7082,7 +7116,9 @@ function getChatguruTemplate() {
     }
 }
 
+// Endereço da conversa no sistema de atendimento: SellFlux para "sf_<id>", ChatGuru para o resto
 function chatguruUrl(id) {
+    if (ehSellflux(id)) return SELLFLUX_URL_TEMPLATE_PADRAO.replace('{id}', encodeURIComponent(String(id).slice(3)));
     const tpl = getChatguruTemplate();
     return tpl ? tpl.replace('{id}', encodeURIComponent(id)) : '';
 }
@@ -7135,7 +7171,7 @@ function onLeadActionClick(e) {
     const c = D.conversas.find(conv => conv.id === el.dataset.id);
     if (!c) return;
     if (el.dataset.action === 'chatguru') {
-        if (!getChatguruTemplate()) {
+        if (!ehSellflux(c.id) && !getChatguruTemplate()) {
             e.preventDefault();
             if (configureChatguru()) window.open(chatguruUrl(c.id), '_blank', 'noopener');
         }
@@ -7448,9 +7484,9 @@ function renderAtender() {
                 <div class="at-sub">${esc(c.telefone)} • ${esc(shortName(c.vendedor_principal))}${c.cidade_lead ? ' • ' + esc(c.cidade_lead) : ''}</div>
                 <div class="at-moto">${ic('moto')} <strong>${esc(moto)}</strong> <span class="badge badge-funnel-${esc(c.funil)}">${esc(FUNNEL_LABELS[c.funil] || c.funil)}</span> ${tagEstoque(c)}</div>
                 <div class="at-acoes">
-                    <a class="btn-action btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener">${ic('message')} ChatGuru <kbd>O</kbd></a>
-                    <a class="btn-action btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener">${ic('phone')} WhatsApp</a>
-                    <button type="button" class="btn-action" data-action="copy" data-id="${esc(c.id)}">${ic('clipboard')} Telefone</button>
+                    <a class="btn-action btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener">${ic('message')} ${sistemaDaConversa(c.id)} <kbd>O</kbd></a>
+                    ${c.whatsapp ? `<a class="btn-action btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener">${ic('phone')} WhatsApp</a>` : ''}
+                    ${c.telefone ? `<button type="button" class="btn-action" data-action="copy" data-id="${esc(c.id)}">${ic('clipboard')} Telefone</button>` : ''}
                     <button type="button" class="btn-action" data-ficha="${esc(c.id)}">${ic('file-text')} Ficha</button>
                 </div>
             </section>
