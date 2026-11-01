@@ -89,6 +89,7 @@ import visitas_site
 import instagram_estoque   # Instagram de cada moto, lido do ig-intel (specs/008)
 import vendas_rm   # vendedor de cada venda do RevendaMais (quadro de metas)
 import dossie_motor
+import acesso_cloudflare   # login único pelo veredus.com.br (specs/011)
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 DASHBOARD_DIR = os.path.join(BASE, "dashboard")
@@ -797,6 +798,10 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         if self.sem_senha:
             self.usuario = "local"
             return True
+        if acesso_cloudflare.host_publico(self.headers.get("Host")):
+            entrou = self._acesso_veredus()
+            if entrou is not None:          # True: entrou pelo e-mail; False: recusado (resposta já enviada)
+                return entrou               # None: e-mail sem usuário ligado, segue para a senha do painel
         ip = self.origem()
         if ip_bloqueado(ip):
             self.send_error(429, "Muitas tentativas. Aguarde alguns minutos.")
@@ -828,6 +833,23 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
         return False
+
+    def _acesso_veredus(self):
+        """Login único (specs/011): pelo veredus.com.br vale o login assinado da Cloudflare, sem a senha do painel."""
+        self.usuario = None
+        if acesso_cloudflare.pedido_de_outro_site(self.command, self.headers):
+            self.send_error(403, "Pedido de outro site recusado.")
+            return False
+        try:
+            email = acesso_cloudflare.conferir(self.headers.get("Cf-Access-Jwt-Assertion")).get("email")
+        except acesso_cloudflare.LoginInvalido:
+            self.send_error(403, "Entre pelo login da MR Motos em veredus.com.br.")
+            return False
+        usuario = acesso_cloudflare.usuario_do_email(email)
+        if usuario and usuarios_atuais().get(usuario, {}).get("hash"):
+            self.usuario = usuario
+            return True
+        return None
 
     def _json(self, codigo, dados):
         corpo = json.dumps(dados, ensure_ascii=False).encode("utf-8")
