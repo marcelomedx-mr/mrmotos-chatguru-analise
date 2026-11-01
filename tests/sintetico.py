@@ -547,7 +547,7 @@ class SellFluxFalso:
                         continue
                 elif c.get('status', 1) == 3:
                     continue
-                itens.append({'id': str(cid), 'attendance_id': c['attendance_id'], 'from': 'ig_1_2', 'to': 'ig_1_3',
+                itens.append({'id': str(cid), 'attendance_id': c['attendance_id'], 'from': c.get('ig_from', 'ig_1_2'), 'to': 'ig_1_3',
                               'status': c.get('status', 1), 'attendant_kind': 'queue', 'user_attending': None,
                               'lead_id': str(c['lead']['id']), 'created_at': sf_iso(c['criado'])})
             return self._pagina(itens, argumentos)
@@ -583,6 +583,29 @@ class SellFluxFalso:
 
     def tipo_do_link(self, url):
         return self.tipos.get(url)
+
+
+class IgIntelFalso:
+    """Faz o papel do ClienteIgIntel do 00s: respostas(desde) devolve o corpo de GET /api/inbox/respostas do ig-intel
+    (as mensagens ENVIADAS pela conta no Instagram, lidas do Zernio). `respostas` = [{id, igsid, quando (datetime UTC sem
+    fuso), texto, anexos}]. Textos inventados."""
+
+    def __init__(self, respostas=None, erro=None):
+        self.respostas_dadas = list(respostas or [])
+        self.erro = erro                 # exceção a levantar (ig-intel fora do ar, token recusado)
+        self.chamadas = []
+
+    def respostas(self, desde):
+        self.chamadas.append(desde)
+        if self.erro is not None:
+            raise self.erro
+        corte = datetime.combine(desde, datetime.min.time())
+        itens = [{'id': r['id'], 'participant_id': r['igsid'], 'participant_username': f"user_{r['igsid']}",
+                  'created_at': sf_iso(r['quando']), 'text': r.get('texto', ''), 'text_truncated': r.get('cortado', False),
+                  'attachments': [{'type': t, 'original_type': None} for t in r.get('anexos', [])], 'sent_via': None}
+                 for r in sorted(self.respostas_dadas, key=lambda r: r['quando']) if r['quando'] >= corte]
+        return {'desde': desde.isoformat(), 'source': 'zernio', 'conversations': len({i['participant_id'] for i in itens}),
+                'items': itens}
 
 
 def sellflux_conversas(agora):

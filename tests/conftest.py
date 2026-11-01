@@ -35,7 +35,7 @@ def base_pronta(tmp_path_factory):
 
 # Chaves que o dono define com setx (ambiente e registro do Windows) e que mudam o resultado dos testes
 CHAVES_DA_MAQUINA = (
-    "MRMOTOS_CHATGURU_CSV", "MRMOTOS_SELLFLUX_LEITURA",
+    "MRMOTOS_CHATGURU_CSV", "MRMOTOS_SELLFLUX_LEITURA", "MRMOTOS_ZERNIO_RESPOSTAS",
     # login único pelo veredus (acesso_cloudflare._var também lê o registro)
     "MRMOTOS_ACESSO_AUD", "MRMOTOS_ACCESS_AUD", "MRMOTOS_ACCESS_EQUIPE",
     # leitores únicos do Dossiê (specs 007 e 012): com elas, os testes de estoque e vendas liam o Dossiê de produção
