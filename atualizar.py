@@ -107,7 +107,8 @@ def rodar(caminho, *args):
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     # Saída passada explicitamente: sem janela (pythonw, tarefa do Windows) a etapa não herdaria nenhuma
     # e cairia no primeiro print, sem deixar rastro no log
-    return subprocess.run([sys.executable, caminho, *args], cwd=os.path.dirname(caminho), env=env,
+    # -P: a pasta do script não entra no caminho de import (um .py plantado ali não substitui a biblioteca)
+    return subprocess.run([sys.executable, "-P", caminho, *args], cwd=os.path.dirname(caminho), env=env,
                           stdout=sys.stdout, stderr=sys.stderr).returncode
 
 

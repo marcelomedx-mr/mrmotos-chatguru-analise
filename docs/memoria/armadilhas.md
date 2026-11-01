@@ -185,3 +185,7 @@ foi descoberta.
   o processo abriu: a chave nova do SellFlux estava no registro e o processo ainda mandava a antiga ("Chave não
   encontrada"). O `00s_sellflux.py` lê primeiro o registro do usuário. Colar com Ctrl+V no `Read-Host -AsSecureString`
   grava um caractere de controle, não a chave: grave pela área de transferência (`Get-Clipboard`).
+- **2026-11-01 · Link de mídia vindo de cliente virava caminho de arquivo.** O filtro de host aceitava
+  `xcdninstagram.com` e o nome do arquivo saía do link (barra invertida gravava fora de `dados/audios`). Agora
+  `midia_segura.py` confere host (lista exata, conferida nos CSVs), nome, pasta, tamanho, tipo e redirecionamento, e
+  as etapas rodam com `python -P`. Script novo em `scripts/` que importe vizinho: carregue pelo caminho (importlib).

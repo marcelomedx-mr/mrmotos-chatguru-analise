@@ -39,6 +39,7 @@ from datetime import datetime, timedelta, timezone
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, BASE_DIR)
 import operacao_local
+import midia_segura
 RAW_DIR = os.path.join(BASE_DIR, "raw")
 AUDIOS_DIR = os.path.join(BASE_DIR, "dados", "audios")
 TRANSCRICOES_PATH = os.path.join(BASE_DIR, "dados", "transcricoes.json")
@@ -62,12 +63,14 @@ _spec.loader.exec_module(_pre)
 def chave_audio(link):
     """Nome do arquivo no link, sem a assinatura: estável entre exportações e único por mensagem.
     O link de mídia do Instagram (SellFlux) não tem nome de arquivo (lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=…):
-    vale o asset_id. Sem isso, todos os áudios do Instagram teriam a mesma chave vazia. Igual no 02."""
+    vale o asset_id. Sem isso, todos os áudios do Instagram teriam a mesma chave vazia. Igual no 02.
+    O nome também vira caminho de arquivo: fora do padrão seguro (barra invertida, "..") a chave fica vazia e o
+    link não é baixado (auditoria P-01, 01/11/2026)."""
     nome = (link or "").split("?")[0].rsplit("/", 1)[-1]
-    if nome:
-        return nome
-    m = re.search(r"[?&]asset_id=(\d+)", link or "")
-    return f"ig_{m.group(1)}" if m else ""
+    if not nome:
+        m = re.search(r"[?&]asset_id=(\d+)", link or "")
+        nome = f"ig_{m.group(1)}" if m else ""
+    return nome if midia_segura.nome_seguro(nome) else ""
 
 
 def expira_em(link):
@@ -104,16 +107,15 @@ def links_de_audio_em_raw():
         with open(caminho, "r", encoding=encoding, newline="") as f:
             for row in csv.DictReader(f, delimiter=delim):
                 link = (row.get("Link") or "").strip()
-                if (row.get("Tipo") or "").strip() == "audio" and link:
+                if (row.get("Tipo") or "").strip() == "audio" and link and chave_audio(link)                         and midia_segura.host_permitido(link):
                     links[chave_audio(link)] = link
     return links
 
 
 def baixar_um(chave, link):
-    destino = os.path.join(AUDIOS_DIR, chave)
-    req = urllib.request.Request(link, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        dados = resp.read()
+    """Só host conhecido, nome preso a dados/audios, tamanho e tipo conferidos (midia_segura)."""
+    destino = midia_segura.caminho_na_pasta(AUDIOS_DIR, chave)
+    dados = midia_segura.baixar(link, timeout=60)
     parcial = f"{destino}.{os.getpid()}.part"   # a vigia pode baixar ao mesmo tempo que o atualizar.py
     with open(parcial, "wb") as f:
         f.write(dados)

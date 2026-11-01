@@ -45,3 +45,6 @@ dashboard/cadencia_retomada.js
 
 # Teste do visual Apple (skill apple-hig-designer), cópia local do sandbox
 sandbox_hig/
+
+# Configuração local do MCP (o token fica em variável; o arquivo não vai ao git) — auditoria T-03, 01/11/2026
+.mcp.json

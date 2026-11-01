@@ -37,6 +37,9 @@ import os
 import re
 import subprocess
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import midia_segura  # noqa: E402
 from datetime import datetime, timedelta, timezone
 
 BASE_PADRAO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -60,7 +63,8 @@ CANAIS = {"instagram": "Instagram", "facebook": "Facebook"}
 AUTOR_IA = "IA SellFlux"
 AUTOR_APP = "Equipe (app do {})"
 RE_URL_SO = re.compile(r"^https?://\S+$")
-RE_MIDIA = re.compile(r"^https://(lookaside\.fbsbx\.com|[a-z0-9.-]*cdninstagram\.com|[a-z0-9.-]*fbcdn\.net)/", re.I)
+# Com fronteira de ponto: "xcdninstagram.com" não é a CDN da Meta (auditoria P-01, 01/11/2026)
+RE_MIDIA = re.compile(r"^https://(lookaside\.fbsbx\.com|(?:[a-z0-9-]+\.)+cdninstagram\.com|(?:[a-z0-9-]+\.)+fbcdn\.net)/", re.I)
 RE_POST_IG = re.compile(r"^https://(?:www\.)?instagram\.com/(reel|reels|p|tv|stories|share)/([^\s&?#]+)", re.I)
 SAIDA_NADA, SAIDA_CSV, SAIDA_IA, SAIDA_FALHA = 0, 10, 11, 1
 
@@ -181,15 +185,14 @@ class ClienteSellFlux:
         return conferir_resposta(ferramenta, dado)
 
     def tipo_do_link(self, url):
-        """Content-Type do link de mídia, só pelo cabeçalho (nada é baixado). None se não deu para saber."""
-        try:
-            p = self._executar(["curl", "-sI", "-L", "--max-time", "20", "-A", "Mozilla/5.0", url],
-                               capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=35)
-        except (OSError, subprocess.TimeoutExpired):
+        """Content-Type do link de mídia, só pelo cabeçalho (nada é baixado). None se não deu para saber.
+        Só consulta host conhecido e só segue redirecionamento para host conhecido (auditoria P-03)."""
+        if not midia_segura.host_permitido(url):
             return None
-        tipos = [l.split(":", 1)[1].strip().lower() for l in (p.stdout or "").splitlines()
-                 if l.lower().startswith("content-type:")]
-        return tipos[-1].split(";")[0] if tipos else None
+        try:
+            return midia_segura.baixar(url, metodo="HEAD", timeout=20)
+        except Exception:
+            return None
 
 
 def conferir_resposta(ferramenta, dado):

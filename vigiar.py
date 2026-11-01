@@ -284,7 +284,7 @@ def checar_sellflux(avisar=print):
         return None
     _ultima_sellflux = time.monotonic()
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
-    proc = executar([sys.executable, os.path.join(BASE, "scripts", "00s_sellflux.py")], LIMITE_TAREFA_CURTA, cwd=BASE, env=env)
+    proc = executar([sys.executable, "-P", os.path.join(BASE, "scripts", "00s_sellflux.py")], LIMITE_TAREFA_CURTA, cwd=BASE, env=env)
     if proc.returncode != 0:   # nada novo não enche o log a cada 10 min
         registrar_log("SellFlux (leitura das conversas)", proc)
     if proc.returncode not in (0, 10, SELLFLUX_LIBEROU_IA):
@@ -323,7 +323,7 @@ def capturar_audios(arquivos, avisar=print, motivo="atualização em andamento")
     nomes = [os.path.basename(a) for a in arquivos]
     avisar(f"[vigia] {datetime.now():%H:%M:%S} {motivo}: baixando já os áudios de {', '.join(nomes)}")
     env = dict(os.environ, PYTHONIOENCODING="utf-8", MRMOTOS_ARQUIVOS_RAW=json.dumps(nomes))
-    proc = executar([sys.executable, os.path.join(BASE, "scripts", "00_audios.py"), "--so-baixar"],
+    proc = executar([sys.executable, "-P", os.path.join(BASE, "scripts", "00_audios.py"), "--so-baixar"],
                     LIMITE_TAREFA_CURTA, cwd=os.path.join(BASE, "scripts"), env=env)
     registrar_log("áudios de " + ", ".join(nomes), proc)
 
