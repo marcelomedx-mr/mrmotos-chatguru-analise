@@ -103,6 +103,8 @@ function calcularTarefasFilaDia(conversasFila, opcoes = {}) {
     const janela = opcoes.janela !== undefined ? String(opcoes.janela) : '7';
     const prios = Array.isArray(opcoes.prios) && opcoes.prios.length ? opcoes.prios : ['alta', 'media'];
     const refDiaISO = opcoes.refDiaISO || '';
+    // Com o SellFlux junto, o dia da base vai da exportação do ChatGuru à última leitura do SellFlux (intervaloDoDia)
+    const refAteISO = opcoes.refAteISO && opcoes.refAteISO > refDiaISO ? opcoes.refAteISO : refDiaISO;
     const retomadasMap = opcoes.retomadas || {};
     const fnIsRetomado = opcoes.isRetomado || (c => Boolean(c && c._retomado));
     const fnFinReprovado = opcoes.finReprovado || (c => Boolean(c && (c._finReprovado || c.gargalo_cod === 'FINANC_REPROVADO' || (c.fin_tentou && c.fin_aprovado === false))));
@@ -142,8 +144,9 @@ function calcularTarefasFilaDia(conversasFila, opcoes = {}) {
     const totalPendentes = pendentes.length;
 
     const baseFeitas = Array.isArray(opcoes.conversasTodas) ? opcoes.conversasTodas : lista;
+    const noDiaDaBase = r => { const d = String((r && r.em) || '').slice(0, 10); return Boolean(r) && d >= refDiaISO && d <= refAteISO; };
     const feitasHoje = refDiaISO
-        ? baseFeitas.filter(c => c && ((retomadasMap[c.id] || c._retomadas || []).some(r => r && String(r.em || '').slice(0, 10) === refDiaISO))).length
+        ? baseFeitas.filter(c => c && ((retomadasMap[c.id] || c._retomadas || []).some(noDiaDaBase))).length
         : 0;
     const totalTarefas = totalPendentes + feitasHoje;
     const pctProgresso = totalTarefas ? Math.round((feitasHoje / totalTarefas) * 100) : 100;
@@ -151,6 +154,7 @@ function calcularTarefasFilaDia(conversasFila, opcoes = {}) {
     return {
         janela,
         refDiaISO,
+        refAteISO,
         totalPendentes,
         paraHoje: totalPendentes,
         feitasHoje,
@@ -708,29 +712,56 @@ function quemAvisarBaixa(conversas, diaRef, podeAvisar, dias = DIAS_BAIXOU) {
 // vivo: o vendedor pode ter respondido depois dela, por isso o aviso mostra a idade da base). horario: { semana: [ini,
 // fim], sabado: [ini, fim] } em horas, segunda a sexta e sábado; domingo fechado.
 // Só avisa com a loja aberta e só por quem escreveu hoje (quem escreveu à noite é do "plantão"); a espera conta da
-// mensagem ou da abertura da loja, o que vier depois. Devolve { aberta, itens: [{ c, esperaMin }], baseMin }.
+// mensagem ou da abertura da loja, o que vier depois. Devolve { aberta, itens: [{ c, esperaMin }], baseMin, baseISO }.
+// refISO também pode ser uma função c => horário da base daquela conversa (cada origem tem o seu "até",
+// referenciaDaConversa): aí baseMin/baseISO são os da base mais velha entre os clientes do aviso.
 const LIMITE_QUENTE_MIN = 15;
 function alertasQuentes(lista, agora, { refISO = '', horario = { semana: [8, 18], sabado: [8, 12] }, limiteMin = LIMITE_QUENTE_MIN } = {}) {
     const local = iso => {
         const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(iso || '');
         return m ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) : null;
     };
-    const ref = local(refISO);
-    const baseMin = ref ? Math.max(0, Math.floor((agora - ref) / 60000)) : null;
+    const idade = iso => { const ref = local(iso); return ref ? Math.max(0, Math.floor((agora - ref) / 60000)) : null; };
+    const porConversa = typeof refISO === 'function';
+    let baseISO = porConversa ? '' : refISO;
+    let baseMin = porConversa ? null : idade(refISO);
     const dia = (agora.getDay() + 6) % 7;   // 0 = segunda
     const faixa = dia <= 4 ? horario.semana : dia === 5 ? horario.sabado : null;
     const horaAgora = agora.getHours() + agora.getMinutes() / 60;
     const aberta = !!faixa && horaAgora >= faixa[0] && horaAgora < faixa[1];
-    if (!aberta) return { aberta, itens: [], baseMin };
+    if (!aberta) return { aberta, itens: [], baseMin, baseISO };
     const abertura = new Date(agora.getFullYear(), agora.getMonth(), agora.getDate(), Math.floor(faixa[0]), Math.round((faixa[0] % 1) * 60));
     const itens = [];
     (lista || []).forEach(c => {
         const t = local(c.ult_msg_cliente_iso);
         if (!t || c.ultimo_autor !== 'lead' || t.toDateString() !== agora.toDateString()) return;
         const esperaMin = Math.floor((agora - Math.max(t, abertura)) / 60000);
-        if (esperaMin >= limiteMin) itens.push({ c, esperaMin });
+        if (esperaMin < limiteMin) return;
+        itens.push({ c, esperaMin });
+        if (porConversa) {
+            const iso = refISO(c), min = idade(iso);
+            if (min != null && (baseMin == null || min > baseMin)) { baseMin = min; baseISO = iso; }
+        }
     });
-    return { aberta, itens: itens.sort((a, b) => b.esperaMin - a.esperaMin), baseMin };
+    return { aberta, itens: itens.sort((a, b) => b.esperaMin - a.esperaMin), baseMin, baseISO };
+}
+
+// Cada origem tem o seu "até" (2026-11-01): o ChatGuru vale até a última exportação (manual); o SellFlux, até a última
+// leitura (a cada 10 min). meta: o do data.js (chatguru_ate, sellflux_ate, data_referencia_iso, ultima_atividade_iso).
+function referenciaDaConversa(c, meta) {
+    const m = meta || {};
+    const doSellFlux = String((c && c.id) || '').startsWith('sf_');
+    return (doSellFlux ? (m.sellflux_ate || m.ultima_atividade_iso) : m.chatguru_ate) || m.data_referencia_iso || '';
+}
+
+// O "dia da base" das visões do dia (2026-11-01): do "até" mais antigo (data_referencia_iso, o do ChatGuru enquanto a
+// análise dele estiver ligada) ao mais novo (ultima_atividade_iso). O Instagram que chegou depois da exportação do
+// ChatGuru não some e o dia do ChatGuru não fica vazio. { de, ate } em AAAA-MM-DD; com uma origem só, de === ate.
+function intervaloDoDia(meta) {
+    const m = meta || {};
+    const de = String(m.data_referencia_iso || m.ultima_atividade_iso || '').slice(0, 10);
+    const ate = String(m.ultima_atividade_iso || '').slice(0, 10);
+    return { de, ate: ate > de ? ate : de };
 }
 
 // Pós-venda e recompra (2026-10-21): quem comprou (data da venda confirmada pelo time ou do RevendaMais pelo telefone)
@@ -951,6 +982,8 @@ if (typeof module !== 'undefined' && module.exports) {
         filtrarVendasRM,
         filtrarDevolucoesRM,
         calcularTarefasFilaDia,
+        referenciaDaConversa,
+        intervaloDoDia,
         listarVendasAConferir,
         contarVendasAConferir,
         distribuirFilaKanban,

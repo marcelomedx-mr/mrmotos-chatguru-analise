@@ -33,13 +33,35 @@ def base_pronta(tmp_path_factory):
     return sintetico.montar_base(str(tmp_path_factory.mktemp("base") / "projeto"))
 
 
+# Chaves que o dono define com setx (ambiente e registro do Windows) e que mudam o resultado dos testes
+CHAVES_DA_MAQUINA = (
+    "MRMOTOS_CHATGURU_CSV", "MRMOTOS_SELLFLUX_LEITURA",
+    # login único pelo veredus (acesso_cloudflare._var também lê o registro)
+    "MRMOTOS_ACESSO_AUD", "MRMOTOS_ACCESS_AUD", "MRMOTOS_ACCESS_EQUIPE",
+    # leitores únicos do Dossiê (specs 007 e 012): com elas, os testes de estoque e vendas liam o Dossiê de produção
+    # (porta 8765) em vez dos dados de teste. Quem testa a rota define a chave e o endereço (test_estoque_rota.py,
+    # test_vendas_rm.py)
+    "MRMOTOS_ESTOQUE_FONTE", "MRMOTOS_VENDAS_RM_FONTE", "MRMOTOS_ESTOQUE_HISTORICO_FONTE", "MRMOTOS_DOSSIE_URL",
+)
+
+
 @pytest.fixture(autouse=True)
 def _chaves_da_maquina_fora(monkeypatch):
-    """As chaves que valem do registro do Windows (atualizar.variavel) não podem mudar o resultado dos testes:
-    com o setx do dono (ex.: MRMOTOS_CHATGURU_CSV=0), os testes do ChatGuru passariam a ignorar os CSVs."""
+    """As chaves que valem do registro do Windows (atualizar.variavel, vendas_rm._variavel...) não podem mudar o
+    resultado dos testes: com o setx do dono (ex.: MRMOTOS_CHATGURU_CSV=0), os testes do ChatGuru passariam a ignorar
+    os CSVs; com MRMOTOS_ESTOQUE_FONTE=api, os do estoque liam a produção. Saem do ambiente (vale também para os
+    subprocessos, que recebem MRMOTOS_SEM_REGISTRO=1) e da leitura do registro neste processo, mesmo nos leitores que
+    não olham o MRMOTOS_SEM_REGISTRO."""
     monkeypatch.setenv("MRMOTOS_SEM_REGISTRO", "1")
-    for nome in ("MRMOTOS_CHATGURU_CSV", "MRMOTOS_SELLFLUX_LEITURA",
-                 # login único pelo veredus (acesso_cloudflare._var também lê o registro)
-                 "MRMOTOS_ACESSO_AUD", "MRMOTOS_ACCESS_AUD", "MRMOTOS_ACCESS_EQUIPE"):
+    for nome in CHAVES_DA_MAQUINA:
         monkeypatch.setenv(nome, "")   # registra o estado de antes: o atualizar.main grava a chave resolvida no ambiente
         monkeypatch.delenv(nome)
+    if sys.platform == "win32":
+        import winreg
+        original = winreg.QueryValueEx
+
+        def consulta(chave, nome):
+            if nome in CHAVES_DA_MAQUINA:
+                raise FileNotFoundError(nome)
+            return original(chave, nome)
+        monkeypatch.setattr(winreg, "QueryValueEx", consulta)

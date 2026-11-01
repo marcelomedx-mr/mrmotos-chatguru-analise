@@ -411,3 +411,16 @@ def test_a_chave_vale_do_ambiente_ou_do_registro_sem_reiniciar(vr, monkeypatch):
     monkeypatch.delenv("MRMOTOS_VENDAS_RM_FONTE")
     monkeypatch.setattr(vr.sys, "platform", "linux")   # sem registro: sem a variável, é o Gmail
     assert vr.fonte() == "gmail"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="registro só existe no Windows")
+def test_nos_testes_a_chave_do_registro_nao_vale(vr, monkeypatch):
+    """01/11/2026: com MRMOTOS_VENDAS_RM_FONTE=dossie gravada pelo setx desta máquina, os testes (e os subprocessos
+    deles) liam o Dossiê de produção. Com MRMOTOS_SEM_REGISTRO=1 só vale o ambiente; sem ela, o registro vale como antes."""
+    import winreg
+    monkeypatch.setattr(winreg, "QueryValueEx", lambda chave, nome: ("dossie", 1))
+    monkeypatch.delenv("MRMOTOS_VENDAS_RM_FONTE", raising=False)
+    assert os.environ["MRMOTOS_SEM_REGISTRO"] == "1"          # tests/conftest.py
+    assert vr.fonte() == "gmail"
+    monkeypatch.delenv("MRMOTOS_SEM_REGISTRO")
+    assert vr.fonte() == "dossie"                               # produção: o setx vale sem reiniciar

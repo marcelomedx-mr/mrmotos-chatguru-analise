@@ -135,10 +135,11 @@ def ler_venda(assunto, corpo, chave_bytes):
 
 
 def credenciais():
-    """Conta e senha de app do Gmail. O setx grava no registro do usuário, que terminais antigos não enxergam."""
+    """Conta e senha de app do Gmail. O setx grava no registro do usuário, que terminais antigos não enxergam.
+    Com MRMOTOS_SEM_REGISTRO=1 (os testes) só o ambiente vale: um teste nunca abre o Gmail de verdade."""
     nomes = ("MRMOTOS_GMAIL_USUARIO", "MRMOTOS_GMAIL_SENHA_APP")
     valores = [os.environ.get(n) for n in nomes]
-    if not all(valores) and sys.platform == "win32":
+    if not all(valores) and sys.platform == "win32" and os.environ.get("MRMOTOS_SEM_REGISTRO") != "1":
         try:
             import winreg
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
@@ -239,9 +240,10 @@ class DossieSemResposta(Exception):
 
 def _variavel(nome):
     """Do ambiente ou, no Windows, do registro do usuário (o setx grava lá, e o servidor que já estava rodando não
-    enxerga): assim a troca vale na próxima atualização, sem reiniciar o painel nem deslogar ninguém."""
+    enxerga): assim a troca vale na próxima atualização, sem reiniciar o painel nem deslogar ninguém.
+    Com MRMOTOS_SEM_REGISTRO=1 (os testes, tests/conftest.py) só o ambiente vale."""
     valor = os.environ.get(nome)
-    if valor is None and sys.platform == "win32":
+    if valor is None and sys.platform == "win32" and os.environ.get("MRMOTOS_SEM_REGISTRO") != "1":
         try:
             import winreg
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:

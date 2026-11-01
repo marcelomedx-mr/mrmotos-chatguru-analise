@@ -1378,6 +1378,11 @@ def main():
     # exportação manual) é medida só nas conversas dele; o painel avisa "exporte o ChatGuru" por ela
     chatguru_ate_iso = max((r['metricas'].get('ultima_mensagem_iso') or '' for r in resultados
                             if not str(r['chat_id']).startswith('sf_')), default='') or None
+    # Cada origem tem o seu "até": o do SellFlux é a última mensagem das conversas sf_. A tela cobre das visões "do dia"
+    # o intervalo entre data_referencia_iso e ultima_atividade_iso (intervaloDoDia, sandbox_painel/operacao.js) e mede a
+    # idade da base de cada conversa pelo "até" da origem dela (referenciaDaConversa)
+    sellflux_ate_iso = max((r['metricas'].get('ultima_mensagem_iso') or '' for r in resultados
+                            if str(r['chat_id']).startswith('sf_')), default='') or None
     # O dia de referência da tela (fila do dia, funil do dia, período) segue a última exportação do ChatGuru enquanto
     # ela estiver ligada: as conversas do SellFlux são de agora e puxavam o "hoje" para um dia sem nada do WhatsApp
     # (01/11/2026: a fila do dia ficou só com o Instagram). Com o ChatGuru desligado, vale a última atividade.
@@ -1402,6 +1407,7 @@ def main():
             'analises_desatualizadas': sum(r['validade_ia']['estado'] == 'desatualizada' for r in resultados),
             'arquivo_origem': data.get('meta', {}).get('arquivo_origem', 'ChatGuru - Conversas 22-09-2026.csv'),
             'chatguru_ate': chatguru_ate_iso,
+            'sellflux_ate': sellflux_ate_iso,
             # MRMOTOS_CHATGURU_CSV=0 (o atualizar.py repassa resolvido): exportações do ChatGuru desligadas, sem o aviso de exportar
             'chatguru_csv': os.environ.get('MRMOTOS_CHATGURU_CSV', '').strip() != '0',
             **({'sellflux': sf} if (sf := status_sellflux()) else {}),
