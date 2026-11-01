@@ -16,13 +16,25 @@ Configuração (variáveis de ambiente do usuário, via setx):
     MRMOTOS_BACKUP_SENHA    senha do arquivo — OBRIGATÓRIA. Sem ela o backup não abre: guarde num cofre de senhas.
     MRMOTOS_BACKUP_DESTINO  pasta de destino (padrão: E:\\Backups MR Motos ChatGuru, o disco "MED - Backup")
 
-Para restaurar: abra o .7z com o 7-Zip, digite a senha e extraia na pasta do projeto.
+    MRMOTOS_BACKUP_DESTINO_SECUNDARIO  segunda pasta (opcional), com a mesma poda do principal
+
+Para restaurar: abra o .7z com o 7-Zip, digite a senha e extraia na pasta do projeto. Depois rode
+`python scripts/excluir_titular.py --reaplicar --executar` com o dados/exclusoes_titulares.jsonl mais novo (LGPD).
+
+Segurança (auditoria 015, 01/11/2026):
+  - a senha vai ao 7-Zip pela entrada padrão, não pela linha de comando (T-09);
+  - a pasta em claro do teste (scratch/restauracao-*) nasce com uma marca de posse; no começo do teste seguinte, as
+    sobras marcadas de testes que caíram são apagadas; sem marca, ficam e são avisadas (T-11);
+  - a poda (principal e secundário, P-06) só apaga numa pasta com a marca MARCA_DESTINO do backup.py, arquivo comum
+    com o nome no padrão; senão recusa e avisa (T-12). Pasta que já existia: `python backup.py --adotar-destino`.
 """
 
 import argparse
 import glob
+import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -34,6 +46,14 @@ DESTINO_PADRAO = r"E:\Backups MR Motos ChatGuru"
 MANTER = 8                      # quantos backups antigos guardar
 INTERVALO = timedelta(days=7)   # para --se-vencido
 PREFIXO = "mrmotos_chatguru_"
+PADRAO = re.compile(r"^mrmotos_chatguru_\d{4}-\d{2}-\d{2}_\d{4}\.7z$")   # o nome que fazer_backup grava
+
+# Posse (auditoria T-11 e T-12): o script só apaga o que ele mesmo marcou como seu
+DONO = "backup.py"
+MARCA_DESTINO = ".mrmotos-backup"        # na pasta de destino (principal e secundário)
+MARCA_TEMP = ".mrmotos-backup-temp"      # dentro de cada scratch/restauracao-*
+SOBRA = re.compile(r"^restauracao-[A-Za-z0-9_]+$")
+SOBRA_VIVA_HORAS = 24
 
 # Módulos da raiz que o 01 e o 03 importam: entram no backup e na reconstrução isolada
 MODULOS_PIPELINE = ('operacao_local.py', 'estoque_central.py', 'vendas_rm.py')
@@ -61,7 +81,173 @@ INCLUIR = [
     os.path.join('dados', 'ajustes_leads.json'),
     os.path.join('dados', 'uso_tokens.jsonl'),
     os.path.join('dados', 'operacao_config.json'),
+    os.path.join('dados', 'exclusoes_titulares.jsonl'),   # pedidos de exclusão (só impressões): reaplicar ao restaurar
 ]
+
+
+# ---------- posse (auditoria T-11 e T-12) ----------
+
+def _ler_json(caminho):
+    try:
+        with open(caminho, encoding='utf-8') as f:
+            dados = json.load(f)
+        return dados if isinstance(dados, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _e_link(caminho):
+    isjunction = getattr(os.path, 'isjunction', None)
+    return os.path.islink(caminho) or bool(isjunction and isjunction(caminho))
+
+
+def _abs(caminho):
+    return os.path.normcase(os.path.abspath(caminho))
+
+
+def marcar_destino(destino, motivo):
+    with open(os.path.join(destino, MARCA_DESTINO), 'w', encoding='utf-8') as f:
+        json.dump({'dono': DONO, 'pasta': os.path.abspath(destino), 'motivo': motivo,
+                   'criado_em': datetime.now().astimezone().isoformat(timespec='seconds')}, f, ensure_ascii=False)
+
+
+def _marca_valida(destino):
+    marca = os.path.join(destino, MARCA_DESTINO)
+    return os.path.isfile(marca) and not _e_link(marca) and _ler_json(marca).get('dono') == DONO
+
+
+def preparar_destino(destino):
+    """Cria a pasta; se ela é nova ou está vazia, grava a marca de posse. Pasta com conteúdo: só à mão."""
+    try:
+        nova = not os.path.exists(destino) or not os.listdir(destino)
+    except OSError:
+        nova = False
+    os.makedirs(destino, exist_ok=True)
+    if nova and not os.path.exists(os.path.join(destino, MARCA_DESTINO)):
+        marcar_destino(destino, 'pasta nova criada pelo backup.py')
+
+
+def _recusa_apagar(destino, arquivo):
+    """Motivo para NÃO apagar, ou None: raiz permitida (pasta com a marca, nunca a raiz de um disco),
+    profundidade (arquivo direto da pasta) e posse (a marca, lida agora, antes de apagar)."""
+    raiz = _abs(destino)
+    if os.path.dirname(raiz) == raiz:
+        return 'o destino é a raiz de um disco'
+    if _e_link(destino):
+        return 'o destino é um link'
+    if not _marca_valida(destino):
+        return f'a pasta não tem a marca {MARCA_DESTINO} do backup.py (rode: python backup.py --adotar-destino)'
+    if _abs(os.path.dirname(arquivo)) != raiz:
+        return 'fora da pasta de destino'
+    if not PADRAO.match(os.path.basename(arquivo)):
+        return 'nome fora do padrão'
+    if _e_link(arquivo) or not os.path.isfile(arquivo):
+        return 'não é um arquivo comum'
+    return None
+
+
+def podar(destino):
+    """(apagados, recusados): mantém os MANTER mais novos, cada apagamento pela regra de posse."""
+    apagados = recusados = 0
+    nomes = sorted(n for n in os.listdir(destino) if PADRAO.match(n)) if os.path.isdir(destino) else []
+    for nome in nomes[:-MANTER]:
+        arquivo = os.path.join(destino, nome)
+        motivo = _recusa_apagar(destino, arquivo)
+        if motivo:
+            recusados += 1
+            print(f'⚠️  Rodízio recusado para {nome}: {motivo}')
+            continue
+        os.remove(arquivo)
+        apagados += 1
+    return apagados, recusados
+
+
+def _processo_vivo(pid):
+    """Sem os.kill no Windows (lá ele encerra o processo). Na dúvida, vivo."""
+    if pid == os.getpid():
+        return True
+    if sys.platform == 'win32':
+        import ctypes
+        k = ctypes.WinDLL('kernel32', use_last_error=True)
+        h = k.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return ctypes.get_last_error() == 5     # acesso negado: existe
+        try:
+            codigo = ctypes.c_ulong()
+            return bool(k.GetExitCodeProcess(h, ctypes.byref(codigo))) and codigo.value == 259  # STILL_ACTIVE
+        finally:
+            k.CloseHandle(h)
+    try:
+        os.kill(int(pid), 0)
+    except ProcessLookupError:
+        return False
+    except (PermissionError, OverflowError):
+        return True
+    return True
+
+
+def _recusa_sobra(item):
+    if _e_link(item) or not os.path.isdir(item):
+        return 'não é uma pasta comum'
+    dados = _ler_json(os.path.join(item, MARCA_TEMP))
+    if dados.get('dono') != DONO or not isinstance(dados.get('pid'), int):
+        return 'sem a marca de posse do backup.py (apagar à mão depois de conferir)'
+    if _processo_vivo(dados['pid']):
+        try:
+            idade = (datetime.now() - datetime.fromisoformat(dados.get('criado_em', ''))).total_seconds()
+        except (TypeError, ValueError):
+            idade = 0
+        if idade < SOBRA_VIVA_HORAS * 3600:
+            return 'em uso por outra execução'
+    return None
+
+
+def limpar_sobras():
+    """Apaga as cópias em claro que um teste de restauração que caiu deixou em scratch/ (T-11): só o nível 1, só o
+    prefixo do script e só com a marca que ele grava. O rmtree não segue link nem junction (Python 3.8+)."""
+    scratch = os.path.join(BASE, 'scratch')
+    apagadas = recusadas = 0
+    if not os.path.isdir(scratch):
+        return {'apagadas': 0, 'recusadas': 0}
+    for nome in sorted(os.listdir(scratch)):
+        if not SOBRA.match(nome):
+            continue
+        item = os.path.join(scratch, nome)
+        motivo = _recusa_sobra(item)
+        if motivo is None:
+            try:
+                shutil.rmtree(item)
+                apagadas += 1
+                continue
+            except OSError as erro:
+                motivo = f'não consegui apagar ({type(erro).__name__})'
+        recusadas += 1
+        print(f'⚠️  Sobra em claro scratch/{nome} não apagada: {motivo}')
+    return {'apagadas': apagadas, 'recusadas': recusadas}
+
+
+# ---------- 7-Zip (auditoria T-09) ----------
+
+def _pagina_oem():
+    if sys.platform == 'win32':
+        import ctypes
+        return f'cp{ctypes.windll.kernel32.GetOEMCP()}'
+    return 'utf-8'
+
+
+def rodar_7zip(sete_zip, senha, argumentos, **kw):
+    """A senha vai pela entrada padrão, na página de código OEM (como o 7-Zip 26.04 lê, também sem console):
+    ao criar ("a"), `-p` sem valor faz o 7-Zip pedir; ao abrir, sem `-p` (vazio seria "senha vazia").
+    Senha com caractere fora da página OEM: linha de comando, como antes."""
+    try:
+        entrada = (senha + '\n').encode(_pagina_oem())
+        chave = ['-p'] if argumentos[0] == 'a' else []
+    except (UnicodeEncodeError, LookupError):
+        entrada, chave = b'', [f'-p{senha}']
+    r = subprocess.run([sete_zip, argumentos[0], *chave, *argumentos[1:]], input=entrada, capture_output=True,
+                       creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0), **kw)
+    return subprocess.CompletedProcess(r.args, r.returncode, (r.stdout or b'').decode('utf-8', errors='replace'),
+                                       (r.stderr or b'').decode('utf-8', errors='replace'))
 
 
 def validar_restaurado(pasta):
@@ -82,8 +268,7 @@ def validar_restaurado(pasta):
 
 def testar_restauracao(arquivo, senha, sete_zip):
     """Extrai em pasta isolada e reconstrói o painel com o código local, sem nenhuma API."""
-    listar_arq = subprocess.run([sete_zip, 'l', '-slt', '-ba', f'-p{senha}', arquivo],
-                               capture_output=True, text=True, encoding='utf-8', errors='replace')
+    listar_arq = rodar_7zip(sete_zip, senha, ['l', '-slt', '-ba', arquivo])
     if listar_arq.returncode:
         raise ValueError('Não foi possível ler o backup com a senha configurada.')
     for linha in listar_arq.stdout.splitlines():
@@ -95,9 +280,11 @@ def testar_restauracao(arquivo, senha, sete_zip):
                 raise ValueError('Backup contém caminho fora da pasta isolada.')
     scratch = os.path.join(BASE, 'scratch')
     os.makedirs(scratch, exist_ok=True)
+    limpar_sobras()   # um teste anterior que caiu deixou tudo em claro em scratch/ (T-11)
     with tempfile.TemporaryDirectory(prefix='restauracao-', dir=scratch) as pasta:
-        r = subprocess.run([sete_zip, 'x', '-y', f'-p{senha}', f'-o{pasta}', arquivo],
-                           capture_output=True, text=True, encoding='utf-8', errors='replace')
+        with open(os.path.join(pasta, MARCA_TEMP), 'w', encoding='utf-8') as f:
+            json.dump({'dono': DONO, 'pid': os.getpid(), 'criado_em': datetime.now().isoformat(timespec='seconds')}, f)
+        r = rodar_7zip(sete_zip, senha, ['x', '-y', f'-o{pasta}', arquivo])
         if r.returncode:
             raise ValueError('A extração isolada do backup falhou.')
         quantidade = validar_restaurado(pasta)
@@ -129,12 +316,13 @@ def testar_restauracao(arquivo, senha, sete_zip):
 
 
 def copiar_secundario(arquivo, destino):
+    """Segunda cópia conferida pelo hash e, depois, a mesma poda do principal (P-06)."""
     if os.path.realpath(os.path.dirname(arquivo)) == os.path.realpath(destino):
         raise ValueError('O destino secundário precisa ser diferente do principal.')
-    os.makedirs(destino, exist_ok=True)
+    preparar_destino(destino)
     alvo = os.path.join(destino, os.path.basename(arquivo))
     shutil.copy2(arquivo, alvo + '.parcial')
-    import hashlib
+
     def digest(p):
         h = hashlib.sha256()
         with open(p, 'rb') as f:
@@ -145,6 +333,9 @@ def copiar_secundario(arquivo, destino):
         raise ValueError('A cópia secundária não passou na conferência.')
     os.replace(alvo + '.parcial', alvo)
     print('✅ Segunda cópia criptografada conferida.')
+    apagados, _ = podar(destino)
+    if apagados:
+        print(f"   {apagados} backup(s) antigo(s) removido(s) da segunda cópia; mantidos os {MANTER} mais recentes.")
 
 
 def var_usuario(nome):
@@ -176,23 +367,22 @@ def fazer_backup(destino, senha, sete_zip):
     itens = [p for p in INCLUIR if os.path.exists(os.path.join(BASE, p))]
     if not itens:
         sys.exit("Nada para copiar.")
-    os.makedirs(destino, exist_ok=True)
+    preparar_destino(destino)
     nome = os.path.join(destino, f"{PREFIXO}{datetime.now():%Y-%m-%d_%H%M}.7z")
     temporario = nome + ".parcial"
 
-    # A lista de arquivos vai por arquivo (não pela linha de comando) e a senha por -p;
+    # A lista de arquivos vai por arquivo e a senha pela entrada padrão (nada disso na linha de comando);
     # -mhe=on criptografa também os nomes dos arquivos
     with tempfile.NamedTemporaryFile("w", suffix=".txt", delete=False, encoding="utf-8") as lista:
         lista.write("\n".join(itens))
     try:
-        r = subprocess.run([sete_zip, "a", "-t7z", "-mx=5", "-mhe=on", f"-p{senha}", temporario, f"@{lista.name}"],
-                           cwd=BASE, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        r = rodar_7zip(sete_zip, senha, ["a", "-t7z", "-mx=5", "-mhe=on", temporario, f"@{lista.name}"], cwd=BASE)
         if r.returncode != 0:
             if os.path.exists(temporario):
                 os.remove(temporario)
             sys.exit(f"❌ 7-Zip falhou (código {r.returncode}):\n{(r.stderr or r.stdout)[-800:]}")
         # Confere se o arquivo abre com a senha antes de considerar o backup feito
-        t = subprocess.run([sete_zip, "t", f"-p{senha}", temporario], capture_output=True, text=True, encoding="utf-8", errors="replace")
+        t = rodar_7zip(sete_zip, senha, ["t", temporario])
         if t.returncode != 0:
             os.remove(temporario)
             sys.exit("❌ O arquivo criado não passou no teste de integridade; nada foi substituído.")
@@ -205,11 +395,9 @@ def fazer_backup(destino, senha, sete_zip):
     # A rodada semanal também prova que os dados restaurados conseguem gerar o painel.
     # Só depois desse teste é permitido eliminar os backups mais antigos.
     testar_restauracao(nome, senha, sete_zip)
-    antigos = listar(destino)[:-MANTER]
-    for a in antigos:
-        os.remove(a)
-    if antigos:
-        print(f"   {len(antigos)} backup(s) antigo(s) removido(s); mantidos os {MANTER} mais recentes.")
+    apagados, _ = podar(destino)
+    if apagados:
+        print(f"   {apagados} backup(s) antigo(s) removido(s); mantidos os {MANTER} mais recentes.")
     secundario = var_usuario('MRMOTOS_BACKUP_DESTINO_SECUNDARIO')
     if secundario:
         copiar_secundario(nome, secundario)
@@ -226,9 +414,23 @@ def main():
     ap.add_argument("--listar", action="store_true")
     ap.add_argument("--destino")
     ap.add_argument('--testar-restauracao', action='store_true', help='extrai o último backup e reconstrói o painel em pasta isolada, sem API')
+    ap.add_argument('--adotar-destino', action='store_true',
+                    help='marca as pastas de destino (principal e secundária) como do backup, para a poda poder apagar')
     args = ap.parse_args()
 
     destino = args.destino or var_usuario("MRMOTOS_BACKUP_DESTINO") or DESTINO_PADRAO
+    if args.adotar_destino:
+        for pasta in (destino, var_usuario('MRMOTOS_BACKUP_DESTINO_SECUNDARIO')):
+            if not pasta:
+                continue
+            if not os.path.isdir(pasta):
+                print(f"⚠️  {pasta} não existe; nada marcado.")
+                continue
+            if not _marca_valida(pasta):
+                marcar_destino(pasta, 'adotada à mão com --adotar-destino')
+            copias = len([n for n in os.listdir(pasta) if PADRAO.match(n)])
+            print(f"✅ {pasta} marcada como destino do backup ({copias} cópia(s)).")
+        return
     if args.listar:
         for b in listar(destino):
             print(f"{os.path.basename(b)}  {os.path.getsize(b) / 1e6:.0f} MB")
