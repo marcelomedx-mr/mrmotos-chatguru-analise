@@ -470,7 +470,15 @@ document.addEventListener('DOMContentLoaded', () => {
         for (const chave of [RETOMADAS_STORAGE_KEY, VENDAS_STORAGE_KEY, AJUSTES_STORAGE_KEY, FILTROS_STORAGE_KEY]) {
             try { localStorage.removeItem(chave); } catch (e) {}
         }
-        location.replace('/login.html');
+        // Pelo veredus o servidor manda para o logout da Cloudflare (senão o login dela entra de novo sozinho).
+        // Só caminho do próprio site: nada de outro endereço
+        let destino = '/login.html';
+        try {
+            const resposta = await r.json();
+            if (resposta && typeof resposta.destino === 'string' && resposta.destino.startsWith('/')
+                && !resposta.destino.startsWith('//')) destino = resposta.destino;
+        } catch (e) {}
+        location.replace(destino);
     });
 });
 

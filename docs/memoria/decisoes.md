@@ -156,9 +156,12 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   de `data.js`/`mensagens.js` são gravadas em `dados/`. `--sem-senha` só atende Host local. Origem:
   auditoria de segurança de 2026-10-16 (pistas 1 a 3).
 - **2026-10-15 · Gerente continua gerente mesmo ligado a um vendedor.** Regra única no servidor
-  (`_eh_gerente`): login sem vendedor ligado, marcado como `gerente`, ou o do dono (`marcelo`). O
+  (`eh_gerente`): marcado como `gerente` (`--gerente USUARIO sim`) ou o do dono (`marcelo`, pelo nome). O
   painel recebe isso em `/api/eu` e usa `gerenteNoPainel()` para mostrar o campo "Responsável atual",
   o consumo do time e o Histórico da IA.
+- **2026-11-01 · Carteira é o padrão do vendedor e gerente só marcado (auditoria P-04, `specs/015`).** Login ligado
+  a vendedor vê só a carteira dele, salvo gerente ou `--escopo USUARIO equipe`; login sem vendedor não vira mais
+  gerente sozinho. Na produção vale depois de reiniciar: antes, marque com `--gerente` quem precisa de metas.
 - **O responsável por uma conversa é o autor da última mensagem humana enviada**
   (`responsavel_inferido`, `operacao_local.py`). Quando alguém assume sem mandar mensagem, o gerente
   corrige pelo campo "Responsável atual" da ficha.

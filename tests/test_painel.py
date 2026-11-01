@@ -62,7 +62,8 @@ def test_login_e_correcao_no_navegador(base_pronta, tmp_path):
     sys.path.remove(base)
     salt = 'ab' * 16
     with open(os.path.join(base, 'dados', 'painel_usuarios.json'), 'w', encoding='utf-8') as f:
-        json.dump({'teste': {'salt': salt, 'hash': m.hash_senha('senha-sintetica-123', salt)}}, f)
+        json.dump({'teste': {'salt': salt, 'hash': m.hash_senha('senha-sintetica-123', salt),
+                             'iteracoes': m.ITERACOES, 'gerente': True}}, f)
     with open(os.path.join(base, 'dados', 'classificacao_ia.json'), encoding='utf-8') as f:
         cache = json.load(f)
         cid = next(iter(cache))

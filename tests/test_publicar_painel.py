@@ -21,7 +21,7 @@ def montar(tmp_path):
     sandbox, prod, copias = tmp_path / 'sandbox', tmp_path / 'dashboard', tmp_path / 'copias'
     escrever(sandbox, 'app.js', 'novo app')
     escrever(sandbox, 'index.html', 'igual')
-    escrever(sandbox, 'vendor/chart.js', 'novo vendor')
+    escrever(sandbox, 'vendor/chart.umd.min.js', 'novo vendor')
     escrever(sandbox, 'data.js', 'DADOS DO SANDBOX')
     escrever(sandbox, '_dados_teste/painel_usuarios.json', 'LOGINS')
     escrever(sandbox, '.pytest_cache/README.md', 'cache do pytest rodado dentro do sandbox')
@@ -34,13 +34,13 @@ def montar(tmp_path):
 
 def test_nunca_leva_dados_nem_pastas_com_sublinhado(tmp_path):
     sandbox, _, _ = montar(tmp_path)
-    assert pp.arquivos_da_interface(str(sandbox)) == ['app.js', 'index.html', os.path.join('vendor', 'chart.js')]
+    assert pp.arquivos_da_interface(str(sandbox)) == ['app.js', 'index.html', os.path.join('vendor', 'chart.umd.min.js')]
 
 
 def test_diferencas_separa_novos_alterados_e_iguais(tmp_path):
     sandbox, prod, _ = montar(tmp_path)
     novos, alterados, iguais = pp.diferencas(str(sandbox), str(prod))
-    assert novos == [os.path.join('vendor', 'chart.js')]
+    assert novos == [os.path.join('vendor', 'chart.umd.min.js')]
     assert alterados == ['app.js']
     assert iguais == ['index.html']
 
@@ -48,9 +48,9 @@ def test_diferencas_separa_novos_alterados_e_iguais(tmp_path):
 def test_publicar_guarda_a_anterior_troca_e_nao_toca_nos_dados(tmp_path):
     sandbox, prod, copias = montar(tmp_path)
     copia, rels = pp.publicar(str(sandbox), str(prod), str(copias), agora=datetime(2026, 10, 19, 15, 30))
-    assert sorted(rels) == sorted(['app.js', os.path.join('vendor', 'chart.js')])
+    assert sorted(rels) == sorted(['app.js', os.path.join('vendor', 'chart.umd.min.js')])
     assert (prod / 'app.js').read_text(encoding='utf-8') == 'novo app'
-    assert (prod / 'vendor' / 'chart.js').read_text(encoding='utf-8') == 'novo vendor'
+    assert (prod / 'vendor' / 'chart.umd.min.js').read_text(encoding='utf-8') == 'novo vendor'
     assert (prod / 'data.js').read_text(encoding='utf-8') == 'DADOS DA PRODUCAO'
     assert (prod / 'mensagens.js').read_text(encoding='utf-8') == 'CONVERSAS'
     assert not (prod / '_dados_teste').exists()
