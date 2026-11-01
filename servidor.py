@@ -544,6 +544,13 @@ def estoque_ao_vivo():
     with _lock_estoque:
         if _estoque["dados"] is not None and time.monotonic() < _estoque["ate"]:
             return _estoque["dados"]
+        if estoque_central.fonte_historico() == "dossie":
+            # Histórico (dias no site, preços, saídas) pela rota do Dossiê, recopiado no máximo a cada 15 min;
+            # se ela falhar, vale a última cópia, com o aviso da hora da falha (estoque_central.ler_historico)
+            try:
+                estoque_central.garantir_historico_dossie(DADOS_DIR)
+            except OSError:
+                pass
         try:
             central, erro = estoque_central.retrato(), False
         except (sqlite3.Error, OSError):

@@ -8,6 +8,8 @@ Formato: `- AAAA-MM-DD · agente · arquivos · o que falta`
 
 ## Agora
 
+- 2026-11-01 · Claude (agente "estoque") · branch `estoque-historico` no worktree `../_trabalho/painel-estoque-historico` · Histórico do estoque lido do Dossiê atrás de `MRMOTOS_ESTOQUE_HISTORICO_FONTE=dossie` (`estoque_central.py`, `00b_estoque.py`, `vigiar.py`, `servidor.py`). Sem commit; espera o "pode" do dono. Relatório: `../specs/012-dados-unificados/estoque-um-leitor.md`.
+
 - 2026-10-18 · Antigravity · `sandbox_painel/`, `servidor_sandbox.py` (porta 8767), `tests/regras_painel_v2.js` · Redesign SaaS em andamento (uma aba por vez). Concluídas com testes puros, Bento Grid 12 col, Command Deck executivo e responsividade mobile (375x812 sem overflow): Visão Geral, Fila do Dia/Kanban, Atendimento/Vendedores e Motos/Produtos. Próxima aba: Funil & Gargalos (`#content-bottlenecks`). Produção (8080) intacta. Backup em `_obsoletos/sandbox_painel_2026-10-17/`.
 - 2026-10-21 · Claude (teste visual Apple) · `sandbox_hig/` (porta 8769) e o preview `sandbox-hig` ficaram superados: o visual foi para o `sandbox_painel`. Falta: dono autorizar apagar a pasta, a linha do `.gitignore` e o preview.
 

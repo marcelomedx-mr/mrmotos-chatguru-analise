@@ -20,6 +20,11 @@ Data de publicação e km: a listagem não traz isso, só a página de cada moto
 dia. A data de publicação (do WordPress, em UTC) substitui a estimativa por "1ª vez que o painel
 viu": corrige a idade de uma moto que já estava no site antes de começarmos a guardar histórico.
 
+Um leitor do site só (specs/012-dados-unificados, item 1b): com MRMOTOS_ESTOQUE_HISTORICO_FONTE=dossie este script
+NÃO lê o site. Quem lê é o Dossiê, que guarda o mesmo histórico (mesma regra de saída em dois dias) e o publica em
+GET /api/estoque/historico; aqui só se copia a rota para dados/estoque_historico_dossie.json (estoque_central.py).
+Sem a variável, tudo como antes.
+
 Uso:  python 00b_estoque.py
 """
 
@@ -289,8 +294,31 @@ def ler_cards(pagina_html):
     return itens
 
 
+def ler_do_dossie():
+    """MRMOTOS_ESTOQUE_HISTORICO_FONTE=dossie: o site não é lido aqui. Copia o histórico da rota do Dossiê
+    (GET /api/estoque/historico) para dados/estoque_historico_dossie.json; estoque.json e estoque_historico.json
+    ficam como estavam (é o que permite voltar atrás tirando a variável). Falha: a última cópia fica, com aviso."""
+    sys.path.insert(0, BASE_DIR)
+    import estoque_central
+    print("=" * 60)
+    print("ESTOQUE: HISTÓRICO LIDO DO DOSSIÊ (o painel não lê o site)")
+    print("=" * 60)
+    ok, mensagem = estoque_central.atualizar_historico_dossie(os.path.dirname(HISTORICO_PATH))
+    if not ok:
+        sys.exit(f"   ⚠️  {mensagem}")
+    print(f"   [OK] {mensagem}")
+
+
+def fonte_dossie():
+    sys.path.insert(0, BASE_DIR)
+    import estoque_central
+    return estoque_central.fonte_historico() == "dossie"
+
+
 def main():
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')   # console/arquivo do Windows em cp1252
+    if fonte_dossie():
+        return ler_do_dossie()
     print("=" * 60)
     print("ESTOQUE DO SITE (mrmotos.com.br)")
     print("=" * 60)

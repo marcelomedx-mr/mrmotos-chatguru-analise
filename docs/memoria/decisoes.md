@@ -152,6 +152,10 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
 - **2026-10-04 · A fonte de verdade do estoque é o Dossiê** (site da loja + alertas do RevendaMais),
   lido em modo somente leitura por `estoque_central.py`. O scraper do site (`00b_estoque.py`) segue
   como complemento e histórico.
+- **2026-11-01 · Um leitor do site só: o histórico do estoque passa para o Dossiê** (specs/012, item 1b). Com
+  `MRMOTOS_ESTOQUE_HISTORICO_FONTE=dossie` o `00b` não lê o site: copia `GET /api/estoque/historico` (mesmo formato
+  do `estoque_historico.json`) para `dados/estoque_historico_dossie.json`, e as motos vêm só do retrato do Dossiê.
+  Sem a chave, tudo como antes. A chave é lida do registro (setx) antes do ambiente: liga e volta sem reiniciar.
 - **2026-10-05 · O Dossiê é mantido ligado pelo `dossie_motor.py`, dentro do servidor do painel.**
   As tarefas agendadas do próprio Dossiê não são instaladas (fariam o trabalho em dobro).
 
