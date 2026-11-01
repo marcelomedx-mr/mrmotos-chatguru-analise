@@ -554,12 +554,13 @@ def montar(dados_dir, central=None):
         if real and (real["fonte"] == "revendamais" or not saiu_em):
             saiu_em = real["data"]   # dia da operação no RevendaMais vale mais que o dia em que o anúncio sumiu
         desde = h.get("primeira_vez")
-        if not saiu_em or url in em_saida:
+        # /produtos/ (site antigo) e /motos/ (novo) são o mesmo anúncio: a moto sai uma vez só na lista
+        if not saiu_em or _norm_url(url) in em_saida:
             return
         saiu_em = max(saiu_em, desde or saiu_em)   # anúncio republicado depois: sem idade negativa
         if saiu_em < limite:
             return
-        em_saida.add(url)
+        em_saida.add(_norm_url(url))
         anos = RE_ANOS.search(nome or "")
         saidas.append({
             "url": url, "nome": nome, "marca": h.get("marca") or (real or {}).get("marca"),
