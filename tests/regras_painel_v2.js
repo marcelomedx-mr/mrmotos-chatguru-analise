@@ -528,6 +528,48 @@ vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), contexto);
     assert.equal(contexto.alertasQuentes(sabado, new Date(2026, 9, 24, 11, 0), { horario }).itens.length, 1, 'sábado de manhã');
     assert.equal(contexto.alertasQuentes(sabado, new Date(2026, 9, 24, 12, 30), { horario }).itens.length, 0, 'sábado depois das 12h');
     assert.equal(contexto.alertasQuentes([], terca(10, 30), { horario }).baseMin, null, 'sem base, sem idade');
+
+    // Cada origem tem o seu "até" (2026-11-01): com o ChatGuru exportado ontem e o SellFlux lido agora, a idade da base
+    // de um cliente do Instagram é a da leitura do SellFlux, não a da exportação de ontem
+    const meta = { data_referencia_iso: '2026-10-19T18:40', chatguru_ate: '2026-10-19T18:40',
+                   sellflux_ate: '2026-10-20T10:20', ultima_atividade_iso: '2026-10-20T10:20' };
+    const refDe = c => contexto.referenciaDaConversa(c, meta);
+    const instagram = [{ id: 'sf_1', ultimo_autor: 'lead', ult_msg_cliente_iso: '2026-10-20T10:00' }];
+    const soInstagram = contexto.alertasQuentes(instagram, terca(10, 30), { refISO: refDe, horario });
+    assert.equal(soInstagram.itens.length, 1);
+    assert.equal(soInstagram.baseMin, 10, 'cliente do Instagram: base de 10 min (leitura do SellFlux)');
+    assert.equal(soInstagram.baseISO, '2026-10-20T10:20');
+    const misturado = contexto.alertasQuentes(instagram.concat([{ id: 'zap', ultimo_autor: 'lead', ult_msg_cliente_iso: '2026-10-20T09:00' }]),
+                                              terca(10, 30), { refISO: refDe, horario });
+    assert.equal(misturado.baseISO, '2026-10-19T18:40', 'com um cliente do WhatsApp no aviso vale a base mais velha');
+    assert.equal(contexto.alertasQuentes([], terca(10, 30), { refISO: refDe, horario }).baseMin, null, 'ninguém no aviso, sem idade');
+}
+
+// Visões "do dia" com o SellFlux (2026-11-01): cada origem conta pelo seu "até" e o dia da base vai do mais antigo (o
+// do ChatGuru, data_referencia_iso) ao mais novo (ultima_atividade_iso), sem esconder o que veio depois da exportação
+{
+    const meta = { data_referencia_iso: '2026-10-31T18:40', chatguru_ate: '2026-10-31T18:40',
+                   sellflux_ate: '2026-11-01T10:20', ultima_atividade_iso: '2026-11-01T10:20' };
+    assert.deepEqual({ ...contexto.intervaloDoDia(meta) }, { de: '2026-10-31', ate: '2026-11-01' });
+    assert.equal(contexto.referenciaDaConversa({ id: 'sf_9' }, meta), '2026-11-01T10:20');
+    assert.equal(contexto.referenciaDaConversa({ id: '5511' }, meta), '2026-10-31T18:40');
+    // data.js de antes (sem sellflux_ate): o SellFlux usa a última atividade
+    assert.equal(contexto.referenciaDaConversa({ id: 'sf_9' }, { ...meta, sellflux_ate: undefined }), '2026-11-01T10:20');
+    // uma origem só, ou o SellFlux parado antes da exportação do ChatGuru: um dia só
+    assert.deepEqual({ ...contexto.intervaloDoDia({ data_referencia_iso: '2026-10-31T18:40', ultima_atividade_iso: '2026-10-31T18:40' }) },
+                     { de: '2026-10-31', ate: '2026-10-31' });
+    assert.deepEqual({ ...contexto.intervaloDoDia({ data_referencia_iso: '2026-10-31T18:40' }) }, { de: '2026-10-31', ate: '2026-10-31' });
+    assert.deepEqual({ ...contexto.intervaloDoDia({}) }, { de: '', ate: '' });
+
+    // Retomadas "feitas" do cartão Tarefas & Fila do Dia: as do dia do ChatGuru e as do dia do SellFlux
+    const retomadas = { a: [{ em: '2026-10-31T19:00:00' }], b: [{ em: '2026-11-01T09:00:00' }], c: [{ em: '2026-10-30T12:00:00' }] };
+    const todas = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
+    const dia = contexto.intervaloDoDia(meta);
+    const comIntervalo = contexto.calcularTarefasFilaDia([], { refDiaISO: dia.de, refAteISO: dia.ate, retomadas, conversasTodas: todas });
+    assert.equal(comIntervalo.feitasHoje, 2, 'o dia do ChatGuru e o do SellFlux contam; o anterior não');
+    assert.equal(comIntervalo.refAteISO, '2026-11-01');
+    const semIntervalo = contexto.calcularTarefasFilaDia([], { refDiaISO: dia.de, retomadas, conversasTodas: todas });
+    assert.equal(semIntervalo.feitasHoje, 1, 'sem refAteISO: só o dia da referência, como antes');
 }
 
 // Pós-venda e recompra (2026-10-21): 3 contatos a partir da data da compra, cada um na sua janela; etapa feita

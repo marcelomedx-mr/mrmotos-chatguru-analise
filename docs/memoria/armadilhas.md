@@ -85,10 +85,10 @@ foi descoberta.
   medir a ordem dos pedidos, use `page.on('request')` no script do teste.
 - **2026-10-21 · A base sintética do pytest é uma só para a sessão** (`base_pronta`) e os testes de navegador
   gravam registros nela: quem depende do estado inicial copia a base e apaga `dados/retomadas.json` e afins.
-- **2026-10-28 · Com `MRMOTOS_ESTOQUE_FONTE=api` no ambiente (o `setx` da etapa 3), 10 testes do estoque falham.**
-  Os testes de `test_estoque_central.py`, `test_estoque_e_trava.py` e `test_servidor.py` passam a ler o Dossiê
-  de produção (8765) em vez dos dados de teste. Rode com a variável desligada no terminal, ou isole-a no
-  `conftest.py`. Com ela desligada, a bateria passa inteira (361 em 28/10).
+- **2026-10-28 · Com `MRMOTOS_ESTOQUE_FONTE=api` no ambiente (o `setx` da etapa 3), 10 testes do estoque falhavam.**
+  Liam o Dossiê de produção (8765) em vez dos dados de teste. Desde 2026-11-01 o `tests/conftest.py` tira essa chave,
+  `MRMOTOS_VENDAS_RM_FONTE`, `MRMOTOS_ESTOQUE_HISTORICO_FONTE` e `MRMOTOS_DOSSIE_URL` (`CHAVES_DA_MAQUINA`): a bateria
+  passa com as variáveis definidas na máquina. Quem testa a rota define a chave no próprio teste.
 
 ## Painel e portas
 
@@ -152,8 +152,9 @@ foi descoberta.
   dentro da vigia, `estoque_central`, `vendas_rm`, `acesso_cloudflare`…). Mudança nesses scripts precisa deixar o
   caminho padrão igual ao de antes (teste).
 - **2026-11-01 · Chave lida do registro do Windows muda o resultado dos testes.** `atualizar.variavel` lê o registro
-  antes do ambiente (setx vale sem reiniciar); o `tests/conftest.py` liga `MRMOTOS_SEM_REGISTRO=1` e tira
-  `MRMOTOS_CHATGURU_CSV` e `MRMOTOS_SELLFLUX_LEITURA` em todo teste. Chave nova lida do registro entra nessa lista.
+  antes do ambiente (setx vale sem reiniciar); o `tests/conftest.py` liga `MRMOTOS_SEM_REGISTRO=1` e tira as chaves de
+  `CHAVES_DA_MAQUINA` do ambiente e do `winreg.QueryValueEx` do processo do pytest. Chave nova lida do registro entra
+  nessa lista, e o leitor dela respeita `MRMOTOS_SEM_REGISTRO` (os subprocessos dos testes só têm essa proteção).
 
 ## Modelos com o gabarito de vendas
 

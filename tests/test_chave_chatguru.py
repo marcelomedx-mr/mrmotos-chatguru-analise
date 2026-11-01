@@ -93,6 +93,21 @@ def test_so_o_valor_0_desliga_e_os_testes_nao_leem_o_registro(projeto, monkeypat
     assert os.environ["MRMOTOS_SEM_REGISTRO"] == "1"
 
 
+def test_conftest_tira_as_chaves_da_maquina_do_ambiente_e_do_registro():
+    """MRMOTOS_ESTOQUE_FONTE=api e MRMOTOS_VENDAS_RM_FONTE=dossie (setx desta máquina, 01/11/2026) faziam 10 testes de
+    estoque e vendas lerem o Dossiê de produção. O conftest tira as chaves do ambiente e da leitura do registro."""
+    import pytest
+    import conftest
+    for nome in ("MRMOTOS_ESTOQUE_FONTE", "MRMOTOS_VENDAS_RM_FONTE", "MRMOTOS_ESTOQUE_HISTORICO_FONTE",
+                 "MRMOTOS_CHATGURU_CSV", "MRMOTOS_SELLFLUX_LEITURA"):
+        assert nome in conftest.CHAVES_DA_MAQUINA and nome not in os.environ
+        if sys.platform == "win32":
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
+                with pytest.raises(OSError):
+                    winreg.QueryValueEx(k, nome)
+
+
 def test_vigia_com_a_chave_desligada_separa_o_chatguru_e_avisa_uma_vez(projeto, monkeypatch, tmp_path):
     vigia = carregar(os.path.join(projeto, "vigiar.py"), "vigia_chave")
     prontos = ["raw/ChatGuru_messages_enviadas_1.csv", "raw/SellFlux_juntado_1.csv"]
@@ -208,3 +223,62 @@ def test_com_o_chatguru_ligado_o_dia_de_referencia_segue_a_exportacao_do_chatgur
     assert meta["chatguru_csv"] is True
     assert meta["data_referencia_iso"] == meta["chatguru_ate"]
     assert meta["ultima_atividade_iso"] > meta["data_referencia_iso"]
+
+
+# A tela (sandbox_painel/operacao.js) com o meta e as conversas que o 03 gravou: o dia da base, o "até" de cada conversa e
+# as retomadas "feitas" do cartão Tarefas & Fila do Dia
+VISOES_DO_DIA_JS = r"""
+const fs = require('fs'), vm = require('vm');
+const [operacao, entrada] = process.argv.slice(1);
+const ctx = { Array, Object, Set, Map, Number, String, Boolean, Math, Date, document: { addEventListener() {} } };
+vm.createContext(ctx);
+vm.runInContext(fs.readFileSync(operacao, 'utf8'), ctx);
+const { meta, cg, sf } = JSON.parse(fs.readFileSync(entrada, 'utf8'));
+const dia = ctx.intervaloDoDia(meta);
+const retomadas = { [cg.id]: [{ em: meta.chatguru_ate, resultado: 'respondeu' }],
+                    [sf.id]: [{ em: meta.sellflux_ate, resultado: 'respondeu' }] };
+const tarefas = ctx.calcularTarefasFilaDia([], { refDiaISO: dia.de, refAteISO: dia.ate, retomadas, conversasTodas: [cg, sf] });
+console.log(JSON.stringify({ dia, feitas: tarefas.feitasHoje,
+                             refCg: ctx.referenciaDaConversa(cg, meta), refSf: ctx.referenciaDaConversa(sf, meta) }));
+"""
+
+
+def test_cada_origem_conta_pelo_seu_ate_e_o_dia_da_base_cobre_as_duas(projeto, tmp_path):
+    """01/11/2026: com a referência presa à exportação do ChatGuru, os leads do Instagram mais novos que ela ficavam fora
+    das visões "do dia". Cada origem leva o seu "até" no meta (ChatGuru: última mensagem exportada; SellFlux: última
+    leitura) e o dia da base vai do mais antigo ao mais novo: o Instagram não some e o dia do WhatsApp não fica vazio.
+    `data_referencia_iso` e `ultima_atividade_iso` continuam como a tela de hoje lê."""
+    import shutil
+    node = shutil.which("node")
+    if not node:
+        import pytest
+        pytest.skip("node não instalado")
+    _raw_com_as_duas_fontes(projeto)
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    env.pop("MRMOTOS_ARQUIVOS_RAW", None)
+    for script in ("01_preprocessar.py", "03_analisar_conversas.py"):
+        r = subprocess.run([sys.executable, os.path.join(projeto, "scripts", script)], cwd=os.path.join(projeto, "scripts"),
+                           env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        assert r.returncode == 0, r.stdout[-1500:] + r.stderr[-1500:]
+    with open(os.path.join(projeto, "dashboard", "data.js"), encoding="utf-8") as f:
+        texto = f.read()
+    dados = json.loads(texto[texto.index("{"):texto.rstrip().rstrip(";").rindex("}") + 1])
+    meta, conversas = dados["meta"], dados["conversas"]
+    ultima = lambda pref: max(c["ultima_msg_iso"] for c in conversas if c["id"].startswith("sf_") == pref)
+    assert meta["chatguru_ate"] == ultima(False)
+    assert meta["sellflux_ate"] == ultima(True)
+    assert meta["chatguru_ate"][:10] < meta["sellflux_ate"][:10]                    # dias diferentes, como em 31/10 e 01/11
+    assert meta["data_referencia_iso"] == meta["chatguru_ate"]                       # a tela publicada continua igual
+    assert meta["ultima_atividade_iso"] == meta["sellflux_ate"]
+
+    cg = next(c for c in conversas if not c["id"].startswith("sf_"))
+    sf = next(c for c in conversas if c["id"].startswith("sf_"))
+    entrada = tmp_path / "visoes.json"
+    entrada.write_text(json.dumps({"meta": meta, "cg": cg, "sf": sf}), encoding="utf-8")
+    r = subprocess.run([node, "-e", VISOES_DO_DIA_JS, os.path.join(RAIZ, "sandbox_painel", "operacao.js"), str(entrada)],
+                       capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert r.returncode == 0, r.stderr[-1500:]
+    tela = json.loads(r.stdout)
+    assert tela["dia"] == {"de": meta["chatguru_ate"][:10], "ate": meta["sellflux_ate"][:10]}
+    assert tela["refCg"] == meta["chatguru_ate"] and tela["refSf"] == meta["sellflux_ate"]
+    assert tela["feitas"] == 2                     # a retomada do dia do ChatGuru e a do dia do SellFlux
