@@ -29,6 +29,8 @@ Formato: `- AAAA-MM-DD · agente · arquivos · o que falta`
 
 - 2026-10-23 · Claude (auditoria de segurança run-2) · 13 correções no commit e9d06cd e o DMARC no bf247fd. Sem commit, junto com o trabalho da sessão do SellFlux: `sem_formula`/`linha_csv` em `scripts/sellflux_exportar.py` e o teste `test_csv_nao_deixa_texto_virar_formula_no_excel` em `tests/test_sellflux_exportar.py` (vão no commit daquele arquivo). Falta: reiniciar o servidor para valer na produção (pedir ao dono).
 
+- 2026-11-01 · Claude (auditoria 015, LGPD e cópias) · worktree `_trabalho/painel-lgpd`, branch `lgpd-painel` · `backup.py` (senha pela entrada padrão do 7-Zip, marca de posse e poda com recusa, poda do secundário, limpeza de `scratch/restauracao-*`, `--adotar-destino`), novos `scripts/lgpd_comum.py`, `scripts/excluir_titular.py`, `scripts/retencao.py`, `tests/test_lgpd.py`, `tests/test_backup_seguranca.py` · Sem commit. Falta: o "pode" do dono; depois de publicar, `python backup.py --adotar-destino` (E: e secundário) uma vez; prazo de guarda é decisão do dono (`../specs/015-auditoria-seguranca/lgpd-roteiro.md`).
+
 O teste de nova interface (UX v2, páginas `*_teste` e `preview_ux_v2`) foi descartado pelo dono em
 2026-10-16 e está em `_obsoletos/dashboard/` e `_obsoletos/tests/`. Não retomar sem o dono pedir.
 
