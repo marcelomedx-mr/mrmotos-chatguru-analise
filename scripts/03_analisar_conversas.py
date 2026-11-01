@@ -1378,6 +1378,11 @@ def main():
     # exportação manual) é medida só nas conversas dele; o painel avisa "exporte o ChatGuru" por ela
     chatguru_ate_iso = max((r['metricas'].get('ultima_mensagem_iso') or '' for r in resultados
                             if not str(r['chat_id']).startswith('sf_')), default='') or None
+    # O dia de referência da tela (fila do dia, funil do dia, período) segue a última exportação do ChatGuru enquanto
+    # ela estiver ligada: as conversas do SellFlux são de agora e puxavam o "hoje" para um dia sem nada do WhatsApp
+    # (01/11/2026: a fila do dia ficou só com o Instagram). Com o ChatGuru desligado, vale a última atividade.
+    chatguru_ligado = os.environ.get('MRMOTOS_CHATGURU_CSV', '').strip() != '0'
+    referencia_iso = (chatguru_ate_iso if chatguru_ligado and chatguru_ate_iso else ultima_atividade_iso)
 
     loc_counter = Counter()
     for r in resultados:
@@ -1391,7 +1396,8 @@ def main():
             'periodo': f"{data_inicio} a {data_fim}" if data_inicio else '—',
             'data_inicio': data_inicio,
             'data_fim': data_fim,
-            'data_referencia_iso': ultima_atividade_iso,
+            'data_referencia_iso': referencia_iso,
+            'ultima_atividade_iso': ultima_atividade_iso,
             'classificadas_por_ia': sum(1 for r in resultados if r['fonte_classificacao'] == 'ia'),
             'analises_desatualizadas': sum(r['validade_ia']['estado'] == 'desatualizada' for r in resultados),
             'arquivo_origem': data.get('meta', {}).get('arquivo_origem', 'ChatGuru - Conversas 22-09-2026.csv'),

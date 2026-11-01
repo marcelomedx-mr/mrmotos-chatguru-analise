@@ -188,3 +188,23 @@ def test_painel_mede_a_idade_do_chatguru_sem_as_conversas_do_sellflux(projeto, m
     assert meta["data_referencia_iso"] == ultima(True)
     assert meta["chatguru_csv"] is False
     assert meta["sellflux"]["lido_em"] == "2026-10-29T17:00:00Z" and meta["sellflux"]["falha"] is None
+
+
+def test_com_o_chatguru_ligado_o_dia_de_referencia_segue_a_exportacao_do_chatguru(projeto, monkeypatch):
+    """01/11/2026: com o SellFlux trazendo mensagens de hoje, a referência da tela (fila do dia, funil, período) foi
+    para hoje e o WhatsApp sumiu das visões do dia. Enquanto o ChatGuru estiver ligado, a referência é a última
+    exportação dele; a última atividade de qualquer origem fica em `ultima_atividade_iso`."""
+    _raw_com_as_duas_fontes(projeto)
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    env.pop("MRMOTOS_ARQUIVOS_RAW", None)
+    env.pop("MRMOTOS_CHATGURU_CSV", None)
+    for script in ("01_preprocessar.py", "03_analisar_conversas.py"):
+        r = subprocess.run([sys.executable, os.path.join(projeto, "scripts", script)], cwd=os.path.join(projeto, "scripts"),
+                           env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        assert r.returncode == 0, r.stdout[-1500:] + r.stderr[-1500:]
+    with open(os.path.join(projeto, "dashboard", "data.js"), encoding="utf-8") as f:
+        texto = f.read()
+    meta = json.loads(texto[texto.index("{"):texto.rstrip().rstrip(";").rindex("}") + 1])["meta"]
+    assert meta["chatguru_csv"] is True
+    assert meta["data_referencia_iso"] == meta["chatguru_ate"]
+    assert meta["ultima_atividade_iso"] > meta["data_referencia_iso"]
