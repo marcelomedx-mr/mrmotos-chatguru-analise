@@ -25,6 +25,16 @@ De onde vem o retrato (etapa 3 do ../DADOS.md: o dono do estoque publica, o pain
                                marcado "erro" e com o aviso "não consegui consultar o Dossiê às HH:MM".
   MRMOTOS_ESTOQUE_FONTE=banco  (padrão até a troca ir para a produção) lê o banco do Dossiê, como sempre.
                                É também o caminho para voltar atrás.
+
+De onde vem o histórico (dias no site, preços, saídas; specs/012-dados-unificados, item 1b: um leitor do site só):
+  MRMOTOS_ESTOQUE_HISTORICO_FONTE=dossie  o Dossiê guarda o histórico e o publica em GET /api/estoque/historico,
+                               no mesmo formato do dados/estoque_historico.json. O 00b deixa de ler o site: só copia a
+                               rota para dados/estoque_historico_dossie.json (o servidor também, a cada 15 min). Se a
+                               rota falhar, vale a última cópia, com o aviso "não consegui consultar o histórico do
+                               Dossiê às HH:MM". O estoque.json e o estoque_historico.json daqui ficam parados, intactos.
+  sem a variável (ou outro valor)  como antes: o 00b lê o site e grava estoque.json e estoque_historico.json.
+  A chave é lida a cada uso, primeiro do registro do Windows (onde o setx grava) e depois do ambiente: ligar e voltar
+  atrás com setx valem na próxima leitura, sem reiniciar o painel.
 """
 
 import hashlib
@@ -32,6 +42,8 @@ import json
 import os
 import re
 import sqlite3
+import sys
+import time
 import urllib.request
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -156,6 +168,116 @@ def retrato_api(timeout=5):
     if not isinstance(dados, dict) or dados.get("versao") not in VERSOES_ACEITAS or any(k not in dados for k in CHAVES_RETRATO):
         raise DossieSemResposta("o Dossiê respondeu num formato que este painel não conhece")
     return dados
+
+
+# ──────────────────────────────────────────────
+# HISTÓRICO DO ESTOQUE: do site lido aqui (00b) ou da rota do Dossiê
+# ──────────────────────────────────────────────
+
+ARQUIVO_HISTORICO_DOSSIE = "estoque_historico_dossie.json"
+VERSOES_HISTORICO = (1,)
+HISTORICO_SEGUNDOS = 15 * 60   # o servidor recopia a rota no máximo a cada 15 min (o Dossiê lê o site a cada rodada)
+
+
+def _registro(nome):
+    """Valor gravado pelo setx (registro do usuário no Windows); None fora do Windows ou se não há.
+    Com MRMOTOS_SEM_REGISTRO=1 (os testes, tests/conftest.py) só o ambiente vale, como em atualizar.variavel."""
+    if sys.platform != "win32" or os.environ.get("MRMOTOS_SEM_REGISTRO") == "1":
+        return None
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
+            return winreg.QueryValueEx(k, nome)[0]
+    except OSError:
+        return None
+
+
+def _chave_viva(nome):
+    """Primeiro o registro (o setx grava lá; um servidor já rodando não enxerga a mudança no próprio ambiente),
+    depois o ambiente do processo. Assim ligar e voltar atrás valem sem reiniciar, mesmo se o servidor subiu com a
+    variável no ambiente."""
+    valor = _registro(nome)
+    if valor is None:
+        valor = os.environ.get(nome)
+    return (valor or "").strip()
+
+
+def fonte_historico():
+    return "dossie" if _chave_viva("MRMOTOS_ESTOQUE_HISTORICO_FONTE").lower() == "dossie" else "site"
+
+
+def historico_api(timeout=10):
+    """O histórico publicado pelo Dossiê em GET /api/estoque/historico. DossieSemResposta em qualquer falha."""
+    try:
+        with urllib.request.urlopen(url_dossie() + "/api/estoque/historico", timeout=timeout) as r:
+            dados = json.loads(r.read().decode("utf-8"))
+    except (OSError, ValueError) as erro:
+        raise DossieSemResposta(f"o Dossiê não respondeu o histórico ({type(erro).__name__})") from None
+    if (not isinstance(dados, dict) or dados.get("versao") not in VERSOES_HISTORICO or not isinstance(dados.get("motos"), dict)
+            or any(not isinstance(h, dict) or not h.get("primeira_vez") for h in dados["motos"].values())):
+        raise DossieSemResposta("o Dossiê respondeu o histórico num formato que este painel não conhece")
+    return dados
+
+
+def _gravar_json(caminho, dados):
+    """Grava ao lado e troca de uma vez (nome próprio por processo: o servidor e o 00b podem gravar juntos)."""
+    os.makedirs(os.path.dirname(caminho), exist_ok=True)
+    tmp = f"{caminho}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(dados, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, caminho)
+
+
+def atualizar_historico_dossie(dados_dir, buscar=None):
+    """Copia o histórico da rota do Dossiê para dados/estoque_historico_dossie.json. (True, mensagem) se copiou.
+
+    Se a rota falha, a última cópia fica como estava, só marcada com a hora da falha (o painel avisa "não consegui
+    consultar o histórico do Dossiê às HH:MM"); nunca vira histórico vazio."""
+    caminho = os.path.join(dados_dir, ARQUIVO_HISTORICO_DOSSIE)
+    agora = datetime.now()
+    try:
+        dados = (buscar or historico_api)()
+    except DossieSemResposta as erro:
+        anterior = ler_json(caminho)
+        tem_copia = isinstance(anterior, dict) and isinstance(anterior.get("motos"), dict)
+        if tem_copia:
+            anterior.update(falhou_em=agora.strftime("%H:%M"), falhou_dia=agora.strftime("%Y-%m-%d"),
+                            tentou_em=agora.strftime("%Y-%m-%dT%H:%M:%S"))
+            _gravar_json(caminho, anterior)
+        return False, f"{erro}; mantendo a última cópia do histórico" if tem_copia else f"{erro}; ainda não há cópia do histórico"
+    dados = dict(dados, lido_em=agora.strftime("%Y-%m-%dT%H:%M"), tentou_em=agora.strftime("%Y-%m-%dT%H:%M:%S"),
+                 falhou_em=None, falhou_dia=None)
+    _gravar_json(caminho, dados)
+    return True, f"{len(dados['motos'])} anúncios no histórico do Dossiê (atualizado em {dados.get('atualizado_em') or '—'})"
+
+
+def garantir_historico_dossie(dados_dir, idade_max=HISTORICO_SEGUNDOS):
+    """Para o servidor: recopia a rota se a última tentativa (certa ou não) tem mais de idade_max segundos.
+    None quando não precisou tentar; senão, se copiou."""
+    gravado = ler_json(os.path.join(dados_dir, ARQUIVO_HISTORICO_DOSSIE)) or {}
+    try:
+        tentou = datetime.strptime(gravado.get("tentou_em") or "", "%Y-%m-%dT%H:%M:%S").timestamp()
+    except (TypeError, ValueError):
+        tentou = 0
+    if time.time() - tentou < idade_max:
+        return None
+    return atualizar_historico_dossie(dados_dir)[0]
+
+
+def ler_historico(dados_dir):
+    """(histórico no formato do estoque_historico.json, aviso ou None, fonte, lido em) pela fonte escolhida."""
+    if fonte_historico() != "dossie":
+        return ler_json(os.path.join(dados_dir, "estoque_historico.json")) or {}, None, "site", None
+    gravado = ler_json(os.path.join(dados_dir, ARQUIVO_HISTORICO_DOSSIE))
+    if not isinstance(gravado, dict) or not isinstance(gravado.get("motos"), dict):
+        return {}, "o histórico do estoque ainda não foi lido do Dossiê", "dossie", None
+    aviso = None
+    if gravado.get("falhou_em"):
+        quando = gravado["falhou_em"]
+        if gravado.get("falhou_dia") and gravado["falhou_dia"] != datetime.now().strftime("%Y-%m-%d"):
+            quando = f"{gravado['falhou_dia'][8:10]}/{gravado['falhou_dia'][5:7]} {quando}"
+        aviso = f"não consegui consultar o histórico do Dossiê às {quando}"
+    return gravado, aviso, "dossie", gravado.get("lido_em")
 
 
 def retrato_reserva(motivo_hora=None):
@@ -349,15 +471,18 @@ def _dias(de, ate):
 def montar(dados_dir, central=None):
     """O bloco "estoque" do painel: a mesma forma no data.js (03) e em /api/estoque (servidor).
 
-    Junta a leitura do site feita aqui (00b: estoque.json), o histórico (dias no site e preços, que só
-    existe aqui) e o retrato do Dossiê (`central`; None = Dossiê ausente, vale só o site, como antes).
-    A chave de tudo é o link do anúncio. None quando não há leitura nenhuma."""
-    site = ler_json(os.path.join(dados_dir, "estoque.json"))
+    Junta a leitura do site feita aqui (00b: estoque.json), o histórico (dias no site e preços) e o retrato do
+    Dossiê (`central`; None = Dossiê ausente, vale só o site, como antes). A chave de tudo é o link do anúncio.
+    None quando não há leitura nenhuma.
+
+    Com MRMOTOS_ESTOQUE_HISTORICO_FONTE=dossie o painel não lê o site: as motos vêm só do retrato do Dossiê e o
+    histórico da cópia da rota dele (ler_historico); estoque.json e estoque_historico.json daqui são ignorados."""
+    historico, aviso_historico, fonte_hist, historico_lido_em = ler_historico(dados_dir)
+    site = ler_json(os.path.join(dados_dir, "estoque.json")) if fonte_hist == "site" else None
     if site is None and not central:
         return None
     site, central = site or {}, central or {}
-    historico = ler_json(os.path.join(dados_dir, "estoque_historico.json")) or {}
-    inicio, hist = historico.get("inicio"), historico.get("motos", {})
+    inicio, hist = historico.get("inicio"), historico.get("motos") or {}
     fontes = central.get("fontes") or {}
     lido_site, listado = site.get("lido_em"), fontes.get("site_listado_em")
     # Quem leu o site por último manda em preço, nome e foto quando os dois conhecem a moto
@@ -470,7 +595,11 @@ def montar(dados_dir, central=None):
         "gerado_em": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"),
         "fontes": {"dossie": fontes.get("dossie") or "ausente", "site_listado_em": listado,
                    "alertas_ate": fontes.get("alertas_ate"), "ultima_rodada_em": fontes.get("ultima_rodada_em"),
-                   "site_painel_em": lido_site, "aviso": fontes.get("aviso")},
+                   "site_painel_em": lido_site,
+                   "aviso": "; ".join(filter(None, [fontes.get("aviso"), aviso_historico])) or None,
+                   # de onde vieram dias no site, preços e saídas: "site" (00b daqui) ou "dossie" (rota do Dossiê)
+                   "historico": fonte_hist, "historico_lido_em": historico_lido_em,
+                   "historico_atualizado_em": historico.get("atualizado_em")},
         "faltam_no_site": central.get("faltam_no_site") or [],
         "retirar_do_site": retirar,
         "vendas_rm": [v for v in central.get("vendas_rm") or [] if v["data"] >= limite],

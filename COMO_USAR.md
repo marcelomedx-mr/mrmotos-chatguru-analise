@@ -197,6 +197,14 @@ A cada atualização o estoque de **mrmotos.com.br/produtos** é lido (nome, ano
 guardado num histórico (`dados/estoque_historico.json`): quando cada moto apareceu no site, os preços que teve e
 quando saiu.
 
+**Histórico vindo do Dossiê (um leitor do site só):** com `setx MRMOTOS_ESTOQUE_HISTORICO_FONTE dossie` o painel
+para de ler o site. Quem lê é o Dossiê, que guarda o mesmo histórico (mesma regra de saída) e o publica em
+`GET /api/estoque/historico`; o painel copia a rota para `dados/estoque_historico_dossie.json` (na atualização, na
+checagem diária e, no servidor, a cada 15 min). Se a rota falhar, vale a última cópia e o painel avisa "não consegui
+consultar o histórico do Dossiê às HH:MM". Para voltar atrás: `setx MRMOTOS_ESTOQUE_HISTORICO_FONTE site` (vale na
+próxima leitura, sem reiniciar); `estoque.json` e `estoque_historico.json` ficaram parados, intactos, e o `00b` volta a
+lê-los e a ler o site.
+
 **Data de publicação e km:** a listagem não traz isso — só a página de cada moto. Por isso, na primeira vez que
 uma moto aparece no histórico, o script também abre a página dela e lê a data real de publicação (substitui a
 estimativa: a idade deixa de aparecer com "≥") e a quilometragem. Motos já lidas não são reconsultadas todo dia.

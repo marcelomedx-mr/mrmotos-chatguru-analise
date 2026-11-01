@@ -62,6 +62,9 @@ _spec.loader.exec_module(_juntar)
 _spec_at = importlib.util.spec_from_file_location("atualizar", os.path.join(BASE, "atualizar.py"))
 _atualizar = importlib.util.module_from_spec(_spec_at)
 _spec_at.loader.exec_module(_atualizar)   # travar() e o código OCUPADO
+_spec_ec = importlib.util.spec_from_file_location("estoque_central_vigia", os.path.join(BASE, "estoque_central.py"))
+_estoque_central = importlib.util.module_from_spec(_spec_ec)
+_spec_ec.loader.exec_module(_estoque_central)   # de onde vem o histórico do estoque (site daqui ou rota do Dossiê)
 
 _rodando = threading.Lock()
 _monitor_lock = threading.Lock()
@@ -219,7 +222,13 @@ def rodar_atualizacao(arquivos, avisar=print, avisos_entrada=None, so_conversas=
 
 
 def estoque_conferido_hoje():
-    return ler_json(HISTORICO_ESTOQUE_PATH).get("atualizado_em") == datetime.now().strftime("%Y-%m-%d")
+    """Com o histórico vindo do Dossiê (MRMOTOS_ESTOQUE_HISTORICO_FONTE=dossie), conta a última cópia certa da rota;
+    sem a variável, o dia gravado pelo 00b depois de ler o site."""
+    hoje = datetime.now().strftime("%Y-%m-%d")
+    if _estoque_central.fonte_historico() == "dossie":
+        copia = ler_json(os.path.join(BASE, "dados", _estoque_central.ARQUIVO_HISTORICO_DOSSIE))
+        return (copia.get("lido_em") or "")[:10] == hoje
+    return ler_json(HISTORICO_ESTOQUE_PATH).get("atualizado_em") == hoje
 
 
 ESPERA_NOVA_CHECAGEM = 30 * 60   # s: se a leitura do site falhou, só tenta de novo depois disso

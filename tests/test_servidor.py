@@ -703,6 +703,39 @@ def test_estoque_ao_vivo_exige_login_e_serve_gerente_e_vendedor(com_dossie):
     assert not any(p in bruto for p in PLACAS) and "RM-SEGREDO" not in bruto
 
 
+def test_estoque_ao_vivo_com_o_historico_do_dossie(com_dossie, monkeypatch):
+    """MRMOTOS_ESTOQUE_HISTORICO_FONTE=dossie (specs/012, item 1b): o servidor copia o histórico da rota do Dossiê
+    (no máximo a cada 15 min) e não usa a leitura do site daqui; se a rota cair, vale a última cópia, com aviso."""
+    from test_estoque_central import URL, item
+    m, porta, dados, _ = com_dossie
+    json.dump({"lido_em": "2026-10-03T07:00", "itens": [item("so-no-site")]}, open(dados / "estoque.json", "w", encoding="utf-8"))
+    historico = {"versao": 1, "inicio": "2026-08-01", "atualizado_em": "2026-10-03", "motos": {
+        URL("aprovada-2020-2020"): {"nome": "BMW APROVADA 2020/2020", "primeira_vez": "2026-08-01", "km": 40040,
+                                    "precos": [["2026-08-01", 89900.0], ["2026-09-10", 84900.0]]}}}
+    pedidos = []
+
+    def rota():
+        pedidos.append(1)
+        if len(pedidos) > 1:
+            raise m.estoque_central.DossieSemResposta("fora do ar")
+        return json.loads(json.dumps(historico))
+    monkeypatch.setattr(m.estoque_central, "historico_api", rota)
+    monkeypatch.setenv("MRMOTOS_ESTOQUE_HISTORICO_FONTE", "dossie")
+    codigo, _, estoque = pedir(porta, "GET", "/api/estoque?t=1", "ana")
+    assert codigo == 200 and estoque["fontes"]["historico"] == "dossie" and estoque["fontes"]["aviso"] is None
+    urls = [it["url"] for it in estoque["itens"]]
+    assert URL("so-no-site") not in urls   # a leitura do site daqui não vale com a chave ligada
+    aprovada = next(it for it in estoque["itens"] if it["slug"] == "aprovada-2020-2020")
+    assert (aprovada["desde"], aprovada["km"], len(aprovada["precos"])) == ("2026-08-01", 40040, 2)
+    # Rota fora do ar na recópia seguinte: a última cópia continua valendo, com a hora da falha
+    m._estoque.update(ate=0.0, dados=None)
+    monkeypatch.setattr(m.estoque_central, "HISTORICO_SEGUNDOS", 0)
+    monkeypatch.setattr(m.estoque_central.garantir_historico_dossie, "__defaults__", (0,))
+    codigo, _, estoque = pedir(porta, "GET", "/api/estoque?t=2", "ana")
+    assert len(pedidos) == 2 and estoque["fontes"]["aviso"].startswith("não consegui consultar o histórico do Dossiê às ")
+    assert next(it for it in estoque["itens"] if it["slug"] == "aprovada-2020-2020")["desde"] == "2026-08-01"
+
+
 def test_visitas_site_exige_login_e_guarda_a_leitura(servidor, monkeypatch):
     """Rota de produção da procura no site (commit 4020893): só com login, relida a cada 15 minutos, sem a senha."""
     m, porta, dados = servidor

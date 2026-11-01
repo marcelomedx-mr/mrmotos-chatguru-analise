@@ -21,6 +21,17 @@ def carregar(caminho, nome=None):
     return m
 
 
+@pytest.fixture(autouse=True)
+def _fontes_de_estoque_e_vendas_so_do_teste(monkeypatch):
+    """Com MRMOTOS_ESTOQUE_FONTE=api ou MRMOTOS_VENDAS_RM_FONTE=dossie no ambiente da máquina, os testes que não sobem
+    um Dossiê falso consultavam o Dossiê de produção (porta 8765) e falhavam com o estoque real. Saem também
+    MRMOTOS_DOSSIE_URL e a chave do histórico (MRMOTOS_ESTOQUE_HISTORICO_FONTE; o registro do Windows, onde o setx
+    grava, fica de fora pelo MRMOTOS_SEM_REGISTRO=1 abaixo). Quem testa as rotas define as suas (test_estoque_rota.py,
+    test_estoque_historico_dossie.py, test_vendas_rm.py)."""
+    for nome in ("MRMOTOS_ESTOQUE_HISTORICO_FONTE", "MRMOTOS_ESTOQUE_FONTE", "MRMOTOS_VENDAS_RM_FONTE", "MRMOTOS_DOSSIE_URL"):
+        monkeypatch.delenv(nome, raising=False)
+
+
 @pytest.fixture
 def projeto(tmp_path):
     """Cópia do código, sem dados. Os scripts usam a pasta onde estão: nada toca o projeto real."""
