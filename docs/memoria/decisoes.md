@@ -41,6 +41,12 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
 - **2026-10-04 · O estoque nunca entra no prompt da IA.** Mudaria o hash e reclassificaria tudo.
   O estoque em texto, sem dado pessoal, fica em `dados/contexto_estoque.md` para outras conversas.
 
+- **2026-11-01 · Respostas dadas pelo app do Instagram vêm do Zernio, pela rota do ig-intel** (`GET /api/inbox/respostas`,
+  token `MRMOTOS_IGINTEL_TOKEN_PAINEL`), com a chave `MRMOTOS_ZERNIO_RESPOSTAS=1` (desligada por padrão). Ligação pelo
+  IGSID (`from` "ig_<conta>_<IGSID>" do atendimento = `participantId` do Zernio; 61 de 61 em 01/11). Sem duplicar o
+  envio do próprio SellFlux: mesma conversa, ±2 min, texto igual. Falha do ig-intel não derruba a leitura do SellFlux.
+  Resposta antes do primeiro atendimento no SellFlux ou de quem não tem conversa lá fica fora. Detalhe no `00s`.
+
 ## Vendas e indicadores
 
 - **2026-09-23 · Venda é registrada por botão no painel ("Confirmar venda").** Não há sistema de

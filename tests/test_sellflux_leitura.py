@@ -150,7 +150,9 @@ def test_estado_guarda_so_ids_e_horarios(tmp_path):
     for pessoal in ("Ana Teste", "Bruno", "MT-07", "financiamento", "Bruna SellFlux", "lookaside"):
         assert pessoal not in texto
     estado = json.loads(texto)
-    assert set(estado["conversas"]["101"]) == {"lead_id", "ultima_msg_em", "ids", "ia_liberada"}
+    # envios = [horário, hash curto] do que a loja mandou (para não repetir o eco das respostas do app do Instagram)
+    assert set(estado["conversas"]["101"]) == {"lead_id", "ultima_msg_em", "ids", "ia_liberada", "envios"}
+    assert all(len(e) == 2 and len(e[1]) == 16 for e in estado["conversas"]["101"]["envios"])
     assert estado["varredura_em"] == "2026-10-29T17:00:00Z" and estado["ultima_falha"] is None
 
 

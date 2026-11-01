@@ -27,16 +27,33 @@ Códigos de saída:
     1  falha (chave, rede ou formato): nada é gravado além do aviso em dados/sellflux_estado.json
 
 O estado (dados/sellflux_estado.json) guarda só ids e horários: nome e texto ficam só no CSV, fora do git.
+
+Respostas dadas pelo app do Instagram (MRMOTOS_ZERNIO_RESPOSTAS=1, desligada por padrão; vale sem reiniciar):
+    O SellFlux não devolve o que a equipe digita no app do Instagram. O ig-intel (dono da conexão com o Zernio) publica
+    essas mensagens em GET /api/inbox/respostas?desde=AAAA-MM-DD (token de leitura em MRMOTOS_IGINTEL_TOKEN_PAINEL, o
+    mesmo do Instagram do estoque; endereço em MRMOTOS_IGINTEL_URL, padrão http://127.0.0.1:8787). Cada uma vira linha
+    de "Equipe (app do Instagram)" (ou do nome do mapa para "app") na conversa sf_<id> do mesmo cliente:
+    - ligação pelo IGSID: o `from` do atendimento no SellFlux é "ig_<conta>_<IGSID>" e o IGSID é o participantId do
+      Zernio (conferido em 01/11/2026: 61 de 61 atendimentos). Com mais de um atendimento do cliente, vai para o último
+      aberto antes da resposta; resposta anterior ao primeiro atendimento ou de quem não tem conversa no SellFlux fica fora;
+    - sem duplicar o que o SellFlux enviou (equipe, IA ou app): mesma conversa, ±2 min e texto igual (normalizado; foto,
+      vídeo e áudio contam como "mídia"). Desses envios o estado guarda só o horário e uma assinatura (hash curto);
+    - resposta com menos de 2 min espera a leitura seguinte (dá tempo de o SellFlux registrar o próprio envio);
+    - falha do ig-intel (fora do ar, token, Zernio) não muda o código de saída: o SellFlux entra igual, a falha fica em
+      estado["zernio"]["ultima_falha"] e a leitura seguinte pede o mesmo período de novo.
 O Cloudflare do SellFlux barra o urllib (erro 1010): as chamadas vão pelo curl, com o token pela entrada padrão.
 """
 
 import argparse
 import csv
+import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
+import urllib.error
+import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import midia_segura  # noqa: E402
@@ -68,9 +85,28 @@ RE_MIDIA = re.compile(r"^https://(lookaside\.fbsbx\.com|(?:[a-z0-9-]+\.)+cdninst
 RE_POST_IG = re.compile(r"^https://(?:www\.)?instagram\.com/(reel|reels|p|tv|stories|share)/([^\s&?#]+)", re.I)
 SAIDA_NADA, SAIDA_CSV, SAIDA_IA, SAIDA_FALHA = 0, 10, 11, 1
 
+# Respostas pelo app do Instagram, lidas do Zernio pelo ig-intel (veja o cabeçalho)
+VARIAVEL_RESPOSTAS = "MRMOTOS_ZERNIO_RESPOSTAS"
+VARIAVEL_TOKEN_IGINTEL = "MRMOTOS_IGINTEL_TOKEN_PAINEL"
+IGINTEL_API_PADRAO = "http://127.0.0.1:8787/api"
+ROTA_RESPOSTAS = "/inbox/respostas"
+TEMPO_IGINTEL = 420          # s: a primeira leitura de uma semana leva ~4 min (o ig-intel respeita o limite do Zernio)
+RESPOSTAS_JANELA_DIAS = 7    # primeira leitura das respostas, quando não foi pedida uma data (--desde)
+RESPOSTAS_MAX_DIAS = 30      # o ig-intel aceita no máximo 31 dias
+JUNCAO = timedelta(minutes=2)
+IDS_ZERNIO_POR_CONVERSA = 300
+ENVIOS_POR_CONVERSA = 100
+RE_IGSID = re.compile(r"^ig_\d+_(\d+)$")
+TIPO_ANEXO = {"image": "image", "video": "video", "audio": "audio", "file": "document"}
+TEXTO_ANEXO = {"share": "[post compartilhado]", "template": "[mensagem com botões]", "sticker": "[figurinha]"}
+
 
 class ErroSellFlux(Exception):
     """Chave recusada, rede fora ou resposta fora do formato. A mensagem não leva dado de cliente."""
+
+
+class ErroIgIntel(Exception):
+    """ig-intel fora do ar, token recusado ou resposta fora do formato. Sem token nem dado de cliente na mensagem."""
 
 
 # ──────────────────────────────────────────────
@@ -410,17 +446,19 @@ def nomes_da_equipe(cliente):
         return {}
 
 
-def conversas_candidatas(cliente, estado, agora, desde):
+def conversas_candidatas(cliente, estado, agora, desde, info=None):
     """{chat_id: lead_id} das conversas que podem ter mensagem nova: abertas, iniciadas desde a última varredura
-    e conhecidas com atividade recente segundo o resumo por contato."""
+    e conhecidas com atividade recente segundo o resumo por contato. `info` (dict) recebe {chat_id: {ig, criado_em}}
+    dos atendimentos listados, para ligar as respostas do app do Instagram."""
     ultima = utc(estado.get("varredura_em"))
     inicio = (ultima - timedelta(days=1)).date() if ultima else desde
     hoje = agora.astimezone(timezone.utc).date()
     candidatas = {}
-    for item in paginar(cliente, "chatList", {}, POR_PAGINA_CHATS):
-        candidatas[str(item["id"])] = str(item["lead_id"])
-    for item in paginar(cliente, "chatList", {"start_date": inicio.isoformat(), "end_date": hoje.isoformat()}, POR_PAGINA_CHATS):
-        candidatas[str(item["id"])] = str(item["lead_id"])
+    for argumentos in ({}, {"start_date": inicio.isoformat(), "end_date": hoje.isoformat()}):
+        for item in paginar(cliente, "chatList", argumentos, POR_PAGINA_CHATS):
+            candidatas[str(item["id"])] = str(item["lead_id"])
+            if info is not None:
+                info[str(item["id"])] = dados_do_atendimento(item)
 
     # Conhecidas fora da lista acima (atendimento já fechado): entram se o resumo mostrar mensagem mais nova
     limite = agora - timedelta(days=JANELA_DIAS)
@@ -462,12 +500,15 @@ def mensagens_novas(cliente, chat_id, vistos, desde_dt):
     return novas
 
 
-def varrer(cliente, estado, agora, desde, mapa, avisar=print):
-    """Uma varredura. Devolve (linhas novas, conversas liberadas para a IA) e atualiza o estado em memória."""
+def varrer(cliente, estado, agora, desde, mapa, avisar=print, ig=None, desde_respostas=None):
+    """Uma varredura. Devolve (linhas novas, conversas liberadas para a IA) e atualiza o estado em memória.
+    Com `ig` (ClienteIgIntel), junta também as respostas dadas pelo app do Instagram."""
     desde_dt = datetime.combine(desde, datetime.min.time(), tzinfo=timezone.utc)
-    candidatas = conversas_candidatas(cliente, estado, agora, desde)
+    info = {}
+    candidatas = conversas_candidatas(cliente, estado, agora, desde, info)
     equipe = None
     linhas = []
+    detalhes = {}
     for cid, lead_id in candidatas.items():
         conhecida = estado["conversas"].get(cid) or {}
         vistos = set(conhecida.get("ids") or [])
@@ -476,7 +517,7 @@ def varrer(cliente, estado, agora, desde, mapa, avisar=print):
             if not conhecida:
                 estado["conversas"][cid] = {"lead_id": lead_id, "ultima_msg_em": None, "ids": [], "ia_liberada": True}
             continue
-        detalhe = cliente.chamar("chatGet", {"id": int(cid)})
+        detalhe = detalhes[cid] = cliente.chamar("chatGet", {"id": int(cid)})
         canal = ((detalhe.get("device") or {}).get("type") or "")
         lead = detalhe.get("lead") or {}
         if equipe is None and any(m.get("from") == "team" for m in novas):
@@ -490,12 +531,20 @@ def varrer(cliente, estado, agora, desde, mapa, avisar=print):
         ids = [str(m["id"]) for m in sorted(novas, key=lambda m: m.get("created_at") or "")]
         ultima = max((utc(m.get("created_at")) for m in novas if utc(m.get("created_at"))), default=None)
         anterior = utc(conhecida.get("ultima_msg_em"))
-        estado["conversas"][cid] = {
+        estado["conversas"][cid] = dict(conhecida, **{
             "lead_id": lead_id,
             "ultima_msg_em": iso_utc(max(filter(None, (ultima, anterior)))) if (ultima or anterior) else None,
             "ids": ((conhecida.get("ids") or []) + ids)[-IDS_POR_CONVERSA:],
             "ia_liberada": False,
-        }
+        })
+        # Mesmo com as respostas do app desligadas: quando forem ligadas, o eco do que o SellFlux já enviou não repete
+        guardar_envios(estado["conversas"][cid], novas)
+
+    if ig is not None:
+        for cid, dados in info.items():
+            if cid in estado["conversas"]:
+                estado["conversas"][cid].update({k: v for k, v in dados.items() if v})
+        linhas += juntar_respostas(cliente, ig, estado, agora, desde_respostas or desde, mapa, detalhes, avisar)
 
     liberadas = []
     for cid, c in estado["conversas"].items():
@@ -506,15 +555,17 @@ def varrer(cliente, estado, agora, desde, mapa, avisar=print):
     return linhas, liberadas
 
 
-def rodar(base, cliente, agora=None, desde=None, mapa_caminho=None, avisar=print):
-    """Uma varredura completa com gravação. Devolve o código de saída (SAIDA_*)."""
+def rodar(base, cliente, agora=None, desde=None, mapa_caminho=None, avisar=print, ig=None):
+    """Uma varredura completa com gravação. Devolve o código de saída (SAIDA_*). `ig`: ClienteIgIntel, ou None (o
+    padrão: sem as respostas do app do Instagram, tudo como antes)."""
     agora = agora or datetime.now(timezone.utc)
     cam = caminhos(base)
     estado = ler_estado(cam["estado"])
+    desde_respostas = desde or (agora - timedelta(days=RESPOSTAS_JANELA_DIAS)).date()
     desde = desde or (agora - timedelta(days=JANELA_DIAS)).date()
     mapa = ler_mapa(mapa_caminho or cam["mapa"])
     try:
-        linhas, liberadas = varrer(cliente, estado, agora, desde, mapa, avisar)
+        linhas, liberadas = varrer(cliente, estado, agora, desde, mapa, avisar, ig=ig, desde_respostas=desde_respostas)
     except ErroSellFlux as e:
         falha = ler_estado(cam["estado"])   # o estado do disco, sem nada pela metade
         falha["ultima_falha"] = {"em": iso_utc(agora), "motivo": str(e)[:160]}
@@ -533,6 +584,214 @@ def rodar(base, cliente, agora=None, desde=None, mapa_caminho=None, avisar=print
         return SAIDA_IA
     avisar("   Nada novo no SellFlux.")
     return SAIDA_NADA
+
+
+# ──────────────────────────────────────────────
+# RESPOSTAS PELO APP DO INSTAGRAM (Zernio, pela rota do ig-intel)
+# ──────────────────────────────────────────────
+
+def _variavel(nome):
+    """Do registro do usuário (onde o setx grava; vale sem reiniciar), depois do ambiente. Com MRMOTOS_SEM_REGISTRO=1
+    (os testes) só o ambiente vale. Como o atualizar.variavel."""
+    if sys.platform == "win32" and os.environ.get("MRMOTOS_SEM_REGISTRO") != "1":
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
+                valor = str(winreg.QueryValueEx(k, nome)[0] or "").strip()
+                if valor:
+                    return valor
+        except OSError:
+            pass
+    return (os.environ.get(nome) or "").strip()
+
+
+def respostas_ligadas():
+    return _variavel(VARIAVEL_RESPOSTAS) == "1"
+
+
+def token_igintel():
+    return _variavel(VARIAVEL_TOKEN_IGINTEL) or None
+
+
+def api_igintel():
+    """MRMOTOS_IGINTEL_URL (a mesma do instagram_estoque.py) até o /api; sem ela, o ig-intel deste PC."""
+    url = _variavel("MRMOTOS_IGINTEL_URL")
+    return url[:url.index("/api/") + 4] if "/api/" in url else IGINTEL_API_PADRAO
+
+
+class ClienteIgIntel:
+    """Lê GET /api/inbox/respostas do ig-intel (só leitura, token Bearer). O token não aparece em erro nem saída."""
+
+    def __init__(self, chave, api=None, abrir=None, tempo_limite=TEMPO_IGINTEL):
+        self._chave = (chave or "").strip()
+        self._api = (api or api_igintel()).rstrip("/")
+        self._abrir = abrir or urllib.request.urlopen
+        self._tempo = tempo_limite
+
+    def respostas(self, desde):
+        if not self._chave:
+            raise ErroIgIntel(f"sem token do ig-intel ({VARIAVEL_TOKEN_IGINTEL})")
+        url = f"{self._api}{ROTA_RESPOSTAS}?desde={desde.isoformat()}"
+        req = urllib.request.Request(url, headers={"Authorization": f"Bearer {self._chave}",
+                                                   "Accept": "application/json", "User-Agent": "mrmotos-painel/1.0"})
+        try:
+            with self._abrir(req, timeout=self._tempo) as r:
+                corpo = json.loads(r.read().decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            raise ErroIgIntel(f"ig-intel respondeu HTTP {e.code}") from None
+        except (urllib.error.URLError, OSError) as e:
+            raise ErroIgIntel(f"ig-intel fora do ar ({type(e).__name__})") from None
+        except ValueError:
+            raise ErroIgIntel("ig-intel: resposta fora do formato (não é JSON)") from None
+        if not isinstance(corpo, dict) or not isinstance(corpo.get("items"), list):
+            raise ErroIgIntel("ig-intel: resposta fora do formato (sem items)")
+        for item in corpo["items"]:
+            if not isinstance(item, dict) or not all(item.get(k) for k in ("id", "participant_id", "created_at")):
+                raise ErroIgIntel("ig-intel: resposta fora do formato (item sem id, participant_id ou created_at)")
+        return corpo
+
+
+def igsid_do_chat(origem):
+    """'ig_<conta>_<IGSID>' (o `from` do atendimento do Instagram no SellFlux) → IGSID; outro formato → None."""
+    m = RE_IGSID.match(str(origem or ""))
+    return m.group(1) if m else None
+
+
+def dados_do_atendimento(item):
+    criado = utc(item.get("created_at"))
+    return {"ig": igsid_do_chat(item.get("from")), "criado_em": iso_utc(criado) if criado else None}
+
+
+def assinatura(texto, midia=False):
+    """Hash curto do texto normalizado (minúsculas, espaços juntos, 200 primeiros caracteres): compara a resposta do
+    Zernio com o envio do SellFlux sem guardar o texto. Foto, vídeo, áudio ou link de mídia contam como "mídia"."""
+    texto = (texto or "").strip()
+    if midia or (RE_URL_SO.match(texto) and RE_MIDIA.match(texto)):
+        base = "<midia>"
+    else:
+        base = re.sub(r"\s+", " ", texto.lower())[:200]
+    return hashlib.sha256(base.encode("utf-8")).hexdigest()[:16]
+
+
+def guardar_envios(conversa, mensagens):
+    """Horário e assinatura do que a loja mandou pelo SellFlux (equipe, IA ou app), para não repetir o eco do Zernio."""
+    envios = conversa.get("envios") or []
+    for m in mensagens:
+        quando = utc(m.get("created_at"))
+        if m.get("internal") or m.get("from") in ("client", "internal") or not quando:
+            continue
+        envios.append([iso_utc(quando), assinatura(m.get("message"))])
+    conversa["envios"] = envios[-ENVIOS_POR_CONVERSA:]
+
+
+def preencher_ig(cliente, estado, agora):
+    """Uma vez por dia, enquanto houver conversa conhecida sem IGSID (estado gravado antes desta versão): lista os
+    atendimentos dos últimos 30 dias para ligar cada um ao cliente do Instagram."""
+    z = estado.setdefault("zernio", {})
+    hoje = agora.astimezone(timezone.utc).date()
+    if all(c.get("ig") for c in estado["conversas"].values()) or z.get("ig_preenchido_em") == hoje.isoformat():
+        return
+    inicio = hoje - timedelta(days=JANELA_DIAS)
+    for item in paginar(cliente, "chatList", {"start_date": inicio.isoformat(), "end_date": hoje.isoformat()},
+                        POR_PAGINA_CHATS):
+        conversa = estado["conversas"].get(str(item["id"]))
+        if conversa is not None:
+            conversa.update({k: v for k, v in dados_do_atendimento(item).items() if v})
+    z["ig_preenchido_em"] = hoje.isoformat()
+
+
+def conversa_da_resposta(por_ig, igsid, quando):
+    """O atendimento do cliente aberto por último antes da resposta (com 2 min de folga); None se não houver."""
+    abertas = [(criado, cid) for criado, cid in por_ig.get(igsid, []) if criado - JUNCAO <= quando]
+    return max(abertas)[1] if abertas else None
+
+
+def anexo_e_midia(item):
+    return not str(item.get("text") or "").strip() and any(
+        str((a or {}).get("type")) in TIPO_ANEXO for a in item.get("attachments") or [])
+
+
+def linha_da_resposta(item, quando, chat_id, nome, telefone, mapa, canal):
+    """Uma resposta do app no formato das exportações (COLUNAS). Mídia sem link (o endereço da Meta vence e não sai
+    do ig-intel): só o tipo."""
+    tipos = [str((a or {}).get("type") or "") for a in item.get("attachments") or []]
+    texto = str(item.get("text") or "").strip()
+    tipo = "chat"
+    if not texto and tipos:
+        tipo = TIPO_ANEXO.get(tipos[0], "chat")
+        texto = "" if tipo != "chat" else TEXTO_ANEXO.get(tipos[0], "[anexo]")
+    elif item.get("text_truncated"):
+        texto += " [cortado]"
+    criado = quando.astimezone(GOIANIA).strftime("%d-%m-%Y %H:%M:%S")
+    return {'Autor': autor_da_mensagem({"from": "device"}, mapa, {}, canal), 'Chat': nome, 'Nº do Chat': telefone,
+            'Chat_ID': f"sf_{chat_id}", 'Tipo': tipo, 'Status': 'Enviada', 'Criado em': criado, 'Enviado em': criado,
+            'Texto': texto, 'Link': ''}
+
+
+def juntar_respostas(cliente, ig, estado, agora, desde_padrao, mapa, detalhes, avisar=print):
+    """Linhas das respostas dadas pelo app do Instagram. Falha do ig-intel (ou qualquer erro aqui que não seja do
+    SellFlux) não derruba a leitura: fica em estado["zernio"]["ultima_falha"] e devolve []."""
+    z = estado.setdefault("zernio", {})
+    lido = utc(z.get("lido_em"))
+    desde = (lido - timedelta(days=1)).date() if lido else desde_padrao
+    desde = max(desde, (agora - timedelta(days=RESPOSTAS_MAX_DIAS)).date())
+    conversas = estado["conversas"]
+    try:
+        preencher_ig(cliente, estado, agora)
+        corpo = ig.respostas(desde)
+        por_ig = {}
+        for cid, c in conversas.items():
+            criado = utc(c.get("criado_em"))
+            if c.get("ig") and criado:
+                por_ig.setdefault(c["ig"], []).append((criado, cid))
+        linhas, contagem = [], {"respostas": 0, "repetidas": 0, "sem_conversa": 0, "esperando": 0}
+        marcar = []   # (conversa, id) só depois de tudo dar certo: com erro no meio, a próxima leitura refaz
+        for item in sorted(corpo["items"], key=lambda i: str(i.get("created_at"))):
+            quando = utc(item.get("created_at"))
+            if not quando:
+                continue
+            if agora - quando < JUNCAO:
+                contagem["esperando"] += 1
+                continue
+            cid = conversa_da_resposta(por_ig, str(item["participant_id"]), quando)
+            if cid is None:
+                contagem["sem_conversa"] += 1
+                continue
+            conversa, mid = conversas[cid], str(item["id"])
+            if mid in (conversa.get("ids_zernio") or []) or any(m == mid for _, m in marcar):
+                continue
+            marcar.append((conversa, mid))
+            sinal = assinatura(item.get("text"), midia=anexo_e_midia(item))
+            if any(s == sinal and abs((utc(t) or quando) - quando) <= JUNCAO for t, s in conversa.get("envios") or []):
+                contagem["repetidas"] += 1
+                continue
+            if cid not in detalhes:
+                detalhes[cid] = cliente.chamar("chatGet", {"id": int(cid)})
+            canal = ((detalhes[cid].get("device") or {}).get("type") or "instagram")
+            lead = detalhes[cid].get("lead") or {}
+            linhas.append(linha_da_resposta(item, quando, cid, nome_do_chat(lead, canal),
+                                            re.sub(r"\D", "", lead.get("phone") or ""), mapa, canal))
+            contagem["respostas"] += 1
+    except ErroSellFlux:
+        raise
+    except Exception as e:   # ig-intel fora, token, formato ou erro inesperado: o SellFlux segue sem as respostas
+        motivo = str(e)[:160] if isinstance(e, ErroIgIntel) else f"erro ao juntar ({type(e).__name__})"
+        z["ultima_falha"] = {"em": iso_utc(agora), "motivo": motivo}
+        avisar(f"   ⚠️ Respostas do app do Instagram fora desta leitura: {motivo}")
+        return []
+    for conversa, mid in marcar:
+        conversa["ids_zernio"] = ((conversa.get("ids_zernio") or []) + [mid])[-IDS_ZERNIO_POR_CONVERSA:]
+    for linha in linhas:
+        conversa = conversas[linha['Chat_ID'][3:]]
+        quando = datetime.strptime(linha['Criado em'], "%d-%m-%Y %H:%M:%S").replace(tzinfo=GOIANIA)
+        anterior = utc(conversa.get("ultima_msg_em"))
+        conversa["ultima_msg_em"] = iso_utc(max(filter(None, (quando, anterior))))
+        conversa["ia_liberada"] = False
+    z.update(lido_em=iso_utc(agora), ultima_falha=None, **contagem)
+    if linhas or contagem["repetidas"]:
+        avisar(f"   [OK] {contagem['respostas']} resposta(s) do app do Instagram"
+               f" ({contagem['repetidas']} já vinda(s) do SellFlux, {contagem['sem_conversa']} sem conversa no SellFlux)")
+    return linhas
 
 
 COMO_PREENCHER = ("Para cada pessoa, escreva em \"painel\" o nome do vendedor exatamente como aparece na aba Vendedores "
@@ -582,7 +841,8 @@ def main():
         print(f"   ❌ {e}")
         return SAIDA_FALHA
     desde = datetime.strptime(args.desde, "%Y-%m-%d").date() if args.desde else None
-    return rodar(os.path.abspath(args.base), cliente, desde=desde, mapa_caminho=args.mapa)
+    ig = ClienteIgIntel(token_igintel()) if respostas_ligadas() else None
+    return rodar(os.path.abspath(args.base), cliente, desde=desde, mapa_caminho=args.mapa, ig=ig)
 
 
 if __name__ == "__main__":

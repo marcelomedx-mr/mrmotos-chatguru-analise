@@ -96,6 +96,8 @@ chave, sem mudar código. As duas chaves valem na hora (o painel as relê do Win
 | Desligar a leitura do SellFlux | `setx MRMOTOS_SELLFLUX_LEITURA 0` |
 | **Desligar** a análise dos CSV do ChatGuru (depois da troca do WhatsApp) | `setx MRMOTOS_CHATGURU_CSV 0` |
 | Religar a análise dos CSV do ChatGuru | `setx MRMOTOS_CHATGURU_CSV 1` |
+| Juntar as respostas dadas pelo app do Instagram (lidas do Zernio pelo ig-intel; precisa do ig-intel com a rota `/api/inbox/respostas` e do token `MRMOTOS_IGINTEL_TOKEN_PAINEL`) | `setx MRMOTOS_ZERNIO_RESPOSTAS 1` |
+| Parar de juntar as respostas do app | `setx MRMOTOS_ZERNIO_RESPOSTAS 0` |
 
 Com o ChatGuru desligado:
 - CSV do ChatGuru salvo em `raw/` **fica lá sem processar**, e o painel avisa uma vez ("Análise do ChatGuru
