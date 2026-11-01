@@ -22,6 +22,13 @@ Dados sintéticos (sem nenhum dado pessoal, para desenvolver, revisar e tirar pr
 Nesse modo o painel lê `data.js`, `mensagens.js` e `dados/` da base sintética, as gravações vão para
 `sandbox_painel/_dados_sintetico/` e o estoque não consulta o Dossiê. Pastas que começam com `_` nunca
 são servidas por HTTP.
+
+Conversas do SellFlux (spec 010, só leitura), junto das da produção:
+
+    python servidor_sandbox.py --porta 8767 --sellflux
+
+A cada 10 min, `scripts/sandbox_sellflux.py` lê o SellFlux para `sandbox_painel/_base_sellflux/` e o sandbox junta as
+conversas dessa base às da produção em `_base_sellflux/juntado/`. A produção não muda.
 """
 
 import argparse
@@ -31,6 +38,7 @@ import os
 import hashlib
 import re
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -45,6 +53,14 @@ SANDBOX_DIR = os.path.join(BASE, "sandbox_painel")
 REAL_DASHBOARD_DIR = os.path.join(BASE, "dashboard")   # no modo sintético, aponta para a base sintética
 SANDBOX_DADOS_DIR = os.path.join(SANDBOX_DIR, "_dados_teste")
 SINTETICO = False
+# Conversas do SellFlux (spec 010): base do scripts/sandbox_sellflux.py; o sandbox junta as duas fontes em
+# <base>/juntado/ (pasta com `_` no caminho: nunca servida diretamente) e passa a ler de lá
+SELLFLUX_BASE = None
+ORIGEM_DASHBOARD_DIR = None
+SELLFLUX_INTERVALO = 10 * 60
+_lock_juntado = threading.Lock()
+_juntado = {"assinatura": None}
+_sellflux_status = {"rodada_em": None, "codigo": None, "avisos": []}
 
 ARQUIVOS_COPIADOS = (
     "retomadas.json",
@@ -67,8 +83,9 @@ def preparar_dados_sandbox(origem_dados):
             shutil.copy2(origem, destino)
 
 
-def configurar(sintetico=None):
-    """Aponta o servidor para o sandbox. Com `sintetico`, lê a base gerada por tests/sintetico.py."""
+def configurar(sintetico=None, sellflux=None):
+    """Aponta o servidor para o sandbox. Com `sintetico`, lê a base gerada por tests/sintetico.py. Com `sellflux`
+    (a base de scripts/sandbox_sellflux.py), junta as conversas do SellFlux às da produção (spec 010)."""
     global REAL_DASHBOARD_DIR, SANDBOX_DADOS_DIR
     origem_dados = os.path.join(BASE, "dados")
     if sintetico:
@@ -89,6 +106,13 @@ def configurar(sintetico=None):
 
     preparar_dados_sandbox(origem_dados)
 
+    if sellflux:
+        global SELLFLUX_BASE, ORIGEM_DASHBOARD_DIR
+        SELLFLUX_BASE = os.path.abspath(sellflux)
+        ORIGEM_DASHBOARD_DIR = REAL_DASHBOARD_DIR
+        REAL_DASHBOARD_DIR = os.path.join(SELLFLUX_BASE, "juntado")
+        garantir_juntado()
+
     # Redireciona a pasta de estáticos do painel para o sandbox, mantendo leitura real de data.js e mensagens.js
     servidor.DASHBOARD_DIR = SANDBOX_DIR
     servidor.RETOMADOS_PATH = os.path.join(SANDBOX_DADOS_DIR, "retomados.json")
@@ -103,7 +127,110 @@ def configurar(sintetico=None):
     servidor.conversa = _conversa_real
 
 
+def _objeto_js(texto, marcador=None):
+    """O objeto JSON de um data.js ou mensagens.js gerado pelo 03."""
+    inicio = texto.index("{", texto.index(marcador)) if marcador else texto.index("{")
+    return json.loads(texto[inicio:texto.rstrip().rstrip(";").rindex("}") + 1])
+
+
+def _ler_js(caminho, marcador=None):
+    try:
+        with open(caminho, encoding="utf-8") as f:
+            return _objeto_js(f.read(), marcador)
+    except (OSError, ValueError):
+        return None
+
+
+def _gravar_js(caminho, cabecalho, variavel, dados):
+    os.makedirs(os.path.dirname(caminho), exist_ok=True)
+    tmp = caminho + ".tmp"
+    with open(tmp, "w", encoding="utf-8", newline="") as f:
+        f.write(cabecalho + variavel + " = ")
+        json.dump(dados, f, ensure_ascii=False, separators=(",", ":"))
+        f.write(";\n")
+    os.replace(tmp, caminho)
+
+
+def status_sellflux():
+    """O que o painel mostra sobre a leitura do SellFlux: última varredura, falha (hora e motivo, sem dado de
+    cliente) e quantas conversas. Lido do estado do leitor na base."""
+    estado = {}
+    try:
+        with open(os.path.join(SELLFLUX_BASE, "dados", "sellflux_estado.json"), encoding="utf-8") as f:
+            estado = json.load(f)
+    except (OSError, ValueError, TypeError):
+        pass
+    return {"lido_em": estado.get("varredura_em"), "falha": estado.get("ultima_falha"),
+            "conversas": len(estado.get("conversas") or {}), "rodada_em": _sellflux_status["rodada_em"]}
+
+
+def garantir_juntado():
+    """Refaz <base>/juntado/data.js e mensagens.js quando a produção ou a base do SellFlux mudam: as conversas e as
+    mensagens das duas fontes juntas, o resto (estoque, ranking de templates) da produção. Os números são
+    recalculados no navegador a partir das conversas, então juntar a lista basta."""
+    if not SELLFLUX_BASE:
+        return
+    fontes = [os.path.join(ORIGEM_DASHBOARD_DIR, "data.js"), os.path.join(ORIGEM_DASHBOARD_DIR, "mensagens.js"),
+              os.path.join(SELLFLUX_BASE, "dashboard", "data.js"), os.path.join(SELLFLUX_BASE, "dashboard", "mensagens.js"),
+              os.path.join(SELLFLUX_BASE, "dados", "sellflux_estado.json")]
+    assinatura = []
+    for caminho in fontes:
+        try:
+            st = os.stat(caminho)
+            assinatura.append((caminho, st.st_mtime_ns, st.st_size))
+        except OSError:
+            assinatura.append((caminho, None, None))
+    assinatura = tuple(assinatura)
+    with _lock_juntado:
+        destino = os.path.join(SELLFLUX_BASE, "juntado")
+        if _juntado["assinatura"] == assinatura and os.path.exists(os.path.join(destino, "data.js")):
+            return
+        producao = _ler_js(fontes[0]) or {"meta": {}, "conversas": []}
+        sellflux = _ler_js(fontes[2]) or {"conversas": []}
+        ids = {c.get("id") for c in producao.get("conversas", [])}
+        conversas = producao.get("conversas", []) + [c for c in sellflux.get("conversas", []) if c.get("id") not in ids]
+        meta = dict(producao.get("meta") or {})
+        referencias = [r for r in ((producao.get("meta") or {}).get("data_referencia_iso"),
+                                   (sellflux.get("meta") or {}).get("data_referencia_iso")) if r]
+        meta.update(total_conversas=len(conversas), sellflux=status_sellflux(),
+                    chatguru_ate=(producao.get("meta") or {}).get("chatguru_ate")
+                    or (producao.get("meta") or {}).get("data_referencia_iso"))
+        if referencias:
+            meta["data_referencia_iso"] = max(referencias)
+        dados = dict(producao, meta=meta, conversas=conversas)
+        _gravar_js(os.path.join(destino, "data.js"), "// Sandbox: produção + SellFlux (servidor_sandbox.py --sellflux)\n",
+                   "const DASHBOARD_DATA", dados)
+        mensagens = dict(_ler_js(fontes[1], "window.MENSAGENS") or {})
+        for cid, msgs in (_ler_js(fontes[3], "window.MENSAGENS") or {}).items():
+            mensagens.setdefault(cid, msgs)
+        _gravar_js(os.path.join(destino, "mensagens.js"), "// Sandbox: produção + SellFlux (servidor_sandbox.py --sellflux)\n",
+                   "window.MENSAGENS", mensagens)
+        _juntado["assinatura"] = assinatura
+
+
+def rodada_sellflux(executar=subprocess.run):
+    """Uma rodada do scripts/sandbox_sellflux.py na base e a junção. Só contagens e avisos no console."""
+    r = executar([sys.executable, os.path.join(BASE, "scripts", "sandbox_sellflux.py"), "--base", SELLFLUX_BASE],
+                 cwd=BASE, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=20 * 60)
+    _sellflux_status.update(rodada_em=time.strftime("%Y-%m-%dT%H:%M:%S"), codigo=r.returncode,
+                            avisos=[l.strip() for l in (r.stdout or "").splitlines() if l.strip()][-5:])
+    garantir_juntado()
+    return r.returncode
+
+
+def laco_sellflux(parar, intervalo=SELLFLUX_INTERVALO, avisar=print):
+    """Lê o SellFlux a cada 10 minutos enquanto o sandbox estiver no ar. Uma falha não derruba o laço."""
+    while not parar.is_set():
+        try:
+            codigo = rodada_sellflux()
+            avisar(f"[sellflux] {time.strftime('%H:%M:%S')} código {codigo}: {' | '.join(_sellflux_status['avisos'][-2:])}")
+        except Exception as e:   # o sandbox continua no ar com a última junção
+            avisar(f"[sellflux] {time.strftime('%H:%M:%S')} erro: {type(e).__name__}")
+        parar.wait(intervalo)
+
+
 def _dados_painel_real():
+    garantir_juntado()
     caminho = os.path.join(REAL_DASHBOARD_DIR, "data.js")
     try:
         st = os.stat(caminho)
@@ -123,6 +250,7 @@ def _dados_painel_real():
 
 
 def _conversa_real(chat_id):
+    garantir_juntado()
     caminho = os.path.join(REAL_DASHBOARD_DIR, "mensagens.js")
     try:
         mtime = os.path.getmtime(caminho)
@@ -338,6 +466,7 @@ class SandboxHandler(servidor.PainelHandler):
         traduzido = super().translate_path(path)
         nome = os.path.basename(traduzido)
         if nome in ("data.js", "mensagens.js") and not self._carteira():
+            garantir_juntado()
             return os.path.join(REAL_DASHBOARD_DIR, nome)
         return traduzido
 
@@ -350,10 +479,16 @@ def main():
     ap = argparse.ArgumentParser(description="Servidor Sandbox MR Motos (porta 8767)")
     ap.add_argument("--porta", type=int, default=8767)
     ap.add_argument("--sintetico", metavar="PASTA", help="base gerada por tests/sintetico.py (sem dados pessoais)")
+    ap.add_argument("--sellflux", nargs="?", const=os.path.join(SANDBOX_DIR, "_base_sellflux"), metavar="PASTA",
+                    help="junta as conversas do SellFlux (lidas a cada 10 min, spec 010) às da produção")
     args = ap.parse_args()
-    configurar(args.sintetico)
+    if args.sellflux and args.sintetico:
+        sys.exit("--sellflux é só com os dados reais (sem --sintetico).")
+    configurar(args.sintetico, args.sellflux)
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", args.porta), SandboxHandler)
-    origem = "dados sintéticos" if args.sintetico else "dados reais em leitura"
+    if args.sellflux:
+        threading.Thread(target=laco_sellflux, args=(threading.Event(),), daemon=True).start()
+    origem = "dados sintéticos" if args.sintetico else "dados reais em leitura" + (" + SellFlux" if args.sellflux else "")
     print(f"🧪 Sandbox MR Motos no ar em http://localhost:{args.porta} ({origem}, gravações isoladas em {SANDBOX_DADOS_DIR})", flush=True)
     try:
         srv.serve_forever()

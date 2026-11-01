@@ -60,8 +60,14 @@ _spec.loader.exec_module(_pre)
 
 
 def chave_audio(link):
-    """Nome do arquivo no link, sem a assinatura: estável entre exportações e único por mensagem."""
-    return (link or "").split("?")[0].rsplit("/", 1)[-1]
+    """Nome do arquivo no link, sem a assinatura: estável entre exportações e único por mensagem.
+    O link de mídia do Instagram (SellFlux) não tem nome de arquivo (lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=…):
+    vale o asset_id. Sem isso, todos os áudios do Instagram teriam a mesma chave vazia. Igual no 02."""
+    nome = (link or "").split("?")[0].rsplit("/", 1)[-1]
+    if nome:
+        return nome
+    m = re.search(r"[?&]asset_id=(\d+)", link or "")
+    return f"ig_{m.group(1)}" if m else ""
 
 
 def expira_em(link):

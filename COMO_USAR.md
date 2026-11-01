@@ -84,6 +84,33 @@ Se o Excel/Google Planilhas abrir e salvar o CSV, tudo bem — o script aceita `
 Só uma atualização roda por vez: se o servidor já estiver processando e alguém rodar `python atualizar.py`,
 o segundo avisa "Outra atualização já está rodando" e sai sem mexer em nada.
 
+## Conversas do SellFlux (Instagram) e a chave do ChatGuru
+
+Decisão de 01/11/2026: o painel lê o SellFlux (hoje só o Instagram) **junto** com as exportações do ChatGuru
+(WhatsApp). Quando o número do WhatsApp passar para o SellFlux, a análise dos CSV do ChatGuru é desligada por uma
+chave, sem mudar código. As duas chaves valem na hora (o painel as relê do Windows a cada volta), sem reiniciar:
+
+| Para | Rode num terminal |
+|---|---|
+| Ligar a leitura do SellFlux (a cada 10 min) | `setx MRMOTOS_SELLFLUX_LEITURA 1` |
+| Desligar a leitura do SellFlux | `setx MRMOTOS_SELLFLUX_LEITURA 0` |
+| **Desligar** a análise dos CSV do ChatGuru (depois da troca do WhatsApp) | `setx MRMOTOS_CHATGURU_CSV 0` |
+| Religar a análise dos CSV do ChatGuru | `setx MRMOTOS_CHATGURU_CSV 1` |
+
+Com o ChatGuru desligado:
+- CSV do ChatGuru salvo em `raw/` **fica lá sem processar**, e o painel avisa uma vez ("Análise do ChatGuru
+  desligada…"). Para processar um arquivo assim, religue a chave.
+- As conversas do ChatGuru já lidas continuam no painel (histórico); as do SellFlux seguem chegando.
+- O cabeçalho deixa de pedir "exporte o ChatGuru" e passa a mostrar a idade da última mensagem.
+- Como nenhuma exportação vai mais disparar a rodada completa, a conferência diária (a partir das 7h) passa a
+  ser completa: estoque, Dossiê, vendas, cartão "Quando retomar" e o backup semanal.
+
+Os leads do Instagram mostram "Abrir no SellFlux" no lugar do ChatGuru e não têm botão de WhatsApp (o SellFlux
+não tem o telefone). **Respostas dadas pelo app do Instagram não chegam ao painel** (limite do SellFlux,
+conferido em 29/10 e 01/11): o lead fica como "esperando resposta" e "Sem vendedor". Responda pelo SellFlux
+("Assumir") para o painel ver quem respondeu. O nome de cada pessoa do SellFlux no painel fica em
+`dados/vendedores_alias.json` (campo `"painel"`). Detalhes: `D:\@MR Motos\specs\010-sellflux-leitura\`.
+
 ## Modo atendimento (ao lado do ChatGuru)
 
 **▶ Atender** (no topo, ou "▶ Atender esta fila" na aba Oportunidades) abre a fila atual **um cliente por vez**, numa

@@ -7,8 +7,27 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
 
 - **2026-09-22 · Gemini, não Claude, para classificar e transcrever.** Modelo `gemini-3.8-flash`
   via `google-genai` (`MODELO_PADRAO` em `scripts/02_classificar_ia.py`). Escolha do dono.
-- **2026-09-22 · Só exportações CSV do ChatGuru, sem API ou webhook ao vivo.** A operação depende de
-  alguém exportar; o painel deve avisar quando a base fica velha, não trocar de integração.
+- **2026-10-22 · O atendimento sai do ChatGuru e vai para o SellFlux, com leitura automática pela
+  API** (substitui a regra de 22/09 "só CSV, sem API"). O dono quer o histórico sem exportação
+  manual. Enquanto o ChatGuru estiver ligado, os CSVs continuam valendo. Plano: `docs/integracao_sellflux.md`.
+- **2026-10-22 · SellFlux, decisões do dono** (detalhe na seção 7 do plano):
+  - **IA:** não cita preço nem disponibilidade.
+  - **Contatos:** todos os do ChatGuru (4.730 em 22/10) vão para o SellFlux com tags e campos `ia_*`.
+  - **Chaves:** duas. A do painel, limitada (sem excluir, sem enviar); a do Claude, com escrita só
+    com aprovação.
+  - **Produtos:** vêm da central de estoque.
+  - **Novidades:** só por varredura, sem endereço público.
+  - **"Chegou a moto":** vira aviso e tarefa para o vendedor, sem template automático.
+- **2026-10-29 · Leitura das conversas do SellFlux (fase B), spec `D:\@MR Motos\specs\010-sellflux-leitura\`.**
+  Só leitura, a cada 10 min, gravando CSV no formato do 01 (`Chat_ID = sf_<id>`, IA do SellFlux como mensagem
+  automática). Primeiro só no sandbox, numa base separada; a produção fica pronta e desligada até o "pode". IA paga
+  só com 30 min sem mensagem nova (só nas `sf_`), desligada no sandbox. No teste, a equipe responde o Instagram
+  pelo SellFlux: o que é respondido pelo app do Instagram não sai na API.
+- **2026-11-01 · O Painel lê já o SellFlux (conversas do Instagram) e mantém a análise dos CSV do ChatGuru**
+  (WhatsApp). Palavras do dono: "Quando fizermos a transição do número do WhatsApp para o SellFlux desligamos a análise
+  dos CSV." A chave é `MRMOTOS_CHATGURU_CSV=0` (setx, vale sem reiniciar): a vigia e o `atualizar.py` deixam os CSV do
+  ChatGuru em `raw/` sem processar; SellFlux, histórico e o resto seguem, e a conferência diária vira rodada completa
+  (backup e cadência). Detalhe e produção: `D:\@MR Motos\specs\010-sellflux-leitura\producao.md`.
 - **2026-09-22 · CPF e telefone são mascarados antes de qualquer envio à IA**
   (`mascarar_dados_pessoais`, aplicado às mensagens e às transcrições ao montar o texto da conversa).
   Esse texto entra no hash: mudar essa função reclassifica conversas. Reforços novos (nome do chat,

@@ -31,3 +31,13 @@ def projeto(tmp_path):
 def base_pronta(tmp_path_factory):
     """Pipeline completo (juntar → pré-processar → IA simulada → painel) sobre a base sintética."""
     return sintetico.montar_base(str(tmp_path_factory.mktemp("base") / "projeto"))
+
+
+@pytest.fixture(autouse=True)
+def _chaves_da_maquina_fora(monkeypatch):
+    """As chaves que valem do registro do Windows (atualizar.variavel) não podem mudar o resultado dos testes:
+    com o setx do dono (ex.: MRMOTOS_CHATGURU_CSV=0), os testes do ChatGuru passariam a ignorar os CSVs."""
+    monkeypatch.setenv("MRMOTOS_SEM_REGISTRO", "1")
+    for nome in ("MRMOTOS_CHATGURU_CSV", "MRMOTOS_SELLFLUX_LEITURA"):
+        monkeypatch.setenv(nome, "")   # registra o estado de antes: o atualizar.main grava a chave resolvida no ambiente
+        monkeypatch.delenv(nome)

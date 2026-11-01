@@ -502,6 +502,117 @@ def gravar_vendas_rm(destino, convs):
     return a.id, b.id
 
 
+# ── SellFlux (spec 010): o leitor scripts/00s_sellflux.py contra respostas inventadas ─────────────────────────────
+# Mesma forma das ferramentas de leitura da conta real (conferida em 29/10/2026): chatList, chatGet, chatMessages
+# (mais nova primeiro, 60 por página), leadActivityDigest e teamList. Nomes e textos inventados.
+SF_EQUIPE = {7: 'Bruna SellFlux', 8: 'Rafael SellFlux'}
+SF_FOTO = 'https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=1111&signature=abc'
+SF_AUDIO = 'https://lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=2222&signature=def'
+SF_REEL = 'https://www.instagram.com/reel/DAbCdEf123/&type=file.mp4'
+
+
+def sf_iso(dt):
+    """Horário como o SellFlux devolve (UTC, com milissegundos)."""
+    return dt.strftime('%Y-%m-%dT%H:%M:%S.') + f'{dt.microsecond // 1000:03d}Z'
+
+
+class SellFluxFalso:
+    """Faz o papel do ClienteSellFlux: chamar(ferramenta, argumentos) devolve o `data` de cada ferramenta e
+    tipo_do_link(url) o Content-Type. `conversas` = {chat_id: {lead, attendance_id, status, criado, canal, mensagens}};
+    `mensagens` = [{id, quando (datetime UTC sem fuso), from, user_id, internal, message, send_error}]."""
+
+    def __init__(self, conversas, equipe=None, tipos=None, falhar_em=None, erro=RuntimeError):
+        self.conversas = conversas
+        self.equipe = SF_EQUIPE if equipe is None else equipe
+        self.tipos = tipos or {SF_FOTO: 'image/jpeg', SF_AUDIO: 'audio/mpeg'}
+        self.falhar_em = falhar_em       # nome da ferramenta que falha (simula chave recusada)
+        self.erro = erro                 # a exceção do leitor (ErroSellFlux)
+        self.chamadas = []
+
+    def _pagina(self, itens, argumentos, padrao=30):
+        pagina, limite = int(argumentos.get('page', 1)), int(argumentos.get('limit', padrao))
+        return {'data': itens[(pagina - 1) * limite:pagina * limite], 'total': len(itens), 'page': pagina, 'limit': limite}
+
+    def chamar(self, ferramenta, argumentos=None):
+        argumentos = argumentos or {}
+        self.chamadas.append((ferramenta, dict(argumentos)))
+        if ferramenta == self.falhar_em:
+            raise self.erro(f'{ferramenta}: Chave não encontrada')
+        if ferramenta == 'chatList':
+            itens = []
+            for cid, c in self.conversas.items():
+                if 'start_date' in argumentos:
+                    dia = c['criado'].date().isoformat()
+                    if not (argumentos['start_date'] <= dia <= argumentos['end_date']):
+                        continue
+                elif c.get('status', 1) == 3:
+                    continue
+                itens.append({'id': str(cid), 'attendance_id': c['attendance_id'], 'from': 'ig_1_2', 'to': 'ig_1_3',
+                              'status': c.get('status', 1), 'attendant_kind': 'queue', 'user_attending': None,
+                              'lead_id': str(c['lead']['id']), 'created_at': sf_iso(c['criado'])})
+            return self._pagina(itens, argumentos)
+        if ferramenta == 'chatMessages':
+            c = self.conversas[int(argumentos['chat_id'])]
+            msgs = sorted(c['mensagens'], key=lambda m: m['quando'], reverse=True)
+            itens = [{'id': str(m['id']), 'created_at': sf_iso(m['quando']), 'from': m['from'], 'user_id': m.get('user_id'),
+                      'internal': bool(m.get('internal')), 'message': m.get('message', ''), 'send_error': m.get('send_error')}
+                     for m in msgs]
+            return dict(self._pagina(itens, argumentos, 30), summary_text='')
+        if ferramenta == 'chatGet':
+            c = self.conversas[int(argumentos['id'])]
+            return {'id': str(argumentos['id']), 'attendance_id': c['attendance_id'], 'status': c.get('status', 1),
+                    'lead': dict({'email': None, 'phone': None}, **c['lead']), 'department': {'id': 1, 'name': 'Comercial'},
+                    'device': {'id': 9, 'name': 'mrmotos', 'type': c.get('canal', 'instagram'), 'status': 1},
+                    'created_at': sf_iso(c['criado'])}
+        if ferramenta == 'leadActivityDigest':
+            itens = []
+            for lead_id in argumentos['lead_ids']:
+                c = next((c for c in self.conversas.values() if c['lead']['id'] == int(lead_id)), None)
+                if not c:
+                    continue
+                cli = [m['quando'] for m in c['mensagens'] if m['from'] == 'client']
+                eqp = [m['quando'] for m in c['mensagens'] if m['from'] == 'team']
+                itens.append({'lead_id': int(lead_id), 'msgs': {'client': len(cli), 'team': len(eqp), 'bot': 0},
+                              'last_client_at': sf_iso(max(cli)) if cli else None,
+                              'last_team_at': sf_iso(max(eqp)) if eqp else None})
+            return {'data': itens, 'totals': {}}
+        if ferramenta == 'teamList':
+            return self._pagina([{'id': i, 'name': n, 'email': f'equipe{i}@exemplo.invalid', 'is_superuser': False}
+                                 for i, n in self.equipe.items()], argumentos)
+        raise AssertionError(f'ferramenta inesperada no teste: {ferramenta}')
+
+    def tipo_do_link(self, url):
+        return self.tipos.get(url)
+
+
+def sellflux_conversas(agora):
+    """Quatro conversas do Instagram com todos os casos do leitor (agora = datetime UTC sem fuso)."""
+    t = lambda minutos: agora - timedelta(minutes=minutos)
+    return {
+        101: {'lead': {'id': 5001, 'name': 'Ana Teste', 'code': 'AAAA0001'}, 'attendance_id': 9001, 'criado': t(300),
+              'mensagens': [
+                  {'id': 1, 'quando': t(300), 'from': 'client', 'message': 'Oi, a MT-07 ainda está aí?'},
+                  {'id': 2, 'quando': t(299), 'from': 'bot', 'message': 'Olá! Já vou te passar para um consultor.'},
+                  {'id': 3, 'quando': t(298), 'from': 'internal', 'internal': True, 'user_id': 7, 'message': 'nota da equipe'},
+                  {'id': 4, 'quando': t(290), 'from': 'team', 'user_id': 7, 'message': 'Está sim! Quer ver hoje?'},
+                  {'id': 5, 'quando': t(280), 'from': 'client', 'message': SF_FOTO},
+                  {'id': 6, 'quando': t(279), 'from': 'client', 'message': SF_AUDIO},
+                  {'id': 7, 'quando': t(278), 'from': 'client', 'message': SF_REEL},
+                  {'id': 8, 'quando': t(270), 'from': 'client', 'message': 'x' * 500},
+              ]},
+        102: {'lead': {'id': 5002, 'name': 'Bruno - Quer | MT 03*', 'code': 'AAAA0002'}, 'attendance_id': 9002, 'criado': t(10),
+              'mensagens': [{'id': 21, 'quando': t(10), 'from': 'client', 'message': 'Boa tarde'}]},
+        103: {'lead': {'id': 5003, 'name': '', 'code': 'AAAA0003'}, 'attendance_id': 9003, 'criado': t(200),
+              'mensagens': [
+                  {'id': 31, 'quando': t(200), 'from': 'client', 'message': 'Tem financiamento?'},
+                  {'id': 32, 'quando': t(190), 'from': 'device', 'message': 'Temos sim, respondi pelo app'},
+                  {'id': 33, 'quando': t(180), 'from': 'team', 'user_id': 99, 'message': 'Segue a simulação', 'send_error': 'falhou'},
+              ]},
+        104: {'lead': {'id': 5004, 'name': 'Carla Antiga', 'code': 'AAAA0004'}, 'attendance_id': 9004, 'criado': t(60 * 24 * 40),
+              'mensagens': [{'id': 41, 'quando': t(60 * 24 * 40), 'from': 'client', 'message': 'Mensagem antiga demais'}]},
+    }
+
+
 def montar_base(destino, n=160, com_ia=True):
     """Pipeline completo sobre a base inventada: juntar → pré-processar → IA simulada → painel."""
     copiar_projeto(destino)

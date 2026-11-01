@@ -39,7 +39,7 @@ import re
 import sys
 import time
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timedelta
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, BASE_DIR)
@@ -63,6 +63,21 @@ TOKENS_FIXOS_POR_REQUISICAO = 2_500
 LIMITE_CHAMADA_DIRETA = 500
 CHAMADAS_PARALELAS = 8
 VERSAO_PROMPT = "v3"  # mude ao alterar o prompt/schema para reclassificar tudo
+# Conversa do SellFlux (Chat_ID sf_…) só vai para a IA depois de 30 min sem mensagem nova (spec 010). O leitor roda a
+# cada 10 min: sem a espera, cada mensagem de uma conversa em andamento pagaria uma classificação nova.
+ESPERA_SELLFLUX_MIN = 30
+
+
+def esperando_sellflux(conv, agora=None):
+    """Conversa do SellFlux com mensagem há menos de ESPERA_SELLFLUX_MIN: fica para uma rodada seguinte (o leitor
+    avisa quando ela completa a espera). As do ChatGuru não esperam. Não muda o texto nem o hash da conversa."""
+    if not str(conv.get('chat_id') or '').startswith('sf_'):
+        return False
+    try:
+        ultima = datetime.strptime(conv.get('metricas', {}).get('ultima_mensagem_iso') or '', "%Y-%m-%dT%H:%M")
+    except ValueError:
+        return False
+    return (agora or datetime.now()) - ultima < timedelta(minutes=ESPERA_SELLFLUX_MIN)
 MAX_ATUALIZACOES_INCREMENTAIS = 4  # a próxima relê o histórico para limitar erros acumulados
 MENSAGENS_DE_CONTEXTO = 6
 # v3 (09/2026): critérios de compra, moto do cliente, roteiro do atendimento, financeira, objeção +
@@ -256,7 +271,12 @@ TRANSCRICOES = _carregar_transcricoes()
 
 
 def chave_audio(link):
-    return (link or "").split("?")[0].rsplit("/", 1)[-1]
+    """Igual à do 00_audios: nome do arquivo no link; no Instagram (sem nome de arquivo), o asset_id."""
+    nome = (link or "").split("?")[0].rsplit("/", 1)[-1]
+    if nome:
+        return nome
+    m = re.search(r"[?&]asset_id=(\d+)", link or "")
+    return f"ig_{m.group(1)}" if m else ""
 
 
 def mascarar_dados_pessoais(texto):
@@ -819,7 +839,8 @@ def main():
     data_ref = datetime.strptime(iso_ref, "%Y-%m-%dT%H:%M").strftime("%d/%m/%Y %H:%M") if iso_ref else '—'
 
     pendentes, memorias = [], {}
-    preparados = incrementais = chars_completos = 0
+    preparados = incrementais = chars_completos = esperando = 0
+    agora = datetime.now()
     for conv in conversas:
         if conv['chat_id'] in em_lote:
             continue   # já está no lote em andamento
@@ -832,6 +853,9 @@ def main():
             if not args.estimar and not atual.get("memoria") and not validar(atual.get("classificacao")):
                 atual["memoria"] = memoria_conversa(conv)
                 preparados += 1
+            continue
+        if esperando_sellflux(conv, agora):
+            esperando += 1
             continue
         tamanho_completo = len(texto)
         chars_completos += tamanho_completo
@@ -850,9 +874,10 @@ def main():
         return 0
 
     total_chars = sum(len(t) for _, _, t in pendentes)
-    print(f"\n   {len(conversas):,} conversas | {len(conversas) - len(pendentes) - len(em_lote):,} já classificadas | "
+    print(f"\n   {len(conversas):,} conversas | {len(conversas) - len(pendentes) - len(em_lote) - esperando:,} já classificadas | "
           f"{len(pendentes):,} pendentes (~{total_chars / 3.5 / 1e6:.2f}M tokens de conversa)"
-          + (f" | {len(em_lote):,} no lote em andamento" if em_lote else ""))
+          + (f" | {len(em_lote):,} no lote em andamento" if em_lote else "")
+          + (f" | {esperando:,} do SellFlux esperando {ESPERA_SELLFLUX_MIN} min sem mensagem" if esperando else ""))
     print(f"   Modelo: {args.modelo} (raciocínio: {NIVEL_RACIOCINIO})")
     if pendentes:
         print(f"   Contexto: {incrementais:,} incrementais, {len(pendentes) - incrementais:,} completas; "

@@ -55,7 +55,11 @@ def ler(caminho):
 
 
 def tipo_exportacao(caminho):
-    """'enviadas', 'recebidas', 'completa' ou 'outro' (sem as colunas do ChatGuru ou sem mensagens)."""
+    """'enviadas', 'recebidas', 'completa' ou 'outro' (sem as colunas do ChatGuru ou sem mensagens).
+    O arquivo do leitor do SellFlux (scripts/00s_sellflux.py) já sai completo: uma conversa nova só com mensagens
+    do cliente não pode ficar esperando um par que nunca vem."""
+    if os.path.basename(caminho).startswith("SellFlux_"):
+        return "completa"
     st = os.stat(caminho)
     chave = (caminho, st.st_size, st.st_mtime)
     if chave not in _tipos:
