@@ -29,11 +29,12 @@ def servidor(projeto, tmp_path, monkeypatch):
         monkeypatch.setattr(srv_mod, nome, str(dados / arq))
     monkeypatch.setattr(srv_mod, 'AJUSTES_PATH', str(dados / 'ajustes_leads.json'))
     monkeypatch.setattr(srv_mod, 'BASE', projeto)
-    monkeypatch.setattr(srv_mod, "ITERACOES", 1000)   # teste rápido; a senha real usa 200 mil
+    monkeypatch.setattr(srv_mod, "ITERACOES", 1000)   # teste rápido; a senha real usa 600 mil
     usuarios = {}
     for nome in ("ana", "beto"):
         salt = "00" * 16
-        usuarios[nome] = {"salt": salt, "hash": srv_mod.hash_senha("senha-segura-123", salt)}
+        usuarios[nome] = {"salt": salt, "hash": srv_mod.hash_senha("senha-segura-123", salt), "iteracoes": srv_mod.ITERACOES}
+    usuarios["ana"]["gerente"] = True                # gerente só com marcação explícita (auditoria P-04, 2026-11-01)
     usuarios["beto"]["vendedor"] = "Beto Vendedor"   # login ligado a vendedor: não define metas
     (dados / "painel_usuarios.json").write_text(json.dumps(usuarios), encoding="utf-8")
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), srv_mod.PainelHandler)
@@ -142,7 +143,7 @@ def test_pedido_lento_vai_para_o_log_com_o_tempo(servidor, monkeypatch):
 
 def test_gerente_ligado_a_vendedor_continua_gerente(servidor):
     m, porta, _ = servidor
-    assert pedir(porta, "GET", "/api/eu", "ana")[2]["gerente"] is True        # sem vendedor ligado
+    assert pedir(porta, "GET", "/api/eu", "ana")[2]["gerente"] is True        # marcado como gerente
     assert pedir(porta, "GET", "/api/eu", "beto")[2]["gerente"] is False      # vendedor comum
     assert pedir(porta, "GET", "/api/uso-tokens", "beto")[0] == 403
     usuarios = m.carregar(m.USUARIOS_PATH, {})
@@ -259,6 +260,7 @@ def test_cookie_lido_com_limite_de_tamanho(servidor):
 
 def test_correcoes_auditadas_e_transferencia_so_gerente(servidor):
     m, porta, dados = servidor
+    equipe = m.carregar(m.USUARIOS_PATH, {}); equipe['beto']['escopo'] = 'equipe'; m.salvar(m.USUARIOS_PATH, equipe)   # vendedor liberado para a equipe (sem isso, só a carteira: P-04)
     assert pedir(porta, 'POST', '/api/ajustes', 'beto', {'id': 'c1', 'campos': {'funil': 'proposta'}})[0] == 200
     assert pedir(porta, 'POST', '/api/ajustes', 'beto', {'id': 'c1', 'campos': {'responsavel': 'Ana'}})[0] == 403
     assert pedir(porta, 'POST', '/api/ajustes', 'ana', {'id': 'c1', 'campos': {'funil': 'inventado'}})[0] == 400
@@ -494,7 +496,8 @@ def test_post_so_com_json(servidor):
 
 
 def test_desfazer_apaga_so_o_registro_de_quem_pediu(servidor):
-    _, porta, dados = servidor
+    m, porta, dados = servidor
+    equipe = m.carregar(m.USUARIOS_PATH, {}); equipe['beto']['escopo'] = 'equipe'; m.salvar(m.USUARIOS_PATH, equipe)   # vendedor liberado para a equipe (sem isso, só a carteira: P-04)
     assert pedir(porta, "POST", "/api/retomadas", "ana", {"id": "c1", "resultado": "tentativa"})[0] == 200
     assert pedir(porta, "POST", "/api/retomadas", "beto", {"id": "c1", "resultado": "respondeu"})[0] == 200
     status, _, r = pedir(porta, "POST", "/api/retomadas", "ana", {"id": "c1", "desfazer": True})
@@ -507,7 +510,8 @@ def test_desfazer_apaga_so_o_registro_de_quem_pediu(servidor):
 
 
 def test_venda_registra_antes_e_depois(servidor):
-    _, porta, dados = servidor
+    m, porta, dados = servidor
+    equipe = m.carregar(m.USUARIOS_PATH, {}); equipe['beto']['escopo'] = 'equipe'; m.salvar(m.USUARIOS_PATH, equipe)   # vendedor liberado para a equipe (sem isso, só a carteira: P-04)
     venda = {"id": "c9", "status": "confirmada", "moto": "MT-07 2022", "valor": 45900, "data": "2026-09-20", "vendedor": "Bruna"}
     assert pedir(porta, "POST", "/api/vendas", "ana", venda)[0] == 200
     assert pedir(porta, "POST", "/api/vendas", "beto", {"id": "c9", "status": "negada"})[0] == 200

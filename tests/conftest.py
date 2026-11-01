@@ -38,6 +38,8 @@ def _chaves_da_maquina_fora(monkeypatch):
     """As chaves que valem do registro do Windows (atualizar.variavel) não podem mudar o resultado dos testes:
     com o setx do dono (ex.: MRMOTOS_CHATGURU_CSV=0), os testes do ChatGuru passariam a ignorar os CSVs."""
     monkeypatch.setenv("MRMOTOS_SEM_REGISTRO", "1")
-    for nome in ("MRMOTOS_CHATGURU_CSV", "MRMOTOS_SELLFLUX_LEITURA"):
+    for nome in ("MRMOTOS_CHATGURU_CSV", "MRMOTOS_SELLFLUX_LEITURA",
+                 # login único pelo veredus (acesso_cloudflare._var também lê o registro)
+                 "MRMOTOS_ACESSO_AUD", "MRMOTOS_ACCESS_AUD", "MRMOTOS_ACCESS_EQUIPE"):
         monkeypatch.setenv(nome, "")   # registra o estado de antes: o atualizar.main grava a chave resolvida no ambiente
         monkeypatch.delenv(nome)

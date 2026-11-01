@@ -15,13 +15,21 @@ Ligação e-mail → usuário: variável MRMOTOS_ACESSO_EMAILS (setx), no format
 `email=usuario;email2=usuario2`. Vale sem reiniciar (relida do registro do Windows a cada minuto). Na fase 2 ela
 passa a vir da tela de acessos (veredus.com.br/acessos).
 
-Nada aqui é segredo: equipe e AUD são públicos e mudam por MRMOTOS_ACCESS_EQUIPE e MRMOTOS_ACCESS_AUD.
+Nada aqui é segredo: equipe e AUD são públicos e mudam por MRMOTOS_ACCESS_EQUIPE e MRMOTOS_ACESSO_AUD (lista
+separada por vírgula; o nome antigo MRMOTOS_ACCESS_AUD continua valendo). O padrão é o AUD da regra curinga
+"veredus - porta padrao", que também vale no dossie.: quando o Painel ganhar aplicação própria no Access, ponha o AUD
+dela na variável e o token do Dossiê deixa de abrir o Painel (auditoria P-07, 2026-11-01).
+
+O login assinado só vale de quem conecta pelo localhost (o cloudflared do túnel): alguém da rede da loja batendo
+direto na 8080 com Host veredus e um token copiado é recusado (`conexao_do_tunel`).
 Mesma regra do Dossiê (`dossie/acesso.py`), copiada de propósito: um sistema não importa código do outro.
 """
 from __future__ import annotations
 
 import base64
+import ipaddress
 import json
+import math
 import os
 import sys
 import threading
@@ -48,10 +56,11 @@ class LoginInvalido(Exception):
 
 
 def _var(nome: str) -> str | None:
-    """Do ambiente ou, no Windows, do registro do usuário (setx vale sem reiniciar o painel)."""
+    """Do ambiente ou, no Windows, do registro do usuário (setx vale sem reiniciar o painel). Com
+    MRMOTOS_SEM_REGISTRO=1 (os testes, tests/conftest.py) só o ambiente vale."""
     if os.environ.get(nome):
         return os.environ[nome]
-    if sys.platform == "win32":
+    if sys.platform == "win32" and os.environ.get("MRMOTOS_SEM_REGISTRO") != "1":
         try:
             import winreg
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
@@ -66,7 +75,21 @@ def equipe() -> str:
 
 
 def auds() -> set[str]:
-    return {a.strip() for a in (_var("MRMOTOS_ACCESS_AUD") or AUD_PADRAO).split(",") if a.strip()}
+    """AUDs aceitos: MRMOTOS_ACESSO_AUD (ou o nome antigo MRMOTOS_ACCESS_AUD), separados por vírgula. A lista substitui
+    o padrão; vazia, vale o padrão."""
+    lista = {a.strip() for a in (_var("MRMOTOS_ACESSO_AUD") or _var("MRMOTOS_ACCESS_AUD") or "").split(",") if a.strip()}
+    return lista or {AUD_PADRAO}
+
+
+def conexao_do_tunel(ip: str | None) -> bool:
+    """A conexão veio deste computador (loopback)? O cloudflared do túnel entrega todo pedido pelo localhost."""
+    try:
+        endereco = ipaddress.ip_address((ip or "").split("%", 1)[0])
+    except ValueError:
+        return False
+    if isinstance(endereco, ipaddress.IPv6Address) and endereco.ipv4_mapped:
+        endereco = endereco.ipv4_mapped
+    return endereco.is_loopback
 
 
 def emissor() -> str:
@@ -117,7 +140,7 @@ def ligacoes() -> dict[str, str]:
 
 
 def usuario_do_email(email: str | None) -> str | None:
-    return ligacoes().get((email or "").strip().lower())
+    return ligacoes().get(email.strip().lower()) if isinstance(email, str) else None
 
 
 # ---------------------------------------------------------------- chaves públicas da Cloudflare
@@ -159,32 +182,55 @@ def _chave(kid: str) -> rsa.RSAPublicKey:
         return _chaves[kid]
 
 
+def _instante(valor) -> float | None:
+    """exp/nbf: número finito (bool e NaN não contam)."""
+    if isinstance(valor, bool) or not isinstance(valor, (int, float)):
+        return None
+    try:
+        valor = float(valor)
+    except OverflowError:      # inteiro grande demais para float
+        return None
+    return valor if math.isfinite(valor) else None
+
+
 def conferir(token: str | None) -> dict:
-    """Confere o login assinado pela Cloudflare Access e devolve o conteúdo (com o e-mail). Erro: LoginInvalido."""
-    if not token:
+    """Confere o login assinado pela Cloudflare Access e devolve o conteúdo (com o e-mail). Erro: LoginInvalido.
+
+    Qualquer formato inesperado (cabeçalho ou corpo que não é objeto, kid ou aud de outro tipo, e-mail que não é
+    texto, caractere fora do ASCII) vira LoginInvalido, e o painel responde 403, nunca 500 (auditoria P-09)."""
+    if not token or not isinstance(token, str):
         raise LoginInvalido("sem login")
     try:
+        token.encode("ascii")
         cab_b64, corpo_b64, assinatura_b64 = token.split(".")
         cabecalho = json.loads(_b64(cab_b64))
         corpo = json.loads(_b64(corpo_b64))
         assinatura = _b64(assinatura_b64)
-    except (ValueError, TypeError) as erro:
+    except (ValueError, TypeError) as erro:     # UnicodeError e JSONDecodeError são ValueError
         raise LoginInvalido("login malformado") from erro
+    if not isinstance(cabecalho, dict) or not isinstance(corpo, dict):
+        raise LoginInvalido("login malformado")
     if cabecalho.get("alg") != "RS256":
         raise LoginInvalido("algoritmo não aceito")
+    kid = cabecalho.get("kid")
+    if not isinstance(kid, str) or not kid:
+        raise LoginInvalido("chave desconhecida")
     try:
-        _chave(cabecalho.get("kid", "")).verify(assinatura, f"{cab_b64}.{corpo_b64}".encode("ascii"),
-                                                padding.PKCS1v15(), hashes.SHA256())
+        _chave(kid).verify(assinatura, f"{cab_b64}.{corpo_b64}".encode("ascii"), padding.PKCS1v15(), hashes.SHA256())
     except InvalidSignature as erro:
         raise LoginInvalido("assinatura inválida") from erro
     agora = time.time()
-    if corpo.get("iss") != emissor():
+    if not isinstance(corpo.get("iss"), str) or corpo["iss"] != emissor():
         raise LoginInvalido("emissor errado")
     aud = corpo.get("aud")
-    if not (set(aud) if isinstance(aud, list) else {aud}) & auds():
+    lista = aud if isinstance(aud, list) else [aud]
+    if not any(isinstance(a, str) and a in auds() for a in lista):
         raise LoginInvalido("aplicação errada")
-    if not isinstance(corpo.get("exp"), (int, float)) or corpo["exp"] < agora - FOLGA_RELOGIO:
+    exp, nbf = _instante(corpo.get("exp")), _instante(corpo.get("nbf"))
+    if exp is None or exp < agora - FOLGA_RELOGIO:
         raise LoginInvalido("login vencido")
-    if isinstance(corpo.get("nbf"), (int, float)) and corpo["nbf"] > agora + FOLGA_RELOGIO:
+    if "nbf" in corpo and (nbf is None or nbf > agora + FOLGA_RELOGIO):
         raise LoginInvalido("login ainda não vale")
+    if "email" in corpo and not isinstance(corpo["email"], str):     # sem e-mail (token de serviço): segue para a senha
+        raise LoginInvalido("e-mail malformado")
     return corpo
