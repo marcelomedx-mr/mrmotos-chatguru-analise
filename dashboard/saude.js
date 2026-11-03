@@ -103,6 +103,7 @@ function renderSaude() {
         return;
     }
     buscarSaude();
+    buscarConferencia();
     clearInterval(saudeTimer);
     saudeTimer = setInterval(() => {
         if (currentTab !== 'saude' || document.hidden) return;
@@ -110,6 +111,66 @@ function renderSaude() {
     }, SAUDE_INTERVALO);
 }
 
+// ── Conferência de vendas do mês (spec 016, item 3): Painel × RevendaMais pelo código MR ──
+const CONF_LISTAS = [
+    ['so_revendamais', 'Falta confirmar no Painel', 'Lançada no RevendaMais e sem venda confirmada com esse código no Painel.'],
+    ['so_painel', 'Falta no RevendaMais', 'Confirmada no Painel e sem lançamento desse código no RevendaMais.'],
+    ['painel_sem_codigo', 'Confirmadas sem código', 'Venda confirmada sem o código da moto: abra a ficha e complete.'],
+    ['nos_dois', 'Nos dois', 'Mesmo código nos dois lados, com até 15 dias de diferença.'],
+];
+
+function confItem(i) {
+    const li = saudeEl('li', 'saude-fonte');
+    li.appendChild(saudeEl('span', 'saude-codigo', i.codigo || 'sem código'));
+    const corpo = saudeEl('div', 'saude-fonte-corpo');
+    corpo.appendChild(saudeEl('strong', null, i.moto || 'moto não informada'));
+    const quando = new Date(i.data + 'T12:00').toLocaleDateString('pt-BR');
+    corpo.appendChild(saudeEl('span', 'saude-detalhe', [quando, i.vendedor].filter(Boolean).join(' · ')));
+    li.appendChild(corpo);
+    return li;
+}
+
+let confPedido = null;
+
+async function buscarConferencia() {
+    const status = document.getElementById('confStatus');
+    const mes = document.getElementById('confMes').value;
+    if (!/^\d{4}-\d{2}$/.test(mes)) return;
+    confPedido?.abort();   // trocar de mês rápido: só a resposta do último mês pedido entra na tela
+    const pedido = new AbortController();
+    confPedido = pedido;
+    status.textContent = 'Conferindo…';
+    try {
+        const r = await fetch('/api/vendas/conferencia?mes=' + encodeURIComponent(mes),
+            { signal: AbortSignal.any([pedido.signal, AbortSignal.timeout(15000)]) });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const dados = await r.json();
+        const grade = document.getElementById('confListas');
+        grade.replaceChildren(...CONF_LISTAS.map(([chave, titulo, ajuda]) => {
+            const itens = dados[chave] || [];
+            const bloco = saudeEl('div', 'saude-conf-bloco' + (itens.length && chave !== 'nos_dois' ? ' saude-conf-atencao' : ''));
+            bloco.appendChild(saudeEl('h4', null, `${titulo} (${itens.length})`));
+            bloco.appendChild(saudeEl('p', 'saude-detalhe', ajuda));
+            const lista = saudeEl('ul', 'saude-fontes');
+            itens.forEach(i => lista.appendChild(confItem(i)));
+            if (!itens.length) lista.appendChild(saudeEl('li', 'saude-vazio', 'Nada.'));
+            bloco.appendChild(lista);
+            return bloco;
+        }));
+        status.textContent = `${dados.totais.painel} confirmada(s) no Painel e ${dados.totais.revendamais} no RevendaMais em ${mes.slice(5)}/${mes.slice(0, 4)}.`;
+    } catch (e) {
+        if (pedido.signal.aborted) return;
+        status.textContent = 'Não consegui fazer a conferência agora. Tente de novo em instantes.';
+    }
+}
+
 document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('saudeAtualizar')?.addEventListener('click', buscarSaude);
+    const mes = document.getElementById('confMes');
+    if (mes) {
+        const hoje = new Date();
+        mes.value = `${hoje.getFullYear()}-${String(hoje.getMonth() + 1).padStart(2, '0')}`;
+        mes.max = mes.value;
+        mes.addEventListener('change', buscarConferencia);
+    }
 });

@@ -5777,3 +5777,12 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
 @media (max-width: 600px) {
     #content-saude .history-heading { flex-direction: column; align-items: stretch; }
 }
+
+/* Conferência de vendas do mês (spec 016, item 3) */
+.saude-conferencia { margin-top: 1rem; }
+.saude-mes { display: inline-flex; align-items: center; gap: .5rem; font-size: var(--fs-sm, .85rem); color: var(--text-secondary); }
+.saude-mes input { min-height: 44px; padding: .4rem .6rem; font: inherit; color: var(--text-primary); background: var(--bg-input); border: 1px solid var(--border-color); border-radius: var(--radius-sm); }
+.saude-conf-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 1rem; }
+.saude-conf-bloco h4 { margin: 0 0 .25rem; }
+.saude-conf-atencao h4 { color: var(--accent-warning-light); }
+.saude-codigo { flex: 0 0 auto; min-width: 5.6rem; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: var(--fs-sm, .85rem); font-weight: 600; }
