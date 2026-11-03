@@ -114,6 +114,9 @@
         <button class="nav-tab" data-tab="history" id="tab-history" role="tab" hidden>
             <svg class="tab-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg> <span class="nav-rotulo">Histórico da IA</span>
         </button>
+        <button class="nav-tab" data-tab="saude" id="tab-saude" role="tab" hidden>
+            <svg class="tab-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg> <span class="nav-rotulo">Saúde dos sistemas</span>
+        </button>
     </nav>
         <div class="sidebar-foot">
             <button type="button" class="sidebar-link" id="btnOperacao" title="Atualizações e pendências"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg><span>Atualizações e pendências</span></button>
@@ -142,6 +145,7 @@
         <option value="sellers">Atendimento</option><option value="products">Motos</option>
         <option value="bottlenecks">Funil e Gargalos</option><option value="leads">Explorar Leads</option>
         <option value="history" id="mobileHistory" hidden>Histórico da IA</option>
+        <option value="saude" id="mobileSaude" hidden disabled>Saúde dos sistemas</option>
     </select></label>
         <div class="filter-bar">
     <div class="gf-presets" role="group" aria-label="Período">
@@ -1009,6 +1013,15 @@
             </div>
         </section>
 
+        <section class="tab-content" id="content-saude" aria-labelledby="tab-saude">
+            <div class="history-heading">
+                <div><h2>Saúde dos sistemas</h2><p>Cada fonte de dados: quando deu certo pela última vez e se passou do prazo. Atualiza sozinho a cada minuto.</p></div>
+                <button type="button" class="btn-secondary" id="saudeAtualizar">Conferir agora</button>
+            </div>
+            <p class="saude-resumo" id="saudeResumo"></p>
+            <p id="saudeStatus" role="status" aria-live="polite"></p>
+            <div class="saude-grade" id="saudeSistemas"></div>
+        </section>
         <section class="tab-content" id="content-history" aria-labelledby="tab-history">
             <div class="history-heading">
                 <div><h2>Histórico da IA</h2><p>Chamadas à API, tokens e análises de conversas. Consultar este painel não chama a IA.</p></div>
@@ -1140,7 +1153,7 @@
                         </div>
                         <div class="modal-lead-meta" id="mMeta">—</div>
                         <div class="modal-actions">
-                            <a class="btn-action btn-chatguru" id="mLinkChatguru" href="#" target="_blank" rel="noopener"><svg class="ic" aria-hidden="true"><use href="#i-message"/></svg> Abrir no ChatGuru</a>
+                            <a class="btn-action btn-chatguru" id="mLinkChatguru" href="#" target="_blank" rel="noopener"><svg class="ic" aria-hidden="true"><use href="#i-message"/></svg> <span id="mLinkChatguruTexto">Abrir no ChatGuru</span></a>
                             <a class="btn-action btn-whatsapp" id="mLinkWhatsapp" href="#" target="_blank" rel="noopener"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg> WhatsApp</a>
                             <button class="btn-action" id="mCopyPhone" type="button"><svg class="ic" aria-hidden="true"><use href="#i-clipboard"/></svg> Copiar telefone</button>
                             <button class="btn-action btn-registrar" id="mRegistrar" type="button"><svg class="ic" aria-hidden="true"><use href="#i-pen"/></svg> Registrar retomada</button>
@@ -1386,6 +1399,7 @@
     <script src="data.js"></script>
     <script src="operacao.js"></script>
     <script src="historico.js"></script>
+    <script src="saude.js"></script>
     <script src="interface.js"></script>
     <script src="estoque.js"></script>
     <script src="cadencia_retomada.js"></script>

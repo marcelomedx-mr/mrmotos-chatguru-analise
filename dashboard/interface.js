@@ -128,11 +128,12 @@ function atualizarContextoFiltros() {
     const el = document.getElementById('filterContext');
     const filtros = [G.vendedor && `Vendedor: ${shortName(G.vendedor)}`, G.canal && `Canal: ${G.canal}`, G.negocio && `Negócio: ${document.querySelector('#gfNegocio option:checked').textContent}`].filter(Boolean);
     const periodo = [G.de && formatDia(G.de), G.ate && formatDia(G.ate)].filter(Boolean).join(' a ');
-    el.textContent = currentTab === 'history' ? 'Histórico: filtros pela data da operação; valores em reais são estimativas.'
+    el.textContent = currentTab === 'saude' ? 'Saúde: como cada sistema está agora; os filtros não valem aqui.'
+        : currentTab === 'history' ? 'Histórico: filtros pela data da operação; valores em reais são estimativas.'
         : currentTab === 'opportunities' ? (periodo ? `Fila: quem conversou ${G.de && !G.ate ? `desde ${periodo}` : `de ${periodo}`} (pela última mensagem).` : 'Fila: todas as conversas pendentes.')
         : currentTab === 'stock' ? `Estoque de agora • "interessados" conta os clientes do filtro (primeiro contato: ${periodo || 'toda a base'}).`
         : `Período do primeiro contato: ${periodo || 'toda a base'}${periodo ? ' • intervalo dos dados exportados' : ''}.`;
-    if (currentTab !== 'history' && filtros.length) el.textContent += ' ' + filtros.join(' • ');
+    if (currentTab !== 'history' && currentTab !== 'saude' && filtros.length) el.textContent += ' ' + filtros.join(' • ');
 }
 function initInterface() {
     definirConexao(estadoConexao);
