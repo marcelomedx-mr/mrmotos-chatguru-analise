@@ -56,7 +56,7 @@ SOBRA = re.compile(r"^restauracao-[A-Za-z0-9_]+$")
 SOBRA_VIVA_HORAS = 24
 
 # Módulos da raiz que o 01 e o 03 importam: entram no backup e na reconstrução isolada
-MODULOS_PIPELINE = ('operacao_local.py', 'estoque_central.py', 'vendas_rm.py')
+MODULOS_PIPELINE = ('operacao_local.py', 'estoque_central.py', 'vendas_rm.py', 'armazem.py')
 
 # Caminhos relativos à pasta do projeto
 INCLUIR = [

@@ -9,7 +9,9 @@ Onde o Painel guarda conversa de cliente, e o que cada script faz com ela:
     dados/transcricoes.json                      transcrições desses áudios
     dados/classificacao_ia.json, retomadas.json, entradas do chat_id
       retomados.json, ajustes_leads.json
-    dados/conversas_processadas.json             conversa sai (o 01 refaz de qualquer jeito)
+    dados/conversas_processadas.json,            conversa sai (o 01 e o 03 refazem de qualquer jeito)
+      analise_completa.json
+    dados/painel.db                              sai junto com o arquivo (armazem.py, etapas 7a e 7b)
     dados/ingestao_csv.json.gz                   cache descartável: apagado, o 01 refaz do zero
     dados/vendas.json, registros_log.jsonl       NÃO mexe: venda e auditoria (obrigação legal/contrato);
                                                  só conta, para o dono decidir
@@ -226,6 +228,8 @@ def _gravar_json(caminho, dados):
     with open(tmp, 'w', encoding='utf-8') as f:
         json.dump(dados, f, ensure_ascii=False, indent=1)
     os.replace(tmp, caminho)
+    # arquivo da rodada (spec 016, etapa 7b): a conversa sai do dados/painel.db junto, mesmo com a chave desligada
+    armazem.acertar_rodada(caminho, dados, forcar=True)
 
 
 def ids_conhecidos(base):
@@ -310,17 +314,23 @@ def aplicar(base, chats, numeros, executar, pular=(), orfaos_antes_de=None):
                 c[nome] = len(sair)
                 if executar:
                     # pelo armazém: com o banco ligado, a conversa sai do banco na mesma hora que sai do arquivo
-                    (armazem.gravar if armazem.colecao(p) else _gravar_json)(p, {k: v for k, v in d.items() if k not in chats})
+                    # (com forcar, também quando a chave foi desligada depois de o banco guardar a conversa)
+                    if armazem.colecao(p):
+                        armazem.gravar(p, {k: v for k, v in d.items() if k not in chats}, forcar=True)
+                    else:
+                        _gravar_json(p, {k: v for k, v in d.items() if k not in chats})
 
-    p = os.path.join(dados, 'conversas_processadas.json')
-    procs = _ler_json(p)
-    if isinstance(procs, dict) and isinstance(procs.get('conversas'), list):
-        ficam = [x for x in procs['conversas'] if not (isinstance(x, dict) and x.get('chat_id') in chats)]
-        achados.update(x['chat_id'] for x in procs['conversas'] if isinstance(x, dict) and x.get('chat_id') in chats)
-        if len(ficam) != len(procs['conversas']):
-            c['conversas_processadas.json'] = len(procs['conversas']) - len(ficam)
-            if executar:
-                _gravar_json(p, {**procs, 'conversas': ficam})
+    # analise_completa.json: ninguém lê fora da rodada, mas tem a conversa inteira e também vai para o banco (7b)
+    for nome in ('conversas_processadas.json', 'analise_completa.json'):
+        p = os.path.join(dados, nome)
+        procs = _ler_json(p)
+        if isinstance(procs, dict) and isinstance(procs.get('conversas'), list):
+            ficam = [x for x in procs['conversas'] if not (isinstance(x, dict) and x.get('chat_id') in chats)]
+            achados.update(x['chat_id'] for x in procs['conversas'] if isinstance(x, dict) and x.get('chat_id') in chats)
+            if len(ficam) != len(procs['conversas']):
+                c[nome] = len(procs['conversas']) - len(ficam)
+                if executar:
+                    _gravar_json(p, {**procs, 'conversas': ficam})
 
     cache = os.path.join(dados, 'ingestao_csv.json.gz')
     if c.get('linhas_csv') and os.path.isfile(cache):
@@ -364,7 +374,7 @@ def mostrar(titulo, contagens, mantidos, executar):
     print(('' if executar else 'SIMULAÇÃO (nada foi alterado; use --executar para valer)\n') + titulo)
     print(f"  conversas: {contagens.get('conversas', 0)}")
     for k in ('linhas_csv', 'csv_alterados', 'csv_apagados', 'audios', 'transcricoes', *ARQUIVOS_POR_CHAT,
-              'conversas_processadas.json', 'cache_ingestao_apagado', 'logs'):
+              'conversas_processadas.json', 'analise_completa.json', 'cache_ingestao_apagado', 'logs'):
         if contagens.get(k):
             print(f'  {k}: {contagens[k]}')
     for k, n in mantidos.items():

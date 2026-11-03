@@ -20,6 +20,7 @@ from collections import defaultdict, Counter
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, BASE_DIR)
 import operacao_local
+import armazem  # conversas, classificação e análise também no dados/painel.db (spec 016, etapa 7b)
 import estoque_central
 import vendas_rm
 INPUT_PATH = os.path.join(BASE_DIR, "dados", "conversas_processadas.json")
@@ -963,13 +964,10 @@ def campos_v3(ia):
 
 
 def carregar_classificacao_ia():
-    if not os.path.exists(IA_PATH):
-        return {}
     campos = ('tipo_negocio', 'estagio_funil', 'gargalo', 'interesse', 'forma_pagamento', 'financiamento_status',
               'urgencia', 'sentimento', 'cordialidade', 'proatividade', 'clareza', 'prioridade_retomada',
               'resumo', 'proximo_passo', 'comentario_atendimento')
-    with open(IA_PATH, 'r', encoding='utf-8') as f:
-        dados = {chat_id: v['classificacao'] for chat_id, v in json.load(f).items()}
+    dados = {chat_id: v['classificacao'] for chat_id, v in armazem.ler_rodada(IA_PATH, {}).items()}
     # Classificação incompleta volta para as regras em vez de quebrar a análise
     return {k: c for k, c in dados.items()
             if isinstance(c, dict) and all(f in c for f in campos) and isinstance(c['interesse'], dict)}
@@ -1221,9 +1219,10 @@ def main():
     
     # 1. Carregar dados pré-processados
     print(f"\n[>] Carregando: {INPUT_PATH}")
-    with open(INPUT_PATH, 'r', encoding='utf-8') as f:
-        data = json.load(f)
-    
+    data = armazem.ler_rodada(INPUT_PATH, None)
+    if data is None:
+        raise FileNotFoundError(INPUT_PATH)   # como o open() de antes: sem o 01, não há o que analisar
+
     conversas = data['conversas']
     print(f"   [OK] {len(conversas):,} conversas carregadas")
 
@@ -1433,7 +1432,8 @@ def main():
     print(f"\n[>] Salvando analise completa: {OUTPUT_PATH}")
     with open(OUTPUT_PATH, 'w', encoding='utf-8') as f:
         json.dump(output, f, ensure_ascii=False, indent=2)
-    
+    armazem.acertar_rodada(OUTPUT_PATH, output)   # no banco, só as conversas cuja análise mudou (etapa 7b)
+
     file_size_mb = os.path.getsize(OUTPUT_PATH) / (1024 * 1024)
     print(f"   [OK] Arquivo salvo ({file_size_mb:.1f} MB)")
     

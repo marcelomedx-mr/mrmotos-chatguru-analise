@@ -27,6 +27,8 @@ from collections import Counter, defaultdict
 # CONFIGURAÇÃO
 # ──────────────────────────────────────────────
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, BASE_DIR)
+import armazem  # noqa: E402  (conversas processadas também no dados/painel.db, spec 016 etapa 7b)
 RAW_DIR = os.path.join(BASE_DIR, "raw")
 PROCESSADOS_DIR = os.path.join(BASE_DIR, "csv_processados")
 OUTPUT_PATH = os.path.join(BASE_DIR, "dados", "conversas_processadas.json")
@@ -879,7 +881,8 @@ def main():
     with open(OUTPUT_PATH + '.tmp', 'w', encoding='utf-8') as f:
         json.dump(output, f, ensure_ascii=False, indent=2)
     os.replace(OUTPUT_PATH + '.tmp', OUTPUT_PATH)
-    
+    armazem.acertar_rodada(OUTPUT_PATH, output)   # no banco, só as conversas que mudaram (etapa 7b)
+
     file_size_mb = os.path.getsize(OUTPUT_PATH) / (1024 * 1024)
     print(f"   ✅ Arquivo salvo ({file_size_mb:.1f} MB)")
 

@@ -40,6 +40,7 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, BASE_DIR)
 import operacao_local
 import midia_segura
+import armazem  # transcrições também no dados/painel.db (spec 016, etapa 7b; chave MRMOTOS_PAINEL_RODADA)
 RAW_DIR = os.path.join(BASE_DIR, "raw")
 AUDIOS_DIR = os.path.join(BASE_DIR, "dados", "audios")
 TRANSCRICOES_PATH = os.path.join(BASE_DIR, "dados", "transcricoes.json")
@@ -83,10 +84,7 @@ def expira_em(link):
 
 
 def carregar_json(path):
-    if os.path.exists(path):
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    return {}
+    return armazem.ler_rodada(path, {})
 
 
 def salvar_json(path, dados):
@@ -94,6 +92,7 @@ def salvar_json(path, dados):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(dados, f, ensure_ascii=False, indent=1)
     os.replace(tmp, path)
+    armazem.acertar_rodada(path, dados)
 
 
 # ──────────────────────────────────────────────

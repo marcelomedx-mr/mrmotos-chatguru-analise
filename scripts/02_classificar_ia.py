@@ -44,6 +44,7 @@ from datetime import datetime, timedelta
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, BASE_DIR)
 import operacao_local
+import armazem  # classificação, conversas e transcrições também no dados/painel.db (spec 016, etapa 7b)
 ECONOMIA_POR_CHAT = {}
 MEMORIAS_POR_CHAT = {}
 INPUT_PATH = os.path.join(BASE_DIR, "dados", "conversas_processadas.json")
@@ -260,11 +261,8 @@ TRANSCRICOES_PATH = os.path.join(BASE_DIR, "dados", "transcricoes.json")
 
 def _carregar_transcricoes():
     """Transcrições feitas pelo 00_audios.py; chave = nome do arquivo no link do áudio."""
-    if not os.path.exists(TRANSCRICOES_PATH):
-        return {}
-    with open(TRANSCRICOES_PATH, "r", encoding="utf-8") as f:
-        return {k: v["texto"] for k, v in json.load(f).items()
-                if v.get("texto") and v["texto"] != "[sem fala]"}
+    return {k: v["texto"] for k, v in armazem.ler_rodada(TRANSCRICOES_PATH, {}).items()
+            if v.get("texto") and v["texto"] != "[sem fala]"}
 
 
 TRANSCRICOES = _carregar_transcricoes()
@@ -458,10 +456,7 @@ def tokens_de(response):
 # ──────────────────────────────────────────────
 
 def carregar_json(path, padrao):
-    if os.path.exists(path):
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    return padrao
+    return armazem.ler_rodada(path, padrao)   # arquivo que não é da rodada (estado do lote): sempre o arquivo
 
 
 def salvar_json(path, dados):
@@ -469,6 +464,7 @@ def salvar_json(path, dados):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(dados, f, ensure_ascii=False, indent=1)
     os.replace(tmp, path)
+    armazem.acertar_rodada(path, dados)   # só a classificação vai ao banco (o estado do lote não é da rodada)
 
 
 def registrar(cache, chat_id, h, modelo, dados, tokens, memoria=None, tipo_api='classificacao'):
@@ -832,8 +828,9 @@ def main():
             em_lote = chat_ids_em_lote()
             print(f"   Lote ainda na fila do Google ({len(em_lote):,} conversas): elas seguem com a classificação anterior.")
 
-    with open(INPUT_PATH, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    data = armazem.ler_rodada(INPUT_PATH, None)
+    if data is None:
+        raise FileNotFoundError(INPUT_PATH)   # como o open() de antes: sem o 01, não há o que classificar
     conversas = data["conversas"]
     iso_ref = max((c['metricas'].get('ultima_mensagem_iso') or '' for c in conversas), default='')
     data_ref = datetime.strptime(iso_ref, "%Y-%m-%dT%H:%M").strftime("%d/%m/%Y %H:%M") if iso_ref else '—'

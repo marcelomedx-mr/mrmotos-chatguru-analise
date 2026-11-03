@@ -639,7 +639,7 @@ def saude_ao_vivo():
     def montar():
         meta = dados_painel().get("meta") or {}
         locais = [saude_geral.fontes_painel(DADOS_DIR, meta, vigiar._atualizar.chatguru_csv_ligado(), vigiar.sellflux_ligado(),
-                                            armazem.modo() != "json"),
+                                            armazem.modo() != "json", armazem.modo_rodada() != "json"),
                   saude_geral.fontes_backup(DADOS_DIR)]
         consultas = {"dossie": lambda: saude_geral.consultar_dossie(estoque_central.url_dossie()),
                      "ig-intel": lambda: saude_geral.consultar_ig(instagram_estoque.API, instagram_estoque.token()),

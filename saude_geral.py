@@ -53,7 +53,7 @@ NOMES_FONTES = {
     "painel": {"rodada": "Rodada do painel", "classificacao_ia": "Classificação da IA",
                "chatguru": "Exportação do ChatGuru", "sellflux": "Leitura do SellFlux",
                "respostas_zernio": "Respostas do Instagram", "estoque_dossie": "Estoque do Dossiê",
-               "banco_painel": "Banco do Painel × arquivos"},
+               "banco_painel": "Banco do Painel × arquivos", "banco_rodada": "Banco do Painel × rodada"},
     "dossie": {"rodada": "Rodada do Dossiê", "site": "Conferência do site", "revendamais": "RevendaMais",
                "instagram": "Instagram", "anuncios": "Anúncios", "destaques": "Destaques", "laudos": "Laudos",
                "ajustes": "Ajustes", "pdfs": "PDFs", "outros": "Outras etapas", "backup": "Backup do Dossiê",
@@ -175,21 +175,22 @@ def _falha_em(registro):
     return registro.get("em") if isinstance(registro, dict) else None
 
 
-def fonte_banco(dados_dir, ligado):
-    """Semana de conferência da etapa 7a (spec 016): a comparação diária do banco do Painel com os arquivos."""
+def fonte_banco(dados_dir, ligado, nome="banco_painel", arquivo="painel_banco_comparacao.json"):
+    """Semana de conferência das etapas 7a e 7b (spec 016): a comparação diária do banco do Painel com os arquivos."""
     if not ligado:
         return None
-    r = _ler_json(os.path.join(dados_dir, "painel_banco_comparacao.json"))
+    r = _ler_json(os.path.join(dados_dir, arquivo))
     if not r:
-        return fonte("banco_painel", mensagem="nenhuma comparação ainda (a vigia compara uma vez por dia)", prazo_horas=26)
+        return fonte(nome, mensagem="nenhuma comparação ainda (a vigia compara uma vez por dia)", prazo_horas=26)
     dif = r.get("diferencas")
     if isinstance(dif, int) and not isinstance(dif, bool) and dif == 0:
-        return fonte("banco_painel", r.get("em"), prazo_horas=26)
+        return fonte(nome, r.get("em"), prazo_horas=26)
     texto = f"{dif} diferença(s) entre o banco e os arquivos" if isinstance(dif, int) else "comparação não terminou"
-    return fonte("banco_painel", None, r.get("em"), texto, 26)
+    return fonte(nome, None, r.get("em"), texto, 26)
 
 
-def fontes_painel(dados_dir=DADOS_DIR, meta=None, chatguru_ligado=True, sellflux_ligado=False, banco_ligado=False):
+def fontes_painel(dados_dir=DADOS_DIR, meta=None, chatguru_ligado=True, sellflux_ligado=False, banco_ligado=False,
+                  rodada_ligada=False):
     """Do que o Painel já guarda: só horários e o resultado de cada etapa, nunca o motivo da falha."""
     fontes = []
     etapas = _ler_json(os.path.join(dados_dir, "atualizacao_etapas.json"))
@@ -222,9 +223,10 @@ def fontes_painel(dados_dir=DADOS_DIR, meta=None, chatguru_ligado=True, sellflux
         marca = dict(_marcas.get("estoque_dossie") or {})
     fontes.append(fonte("estoque_dossie", marca.get("ok"), marca.get("erro"),
                         None if marca else "ninguém abriu o estoque desde que o Painel ligou", 3))
-    banco = fonte_banco(dados_dir, banco_ligado)
-    if banco:
-        fontes.append(banco)
+    for banco in (fonte_banco(dados_dir, banco_ligado),
+                  fonte_banco(dados_dir, rodada_ligada, "banco_rodada", "painel_rodada_comparacao.json")):
+        if banco:
+            fontes.append(banco)
     return {"sistema": "painel", "versao": VERSAO, "gerado_em": iso(agora()), "fontes": fontes}
 
 

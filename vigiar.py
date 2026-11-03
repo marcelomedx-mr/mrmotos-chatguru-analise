@@ -323,6 +323,25 @@ def comparar_banco_diario(avisar=print, dados_dir=None, hoje=None):
     return r
 
 
+_comparacao_rodada = {"dia": None}
+
+
+def comparar_rodada_diario(avisar=print, hoje=None, rodar=None):
+    """Etapa 7b: com MRMOTOS_PAINEL_RODADA ligada, uma vez por dia (fora de rodada) compara as saídas da rodada
+    com o banco. Num processo à parte e esperando ele acabar: os arquivos grandes não pesam no servidor e nenhuma
+    rodada começa no meio da comparação. Grava só contagens (dados/painel_rodada_comparacao.json)."""
+    hoje = hoje or datetime.now().strftime("%Y-%m-%d")
+    if _armazem.modo_rodada() == "json" or _comparacao_rodada["dia"] == hoje:
+        return None
+    _comparacao_rodada["dia"] = hoje
+    proc = (rodar or executar)([sys.executable, "-P", os.path.join(BASE, "scripts", "migrar_painel_banco.py"),
+                                "--rodada", "--comparar", "--gravar"], LIMITE_TAREFA_CURTA, cwd=BASE)
+    if proc.returncode != 0:
+        avisar(f"[vigia] {datetime.now():%H:%M:%S} banco do Painel (rodada): "
+               + ("comparação passou do tempo" if proc.returncode == EXPIROU else "diferença ou falha na comparação"))
+    return proc.returncode
+
+
 SELLFLUX_AVISO_FALHA = 60 * 60   # s: entre rodadas leves que levam ao painel o aviso de leitura falha
 _ultimo_aviso_falha = 0.0
 _painel_com_falha = False   # a última rodada leve levou ao painel "não consegui consultar o SellFlux"
@@ -460,6 +479,7 @@ def _vigiar(parar=None, avisar=print):
             elif not em_curso:
                 checar_estoque_diario(avisar)
                 comparar_banco_diario(avisar)
+                comparar_rodada_diario(avisar)
                 # Conversa do SellFlux parada há 30 min: rodada leve, sem arquivo novo, para a IA classificá-la.
                 # Leitura que falhou também (no máximo 1x por hora): o painel passa a mostrar "não consegui consultar"
                 if precisa_rodada_leve(checar_sellflux(avisar)):

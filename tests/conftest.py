@@ -56,7 +56,7 @@ CHAVES_DA_MAQUINA = (
     # token com que o backup do Drive avisa a tela de Saúde (spec 016): quem testa a rota define o seu
     "MRMOTOS_SAUDE_TOKEN",
     # banco do Painel (spec 016, etapa 7a): quem testa o banco liga a chave no próprio teste
-    "MRMOTOS_PAINEL_BANCO",
+    "MRMOTOS_PAINEL_BANCO", "MRMOTOS_PAINEL_RODADA",
 )
 
 
