@@ -3532,6 +3532,20 @@ function sugestaoMoto(c) {
     return [c.marca, c.modelo, c.ano].filter(v => v && v !== 'N/I').join(' ');
 }
 
+// Venda única (spec 016, item 3): a venda confirmada leva o código MR da moto. Sugestão: o da venda que o
+// RevendaMais lançou; senão, o da moto em estoque quando a conversa casa com uma só.
+function sugestaoCodigo(c) {
+    if (c._vendaRM && !c._vendaStatus && c._vendaRM.codigo) return c._vendaRM.codigo;
+    if (c._estoque.length === 1 && c._estoque[0].codigo) return c._estoque[0].codigo;
+    return '';
+}
+
+function opcoesCodigoHTML() {
+    const vistos = new Set();
+    return ESTOQUE.filter(it => it.codigo && !vistos.has(it.codigo) && vistos.add(it.codigo))
+        .map(it => `<option value="${esc(it.codigo)}">${esc(it.nome || '')}</option>`).join('');
+}
+
 function fmtReais(v) {
     return v == null ? '' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 });
 }
@@ -3551,6 +3565,10 @@ function camposVendaHTML(c, v = {}) {
     return `
         <label class="campo campo-largo"><span>Moto vendida</span>
             <input type="text" name="moto" maxlength="120" required value="${esc(v.moto || sugestaoMoto(c))}"></label>
+        <label class="campo"><span>Código da moto</span>
+            <input type="text" name="codigo" list="listaCodigosVenda" maxlength="7" placeholder="MR21001" autocomplete="off"
+                pattern="[Mm][Rr][0-9]{5}" value="${esc(v.codigo || sugestaoCodigo(c))}"></label>
+        <datalist id="listaCodigosVenda">${opcoesCodigoHTML()}</datalist>
         <label class="campo"><span>Valor (R$)</span>
             <input type="text" name="valor" inputmode="decimal" placeholder="ex.: 45.900" value="${v.valor != null ? esc(String(v.valor).replace('.', ',')) : ''}"></label>
         <label class="campo"><span>Data da venda</span>
@@ -3565,7 +3583,9 @@ function lerCamposVenda(box) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(g('data'))) return { erro: 'Informe a data da venda.' };
     const valor = g('valor') ? parseValor(g('valor')) : null;
     if (g('valor') && valor == null) return { erro: 'Valor inválido. Use só números, ex.: 45900 ou 45.900,00.' };
-    return { moto: g('moto'), valor, data: g('data'), vendedor: g('vendedor'), obs: g('obs') };
+    const codigo = g('codigo').toUpperCase();
+    if (codigo && !/^MR\d{5}$/.test(codigo)) return { erro: 'Código da moto: MR e 5 números (ex.: MR21001), ou deixe em branco.' };
+    return { moto: g('moto'), codigo: codigo || null, valor, data: g('data'), vendedor: g('vendedor'), obs: g('obs') };
 }
 
 function historicoHTML(c, limite = 0) {

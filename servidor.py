@@ -94,6 +94,7 @@ import dossie_motor
 import acesso_cloudflare   # login único pelo veredus.com.br (specs/011)
 import saude_geral   # tela de Saúde (spec 016, item 1)
 import armazem   # dados/painel.db, etapa 7a da spec 016 (chave MRMOTOS_PAINEL_BANCO)
+import venda_unica   # venda confirmada com o código MR (spec 016, item 3)
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 DASHBOARD_DIR = os.path.join(BASE, "dashboard")
@@ -647,6 +648,21 @@ def saude_ao_vivo():
     return saude_geral.geral_guardado(montar)
 
 
+def chave_telefones():
+    """A chave da impressão do telefone (dados/chave_telefones.bin), só lida: sem ela, as rotas saem sem impressão."""
+    try:
+        with open(vendas_rm.CHAVE_PATH, "rb") as f:
+            dados = f.read()
+    except OSError:
+        return None
+    return dados if len(dados) >= 32 else None
+
+
+def vendas_rm_locais():
+    """As vendas do RevendaMais que o Painel já guardou (cópia da rota /api/vendas-rm do Dossiê)."""
+    return (vendas_rm.ler_arquivo(os.path.join(DADOS_DIR, "vendas_rm.json")) or {}).get("vendas") or []
+
+
 _ips_locais = {"ate": 0.0, "ips": set()}
 
 
@@ -1045,6 +1061,8 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             return self._json(404, {"erro": "endereço do Instagram inválido"})
         if caminho.startswith("/api/dossie/"):
             return self._get_dossie(caminho)
+        if caminho in ("/api/vendas/confirmadas", "/api/vendas/conferencia"):
+            return self._get_venda_unica(caminho)
         if caminho == "/api/saude/geral":
             if not self._eh_gerente():
                 return self._json(403, {"erro": "Somente o gerente consulta a saúde dos sistemas."})
@@ -1533,6 +1551,24 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         logins = [] if ativo else sorted(n for n, u in usuarios_atuais().items() if u.get("vendedor") == vendedor)
         self._json(200, {"ok": True, "inativos": dados, "logins_ligados": logins})
 
+    def _get_venda_unica(self, caminho):
+        """Venda única (spec 016, item 3), só o gerente. Nenhuma das duas leva nome, telefone ou valor."""
+        if not self._eh_gerente():
+            return self._json(403, {"erro": "Somente o gerente consulta as vendas confirmadas."})
+        params = parse_qs(urlparse(self.path).query)
+        if any(len(v) != 1 for v in params.values()):
+            return self._json(400, {"erro": "Filtros repetidos."})
+        with _lock:
+            vendas = carregar(VENDAS_PATH, {})
+        try:
+            if caminho == "/api/vendas/confirmadas":
+                return self._json(200, venda_unica.confirmadas(vendas, dados_painel().get("conversas"), chave_telefones(),
+                                                                vendas_rm.impressao, (params.get("desde") or [None])[0]))
+            mes = (params.get("mes") or [datetime.now().strftime("%Y-%m")])[0]
+            return self._json(200, venda_unica.conferencia(vendas, vendas_rm_locais(), mes))
+        except ValueError:
+            return self._json(400, {"erro": "Use desde=AAAA-MM-DD ou mes=AAAA-MM."})
+
     def _post_venda(self, chat_id, req, agora):
         status = req.get("status")
         venda = None
@@ -1543,8 +1579,13 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
                 return self._json(400, {"erro": "informe a moto e a data da venda"})
             if valor is not None and (isinstance(valor, bool) or not isinstance(valor, (int, float)) or not 0 < valor < 10_000_000):
                 return self._json(400, {"erro": "valor inválido"})
-            venda = {"status": status, "moto": moto, "valor": valor, "data": dia, "vendedor": texto(req.get("vendedor"), 80),
-                     "obs": texto(req.get("obs"), 300), "por": self.usuario, "em": agora}
+            try:
+                codigo = venda_unica.codigo_valido(req.get("codigo"))   # código MR da moto (spec 016, item 3)
+            except ValueError:
+                return self._json(400, {"erro": "código da moto inválido: use MR e 5 números (ex.: MR21001)"})
+            venda = {"status": status, "moto": moto, "codigo": codigo, "valor": valor, "data": dia,
+                     "vendedor": texto(req.get("vendedor"), 80), "obs": texto(req.get("obs"), 300), "por": self.usuario,
+                     "em": agora}
         elif status == "negada":
             venda = {"status": status, "obs": texto(req.get("obs"), 300), "por": self.usuario, "em": agora}
         elif status is not None:

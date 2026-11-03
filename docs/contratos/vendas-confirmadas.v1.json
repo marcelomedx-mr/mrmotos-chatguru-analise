@@ -1,0 +1,32 @@
+{
+  "title": "GET /api/vendas/confirmadas (Painel; lida pelo Gestor quando o Marcelo liberar, spec 016 item 3)",
+  "x-versao": 1,
+  "x-proibidos": ["placa", "placa_final", "chassi", "renavam", "rm_id", "cpf", "telefone", "nome", "cliente",
+                  "comprador", "valor", "moto", "obs", "email", "chat_id"],
+  "type": "object",
+  "required": ["versao", "desde", "gerado_em", "vendas"],
+  "additionalProperties": false,
+  "properties": {
+    "versao": {"const": 1},
+    "desde": {"type": ["string", "null"]},
+    "gerado_em": {"type": "string"},
+    "vendas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "codigo", "data", "vendedor", "registrado_por", "canal", "tel", "situacao"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": ["string", "null"]},
+          "codigo": {"type": ["string", "null"]},
+          "data": {"type": "string"},
+          "vendedor": {"type": ["string", "null"]},
+          "registrado_por": {"type": ["string", "null"]},
+          "canal": {"type": ["string", "null"]},
+          "tel": {"type": ["string", "null"]},
+          "situacao": {"enum": ["confirmada"]}
+        }
+      }
+    }
+  }
+}
