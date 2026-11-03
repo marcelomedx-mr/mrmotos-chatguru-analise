@@ -35,6 +35,7 @@ from datetime import datetime
 CODIGO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # pasta do projeto (código)
 sys.path.insert(0, CODIGO)
 import vendas_rm  # noqa: E402  (normalizar_telefone e impressao: a regra única do DADOS.md)
+import armazem  # noqa: E402  (retomadas, retomados e ajustes também no dados/painel.db, spec 016 etapa 7a)
 
 ARQUIVOS_POR_CHAT = ('classificacao_ia.json', 'retomadas.json', 'retomados.json', 'ajustes_leads.json')
 SO_CONTAR = ('vendas.json',)
@@ -308,7 +309,8 @@ def aplicar(base, chats, numeros, executar, pular=(), orfaos_antes_de=None):
             if sair:
                 c[nome] = len(sair)
                 if executar:
-                    _gravar_json(p, {k: v for k, v in d.items() if k not in chats})
+                    # pelo armazém: com o banco ligado, a conversa sai do banco na mesma hora que sai do arquivo
+                    (armazem.gravar if armazem.colecao(p) else _gravar_json)(p, {k: v for k, v in d.items() if k not in chats})
 
     p = os.path.join(dados, 'conversas_processadas.json')
     procs = _ler_json(p)

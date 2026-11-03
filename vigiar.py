@@ -65,6 +65,9 @@ _spec_at.loader.exec_module(_atualizar)   # travar() e o código OCUPADO
 _spec_ec = importlib.util.spec_from_file_location("estoque_central_vigia", os.path.join(BASE, "estoque_central.py"))
 _estoque_central = importlib.util.module_from_spec(_spec_ec)
 _spec_ec.loader.exec_module(_estoque_central)   # de onde vem o histórico do estoque (site daqui ou rota do Dossiê)
+_spec_ar = importlib.util.spec_from_file_location("armazem_vigia", os.path.join(BASE, "armazem.py"))
+_armazem = importlib.util.module_from_spec(_spec_ar)
+_spec_ar.loader.exec_module(_armazem)   # banco do Painel (spec 016, etapa 7a): a comparação diária
 
 _rodando = threading.Lock()
 _monitor_lock = threading.Lock()
@@ -301,6 +304,25 @@ def checar_sellflux(avisar=print):
     return proc.returncode
 
 
+_comparacao_banco = {"dia": None}
+
+
+def comparar_banco_diario(avisar=print, dados_dir=None, hoje=None):
+    """Semana de conferência da etapa 7a: com MRMOTOS_PAINEL_BANCO ligada, uma vez por dia compara o banco
+    (dados/painel.db) com os arquivos e grava só as contagens (dados/painel_banco_comparacao.json), que a tela de
+    Saúde mostra. Com a chave desligada, nada."""
+    hoje = hoje or datetime.now().strftime("%Y-%m-%d")
+    if _armazem.modo() == "json" or _comparacao_banco["dia"] == hoje:
+        return None
+    _comparacao_banco["dia"] = hoje
+    r = _armazem.comparar_e_gravar(dados_dir or os.path.join(BASE, "dados"))
+    if r.get("diferencas"):
+        avisar(f"[vigia] {datetime.now():%H:%M:%S} banco do Painel: {r['diferencas']} diferença(s) com os arquivos")
+    elif r.get("erro") or r.get("diferencas") is None:
+        avisar(f"[vigia] {datetime.now():%H:%M:%S} banco do Painel: {r.get('erro') or r.get('aviso')}")
+    return r
+
+
 SELLFLUX_AVISO_FALHA = 60 * 60   # s: entre rodadas leves que levam ao painel o aviso de leitura falha
 _ultimo_aviso_falha = 0.0
 _painel_com_falha = False   # a última rodada leve levou ao painel "não consegui consultar o SellFlux"
@@ -437,6 +459,7 @@ def _vigiar(parar=None, avisar=print):
                 atual["thread"].start()
             elif not em_curso:
                 checar_estoque_diario(avisar)
+                comparar_banco_diario(avisar)
                 # Conversa do SellFlux parada há 30 min: rodada leve, sem arquivo novo, para a IA classificá-la.
                 # Leitura que falhou também (no máximo 1x por hora): o painel passa a mostrar "não consegui consultar"
                 if precisa_rodada_leve(checar_sellflux(avisar)):

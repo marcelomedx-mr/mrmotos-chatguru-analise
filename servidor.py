@@ -93,6 +93,7 @@ import vendas_rm   # vendedor de cada venda do RevendaMais (quadro de metas)
 import dossie_motor
 import acesso_cloudflare   # login único pelo veredus.com.br (specs/011)
 import saude_geral   # tela de Saúde (spec 016, item 1)
+import armazem   # dados/painel.db, etapa 7a da spec 016 (chave MRMOTOS_PAINEL_BANCO)
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 DASHBOARD_DIR = os.path.join(BASE, "dashboard")
@@ -138,18 +139,15 @@ _falhas = {}               # ip → [timestamps]
 # ──────────────────────────────────────────────
 
 def carregar(path, padrao):
-    if os.path.exists(path):
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    return padrao
+    """Os arquivos que a equipe digita (vendas, retomadas, metas...) passam pelo armazém (banco ou arquivo, pela chave
+    MRMOTOS_PAINEL_BANCO); o resto (usuários) segue só como arquivo."""
+    return armazem.ler(path, padrao) if armazem.colecao(path) else armazem.ler_arquivo(path, padrao)
 
 
 def salvar(path, dados):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(dados, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, path)
+    if armazem.colecao(path):
+        return armazem.gravar(path, dados)
+    armazem.gravar_arquivo(path, dados)
 
 
 def hash_senha(senha, salt, iteracoes=None):
@@ -383,9 +381,7 @@ def auditar(tipo, chat_id, usuario, antes, depois):
     """Uma linha por mudança (chamar com _lock seguro): o que estava e o que ficou."""
     linha = {"em": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), "tipo": tipo, "id": chat_id, "por": usuario,
              "antes": antes, "depois": depois}
-    os.makedirs(os.path.dirname(REGISTROS_LOG_PATH), exist_ok=True)
-    with open(REGISTROS_LOG_PATH, "a", encoding="utf-8") as f:
-        f.write(json.dumps(linha, ensure_ascii=False) + "\n")
+    armazem.registrar(REGISTROS_LOG_PATH, linha)
 
 
 def texto(valor, limite):
@@ -641,7 +637,8 @@ def saude_ao_vivo():
     e o estoque público do site, 3 s cada. Uma consulta vale saude_geral.GERAL_SEGUNDOS para todos."""
     def montar():
         meta = dados_painel().get("meta") or {}
-        locais = [saude_geral.fontes_painel(DADOS_DIR, meta, vigiar._atualizar.chatguru_csv_ligado(), vigiar.sellflux_ligado()),
+        locais = [saude_geral.fontes_painel(DADOS_DIR, meta, vigiar._atualizar.chatguru_csv_ligado(), vigiar.sellflux_ligado(),
+                                            armazem.modo() != "json"),
                   saude_geral.fontes_backup(DADOS_DIR)]
         consultas = {"dossie": lambda: saude_geral.consultar_dossie(estoque_central.url_dossie()),
                      "ig-intel": lambda: saude_geral.consultar_ig(instagram_estoque.API, instagram_estoque.token()),
