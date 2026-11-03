@@ -62,8 +62,9 @@ NOMES_FONTES = {
                  "estoque_dossie": "Estoque do Dossiê", "publicacao_reels": "Publicação de reels",
                  "backup": "Backup do IG Intel"},
     "site": {"responde": "Site no ar", "estoque_publicado": "Estoque publicado"},
-    "backup": {"backup": "Backup do Drive", "diario": "Diário", "mensal": "Mensal", "painel_semanal": "Painel (semanal)",
-               "midia_semanal": "Mídia (semanal)"},
+    "backup": {"backup": "Backup do Drive", "diario": "Cópia diária", "d1": "Banco do site (D1)",
+               "painel_semanal": "Painel (semanal)", "midia_semanal": "Fotos e vídeos das motos (semanal)",
+               "projetos_midia": "Mídia dos projetos (semanal)", "teste_restauracao": "Teste de restauração"},
 }
 
 _lock = threading.Lock()

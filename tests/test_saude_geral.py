@@ -322,7 +322,7 @@ def test_backup_avisa_o_painel_so_com_o_token(rotas, monkeypatch):
     srv_mod.saude_geral.esquecer()
     _, _, r = pedir(porta, "GET", "/api/saude/geral", "ana")
     backup = next(s for s in r["sistemas"] if s["sistema"] == "backup")
-    assert [(f["nome"], f["estado"]) for f in backup["fontes"]] == [("Diário", "verde"), ("Mídia (semanal)", "vermelho")]
+    assert [(f["nome"], f["estado"]) for f in backup["fontes"]] == [("Cópia diária", "verde"), ("Fotos e vídeos das motos (semanal)", "vermelho")]
     assert backup["fontes"][1]["mensagem"] == "mensagem omitida"
 
 
