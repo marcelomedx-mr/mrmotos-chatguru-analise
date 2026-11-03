@@ -1,0 +1,30 @@
+{
+  "title": "GET /api/vendas-rm",
+  "x-versao": 1,
+  "x-proibidos": ["placa", "placa_final", "chassi", "renavam", "rm_id", "cpf", "telefone", "comprador", "cliente", "email"],
+  "type": "object",
+  "required": ["versao", "gerado_em", "desde", "com_impressao", "vendas"],
+  "properties": {
+    "versao": {"const": 1},
+    "gerado_em": {"type": "string"},
+    "desde": {"type": "string"},
+    "com_impressao": {"type": "boolean"},
+    "vendas": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "data", "veiculo", "ano", "vendedor", "tel", "codigo"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string"},
+          "data": {"type": "string"},
+          "veiculo": {"type": ["string", "null"]},
+          "ano": {"type": ["string", "null"]},
+          "vendedor": {"type": ["string", "null"]},
+          "tel": {"type": ["string", "null"]},
+          "codigo": {"type": ["string", "null"]}
+        }
+      }
+    }
+  }
+}

@@ -1362,11 +1362,12 @@ function historicoDisponivel() {
 
 function showTab(name) {
     if (name === 'history' && !historicoDisponivel()) name = 'overview';
+    if (name === 'saude' && !(modoServidor && gerenteNoPainel())) name = 'overview';   // tela de Saúde: só o gerente
     // Outra tela abre do topo, como uma página nova (antes ela abria na altura em que a anterior estava)
     const trocouDeTela = name !== currentTab;
     if (trocouDeTela) window.scrollTo({ top: 0, behavior: 'instant' });
     currentTab = name;
-    document.querySelector('.sticky-bar').classList.toggle('history-active', name === 'history');
+    document.querySelector('.sticky-bar').classList.toggle('history-active', name === 'history' || name === 'saude');
     document.querySelectorAll('.nav-tab').forEach(t => {
         t.classList.toggle('active', t.dataset.tab === name);
         t.setAttribute('aria-selected', t.dataset.tab === name);
@@ -1391,6 +1392,7 @@ function showTab(name) {
 // Cada aba só é desenhada quando fica visível (Chart.js não mede canvas escondido)
 function renderTab(name) {
     if (name === 'history') { renderHistorico(); return; }
+    if (name === 'saude') { renderSaude(); return; }
     if (!dirtyTabs.has(name)) return;
     dirtyTabs.delete(name);
     const rows = baseRows();
@@ -3313,6 +3315,11 @@ async function sincronizar() {
         if (!registrosOk) { if (estadoConexao !== 'expirada') definirConexao('offline'); return; }
         modoServidor = true;
         definirConexao('compartilhado');
+        const verSaude = gerenteNoPainel();
+        document.getElementById('tab-saude').hidden = !verSaude;
+        document.getElementById('mobileSaude').hidden = !verSaude;
+        document.getElementById('mobileSaude').disabled = !verSaude;
+        if (!verSaude && currentTab === 'saude') showTab('overview');
         if (currentTab === 'history') renderHistorico();
         document.querySelector('.results-hint').textContent =
             `✔ registra o que aconteceu no contato (você: ${usuarioAtual}${vendedorAtual ? `, fila de ${shortName(vendedorAtual)}` : ''}); o time todo vê. O lead volta para a fila na data combinada ou quando o cliente escrever.`;

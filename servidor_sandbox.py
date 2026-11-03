@@ -42,9 +42,11 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import timedelta
 from urllib.parse import unquote
 
 import instagram_estoque
+import saude_geral
 import servidor
 import visitas_site
 
@@ -421,6 +423,32 @@ def capa_ao_vivo(post_id):
     return capa
 
 
+def saude_sintetica():
+    """Tela de Saúde no modo sintético: sistemas e horários inventados (não consulta Dossiê, IG Intel nem site)."""
+    agora = saude_geral.agora()
+
+    def h(horas):
+        return agora - timedelta(hours=horas)
+
+    f = saude_geral.fonte
+    locais = [
+        {"sistema": "painel", "versao": 1, "gerado_em": saude_geral.iso(agora), "fontes": [
+            f("rodada", h(0.5), prazo_horas=26), f("classificacao_ia", h(0.5), mensagem="parte das conversas ficou para a próxima rodada", prazo_horas=26),
+            f("sellflux", h(0.1), prazo_horas=0.5), f("respostas_zernio", h(0.3), prazo_horas=2), f("estoque_dossie", h(0.2), prazo_horas=3)]},
+        {"sistema": "backup", "versao": 1, "gerado_em": saude_geral.iso(h(13)), "fontes": [
+            f("diario", h(13), prazo_horas=26), f("midia_semanal", h(200), prazo_horas=170)]},
+        {"sistema": "dossie", "versao": 1, "gerado_em": saude_geral.iso(agora), "fontes": [
+            f("rodada", h(1), prazo_horas=3), f("site", h(1), prazo_horas=6), f("revendamais", h(3), h(1), "última execução com erro", 6),
+            f("backup", h(10), prazo_horas=26), f("fila", h(0))]},
+        {"sistema": "ig-intel", "versao": 1, "gerado_em": saude_geral.iso(agora), "fontes": [
+            f("agendador", h(0)), f("posts", h(0.5), prazo_horas=3), f("token_zernio", h(20), prazo_horas=26),
+            f("publicacao_reels", None, prazo_horas=1)]},
+        {"sistema": "site", "versao": 1, "gerado_em": saude_geral.iso(agora), "fontes": [
+            f("responde", agora, prazo_horas=1), f("estoque_publicado", h(40))]},
+    ]
+    return saude_geral.geral({}, locais, agora)
+
+
 def caminho_privado(caminho_url):
     """Pastas e arquivos com `_` no início (cópias de dados, base sintética) não saem por HTTP."""
     caminho = unquote(caminho_url.split("?", 1)[0].split("#", 1)[0]).replace("\\", "/")
@@ -442,6 +470,12 @@ class SandboxHandler(servidor.PainelHandler):
             if not self._checar_acesso():
                 return
             return self._json(200, instagram_ao_vivo())
+        if SINTETICO and self.path.split("?")[0] == "/api/saude/geral":
+            if not self._checar_acesso():
+                return
+            if not self._eh_gerente():
+                return self._json(403, {"erro": "Somente o gerente consulta a saúde dos sistemas."})
+            return self._json(200, saude_sintetica())
         posts, capa = ROTA_POSTS.match(self.path.split("?")[0]), ROTA_CAPA.match(self.path.split("?")[0])
         if posts or capa:
             if not self._checar_acesso():

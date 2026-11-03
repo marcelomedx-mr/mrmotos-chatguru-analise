@@ -1,0 +1,72 @@
+{
+  "title": "GET /api/stock/vehicles",
+  "x-versao": 1,
+  "x-proibidos": ["placa", "plate", "chassi", "chassis", "renavam", "rm_id", "alerta_id", "external_id", "cpf", "telefone"],
+  "type": "object",
+  "required": ["versao", "state", "today", "source", "links", "items"],
+  "properties": {
+    "versao": {"const": 1},
+    "state": {"type": "string"},
+    "today": {"type": "string"},
+    "source": {"$ref": "#/definitions/fonte"},
+    "links": {
+      "type": "object",
+      "required": ["ligado", "fila", "fora"],
+      "properties": {"ligado": {"type": "integer"}, "fila": {"type": "integer"}, "fora": {"type": "integer"}}
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["code", "title", "state", "in_stock", "entered_on", "left_on", "previous_code", "days_in_stock",
+                     "ad_url", "brand", "price", "km", "year", "color", "posts", "last_post_day",
+                     "days_without_post", "views", "reach", "best_post"],
+        "properties": {
+          "code": {"type": "string"},
+          "title": {"type": ["string", "null"]},
+          "state": {"type": "string"},
+          "in_stock": {"type": "boolean"},
+          "entered_on": {"type": ["string", "null"]},
+          "left_on": {"type": ["string", "null"]},
+          "previous_code": {"type": ["string", "null"]},
+          "days_in_stock": {"type": ["integer", "null"]},
+          "ad_url": {"type": ["string", "null"]},
+          "brand": {"type": ["string", "null"]},
+          "price": {"type": ["number", "null"]},
+          "km": {"type": ["number", "null"]},
+          "year": {"type": ["string", "integer", "null"]},
+          "color": {"type": ["string", "null"]},
+          "posts": {"type": "integer"},
+          "last_post_day": {"type": ["string", "null"]},
+          "days_without_post": {"type": ["integer", "null"]},
+          "views": {"type": ["number", "null"]},
+          "reach": {"type": ["number", "null"]},
+          "best_post": {
+            "type": ["object", "null"],
+            "required": ["post_id", "permalink", "media_type", "published_day", "lift", "thumb_url"],
+            "properties": {
+              "post_id": {"type": "integer"},
+              "permalink": {"type": ["string", "null"]},
+              "media_type": {"type": ["string", "null"]},
+              "published_day": {"type": ["string", "null"]},
+              "lift": {"type": ["number", "null"]},
+              "thumb_url": {"type": ["string", "null"]}
+            }
+          }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "fonte": {
+      "type": "object",
+      "required": ["read_at", "codes_since", "error", "error_at"],
+      "properties": {
+        "read_at": {"type": ["string", "null"]},
+        "codes_since": {"type": ["string", "null"]},
+        "error": {"type": ["string", "null"]},
+        "error_at": {"type": ["string", "null"]}
+      }
+    }
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "title": "GET /api/inbox/respostas",
+  "x-versao": 1,
+  "x-proibidos": ["placa", "plate", "chassi", "chassis", "renavam", "rm_id", "cpf", "telefone", "phone"],
+  "type": "object",
+  "required": ["versao", "desde", "since", "read_at", "source", "conversations", "items"],
+  "properties": {
+    "versao": {"const": 1},
+    "desde": {"type": "string"},
+    "since": {"type": "string"},
+    "read_at": {"type": "string"},
+    "source": {"const": "zernio"},
+    "conversations": {"type": "integer"},
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "participant_id", "participant_username", "created_at", "text", "text_truncated",
+                     "attachments", "sent_via"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string"},
+          "participant_id": {"type": "string"},
+          "participant_username": {"type": ["string", "null"]},
+          "created_at": {"type": "string"},
+          "text": {"type": "string"},
+          "text_truncated": {"type": "boolean"},
+          "attachments": {"type": "array", "items": {"type": "object"}},
+          "sent_via": {"type": ["string", "null"]}
+        }
+      }
+    }
+  }
+}

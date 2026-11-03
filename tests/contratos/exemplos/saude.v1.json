@@ -1,0 +1,11 @@
+{
+  "sistema": "dossie",
+  "versao": 1,
+  "gerado_em": "2026-11-03T10:00:00",
+  "fontes": [
+    {"fonte": "rodada", "ultimo_ok": "2026-11-03T09:00:00", "ultimo_erro": null, "mensagem": null, "prazo_horas": 3},
+    {"fonte": "revendamais", "ultimo_ok": "2026-11-03T08:00:00", "ultimo_erro": "2026-11-03T09:00:00",
+     "mensagem": "última execução com erro", "prazo_horas": 6},
+    {"fonte": "fila", "ultimo_ok": "2026-11-03T10:00:00", "ultimo_erro": null, "mensagem": null, "prazo_horas": null}
+  ]
+}

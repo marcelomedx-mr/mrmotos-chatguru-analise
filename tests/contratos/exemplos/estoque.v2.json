@@ -1,0 +1,27 @@
+{
+  "versao": 2,
+  "gerado_em": "2026-11-03T10:00:00",
+  "fontes": {"dossie": "ok", "site_listado_em": "2026-11-03T09:00:00", "alertas_ate": "2026-11-02",
+             "ultima_rodada_em": "2026-11-03T09:05:00", "ultima_rodada_inicio": "2026-11-03T09:00:00"},
+  "motos": [
+    {"slug": "moto-teste-2024-2024", "codigo": "MR29001", "url": "https://mrmotos.com.br/motos/moto-teste-2024-2024/",
+     "titulo": "MOTO TESTE 2024/2024", "marca": "Marca Teste", "preco": 20000.0, "thumb": null, "status": "aprovado",
+     "na_ultima_listagem": true, "criado_em": "2026-10-01T09:00:00", "entrada_rm": "2026-09-30", "cor": "PRETA",
+     "dossie": {"estado": "aprovado", "aprovado_em": "2026-10-02T10:00:00", "mensagem": "Mensagem inventada",
+                "preco": 20000.0}}
+  ],
+  "faltam_no_site": [{"veiculo": "MOTO NOVA TESTE", "ano": "2025/2025", "cor": "AZUL", "km": 1000,
+                      "entrada": "2026-11-01", "codigo": "MR29002"}],
+  "retirar_do_site": [],
+  "saidas": {"https://mrmotos.com.br/motos/moto-vendida-teste/": {
+    "motivo": "venda", "data": "2026-10-20", "fonte": "revendamais", "slug": "moto-vendida-teste",
+    "titulo": "MOTO VENDIDA TESTE", "marca": "Marca Teste", "thumb": null, "entrada_rm": "2026-09-01",
+    "codigo": "MR29000"}},
+  "vendas_rm": [{"veiculo": "MOTO VENDIDA TESTE", "ano": "2022/2022", "data": "2026-10-20",
+                 "url": "https://mrmotos.com.br/motos/moto-vendida-teste/"}],
+  "devolucoes_rm": [],
+  "fora_do_site": [],
+  "codigos_ativos": true,
+  "divergencias_codigo": [],
+  "cobertura_dossie": {"aprovados": 1, "disponiveis": 1}
+}

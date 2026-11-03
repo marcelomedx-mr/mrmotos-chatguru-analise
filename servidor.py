@@ -92,6 +92,7 @@ import instagram_estoque   # Instagram de cada moto, lido do ig-intel (specs/008
 import vendas_rm   # vendedor de cada venda do RevendaMais (quadro de metas)
 import dossie_motor
 import acesso_cloudflare   # login único pelo veredus.com.br (specs/011)
+import saude_geral   # tela de Saúde (spec 016, item 1)
 
 BASE = os.path.dirname(os.path.abspath(__file__))
 DASHBOARD_DIR = os.path.join(BASE, "dashboard")
@@ -447,6 +448,7 @@ ARQUIVOS_DO_PAINEL = frozenset({
     "index.html", "style.css", "tema.js", "interface.js", "app.js", "estoque.js", "historico.js", "operacao.js",
     "login.html", "login.js", "primeiro-acesso.html", "primeiro-acesso.js", "vendor/chart.umd.min.js",
     "apple.css", "apple-shell.js", "cadencia_retomada.js",   # visual Apple e cartão "Quando retomar" (só agregados), 2026-10-22
+    "saude.js",   # tela de Saúde (spec 016): o código vai a todos; os dados (/api/saude/geral) só ao gerente
 })
 # --sem-senha: só pelo endereço local. Outro nome apontado para 127.0.0.1 (DNS rebinding) deixaria a página
 # de qualquer site ler e gravar os dados como gerente
@@ -615,6 +617,7 @@ def estoque_ao_vivo():
             central, erro = estoque_central.retrato(), False
         except (sqlite3.Error, OSError):
             central, erro = None, True
+        saude_geral.marcar("estoque_dossie", ok=central is not None)
         if erro and _estoque["bom"]:
             dados = dict(_estoque["bom"], fontes=dict(_estoque["bom"]["fontes"], dossie="erro"))
         else:
@@ -631,6 +634,20 @@ def estoque_ao_vivo():
                 _estoque["bom"] = dados
         _estoque.update(ate=time.monotonic() + ESTOQUE_SEGUNDOS, dados=dados)
         return dados
+
+
+def saude_ao_vivo():
+    """Tela de Saúde (spec 016): as fontes do Painel, o resumo do backup e a rota /api/saude do Dossiê, do IG Intel
+    e o estoque público do site, 3 s cada. Uma consulta vale saude_geral.GERAL_SEGUNDOS para todos."""
+    def montar():
+        meta = dados_painel().get("meta") or {}
+        locais = [saude_geral.fontes_painel(DADOS_DIR, meta, vigiar._atualizar.chatguru_csv_ligado(), vigiar.sellflux_ligado()),
+                  saude_geral.fontes_backup(DADOS_DIR)]
+        consultas = {"dossie": lambda: saude_geral.consultar_dossie(estoque_central.url_dossie()),
+                     "ig-intel": lambda: saude_geral.consultar_ig(instagram_estoque.API, instagram_estoque.token()),
+                     "site": saude_geral.consultar_site}
+        return saude_geral.geral(consultas, locais)
+    return saude_geral.geral_guardado(montar)
 
 
 _ips_locais = {"ate": 0.0, "ips": set()}
@@ -719,7 +736,7 @@ PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=(), payment=(), usb=
 LENTO_SEGUNDOS = 2.0   # resposta que demora isso ou mais vai para o log com o tempo (log_request)
 # Consultas que cada aba aberta faz a cada minuto: com resposta normal, não vão para o log
 CONSULTAS_ROTINA = ("/api/status", "/api/retomadas", "/api/vendas", "/api/eu", "/api/metas", "/api/vendedores", "/api/estoque",
-                    "/api/visitas-site", "/api/instagram-estoque")
+                    "/api/visitas-site", "/api/instagram-estoque", "/api/saude/geral")
 # A ficha da moto pede os posts e uma capa por post: também não vão para o log quando dão certo
 CONSULTAS_ROTINA_PREFIXOS = ("/api/instagram-estoque/",)
 
@@ -1031,6 +1048,10 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             return self._json(404, {"erro": "endereço do Instagram inválido"})
         if caminho.startswith("/api/dossie/"):
             return self._get_dossie(caminho)
+        if caminho == "/api/saude/geral":
+            if not self._eh_gerente():
+                return self._json(403, {"erro": "Somente o gerente consulta a saúde dos sistemas."})
+            return self._json(200, saude_ao_vivo())
         if self.path == "/api/status":
             # ultima_execucao: etapas e avisos da última rodada (também quando o atualizar.py foi rodado à mão)
             return self._json(200, dict(vigiar.ler_status(), ultima_execucao=vigiar.ler_json(vigiar.ETAPAS_PATH), monitoramento=vigiar.monitoramento(),
@@ -1224,11 +1245,14 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         return {k: v for k, v in registros.items() if k in permitidos}
 
     def do_POST(self):
-        if self.path not in ("/api/retomadas", "/api/vendas", "/api/metas", "/api/vendedores", "/api/primeiro-acesso", '/api/ajustes', '/api/login', '/api/sair'):
+        if self.path not in ("/api/retomadas", "/api/vendas", "/api/metas", "/api/vendedores", "/api/primeiro-acesso", '/api/ajustes', '/api/login', '/api/sair',
+                             "/api/saude/backup"):
             return self.send_error(404)
         # Criar a própria senha é o único POST que não exige login (a pessoa ainda não tem um)
         publico = self.path in ("/api/primeiro-acesso", '/api/login')
-        if not publico and not self._checar_acesso():
+        # O backup do Drive avisa daqui mesmo, sem login: só deste computador e com o token MRMOTOS_SAUDE_TOKEN
+        backup = self.path == "/api/saude/backup"
+        if not publico and not backup and not self._checar_acesso():
             return
         try:
             tamanho = int(self.headers.get("Content-Length", 0))
@@ -1243,6 +1267,8 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             corpo = self.rfile.read(tamanho)
         except OSError:
             return self._json(400, {'erro': 'requisição incompleta'})
+        if backup and not self._backup_autorizado():   # depois de ler o corpo, pelo mesmo motivo do 415 abaixo
+            return
         # Formulário de outro site não consegue mandar JSON sem pré-verificação (CSRF).
         if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":
             return self._json(415, {"erro": "envie JSON"})
@@ -1252,6 +1278,14 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             req = None
         if not isinstance(req, dict):
             return self._json(400, {"erro": "requisição inválida"})
+        if backup:
+            try:
+                saude_geral.gravar_backup(req, DADOS_DIR)
+            except ValueError:
+                return self._json(400, {"erro": "resumo fora do formato de saúde (saude.v1, sistema backup)"})
+            except OSError:
+                return self._json(503, {"erro": "não consegui guardar o resumo; tente de novo"})
+            return self._json(200, {"ok": True})
         if self.path == '/api/login':
             return self._post_login(req)
         if self.path == '/api/sair':
@@ -1289,6 +1323,24 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         if self.path == "/api/retomadas":
             return self._post_retomada(chat_id, req, agora)
         return self._post_venda(chat_id, req, agora)
+
+    def _backup_autorizado(self):
+        """Só um programa rodando neste computador, falando direto com a porta (sem Tailscale nem túnel da
+        Cloudflare no caminho), e com o token certo. Responde o erro e devolve False quando não vale."""
+        repassado = any(self.headers.get(h) for h in ("X-Forwarded-For", "Forwarded", "Cf-Connecting-Ip", "Cf-Ray",
+                                                        "Cf-Access-Jwt-Assertion", "Tailscale-User-Login"))
+        if self.client_address[0] not in ("127.0.0.1", "::1") or repassado or acesso_cloudflare.host_publico(self.headers.get("Host")):
+            self._json(403, {"erro": "só deste computador"})
+            return False
+        esperado = saude_geral.token_backup()
+        if not esperado:
+            self._json(503, {"erro": "MRMOTOS_SAUDE_TOKEN não definido neste computador"})
+            return False
+        if not saude_geral.token_confere(self.headers.get("Authorization"), esperado):
+            time.sleep(0.5)
+            self._json(401, {"erro": "token inválido"})
+            return False
+        return True
 
     def _post_login(self, req):
         if ip_bloqueado(self.origem()):

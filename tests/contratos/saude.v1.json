@@ -1,0 +1,28 @@
+{
+  "title": "GET /api/saude (mesmo formato em todos os sistemas)",
+  "x-versao": 1,
+  "x-proibidos": ["placa", "placa_final", "chassi", "renavam", "rm_id", "cpf", "telefone", "comprador", "cliente", "email"],
+  "type": "object",
+  "required": ["sistema", "versao", "gerado_em", "fontes"],
+  "additionalProperties": false,
+  "properties": {
+    "sistema": {"type": "string"},
+    "versao": {"const": 1},
+    "gerado_em": {"type": "string"},
+    "fontes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["fonte", "ultimo_ok", "ultimo_erro", "mensagem", "prazo_horas"],
+        "additionalProperties": false,
+        "properties": {
+          "fonte": {"type": "string"},
+          "ultimo_ok": {"type": ["string", "null"]},
+          "ultimo_erro": {"type": ["string", "null"]},
+          "mensagem": {"type": ["string", "null"]},
+          "prazo_horas": {"type": ["number", "null"]}
+        }
+      }
+    }
+  }
+}

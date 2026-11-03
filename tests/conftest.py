@@ -53,6 +53,8 @@ CHAVES_DA_MAQUINA = (
     # (porta 8765) em vez dos dados de teste. Quem testa a rota define a chave e o endereço (test_estoque_rota.py,
     # test_vendas_rm.py)
     "MRMOTOS_ESTOQUE_FONTE", "MRMOTOS_VENDAS_RM_FONTE", "MRMOTOS_ESTOQUE_HISTORICO_FONTE", "MRMOTOS_DOSSIE_URL",
+    # token com que o backup do Drive avisa a tela de Saúde (spec 016): quem testa a rota define o seu
+    "MRMOTOS_SAUDE_TOKEN",
 )
 
 
