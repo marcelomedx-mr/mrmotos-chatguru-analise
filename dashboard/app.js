@@ -550,8 +550,8 @@ async function buscarEstoqueAgora(forcar = false) {
     if (!intervaloEstoque) intervaloEstoque = setInterval(() => { if (!document.hidden) buscarEstoque(); }, 5 * 60000);
     const antes = `${estoqueAoVivo}|${estoqueFalhou}`;
     try {
-        const r = await fetch('/api/estoque', { signal: AbortSignal.timeout(10000) });
-        if (r.status === 401) { definirConexao('expirada'); return; }
+        const r = await pedirAPI('/api/estoque', { signal: AbortSignal.timeout(10000) });
+        if (sessaoTerminou(r)) { definirConexao('expirada'); return; }
         if (!r.ok) throw new Error(r.status);
         const est = await r.json();
         estoqueAoVivo = true;
@@ -799,7 +799,7 @@ function detalhesV3(c, { comMotivo = true } = {}) {
         const chips = ROTEIRO.filter(([k]) => c.roteiro[k] != null).map(([k, label]) => {
             const ok = c.roteiro[k] === 1;
             return `<span class="roteiro-chip ${ok ? 'feito' : 'faltou'}">
-                ${ok ? '✔ Feito:' : '○ Faltou:'} ${esc(label)}
+                ${ic(ok ? 'check-circle' : 'x-circle')} ${ok ? 'Feito' : 'Faltou'}: ${esc(label)}
             </span>`;
         }).join('');
         if (chips) {
@@ -1802,7 +1802,7 @@ function renderCommandDeckOverview(R) {
             <div class="cmd-tick-section">${tickHtml}</div>
             <div class="cmd-mini-days-section">${miniBarsHtml}</div>
             <div class="cmd-card-foot">
-                ${pendentes > 0 ? `<button type="button" class="btn-link cmd-foot-cta text-tone-warning" id="cmdBtnConfirmarVendas">${ic('zap')} Conferir ${fmt(pendentes)} vendas sugeridas (IA) →</button>` : `<span class="text-tone-muted">✔ Todas indicações conferidas</span>`}
+                ${pendentes > 0 ? `<button type="button" class="btn-link cmd-foot-cta text-tone-warning" id="cmdBtnConfirmarVendas">${ic('zap')} Conferir ${fmt(pendentes)} vendas sugeridas (IA) →</button>` : `<span class="text-tone-muted">${ic('check-circle')} Todas indicações conferidas</span>`}
                 <button type="button" class="btn-link cmd-foot-cta" id="cmdBtnVerVendas">${usarRM ? 'RevendaMais →' : 'Ver confirmadas →'}</button>
             </div>
         `;
@@ -1847,7 +1847,7 @@ function renderCommandDeckOverview(R) {
                         <span class="cmd-hero-unit--reg">leads nas 4 filas abaixo (${esc(rotuloJanela)})</span>
                     </div>
                 </div>
-                <span class="badge ${feitasHoje > 0 ? 'badge-success' : 'badge-neutral'}" title="Retomadas registradas na data de referência da base (${esc(rotuloDiaBase)})">✔ ${fmt(feitasHoje)} feitas</span>
+                <span class="badge ${feitasHoje > 0 ? 'badge-success' : 'badge-neutral'}" title="Retomadas registradas na data de referência da base (${esc(rotuloDiaBase)})">${ic('check-circle')} ${fmt(feitasHoje)} feitas</span>
             </div>
             <div class="cmd-prog-section">
                 <div class="cmd-prog-track"
@@ -2253,7 +2253,8 @@ function renderInsights(R) {
     if (quentes.length) out.push({
         type: 'critical', title: 'Clientes quentes sem resposta', metric: fmt(quentes.length),
         body: `${fmt(quentes.filter(c => c._diasParado <= 2).length)} escreveram nos últimos 2 dias e aguardam vendedor.`,
-        action: ['Abrir fila de follow-up', abrirQuentes],
+        // Abre os "Quentes" (aguardando resposta, alta, até 7 dias); dizia "fila de follow-up", que é outro botão
+        action: ['Abrir os quentes na fila', abrirQuentes],
     });
 
     // Lista de tarefas: mesma base da fila (segue o período pela última mensagem), para o clique mostrar o mesmo número
@@ -3019,7 +3020,8 @@ function renderT1RHour(R) {
 
 const CANAL_CORES_MAP = {
     'WhatsApp': '#30d158',
-    'Instagram': '#ff375f',
+    'Instagram': '#ff375f',            // conversa no direct (SellFlux)
+    'WhatsApp via Instagram': '#bf5af2',   // chamou no WhatsApp vindo do Instagram (2026-11-04)
     'Facebook': '#0a84ff',
     'Site': '#0a84ff',
     'Web': '#0a84ff',
@@ -3272,7 +3274,7 @@ function retornoDevido(c) {
 }
 
 function descricaoRetomada(r, curta = false) {
-    const o = RESULTADOS[r.resultado] || { icone: '✔', label: r.resultado };
+    const o = RESULTADOS[r.resultado] || { icone: 'check-circle', label: r.resultado };
     return `${o.label} — ${r.por || 'sem nome'} em ${formatDate(r.em)}`
         + (r.proximo_em ? ` • ${curta ? 'volta' : 'próximo contato'} ${formatDia(r.proximo_em)}` : '')
         + (r.obs && !curta ? ` • ${r.obs}` : '');
@@ -3289,8 +3291,8 @@ function redesenharAbaAtual() {
 async function sincronizar() {
     if (!location.protocol.startsWith('http')) { definirConexao('local'); return; }
     try {
-        const eu = await fetch('/api/eu', { signal: AbortSignal.timeout(10000) });
-        if (!eu.ok) { definirConexao(eu.status === 401 ? 'expirada' : 'offline'); return; }
+        const eu = await pedirAPI('/api/eu', { signal: AbortSignal.timeout(10000) });
+        if (!eu.ok) { definirConexao(sessaoTerminou(eu) ? 'expirada' : 'offline'); return; }
         const quem = await eu.json();
         usuarioAtual = quem.usuario;
         vendedorAtual = quem.vendedor || '';
@@ -3321,8 +3323,8 @@ async function sincronizar() {
         document.getElementById('mobileSaude').disabled = !verSaude;
         if (!verSaude && currentTab === 'saude') showTab('overview');
         if (currentTab === 'history') renderHistorico();
-        document.querySelector('.results-hint').textContent =
-            `✔ registra o que aconteceu no contato (você: ${usuarioAtual}${vendedorAtual ? `, fila de ${shortName(vendedorAtual)}` : ''}); o time todo vê. O lead volta para a fila na data combinada ou quando o cliente escrever.`;
+        document.querySelector('.results-hint').innerHTML =
+            `${ic('check-circle')} registra o que aconteceu no contato (você: ${esc(usuarioAtual)}${vendedorAtual ? `, fila de ${esc(shortName(vendedorAtual))}` : ''}); o time todo vê. O lead volta para a fila na data combinada ou quando o cliente escrever.`;
         // Gerente ligado a um vendedor abre o painel da loja toda, não a própria fila
         if (vendedorAtual && !gerenteNoPainel()) abrirMinhaFila();
         else if (vendedorAtual && G.vendedor === vendedorAtual) {
@@ -3360,9 +3362,9 @@ let assinaturaRegistros = '';
 
 // Busca retomadas e vendas do servidor; só redesenha se algo mudou (por exemplo, outra pessoa registrou)
 async function buscarRegistros() {
-    const consultar = url => fetch(url, { signal: AbortSignal.timeout(10000) });
+    const consultar = url => pedirAPI(url, { signal: AbortSignal.timeout(10000) });
     const [a, b, m, iv, aj] = await Promise.all([consultar('/api/retomadas'), consultar('/api/vendas'), consultar('/api/metas'), consultar('/api/vendedores'), consultar('/api/ajustes')]);
-    if (!a.ok || !b.ok) { definirConexao(a.status === 401 || b.status === 401 ? 'expirada' : 'offline'); return false; }
+    if (!a.ok || !b.ok) { definirConexao(sessaoTerminou(a) || sessaoTerminou(b) ? 'expirada' : 'offline'); return false; }
     const novos = [await a.json(), await b.json(), m.ok ? await m.json() : metas, iv.ok ? await iv.json() : vendedoresInativos, aj.ok ? await aj.json() : ajustesLeads];
     const assinatura = JSON.stringify(novos);
     if (assinatura !== assinaturaRegistros) {
@@ -3407,8 +3409,8 @@ function acompanharAtualizacao() {
         let st;
         let situacao;
         try {
-            const r = await fetch('/api/status', { signal: AbortSignal.timeout(10000) });
-            if (!r.ok) { definirConexao(r.status === 401 ? 'expirada' : 'offline'); return; }
+            const r = await pedirAPI('/api/status', { signal: AbortSignal.timeout(10000) });
+            if (!r.ok) { definirConexao(sessaoTerminou(r) ? 'expirada' : 'offline'); return; }
             st = await r.json();
             if (jaBuscou !== true && !(await buscarRegistros())) return;
             definirConexao('compartilhado');
@@ -3435,24 +3437,40 @@ function acompanharAtualizacao() {
     if (!intervaloAtualizacao) intervaloAtualizacao = setInterval(() => checar(), 60000);
 }
 
+// Pedido à API do painel. Com X-Requested-With, o login da Cloudflare (veredus) responde 401 quando o acesso vence,
+// em vez de redirecionar para a página de login; e o painel nunca redireciona a API, então um redirecionamento
+// também é o login pedindo para entrar de novo. Antes, o fetch seguia o redirecionamento e dava "sem conexão".
+function pedirAPI(url, opcoes = {}) {
+    return fetch(url, { ...opcoes, redirect: 'manual', headers: { 'X-Requested-With': 'XMLHttpRequest', ...(opcoes.headers || {}) } });
+}
+
+function sessaoTerminou(r) {
+    return r.status === 401 || r.type === 'opaqueredirect';
+}
+
 async function postJSON(url, corpo) {
-    exigirGravacaoDisponivel();
+    await exigirGravacaoDisponivel();
     let r;
     try {
-        r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(20000) });
+        r = await pedirAPI(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(20000) });
     } catch (e) {
         definirConexao('offline');
         throw erroGravacaoIncerta();
     }
-    let dados = {};
-    try { dados = await r.json(); } catch (e) { throw erroGravacaoIncerta(); }
-    if (!dados || typeof dados !== 'object' || Array.isArray(dados)) throw erroGravacaoIncerta();
-    if (!r.ok) {
-        if (r.status === 401) definirConexao('expirada');
-        if (r.status >= 500) throw erroGravacaoIncerta();
-        throw new Error(r.status === 401 ? 'Sua sessão terminou. Entre novamente; este envio foi recusado.' : dados.erro || `o servidor recusou (código ${r.status})`);
+    // O status vem antes do corpo: o 401 do servidor chega vazio, e ler o corpo primeiro trocava "sua sessão
+    // terminou" por "não foi possível confirmar o salvamento" (bateria de usabilidade, 2026-11-03)
+    let dados = null;
+    try { dados = await r.json(); } catch (e) { /* sem corpo JSON: o status decide */ }
+    const objeto = !!dados && typeof dados === 'object' && !Array.isArray(dados);
+    if (r.ok && objeto) return dados;
+    if (r.ok || r.status >= 500) throw erroGravacaoIncerta();
+    // Daqui em diante o pedido foi recusado na entrada: nada foi gravado. 403 sem resposta do painel é o login do
+    // veredus recusando o acesso; o painel responde as próprias recusas em JSON.
+    if (sessaoTerminou(r) || (r.status === 403 && !objeto)) {
+        definirConexao('expirada');
+        throw new Error('Sua sessão terminou. Entre novamente; este envio foi recusado.');
     }
-    return dados;
+    throw new Error((objeto && dados.erro) || `o servidor recusou (código ${r.status}); nada foi gravado`);
 }
 
 function erroGravacaoIncerta() {
@@ -3472,7 +3490,7 @@ function idOperacaoRetomada() {
 
 // Grava primeiro e só então muda a tela: se o servidor recusar, nada fica marcado por engano
 async function gravarRetomada(c, dados) {
-    exigirGravacaoDisponivel();
+    await exigirGravacaoDisponivel();
     if (modoServidor) {
         const corpo = { id: c.id, ultima_msg_iso: c.ultima_msg_iso, ...dados };
         const chave = `${usuarioAtual}:${c.id}`;
@@ -3512,7 +3530,7 @@ async function gravarRetomada(c, dados) {
 }
 
 async function gravarVenda(c, dados) {
-    exigirGravacaoDisponivel();
+    await exigirGravacaoDisponivel();
     if (modoServidor) {
         const r = await postJSON('/api/vendas', { id: c.id, ...dados });
         if (!Object.hasOwn(r, 'venda')) throw erroGravacaoIncerta();
@@ -3550,16 +3568,39 @@ function fmtReais(v) {
     return v == null ? '' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 });
 }
 
-// "45.900", "45900", "R$ 45.900,00" e "45900,5" viram número
+// "45.900", "45900", "R$ 45.900,00", "45900,5", "33 mil", "33,9 mil" e "33k" viram número. Antes, "33 mil" virava
+// R$ 33 e "-5000" virava 5000, gravados sem aviso (bateria de usabilidade, 2026-11-03).
 function parseValor(txt) {
-    let t = String(txt).replace(/[^\d,.]/g, '');
+    const s = String(txt).toLowerCase();
+    if (s.includes('-')) return null;                      // valor negativo ou faixa ("33-35 mil"): pede o valor certo
+    const mil = /\d\s*(mil|k)(?![a-z])/.test(s);          // "mil" sozinho; "milhão" não conta
+    let t = s.replace(/[^\d,.]/g, '');
     if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
     else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
-    const n = Number(t);
+    let n = Number(t);
+    if (mil) n = Math.round(n * 100000) / 100;             // × 1000, em centavos para não sobrar 33900,000000004
     return t && isFinite(n) && n > 0 && n < 1e7 ? n : null;
 }
 
+// Nenhuma moto sai por menos que isso: abaixo, quase sempre é "47.9" querendo dizer R$ 47.900
+const VALOR_MINIMO_VENDA = 1000;
+
+// O que vai ser gravado, mostrado embaixo do campo enquanto se digita
+function valorLidoTexto(txt) {
+    if (!String(txt || '').trim()) return '';
+    const n = parseValor(txt);
+    if (n == null) return 'Valor não reconhecido. Ex.: 45.900 ou 45,9 mil';
+    return n < VALOR_MINIMO_VENDA ? `${fmtReais(n)}: baixo para uma moto. Escreva o valor inteiro, ex.: 47.900`
+        : `Vai gravar ${fmtReais(n)}`;
+}
+
+document.addEventListener('input', e => {
+    const dica = e.target.matches?.('input[name="valor"]') && e.target.closest('label')?.querySelector('[data-valor-lido]');
+    if (dica) dica.textContent = valorLidoTexto(e.target.value);
+});
+
 function camposVendaHTML(c, v = {}) {
+    const valorInicial = v.valor != null ? String(v.valor).replace('.', ',') : '';
     const vend = v.vendedor || c.vendedor_principal;
     const opcoes = VENDEDORES.includes(vend) ? VENDEDORES : [vend, ...VENDEDORES].filter(Boolean);
     return `
@@ -3570,7 +3611,8 @@ function camposVendaHTML(c, v = {}) {
                 pattern="[Mm][Rr][0-9]{5}" value="${esc(v.codigo || sugestaoCodigo(c))}"></label>
         <datalist id="listaCodigosVenda">${opcoesCodigoHTML()}</datalist>
         <label class="campo"><span>Valor (R$)</span>
-            <input type="text" name="valor" inputmode="decimal" placeholder="ex.: 45.900" value="${v.valor != null ? esc(String(v.valor).replace('.', ',')) : ''}"></label>
+            <input type="text" name="valor" inputmode="decimal" placeholder="ex.: 45.900" value="${esc(valorInicial)}">
+            <small class="campo-dica" data-valor-lido aria-live="polite">${esc(valorLidoTexto(valorInicial))}</small></label>
         <label class="campo"><span>Data da venda</span>
             <input type="date" name="data" required max="${hojeISO()}" value="${esc(v.data || (c._vendaRM && !c._vendaStatus && c._vendaRM.data) || hojeISO())}"></label>
         <label class="campo campo-largo"><span>Vendedor</span>
@@ -3582,7 +3624,8 @@ function lerCamposVenda(box) {
     if (!g('moto')) return { erro: 'Informe a moto vendida.' };
     if (!/^\d{4}-\d{2}-\d{2}$/.test(g('data'))) return { erro: 'Informe a data da venda.' };
     const valor = g('valor') ? parseValor(g('valor')) : null;
-    if (g('valor') && valor == null) return { erro: 'Valor inválido. Use só números, ex.: 45900 ou 45.900,00.' };
+    if (g('valor') && valor == null) return { erro: 'Valor inválido. Use números, ex.: 45.900, 45.900,00 ou 45,9 mil.' };
+    if (valor != null && valor < VALOR_MINIMO_VENDA) return { erro: `Confira o valor: ${fmtReais(valor)} é baixo para uma moto. Escreva o valor inteiro, ex.: 47.900 ou 47,9 mil.` };
     const codigo = g('codigo').toUpperCase();
     if (codigo && !/^MR\d{5}$/.test(codigo)) return { erro: 'Código da moto: MR e 5 números (ex.: MR21001), ou deixe em branco.' };
     return { moto: g('moto'), codigo: codigo || null, valor, data: g('data'), vendedor: g('vendedor'), obs: g('obs') };
@@ -3593,7 +3636,7 @@ function historicoHTML(c, limite = 0) {
     if (!lista.length) return '<p class="empty-inline">Nenhuma retomada registrada ainda.</p>';
     const ativa = retomadaAtiva(c);
     const itens = (limite ? lista.slice(0, limite) : lista).map((r, i) => {
-        const o = RESULTADOS[r.resultado] || { icone: '✔', label: r.resultado };
+        const o = RESULTADOS[r.resultado] || { icone: 'check-circle', label: r.resultado };
         return `<li class="${i === 0 && ativa ? '' : 'antigo'}">
             <span class="hist-resultado">${ic(o.icone)} ${esc(o.label)}</span>
             <span class="hist-meta">${esc(r.por || '—')} • ${esc(formatDate(r.em))}${r.proximo_em ? ` • próximo contato ${esc(formatDia(r.proximo_em))}` : ''}</span>
@@ -3883,6 +3926,10 @@ function initOpportunities() {
     ['oppGrupo', 'oppPrioridade', 'oppJanela', 'oppOcultarFeitos'].forEach(id =>
         document.getElementById(id).addEventListener('change', () => { filtroIdsFila = null; oppPage = 1; renderOpportunities(filaDaTela()); }));
     document.getElementById('oppBusca').addEventListener('input', debounce(() => { oppPage = 1; renderOpportunities(filaDaTela()); }, 250));
+    document.getElementById('oppAjustar').addEventListener('click', e => {
+        const aberto = document.getElementById('oppControles').classList.toggle('ajustes-abertos');
+        e.currentTarget.setAttribute('aria-expanded', String(aberto));
+    });
     document.getElementById('oppBody').addEventListener('click', e => {
         const b = e.target.closest('.opp-reg');
         if (b) return abrirRetomada(b.dataset.reg);
@@ -4028,10 +4075,24 @@ function aplicarFiltroFila(grupo, prio, idsEspecificos = null, { manterOrdem = f
     const alvo = document.querySelector('#content-opportunities .results-bar');
     const topo = alvo.getBoundingClientRect().top;
     if (topo > window.innerHeight * 0.6) {
-        const barra = document.querySelector('.sticky-bar');
-        const fixa = getComputedStyle(barra).position === 'sticky' ? barra.offsetHeight : 0;
-        window.scrollTo({ top: window.scrollY + topo - fixa - 12, behavior: 'smooth' });
+        window.scrollTo({ top: window.scrollY + topo - alturaPresaNoTopo() - 12, behavior: 'smooth' });
     }
+}
+
+// Altura do que fica preso no topo ao rolar: a barra inteira no computador; no celular, só a linha do título e dos
+// botões (o cabeçalho se desmonta com display: contents e período e Filtros rolam com a página, 2026-11-04)
+function alturaPresaNoTopo() {
+    const barra = document.querySelector('.sticky-bar');
+    if (getComputedStyle(barra).display === 'contents') return document.getElementById('pageTitle').offsetHeight;
+    return getComputedStyle(barra).position === 'sticky' ? barra.offsetHeight : 0;
+}
+
+// Celular: grupo, prioridade e janela recolhidos atrás do "Ajustar". O botão ganha um ponto quando a prioridade, a
+// janela ou o "ocultar já retomados" saem do padrão, para o filtro escondido não passar despercebido
+function marcarAjustesFila() {
+    const mudou = document.getElementById('oppPrioridade').value !== 'alta,media' || document.getElementById('oppJanela').value !== '7'
+        || !document.getElementById('oppOcultarFeitos').checked;
+    document.getElementById('oppAjustar').classList.toggle('com-ajuste', mudou);
 }
 
 function lerFiltrosFila() {
@@ -4086,6 +4147,7 @@ function filtrarOportunidades(R, f = lerFiltrosFila()) {
 function renderOpportunities(R) {
     const resumoFiltros = document.querySelector('#queueFilters > summary');
     resumoFiltros.textContent = `Prioridade e janela • ${document.querySelector('#oppPrioridade option:checked').textContent} • ${document.querySelector('#oppJanela option:checked').textContent}`;
+    marcarAjustesFila();
     const f = lerFiltrosFila();
     const base = { ...f, ids: null, ocultar: true, busca: '' };
     const conta = (grupo, prios = f.prios) => filtrarOportunidades(R, { ...base, grupo, prios }).length;
@@ -4196,8 +4258,8 @@ function renderOpportunities(R) {
         const comDossie = dossieDoLead(c);
         const veiculo = [c.marca !== 'N/I' ? c.marca : '', c.modelo !== 'N/I' ? c.modelo : '', c.ano !== 'N/I' ? c.ano : ''].filter(Boolean).join(' ') || 'Moto não identificada';
         const botao = r
-            ? `<button type="button" class="opp-reg feito" data-reg="${esc(c.id)}" title="${esc(descricaoRetomada(r) + ' — clique para registrar de novo')}" aria-label="Registrar nova retomada de ${esc(c.nome)}">${RESULTADOS[r.resultado] ? ic(RESULTADOS[r.resultado].icone) : '✔'}</button>`
-            : `<button type="button" class="opp-reg" data-reg="${esc(c.id)}" title="Registrar retomada" aria-label="Registrar retomada de ${esc(c.nome)}">✔</button>`;
+            ? `<button type="button" class="opp-reg feito" data-reg="${esc(c.id)}" title="${esc(descricaoRetomada(r) + ' — clique para registrar de novo')}" aria-label="Registrar nova retomada de ${esc(c.nome)}">${RESULTADOS[r.resultado] ? ic(RESULTADOS[r.resultado].icone) : ic('check-circle')}</button>`
+            : `<button type="button" class="opp-reg" data-reg="${esc(c.id)}" title="Registrar retomada" aria-label="Registrar retomada de ${esc(c.nome)}">${ic('check-circle')}</button>`;
         return `<tr class="${isRetomado(c) ? 'row-done' : ''}" data-ficha="${esc(c.id)}" title="Clique para ver a Ficha Completa do Lead">
             <td>${botao}</td>
             <td><span class="badge badge-prio-${c.prioridade}">${PRIORITY_LABELS[c.prioridade]}</span></td>
@@ -4230,9 +4292,7 @@ function renderOpportunities(R) {
         renderOpportunities(filaDaTela());
         // A página nova começa do primeiro cliente: o botão fica no pé da lista, e a lista seguia rolada até ele
         const alvo = document.querySelector('#content-opportunities .results-bar');
-        const barra = document.querySelector('.sticky-bar');
-        const fixa = getComputedStyle(barra).position === 'sticky' ? barra.offsetHeight : 0;
-        const topo = alvo.getBoundingClientRect().top - fixa - 12;
+        const topo = alvo.getBoundingClientRect().top - alturaPresaNoTopo() - 12;
         if (topo < 0) window.scrollTo({ top: window.scrollY + topo, behavior: 'smooth' });
     });
 
@@ -4276,8 +4336,8 @@ function renderOpportunities(R) {
                             const veiculo = [c.marca !== 'N/I' ? c.marca : '', c.modelo !== 'N/I' ? c.modelo : '', c.ano !== 'N/I' ? c.ano : ''].filter(Boolean).join(' ') || 'Moto não identificada';
                             const alerta = c.gargalo_desc || est.texto || 'Aguardando';
                             const botao = r
-                                ? `<button type="button" class="opp-reg feito" data-reg="${esc(c.id)}" title="${esc(descricaoRetomada(r) + ' — clique para registrar de novo')}">${RESULTADOS[r.resultado] ? ic(RESULTADOS[r.resultado].icone) : '✔'}</button>`
-                                : `<button type="button" class="opp-reg" data-reg="${esc(c.id)}" title="Registrar retomada">✔</button>`;
+                                ? `<button type="button" class="opp-reg feito" data-reg="${esc(c.id)}" title="${esc(descricaoRetomada(r) + ' — clique para registrar de novo')}">${RESULTADOS[r.resultado] ? ic(RESULTADOS[r.resultado].icone) : ic('check-circle')}</button>`
+                                : `<button type="button" class="opp-reg" data-reg="${esc(c.id)}" title="Registrar retomada" aria-label="Registrar retomada de ${esc(c.nome)}">${ic('check-circle')}</button>`;
                             return `<div class="opp-kanban-card ${isRetomado(c) ? 'row-done' : ''}" data-ficha="${esc(c.id)}">
                                 <div class="opp-kanban-card-head">
                                     <span class="badge badge-prio-${c.prioridade}">${PRIORITY_LABELS[c.prioridade]}</span>
@@ -4403,7 +4463,7 @@ function renderResultadoRetomadas(R) {
         responderam: p.clientes.size ? p.responderam.size / p.clientes.size : null, avancos: p.avancos, perdidos: p.perdidos, vendas: p.vendas.size });
     document.getElementById('retomadasInfo').textContent = time.registros
         ? `${fmt(time.registros)} registro(s) em ${fmt(time.clientes.size)} cliente(s)${G.de || G.ate ? ' no período' : ''}: ${pct(time.responderam.size, time.clientes.size)} responderam depois e ${fmt(time.vendas.size)} viraram venda confirmada. É o que aconteceu depois da retomada, não prova de que foi por causa dela.`
-        : 'Nenhuma retomada registrada no período. Use o ✔ na fila (ou "Registrar retomada" na ficha) para anotar o resultado de cada contato.';
+        : 'Nenhuma retomada registrada no período. Use o botão de registrar na fila (ou "Registrar retomada" na ficha) para anotar o resultado de cada contato.';
     renderDataTable('tblRetomadas', [
         { key: 'quem', label: 'Quem registrou' },
         { key: 'registros', label: 'Registros', num: true, fmt: fmt },
@@ -4572,7 +4632,7 @@ async function onGerenciarChange(e) {
     aviso.hidden = true;
     caixa.disabled = true;
     try {
-        exigirGravacaoDisponivel();
+        await exigirGravacaoDisponivel();
         if (modoServidor) {
             const r = await postJSON('/api/vendedores', { vendedor, ativo });
             if (!r.inativos || typeof r.inativos !== 'object' || Array.isArray(r.inativos)
@@ -4685,7 +4745,7 @@ async function onMetasClick(e) {
     const corpo = { mes: mesDasMetas || mesAtual(), loja, vendedores };
     b.disabled = true;
     try {
-        exigirGravacaoDisponivel();
+        await exigirGravacaoDisponivel();
         if (modoServidor) {
             const r = await postJSON('/api/metas', corpo);
             if (!r.metas || typeof r.metas !== 'object' || Array.isArray(r.metas)) throw erroGravacaoIncerta();
@@ -5583,7 +5643,7 @@ function renderCaptacao() {
                                 <div class="opp-kanban-card-name">Compradores com demanda ativa</div>
                                 <div class="drawer-c2b-meta">${matches.length} cliente(s) procurando este modelo</div>
                             </div>
-                            <button type="button" class="btn-export drawer-action-btn" id="btnAtenderCompradores">▶ Atender Compradores</button>
+                            <button type="button" class="btn-export drawer-action-btn" id="btnAtenderCompradores">${ic('play')} Atender compradores</button>
                         </div>
                         ${matches.map(comp => `
                             <div class="drawer-c2b-card">
@@ -7217,10 +7277,15 @@ function onLeadActionClick(e) {
 }
 
 function copyText(text, el) {
+    // O botão mostra o ícone de feito por um instante e volta como era (com o ícone dele: antes voltava só o texto).
+    // Dois cliques seguidos não guardam o ícone de feito como se fosse o conteúdo do botão.
     const done = () => {
-        const old = el.textContent;
-        el.textContent = '✔';
-        setTimeout(() => { el.textContent = old; }, 1200);
+        if (el && !el.dataset.copiado) {
+            el.dataset.copiado = '1';
+            const antes = el.innerHTML;
+            el.innerHTML = ic('check-circle');
+            setTimeout(() => { el.innerHTML = antes; delete el.dataset.copiado; }, 1200);
+        }
         mostrarAviso('Texto copiado.');
     };
     if (navigator.clipboard && window.isSecureContext) {
@@ -7287,6 +7352,10 @@ function initFerramentas() {
     document.getElementById('atFechar').addEventListener('click', fecharAtender);
     document.getElementById('atAnterior').addEventListener('click', () => atMover(-1));
     document.getElementById('atProximo').addEventListener('click', () => atMover(1));
+    document.getElementById('atIrRegistro').addEventListener('click', () => {
+        const alvo = document.querySelector('#atCorpo .at-registro');
+        if (alvo) alvo.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    });
     document.getElementById('atCorpo').addEventListener('click', onAtenderClick);
     document.getElementById('atCorpo').addEventListener('input', e => {
         if (e.target.id === 'atObs') guardarRascunhoAtender();
@@ -7495,6 +7564,7 @@ function renderAtender() {
         corpo.innerHTML = `<div class="at-fim"><h2 id="atNome">${atConcluidos ? 'Atendimentos desta fila registrados' : 'Nenhum cliente neste filtro'}</h2>
             <p>${atConcluidos ? `${atConcluidos} contato(s) registrado(s) nesta sessão. ` : ''}Confira o grupo, a prioridade e a janela em Oportunidades para ver outras pendências.</p>
             <button type="button" class="btn-export" data-at="sair">Voltar ao painel</button></div>`;
+        vigiarRegistroAtender();
         return;
     }
     const est = cadencia(c);
@@ -7563,6 +7633,7 @@ function renderAtender() {
                 : '<button type="button" class="btn-secondary at-pular" data-at="pular">Pular por agora <kbd>J</kbd></button>'}
         </aside>`;
     controlesAtender(atSalvando.has(c.id));
+    vigiarRegistroAtender();
     mensagensDe(c.id).then(todas => {
         if (atLista[atIdx] !== c.id) return;
         const msgs = todas.slice(-4);
@@ -7620,28 +7691,49 @@ async function atRegistrar(k, proximo) {
         return;
     }
     const proximoEm = o.encerra ? null : (proximo || (o.prazo ? somarDias(hojeISO(), o.prazo) : null));
-    const erro = document.getElementById('atErro');
     atSalvando.add(c.id);
     controlesAtender(true);
-    erro.hidden = false;
-    erro.textContent = 'Salvando registro…';
+    avisoDoAtender('Salvando registro…');
     try {
         await gravarRetomada(c, { resultado: k, proximo_em: proximoEm, obs: document.getElementById('atObs').value.trim() });
         atRascunhos.delete(c.id);
         document.getElementById('atObs').value = '';
         atConcluidos++;
-        mostrarAviso(`✔ ${c.nome}: ${o.label.toLowerCase()}${proximoEm ? ` • volta em ${formatDia(proximoEm)}` : ''}`);
+        mostrarAviso(`${c.nome}: ${o.label.toLowerCase()}${proximoEm ? ` • volta em ${formatDia(proximoEm)}` : ''}`);
         aoMudarRegistros();   // tira o cliente da lista e mostra o próximo (atSincronizar)
         if (atAtual()?.id === c.id) atSincronizar(true);
         const titulo = document.getElementById('atNome');
         titulo.tabIndex = -1; titulo.focus();
     } catch (err) {
-        erro.textContent = err.message;
-        erro.hidden = false;
+        avisoDoAtender(err.message);
     } finally {
         atSalvando.delete(c.id);
         controlesAtender(false);
     }
+}
+
+// "Salvando…" e o erro da gravação no Atender, sempre à vista. No celular o aviso ficava abaixo da borda da tela:
+// o vendedor tocava o botão no meio da tela e não via que não tinha salvado (revisão do celular, 2026-11-04)
+function avisoDoAtender(texto) {
+    const erro = document.getElementById('atErro');
+    if (!erro) return;
+    erro.textContent = texto;
+    erro.hidden = false;
+    erro.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+
+// Celular e tablet (uma coluna): o "O que aconteceu?" fica no fim do cliente, a mais de uma tela do topo. O botão fixo
+// leva até ele e some quando ele aparece (revisão do celular, 2026-11-04). No computador a coluna da direita já está
+// à vista e o CSS esconde o botão
+let atObservador = null;
+function vigiarRegistroAtender() {
+    const botao = document.getElementById('atIrRegistro');
+    const alvo = document.querySelector('#atCorpo .at-registro');
+    if (atObservador) { atObservador.disconnect(); atObservador = null; }
+    botao.hidden = !alvo;
+    if (!alvo || !('IntersectionObserver' in window)) return;
+    atObservador = new IntersectionObserver(([e]) => { botao.hidden = e.isIntersecting; }, { root: document.getElementById('atender') });
+    atObservador.observe(alvo);
 }
 
 let avisoTimer = null;
