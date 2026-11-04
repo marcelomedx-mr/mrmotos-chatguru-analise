@@ -25,7 +25,10 @@ const conexao = [];
 const contexto = { AbortSignal, definirConexao: e => conexao.push(e), exigirGravacaoDisponivel() {}, fetch: null };
 vm.createContext(contexto);
 vm.runInContext([minimo[0], ...['pedirAPI', 'sessaoTerminou', 'postJSON', 'erroGravacaoIncerta', 'fmtReais',
-    'parseValor', 'valorLidoTexto', 'lerCamposVenda'].map(nome => funcao(nome))].join('\n'), contexto);
+    'parseValor', 'valorLidoTexto', 'lerCamposVenda', 'codigoPeloNome'].map(nome => funcao(nome))].join('\n'), contexto);
+// Estoque inventado para o código pelo nome da moto (9)
+contexto.ESTOQUE = [{ codigo: 'MR21001', nome: 'HONDA CB 500F 2020/2021' }, { codigo: 'MR21002', nome: 'YAMAHA MT-03 ABS 2022/2023' },
+    { codigo: 'MR21003', nome: 'YAMAHA MT-07 2021/2021' }, { codigo: null, nome: 'HONDA XRE 300 SEM CÓDIGO' }];
 
 const resposta = (status, corpo, type = 'basic') => ({ status, type, ok: status >= 200 && status < 300,
     json: async () => { if (corpo === undefined) throw new SyntaxError('sem corpo'); return corpo; } });
@@ -99,6 +102,52 @@ async function enviar(r) {
     assert.match(contexto.lerCamposVenda(caixa({ ...base, valor: '47.9' })).erro, /R\$\s47,90 é baixo para uma moto/);
     assert.match(contexto.lerCamposVenda(caixa({ ...base, valor: '1,2 milhão' })).erro, /baixo para uma moto/);
     assert.match(contexto.lerCamposVenda(caixa({ ...base, valor: '-5000' })).erro, /^Valor inválido/);
+
+    // 9. Código da moto pelo nome (bateria FS6-002, 2026-11-04): uma moto só do estoque que combine vira o código dela;
+    //    mais de uma ou nenhuma, a mensagem do formulário (antes o campo só aceitava 7 letras e parava num balão)
+    assert.equal(contexto.lerCamposVenda(caixa({ ...base, codigo: 'mr21002' })).codigo, 'MR21002');
+    assert.equal(contexto.lerCamposVenda(caixa({ ...base, codigo: 'cb 500' })).codigo, 'MR21001');
+    assert.equal(contexto.lerCamposVenda(caixa({ ...base, codigo: 'Mt-07' })).codigo, 'MR21003');
+    assert.match(contexto.lerCamposVenda(caixa({ ...base, codigo: 'yamaha' })).erro, /^Código da moto/, 'duas Yamaha: não escolhe sozinho');
+    assert.match(contexto.lerCamposVenda(caixa({ ...base, codigo: 'xre 300' })).erro, /^Código da moto/, 'moto sem código no estoque');
+    assert.equal(contexto.lerCamposVenda(caixa({ ...base, codigo: '' })).codigo, null);
+
+    // 10. Conferência do mês (aba Saúde): cada "confirmada sem código" acha a conversa dela no registro de vendas
+    //     (mesma data, moto e vendedor, sem código), uma conversa por venda; sem par, sem botão (bateria FS6-001)
+    {
+        const saudeJs = fs.readFileSync(path.join(path.dirname(process.argv[2]), 'saude.js'), 'utf8');
+        const ctxSaude = {};
+        vm.createContext(ctxSaude);
+        vm.runInContext(funcao('conversasDasVendasSemCodigo', saudeJs), ctxSaude);
+        const registro = {
+            c1: { status: 'confirmada', data: '2026-09-10', moto: 'CB 500F', vendedor: 'Ana', codigo: null },
+            c2: { status: 'confirmada', data: '2026-09-10', moto: 'CB 500F', vendedor: 'Ana' },
+            c3: { status: 'confirmada', data: '2026-09-12', moto: 'MT-03', vendedor: 'Beto', codigo: 'MR21002' },
+            c4: { status: 'negada', data: '2026-09-15', moto: 'XRE 300', vendedor: 'Ana' },
+            c5: { status: 'confirmada', data: '2026-09-20', moto: 'Fazer 250', vendedor: 'Beto' },
+        };
+        const itens = [{ data: '2026-09-10', moto: 'CB 500F', vendedor: 'Ana' }, { data: '2026-09-10', moto: 'CB 500F', vendedor: 'Ana' },
+            { data: '2026-09-10', moto: 'CB 500F', vendedor: 'Ana' }, { data: '2026-09-15', moto: 'XRE 300', vendedor: 'Ana' },
+            { data: '2026-09-20', moto: 'Fazer 250', vendedor: 'Beto' }];
+        assert.deepEqual(Array.from(ctxSaude.conversasDasVendasSemCodigo(itens, registro)), ['c1', 'c2', null, null, 'c5']);
+        assert.deepEqual(Array.from(ctxSaude.conversasDasVendasSemCodigo(itens, registro, id => id !== 'c5')), ['c1', 'c2', null, null, null],
+            'conversa fora do painel não ganha botão');
+    }
+
+    // 11. Nome do vendedor para mostrar: sem cargo e, acima de 20 letras, primeiro e último nome (FS1-003, 2026-11-04)
+    {
+        const ctxNome = {};
+        vm.createContext(ctxNome);
+        vm.runInContext(['const NOME_CURTO_MAX = 20;', funcao('shortName')].join('\n'), ctxNome);
+        const curto = ctxNome.shortName;
+        assert.equal(curto('Rossimar Junio Kuramoto Nicolau'), 'Rossimar Nicolau');
+        assert.equal(curto('Gleidson Moura Cassiano'), 'Gleidson Cassiano');
+        assert.equal(curto('Ana Paula Souza'), 'Ana Paula Souza', 'nome curto fica inteiro');
+        assert.equal(curto('Bruna Costa - Consultor de Vendas'), 'Bruna Costa');
+        assert.equal(curto('Marcelo - Análise de Chats por IA'), 'Marcelo');
+        assert.equal(curto('Maximiliano Bartholomeu'), 'Maximiliano Bartholomeu', 'dois nomes longos não perdem nenhum');
+        assert.equal(curto(''), '—');
+    }
 
     // 8. O formulário mostra o que vai ser gravado
     assert.equal(contexto.valorLidoTexto(''), '');

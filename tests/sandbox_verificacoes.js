@@ -492,6 +492,67 @@ window.__verificarSandbox = async function ({ celular = false } = {}) {
         await espera(300);
     }
 
+    // 12. Listas vazias com a ação que resolve, e metas com erro no cartão e confirmação (bateria de usabilidade,
+    //     FS7-003 e FS7-006, 2026-11-04)
+    if (!celular) {
+        await abrirAba('opportunities');
+        const buscaFila = document.getElementById('oppBusca');
+        buscaFila.value = 'zzzz-nenhum';
+        buscaFila.dispatchEvent(new Event('input', { bubbles: true }));
+        await espera(400);
+        const ampliar = document.querySelector('#oppBody [data-fila-ampliar]');
+        if (!ampliar) problemas.push('fila vazia sem o botão "Ver todas as abertas"');
+        ampliar?.click();
+        await espera(300);
+        if (buscaFila.value || document.getElementById('oppGrupo').value !== 'todas') problemas.push('"Ver todas as abertas" não ampliou a fila');
+        await abrirAba('leads');
+        const buscaLeads = document.getElementById('filterSearch');
+        buscaLeads.value = 'zzzz-nenhum';
+        buscaLeads.dispatchEvent(new Event('input', { bubbles: true }));
+        await espera(500);
+        const limparLeads = document.querySelector('#leadsTableBody [data-leads-limpar]');
+        if (!limparLeads) problemas.push('Explorar Leads vazio sem o botão "Limpar filtros"');
+        limparLeads?.click();
+        await espera(400);
+        if (buscaLeads.value || !document.querySelector('#leadsTableBody tr[data-ficha]')) problemas.push('"Limpar filtros" do Explorar Leads vazio não trouxe os leads');
+        await abrirAba('stock');
+        const buscaEst = document.getElementById('estBusca');
+        buscaEst.value = 'zzzz-nenhum';
+        buscaEst.dispatchEvent(new Event('input', { bubbles: true }));
+        await espera(400);
+        const limparEst = document.querySelector('#estGrade [data-est-limpar]');
+        if (!limparEst) problemas.push('Estoque vazio sem o botão "Limpar filtros"');
+        limparEst?.click();
+        await espera(300);
+        if (buscaEst.value) problemas.push('"Limpar filtros" do Estoque vazio não limpou a busca');
+        // Metas: falha mostra o erro no cartão (não um alert); sucesso mostra a confirmação
+        if (podeEditarMetas()) {
+            await abrirAba('sellers');
+            renderMetas();
+            document.querySelector('#metasAcoes [data-metas="editar"]')?.click();
+            await espera(200);
+            const fetchMetas = window.fetch, alertMetas = window.alert;
+            let alertou = false;
+            window.alert = () => { alertou = true; };
+            window.fetch = (url, op = {}) => (op.method === 'POST' ? Promise.reject(new TypeError('Failed to fetch')) : fetchMetas(url, op));
+            try {
+                document.querySelector('#metasAcoes [data-metas="salvar"]')?.click();
+                await espera(1200);
+            } finally {
+                window.fetch = fetchMetas;
+                window.alert = alertMetas;
+            }
+            const erroMetas = document.querySelector('#metasAcoes .form-erro');
+            if (alertou || !erroMetas || erroMetas.hidden) problemas.push('erro ao salvar metas não aparece no cartão');
+            if (erroMetas && /\.\.$/.test(erroMetas.textContent)) problemas.push('erro das metas termina com dois pontos');
+            await sincronizar();
+            document.querySelector('#metasAcoes [data-metas="salvar"]')?.click();
+            await espera(1200);
+            const avisoMetas = document.getElementById('aviso');
+            if (avisoMetas.hidden || !/^Metas de .* salvas\.$/.test(avisoMetas.textContent)) problemas.push(`salvar metas sem a confirmação ("${avisoMetas.textContent}")`);
+        }
+    }
+
     // 9. Tema claro com as cores da Apple (a página pode abrir em qualquer tema: vai para o claro e volta)
     const temaInicial = document.documentElement.dataset.theme;
     if (temaInicial !== 'light') document.getElementById('btnTema').click();

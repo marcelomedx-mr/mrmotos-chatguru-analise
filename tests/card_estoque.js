@@ -182,4 +182,20 @@ const instagram = motos => vm.runInContext(`INSTAGRAM_ESTOQUE = ${JSON.stringify
     assert.equal(fonte('Instagram', null, null, 'simulado'), '', 'sem consulta ainda, nada no rodapé');
 }
 
-console.log('Card do estoque: número curto, um selo só na foto, nunca postada, nome do PDF, botão Posts, ficha da moto, busca pelo código e leitura que falha verificados.');
+// 9. Marca no filtro: sigla em maiúsculas e palavras com a 1ª maiúscula, também depois de hífen (FS3-004, 2026-11-04)
+{
+    const m = contexto.nomeDaMarca;
+    assert.equal(m('BMW'), 'BMW');
+    assert.equal(m('ktm'), 'KTM');
+    assert.equal(m('ROYAL ENFIELD'), 'Royal Enfield');
+    assert.equal(m('HARLEY-DAVIDSON'), 'Harley-Davidson');
+    assert.equal(m('MV AGUSTA'), 'MV Agusta');
+    assert.equal(m('HONDA'), 'Honda');
+    assert.equal(m(''), '');
+}
+
+// 10. Os botões de conversa do Estoque dizem onde ela está (ChatGuru ou SellFlux): cliente do Instagram abria o SellFlux
+//     com o rótulo "ChatGuru" fixo (FS3-002, 2026-11-04)
+assert.doesNotMatch(fs.readFileSync(process.argv[2], 'utf8'), /\} ChatGuru<\/a>/, 'rótulo "ChatGuru" fixo num botão de conversa');
+
+console.log('Card do estoque: número curto, um selo só na foto, nunca postada, nome do PDF, botão Posts, ficha da moto, busca pelo código, leitura que falha, marca e rótulo da conversa verificados.');

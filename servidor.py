@@ -113,6 +113,10 @@ DADOS_DIR = os.path.join(BASE, "dados")   # leitura do site e histórico do esto
 ESTOQUE_SEGUNDOS = 45                     # por quanto tempo uma leitura do Dossiê serve a todos os painéis abertos
 _cookies = {}
 COOKIE_SEGUNDOS = 8 * 60 * 60
+# A sessão renova com o uso: quem está dentro ganha mais 8 h a cada pedido, e cai só depois de 8 h sem usar o painel.
+# Antes as 8 h contavam do login: quem entrava às 8h caía às 16h no meio do expediente (bateria de usabilidade, F10-003,
+# 2026-11-04). O cookie novo vai no máximo uma vez a cada RENOVAR_COOKIE_APOS, não em todo pedido
+RENOVAR_COOKIE_APOS = 15 * 60
 LOG_MAX_BYTES = 5_000_000
 
 # pos_venda (2026-10-21): contato de pós-venda com quem já comprou; o painel só oferece para quem está na janela
@@ -922,7 +926,15 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
                 return f"tailscale:{aparelho or conta}"
         return ip
 
+    def cookie_da_sessao(self, token, segundos=COOKIE_SEGUNDOS):
+        # Tailscale termina TLS na máquina local. Não confia no cabeçalho de um cliente externo.
+        seguro = self.client_address[0] in ('127.0.0.1', '::1') and self.headers.get('X-Forwarded-Proto') == 'https'
+        return f'mrmotos_sessao={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={segundos}' + ('; Secure' if seguro else '')
+
     def end_headers(self):
+        renovar, self._renovar_cookie = getattr(self, "_renovar_cookie", None), None
+        if renovar:
+            self.send_header('Set-Cookie', self.cookie_da_sessao(renovar))
         etag, self._etag = getattr(self, "_etag", None), None
         if etag:                                               # código do painel: guarda, mas confere a cada uso
             self.send_header("Cache-Control", "no-cache, private")
@@ -973,9 +985,14 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             return False
         usuarios = usuarios_atuais()
         token = token_da_sessao(self.headers.get('Cookie'))
+        self._renovar_cookie = None
         with _lock:
             sessao = _cookies.get(token or '')
-            self.usuario = sessao[0] if sessao and sessao[1] > time.time() and usuarios.get(sessao[0], {}).get('hash') == sessao[2] else None
+            agora = time.time()
+            self.usuario = sessao[0] if sessao and sessao[1] > agora and usuarios.get(sessao[0], {}).get('hash') == sessao[2] else None
+            if self.usuario and sessao[1] - agora < COOKIE_SEGUNDOS - RENOVAR_COOKIE_APOS:
+                _cookies[token] = (sessao[0], agora + COOKIE_SEGUNDOS, sessao[2])
+                self._renovar_cookie = token   # end_headers manda o cookie com o prazo novo
         # Navegadores usam só cookie: credenciais Basic guardadas pela versão antiga
         # não podem reabrir a sessão automaticamente depois de clicar em Sair.
         if not self.usuario and not self.headers.get('Sec-Fetch-Mode') and self.headers.get("Authorization"):
@@ -1376,6 +1393,7 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             return self._post_login(req)
         if self.path == '/api/sair':
             token = token_da_sessao(self.headers.get('Cookie'))
+            self._renovar_cookie = None   # quem sai não pode receber o cookie renovado junto com o que apaga
             with _lock:
                 if token:
                     _cookies.pop(token, None)
@@ -1455,9 +1473,7 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
                     _cookies.pop(chave, None)
             _cookies[token] = (usuario, time.time() + COOKIE_SEGUNDOS, hash_atual)
         self.send_response(200)
-        # Tailscale termina TLS na máquina local. Não confia no cabeçalho de um cliente externo.
-        seguro = self.client_address[0] in ('127.0.0.1', '::1') and self.headers.get('X-Forwarded-Proto') == 'https'
-        self.send_header('Set-Cookie', f'mrmotos_sessao={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={COOKIE_SEGUNDOS}' + ('; Secure' if seguro else ''))
+        self.send_header('Set-Cookie', self.cookie_da_sessao(token))
         self.send_header('Content-Length', '0')
         self.end_headers()
 

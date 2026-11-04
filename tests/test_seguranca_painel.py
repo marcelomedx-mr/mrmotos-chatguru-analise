@@ -379,3 +379,52 @@ def test_requirements_com_minimo_e_maximo():
     assert pacotes
     for linha in pacotes:
         assert re.search(r">=\s*[\d.]+", linha) and re.search(r",\s*<\s*[\d.]+", linha), linha
+
+
+def _pedido_com_cookie(porta, caminho, cookie, metodo="GET", corpo=None):
+    con = http.client.HTTPConnection("127.0.0.1", porta, timeout=10)
+    cab = {"Cookie": cookie}
+    if corpo is not None:
+        cab["Content-Type"] = "application/json"
+    con.request(metodo, caminho, body=json.dumps(corpo).encode() if corpo is not None else None, headers=cab)
+    r = con.getresponse()
+    r.read()
+    return r.status, r.getheader("Set-Cookie")
+
+
+def test_sessao_renova_com_o_uso(servidor):  # noqa: F811
+    """A sessão vence 8 h depois do último uso, não do login: quem entrava às 8h caía às 16h no meio do expediente
+    (bateria de usabilidade F10-003, 2026-11-04). O cookie novo vai no máximo a cada 15 min, não em todo pedido."""
+    m, porta, _ = servidor
+    status, cookie = _login(porta, "ana")
+    assert status == 200 and cookie.startswith("mrmotos_sessao=")
+    token = cookie.split("=", 1)[1]
+    # Logo depois do login: nada a renovar
+    assert _pedido_com_cookie(porta, "/api/eu", cookie) == (200, None)
+    # Sete horas e meia depois do login (faltam 30 min): o pedido renova no servidor e no navegador
+    with m._lock:
+        usuario, _, hash_sessao = m._cookies[token]
+        m._cookies[token] = (usuario, time.time() + 30 * 60, hash_sessao)
+    status, renovado = _pedido_com_cookie(porta, "/api/eu", cookie)
+    assert status == 200 and renovado
+    assert renovado.startswith(f"mrmotos_sessao={token};") and f"Max-Age={m.COOKIE_SEGUNDOS}" in renovado
+    assert "HttpOnly" in renovado and "SameSite=Strict" in renovado
+    with m._lock:
+        assert m._cookies[token][1] > time.time() + m.COOKIE_SEGUNDOS - 60
+    # Sessão vencida continua vencida: uso não ressuscita
+    with m._lock:
+        m._cookies[token] = (usuario, time.time() - 1, hash_sessao)
+    assert _pedido_com_cookie(porta, "/api/eu", cookie)[0] == 401
+
+
+def test_sair_nao_devolve_o_cookie_renovado(servidor):  # noqa: F811
+    m, porta, _ = servidor
+    _, cookie = _login(porta, "ana")
+    token = cookie.split("=", 1)[1]
+    with m._lock:
+        usuario, _, hash_sessao = m._cookies[token]
+        m._cookies[token] = (usuario, time.time() + 30 * 60, hash_sessao)   # pedido renovaria a sessão
+    status, cabecalho = _pedido_com_cookie(porta, "/api/sair", cookie, "POST", {})
+    assert status == 200 and "Max-Age=0" in cabecalho and token not in cabecalho
+    with m._lock:
+        assert token not in m._cookies

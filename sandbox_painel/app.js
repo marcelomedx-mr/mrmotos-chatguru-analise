@@ -3561,6 +3561,16 @@ function sugestaoCodigo(c) {
     return '';
 }
 
+// O campo do código aceita o nome da moto: com uma moto só do estoque que combine com o texto, vale o código dela.
+// Antes o campo só aceitava 7 letras e o formato errado parava num balão do navegador (bateria FS6-002, 2026-11-04)
+function codigoPeloNome(texto) {
+    const simples = t => (t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim();
+    const busca = simples(texto);
+    if (busca.length < 3) return null;
+    const codigos = new Set(ESTOQUE.filter(it => it.codigo && simples(it.nome).includes(busca)).map(it => it.codigo));
+    return codigos.size === 1 ? [...codigos][0] : null;
+}
+
 function opcoesCodigoHTML() {
     const vistos = new Set();
     return ESTOQUE.filter(it => it.codigo && !vistos.has(it.codigo) && vistos.add(it.codigo))
@@ -3610,8 +3620,8 @@ function camposVendaHTML(c, v = {}) {
         <label class="campo campo-largo"><span>Moto vendida</span>
             <input type="text" name="moto" maxlength="120" required value="${esc(v.moto || sugestaoMoto(c))}"></label>
         <label class="campo"><span>Código da moto</span>
-            <input type="text" name="codigo" list="listaCodigosVenda" maxlength="7" placeholder="ex.: MR21001" autocapitalize="characters" autocomplete="off"
-                pattern="[Mm][Rr][0-9]{5}" value="${esc(v.codigo || sugestaoCodigo(c))}"></label>
+            <input type="text" name="codigo" list="listaCodigosVenda" maxlength="80" placeholder="ex.: MR21001 ou o nome da moto" autocapitalize="characters" autocomplete="off"
+                value="${esc(v.codigo || sugestaoCodigo(c))}"></label>
         <datalist id="listaCodigosVenda">${opcoesCodigoHTML()}</datalist>
         <label class="campo"><span>Valor (R$)</span>
             <input type="text" name="valor" inputmode="decimal" placeholder="ex.: 45.900" value="${esc(valorInicial)}">
@@ -3629,8 +3639,9 @@ function lerCamposVenda(box) {
     const valor = g('valor') ? parseValor(g('valor')) : null;
     if (g('valor') && valor == null) return { erro: 'Valor inválido. Use números, ex.: 45.900, 45.900,00 ou 45,9 mil.' };
     if (valor != null && valor < VALOR_MINIMO_VENDA) return { erro: `Confira o valor: ${fmtReais(valor)} é baixo para uma moto. Escreva o valor inteiro, ex.: 47.900 ou 47,9 mil.` };
-    const codigo = g('codigo').toUpperCase();
-    if (codigo && !/^MR\d{5}$/.test(codigo)) return { erro: 'Código da moto: MR e 5 números (ex.: MR21001), ou deixe em branco.' };
+    let codigo = g('codigo').toUpperCase();
+    if (codigo && !/^MR\d{5}$/.test(codigo)) codigo = codigoPeloNome(g('codigo')) || codigo;
+    if (codigo && !/^MR\d{5}$/.test(codigo)) return { erro: 'Código da moto: MR e 5 números (ex.: MR21001), ou o nome de uma moto do estoque, ou deixe em branco.' };
     return { moto: g('moto'), codigo: codigo || null, valor, data: g('data'), vendedor: g('vendedor'), obs: g('obs') };
 }
 
@@ -3901,6 +3912,8 @@ async function onVendaSubmit(e) {
         await gravarVenda(c, { status: 'confirmada', ...v });
         renderVendaFicha(c);
         aoMudarRegistros();
+        // Venda completada a partir da conferência (aba Saúde): a lista refaz e a venda sai de "sem código"
+        if (currentTab === 'saude' && typeof buscarConferencia === 'function') buscarConferencia();
     } catch (err) {
         erro.textContent = `Não foi possível salvar: ${err.message}.`;
         erro.hidden = false;
@@ -3936,6 +3949,7 @@ function initOpportunities() {
         e.currentTarget.setAttribute('aria-expanded', String(aberto));
     });
     document.getElementById('oppBody').addEventListener('click', e => {
+        if (e.target.closest('[data-fila-ampliar]')) return ampliarFila();
         const b = e.target.closest('.opp-reg');
         if (b) return abrirRetomada(b.dataset.reg);
         onLeadActionClick(e);
@@ -4115,6 +4129,18 @@ function marcarAjustesFila() {
     const mudou = document.getElementById('oppPrioridade').value !== 'alta,media' || document.getElementById('oppJanela').value !== '7'
         || !document.getElementById('oppOcultarFeitos').checked;
     document.getElementById('oppAjustar').classList.toggle('com-ajuste', mudou);
+}
+
+// Lista vazia: um toque mostra todas as abertas, de qualquer prioridade e prazo, sem a busca (antes só havia o texto
+// pedindo para ampliar, bateria de usabilidade FS7-003, 2026-11-04)
+function ampliarFila() {
+    document.getElementById('oppGrupo').value = 'todas';
+    document.getElementById('oppPrioridade').value = 'alta,media,baixa';
+    document.getElementById('oppJanela').value = '';
+    document.getElementById('oppBusca').value = '';
+    filtroIdsFila = null;
+    oppPage = 1;
+    renderOpportunities(filaDaTela());
 }
 
 function lerFiltrosFila() {
@@ -4308,7 +4334,7 @@ function renderOpportunities(R) {
                 <button type="button" class="btn-view-lead" data-ficha="${esc(c.id)}">Ficha</button>
             </td>
         </tr>`;
-    }).join('') : '<tr><td colspan="8" class="empty">Nenhum cliente com estes filtros. Amplie o grupo, a prioridade ou a janela para conferir outras pendências.</td></tr>';
+    }).join('') : '<tr><td colspan="8" class="empty">Nenhum cliente com estes filtros. Amplie o grupo, a prioridade ou a janela para conferir outras pendências. <button type="button" class="btn-secondary vazio-acao" data-fila-ampliar>Ver todas as abertas</button></td></tr>';
 
     renderPager('oppPagination', oppPage, pages, p => {
         oppPage = p;
@@ -4718,7 +4744,7 @@ function renderMetas() {
         .filter(n => naEquipe(n) && (!filtrado || n === G.vendedor));
     const linhas = nomes.map(n => linha(n, metaV[n] ?? null, doRM.porVendedor[n] || 0));
     const extras = filtrado ? [] : [
-        ...Object.entries(doRM.semCadastro).map(([n, q]) => ({ ...linha(null, null, q), rotulo: `${n} (só no RevendaMais)` })),
+        ...Object.entries(doRM.semCadastro).map(([n, q]) => ({ ...linha(null, null, q), rotulo: `${shortName(n)} (só no RevendaMais)` })),
         ...(doRM.semVendedor ? [{ ...linha(null, null, doRM.semVendedor), rotulo: 'Sem vendedor no RevendaMais' }] : []),
     ];
     const loja = linha('Loja', m.loja ?? null, doRM.total);
@@ -4782,8 +4808,19 @@ async function onMetasClick(e) {
         editandoMetas = false;
         dirtyTabs.add('overview');
         renderMetas();
+        mostrarAviso(`Metas de ${new Date(+corpo.mes.slice(0, 4), +corpo.mes.slice(5, 7) - 1, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' })} salvas.`);
     } catch (err) {
-        alert(`Não foi possível salvar as metas: ${err.message}.`);
+        // No próprio cartão, ao lado dos botões (era um alert do navegador, e salvar não mostrava confirmação)
+        const acoes = document.getElementById('metasAcoes');
+        let erro = acoes.querySelector('.form-erro');
+        if (!erro) {
+            erro = document.createElement('p');
+            erro.className = 'form-erro';
+            erro.setAttribute('role', 'alert');
+            acoes.appendChild(erro);
+        }
+        erro.textContent = `Não foi possível salvar as metas: ${String(err.message).replace(/\.$/, '')}.`;
+        erro.hidden = false;
         b.disabled = false;
     }
 }
@@ -6606,6 +6643,7 @@ function initLeads() {
     document.getElementById('leadsTableBody').addEventListener('click', onLeadActionClick);
     document.getElementById('btnConfigChatguru').addEventListener('click', () => configureChatguru());
     document.getElementById('btnClearFilters').addEventListener('click', clearFilters);
+    document.getElementById('leadsTableBody').addEventListener('click', e => { if (e.target.closest('[data-leads-limpar]')) clearFilters(); });
     document.getElementById('btnExportCSV').addEventListener('click', exportCSV);
 }
 
@@ -6771,7 +6809,7 @@ function renderTable() {
                 <button type="button" class="btn-view-lead" data-ficha="${esc(c.id)}">Ficha</button>
             </td>
         </tr>`;
-    }).join('') : '<tr><td colspan="11" class="empty">Nenhum lead com esses filtros.</td></tr>';
+    }).join('') : '<tr><td colspan="11" class="empty">Nenhum lead com esses filtros. <button type="button" class="btn-secondary vazio-acao" data-leads-limpar>Limpar filtros</button></td></tr>';
 }
 
 function openLeadModal(leadId, lista = null, origem = null) {
@@ -7848,9 +7886,13 @@ function formatMinutes(min) {
     return h + 'h' + (m > 0 ? m.toString().padStart(2, '0') : '');
 }
 
+// Nome do vendedor para mostrar. Sem os cargos do ChatGuru e, se passar de NOME_CURTO_MAX letras, só o primeiro e o
+// último nome: nomes de 31 a 44 letras quebravam tabelas e o gráfico do time (bateria de usabilidade FS1-003,
+// 2026-11-04). Só para exibir: comparações usam o nome inteiro
+const NOME_CURTO_MAX = 20;
 function shortName(name) {
     if (!name) return '—';
-    return name
+    const limpo = name
         .replace('Supervisão de Vendas - ', '')
         .replace(' - Consultor de Vendas', '')
         .replace('Consultor de Vendas - ', '')
@@ -7858,6 +7900,8 @@ function shortName(name) {
         .replace(' Vendedor', '')
         .replace('Marcelo - Análise de Chats por IA', 'Marcelo')
         .trim();
+    const partes = limpo.split(/\s+/);
+    return limpo.length > NOME_CURTO_MAX && partes.length > 2 ? `${partes[0]} ${partes[partes.length - 1]}` : limpo;
 }
 
 // Texto seguro para HTML, inclusive dentro de atributos (title="…", value="…"): aspas também são

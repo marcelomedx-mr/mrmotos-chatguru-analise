@@ -687,7 +687,7 @@ function abrirRadarCompradoresMoto(it) {
                                 ${trocaInfo ? `<span class="tag-mini">${trocaInfo}</span>` : ''}
                             </div>
                             <div class="radar-lead-actions">
-                                ${urlGuru ? `<a class="btn-action" href="${esc(urlGuru)}" target="_blank" rel="noopener">${ic('message')} ChatGuru</a>` : ''}
+                                ${urlGuru ? `<a class="btn-action" href="${esc(urlGuru)}" target="_blank" rel="noopener">${ic('message')} ${esc(sistemaDaConversa(c.id))}</a>` : ''}
                                 <button type="button" class="btn-action" data-pitch-cluster="${clusterKey}" data-pitch-lead="${esc(c.id)}">${ic('clipboard')} Copiar Pitch</button>
                                 <button type="button" class="btn-action" data-ficha="${esc(c.id)}">${ic('file-text')} Ficha</button>
                             </div>
@@ -956,7 +956,7 @@ function abrirPreVendaFaltamNoSite(l) {
                             ${trocaInfo ? `<span class="tag-mini">${trocaInfo}</span>` : ''}
                         </div>
                         <div class="radar-lead-actions">
-                            ${urlGuru ? `<a class="btn-action" href="${esc(urlGuru)}" target="_blank" rel="noopener">${ic('message')} ChatGuru</a>` : ''}
+                            ${urlGuru ? `<a class="btn-action" href="${esc(urlGuru)}" target="_blank" rel="noopener">${ic('message')} ${esc(sistemaDaConversa(c.id))}</a>` : ''}
                             <button type="button" class="btn-action" data-prevenda-copiar-lead="${esc(c.id)}">${ic('clipboard')} Copiar Mensagem</button>
                             <button type="button" class="btn-action" data-ficha="${esc(c.id)}">${ic('file-text')} Ficha</button>
                         </div>
@@ -1014,7 +1014,7 @@ function abrirConciliacaoVenda(v) {
                             <button type="button" class="btn-action btn-success" data-conciliar-venda="${esc(cand.id)}" style="font-weight: 700;">
                                 ${ic('check-circle')} Confirmar que foi este cliente
                             </button>
-                            ${urlGuru ? `<a class="btn-action" href="${esc(urlGuru)}" target="_blank" rel="noopener">${ic('message')} ChatGuru</a>` : ''}
+                            ${urlGuru ? `<a class="btn-action" href="${esc(urlGuru)}" target="_blank" rel="noopener">${ic('message')} ${esc(sistemaDaConversa(cand.id))}</a>` : ''}
                             <button type="button" class="btn-action" data-ficha="${esc(cand.id)}">${ic('file-text')} Abrir Ficha</button>
                         </div>
                     </div>`;
@@ -1209,6 +1209,10 @@ document.addEventListener('DOMContentLoaded', () => {
         renderKpisEstoque();
         desenharGradeEstoque();
     }));
+    // Grade vazia: o botão da própria mensagem limpa busca, marca e situação (FS7-003, 2026-11-04)
+    document.getElementById('estGrade').addEventListener('click', e => {
+        if (e.target.closest('[data-est-limpar]')) document.getElementById('estLimpar').click();
+    });
     document.getElementById('estLimpar').addEventListener('click', () => {
         document.getElementById('estBusca').value = '';
         document.getElementById('estMarca').value = '';
@@ -1323,13 +1327,24 @@ function renderKpisEstoque() {
     bindKpiActions('estKpis');
 }
 
+// Nome da marca para mostrar: sigla em maiúsculas e as outras palavras com a 1ª letra maiúscula, também depois de
+// hífen. Antes saía "Bmw", "Ktm" e "Royal enfield" (bateria de usabilidade FS3-004, 2026-11-04)
+const SIGLAS_DE_MARCA = new Set(['BMW', 'KTM', 'MV', 'BRP', 'TVS', 'CF', 'GWM', 'JAC', 'BYD', 'SYM', 'AJP']);
+function nomeDaMarca(marca) {
+    return String(marca || '').trim().split(/(\s+|-)/).map(p => {
+        const maior = p.toUpperCase();
+        if (!/[A-ZÀ-Ý]/.test(maior)) return p;
+        return SIGLAS_DE_MARCA.has(maior) ? maior : maior.charAt(0) + maior.slice(1).toLowerCase();
+    }).join('');
+}
+
 function popularMarcasEstoque() {
     const sel = document.getElementById('estMarca');
     const atual = sel.value;
     const marcas = new Map();   // sem diferença entre "HONDA" e "Honda"
     ESTOQUE.forEach(it => { if (it.marca && !marcas.has(it.marca.toUpperCase())) marcas.set(it.marca.toUpperCase(), it.marca); });
     sel.innerHTML = '<option value="">Todas</option>' + [...marcas.keys()].sort()
-        .map(m => `<option value="${esc(m)}">${esc(m.charAt(0) + m.slice(1).toLowerCase())}</option>`).join('');
+        .map(m => `<option value="${esc(m)}">${esc(nomeDaMarca(m))}</option>`).join('');
     sel.value = marcas.has(atual) ? atual : '';
 }
 
@@ -1473,7 +1488,7 @@ function desenharGradeEstoque() {
     document.getElementById('estLimpar').hidden = !filtrado;
     grade.innerHTML = !ESTOQUE.length
         ? '<p class="empty">Estoque ainda não lido. A próxima atualização do painel lê o site e o sistema de Dossiê.</p>'
-        : !itens.length ? '<p class="empty">Nenhuma moto neste filtro.</p>'
+        : !itens.length ? '<p class="empty">Nenhuma moto neste filtro. <button type="button" class="btn-secondary vazio-acao" data-est-limpar>Limpar filtros</button></p>'
         : itens.slice((estPagina - 1) * EST_POR_PAGINA, estPagina * EST_POR_PAGINA).map(cardMotoEstoque).join('');
     renderPager('estPaginacao', estPagina, paginas, p => {
         estPagina = p;
