@@ -119,14 +119,48 @@ const CONF_LISTAS = [
     ['nos_dois', 'Nos dois', 'Mesmo código nos dois lados, com até 15 dias de diferença.'],
 ];
 
-function confItem(i) {
+// A conferência só traz código, data, moto e vendedor (sem a conversa, de propósito). A venda sem código é achada no
+// registro de vendas que o gerente já tem no navegador (`vendas`, por conversa): mesma data, moto e vendedor, sem
+// código. Cada venda casa com uma conversa só, na ordem; sem par (ou com a conversa fora do painel), fica sem botão
+// (bateria de usabilidade FS6-001, 2026-11-04)
+function conversasDasVendasSemCodigo(itens, registro, existe = () => true) {
+    const usadas = new Set();
+    return itens.map(i => {
+        const par = Object.entries(registro || {}).find(([id, v]) => !usadas.has(id) && v && v.status === 'confirmada'
+            && !v.codigo && v.data === i.data && (v.moto || null) === (i.moto || null) && (v.vendedor || null) === (i.vendedor || null)
+            && existe(id));
+        if (!par) return null;
+        usadas.add(par[0]);
+        return par[0];
+    });
+}
+
+// Abre a ficha da conversa direto no formulário da venda, para completar o código da moto
+function preencherCodigoDaVenda(id) {
+    const c = D.conversas.find(x => x.id === id);
+    if (!c) return;
+    openLeadModal(id);
+    renderVendaFicha(c, true);
+    const campo = document.querySelector('#mVendaForm input[name="codigo"]');
+    campo?.scrollIntoView({ block: 'center' });
+    campo?.focus();
+}
+
+function confItem(i, idConversa = null) {
     const li = saudeEl('li', 'saude-fonte');
     li.appendChild(saudeEl('span', 'saude-codigo', i.codigo || 'sem código'));
     const corpo = saudeEl('div', 'saude-fonte-corpo');
     corpo.appendChild(saudeEl('strong', null, i.moto || 'moto não informada'));
     const quando = new Date(i.data + 'T12:00').toLocaleDateString('pt-BR');
-    corpo.appendChild(saudeEl('span', 'saude-detalhe', [quando, i.vendedor].filter(Boolean).join(' · ')));
+    corpo.appendChild(saudeEl('span', 'saude-detalhe', [quando, i.vendedor && (typeof shortName === 'function' ? shortName(i.vendedor) : i.vendedor)].filter(Boolean).join(' · ')));
     li.appendChild(corpo);
+    if (idConversa) {
+        const botao = saudeEl('button', 'btn-secondary saude-preencher', 'Preencher código');
+        botao.type = 'button';
+        botao.dataset.conversa = idConversa;
+        botao.addEventListener('click', () => preencherCodigoDaVenda(idConversa));
+        li.appendChild(botao);
+    }
     return li;
 }
 
@@ -152,7 +186,10 @@ async function buscarConferencia() {
             bloco.appendChild(saudeEl('h4', null, `${titulo} (${itens.length})`));
             bloco.appendChild(saudeEl('p', 'saude-detalhe', ajuda));
             const lista = saudeEl('ul', 'saude-fontes');
-            itens.forEach(i => lista.appendChild(confItem(i)));
+            const conversas = chave === 'painel_sem_codigo'
+                ? conversasDasVendasSemCodigo(itens, typeof vendas === 'object' ? vendas : {}, id => D.conversas.some(c => c.id === id))
+                : [];
+            itens.forEach((i, n) => lista.appendChild(confItem(i, conversas[n])));
             if (!itens.length) lista.appendChild(saudeEl('li', 'saude-vazio', 'Nada.'));
             bloco.appendChild(lista);
             return bloco;

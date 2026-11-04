@@ -1683,6 +1683,12 @@ details > summary::-webkit-details-marker { display: none; }
 
 /* ── 18b. Celular, segunda rodada (revisão do celular, 2026-11-04) ──────────────────────────────────────── */
 .acao-rotulo { display: none; }
+/* Lista vazia com a ação que resolve (Ver todas as abertas / Limpar filtros), FS7-003, 2026-11-04 */
+.vazio-acao { display: inline-flex; align-items: center; margin: 8px 0 0 8px; vertical-align: middle; }
+/* Conferência do mês: "Preencher código" ao lado da venda sem código (FS6-001) */
+.saude-fonte:has(> .saude-preencher) { flex-wrap: wrap; }
+.saude-fonte:has(> .saude-preencher) > .saude-fonte-corpo { flex: 1 1 150px; min-width: 0; }
+.saude-preencher { margin-left: auto; flex-shrink: 0; align-self: center; }
 /* Contraste: a contagem branca no laranja do "Aguardando" ficava em 2:1; texto escuro no laranja passa de 8:1 */
 :root .opp-pill--destaque:not(.active) .opp-pill-count { color: #1d1d1f; }
 
