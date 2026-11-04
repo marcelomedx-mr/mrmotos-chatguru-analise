@@ -496,7 +496,16 @@ def origem_pelo_texto(conv):
 
 
 def classify_channel(conv):
-    """Identifica o canal de origem do lead"""
+    """Canal de origem do lead. "Instagram" fica só para a conversa no direct (SellFlux, sf_); a do ChatGuru é sempre
+    WhatsApp, então a que veio do Instagram vira "WhatsApp via Instagram" (pedido do dono, 2026-11-04)."""
+    canal = canal_de_origem(conv)
+    if canal == 'Instagram' and not str(conv.get('chat_id', '')).startswith('sf_'):
+        return 'WhatsApp via Instagram'
+    return canal
+
+
+def canal_de_origem(conv):
+    """De onde o lead veio, pelas etiquetas e pelo texto, sem olhar onde a conversa aconteceu."""
     texto = conv.get('texto_completo', '').lower()
     texto_lead = conv.get('texto_lead', '').lower()
     tags = conv.get('tags', {})

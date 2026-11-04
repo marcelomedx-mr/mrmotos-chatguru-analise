@@ -3019,7 +3019,8 @@ function renderT1RHour(R) {
 
 const CANAL_CORES_MAP = {
     'WhatsApp': '#30d158',
-    'Instagram': '#ff375f',
+    'Instagram': '#ff375f',            // conversa no direct (SellFlux)
+    'WhatsApp via Instagram': '#bf5af2',   // chamou no WhatsApp vindo do Instagram (2026-11-04)
     'Facebook': '#0a84ff',
     'Site': '#0a84ff',
     'Web': '#0a84ff',
