@@ -32,8 +32,10 @@ API usada pelo painel (POST só com Content-Type: application/json):
                             (desfazer apaga o último registro de QUEM PEDIU, nunca o de outra pessoa)
     GET  /api/vendas      → {chat_id: {"status": "confirmada"|"negada", "moto", "valor", "data", "vendedor", "obs", "por", "em"}}
     POST /api/vendas      ← {"id", "status": "confirmada"|"negada"|null, "moto", "valor", "data", "vendedor", "obs"}
-    GET  /api/metas       → {"AAAA-MM": {"loja": 20, "vendedores": {"nome": 8}}}
-    GET  /api/conversa/ID → {"mensagens": [...]} só a conversa pedida (a ficha não baixa o mensagens.js inteiro)
+    GET  /api/metas       → {"AAAA-MM": {"loja": 20, "vendedores": {"nome": 8}}} (carteira: só a loja e a dela)
+    GET  /data.js         → montado pelo servidor por papel (nunca o arquivo do disco): gerente e equipe recebem a
+                            base da loja, a carteira só as conversas dela (etapa 7c da spec 016)
+    GET  /api/conversa/ID → {"mensagens": [...]} só a conversa pedida; mensagens.js não sai para ninguém
     GET  /api/estoque     → o estoque de agora (mesma forma do bloco "estoque" do data.js), lido ao vivo do sistema
                             de Dossiê pela central (estoque_central.py); sem o Dossiê, só a última leitura do site
     GET  /api/visitas-site → {"lido_em", "motos": {slug: {visitas7d, whatsapp7d, simulacoes7d, ...30d}}, "erro"}
@@ -393,6 +395,40 @@ _cache_mensagens = {"mtime": None, "dados": {}}
 _cache_painel = {"assinatura": None, "dados": {"conversas": []}}
 # Trava própria: ler ~10 MB do disco não pode segurar o login e as gravações, que usam a _lock
 _lock_arquivos = threading.Lock()
+# data.js da equipe já montado (normal e comprimido), refeito quando o arquivo de origem muda (etapa 7c)
+_cache_data_js = {"assinatura": None, "corpo": None, "gz": None}
+
+
+def corpo_data_js(dados):
+    """O data.js que vai para o navegador, montado a partir dos dados já filtrados pelo papel."""
+    return ("const DASHBOARD_DATA = " + json.dumps(dados, ensure_ascii=False) + ";").encode("utf-8")
+
+
+def data_js_da_equipe(dados, assinatura):
+    """data.js inteiro da loja (gerente e equipe), normal e comprimido. Montar e comprimir ~15 MB custa: guarda o
+    resultado até o atualizar.py trocar o arquivo. `assinatura` None (o arquivo mudou durante a leitura) monta
+    sem guardar."""
+    with _lock_arquivos:
+        if assinatura is not None and _cache_data_js["assinatura"] == assinatura:
+            return _cache_data_js["corpo"], _cache_data_js["gz"]
+    corpo = corpo_data_js(dados)
+    gz = gzip.compress(corpo, compresslevel=6)
+    if assinatura is not None:
+        with _lock_arquivos:
+            _cache_data_js.update(assinatura=assinatura, corpo=corpo, gz=gz)
+    return corpo, gz
+
+
+def metas_da_carteira(metas, vendedor):
+    """Metas para login de carteira: a da loja e a do próprio vendedor, sem as dos colegas nem quem gravou
+    (auditoria P-10, etapa 7c)."""
+    saida = {}
+    for mes, m in (metas or {}).items():
+        if isinstance(m, dict):
+            proprios = m.get("vendedores") or {}
+            saida[mes] = {"loja": m.get("loja"),
+                          "vendedores": {vendedor: proprios[vendedor]} if vendedor in proprios else {}}
+    return saida
 
 
 def dados_painel():
@@ -1043,7 +1079,10 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             return self._json(200, self._filtrar_registros(dados))
         if self.path == "/api/metas":
             with _lock:
-                return self._json(200, carregar(METAS_PATH, {}))
+                metas = carregar(METAS_PATH, {})
+            if self._carteira():
+                metas = metas_da_carteira(metas, usuarios_atuais().get(self.usuario, {}).get("vendedor"))
+            return self._json(200, metas)
         if self.path == "/api/vendedores":
             with _lock:
                 return self._json(200, carregar(VENDEDORES_INATIVOS_PATH, {}))
@@ -1082,34 +1121,43 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
                                         dossie=dossie_motor.estado()))
         if caminho_suspeito(caminho):
             return self.send_error(404)
-        if self._carteira():
-            nome = arquivo_do_painel(self.translate_path(self.path))
-            if nome == 'mensagens.js':
-                return self._json(403, {'erro': 'use a ficha da conversa'})
-            if nome not in ARQUIVOS_DO_PAINEL and nome != 'data.js':
-                return self.send_error(404)
-            if nome == 'data.js':
-                dados = self._dados_painel()
-                permitidos = self._ids_carteira(dados)
-                dados['conversas'] = [c for c in dados.get('conversas', []) if c['id'] in permitidos]
-                dados['templates_retomada'] = []
-                dados['meta'] = meta_da_carteira(dados.get('meta', {}), dados['conversas'])
-                corpo = ('const DASHBOARD_DATA = ' + json.dumps(dados, ensure_ascii=False) + ';').encode('utf-8')
-                # Comprimido como o do gerente: sem isso o vendedor baixava 4,4 vezes mais (2,7 MB numa base do
-                # tamanho da loja), vendo menos clientes (bateria de usabilidade, 2026-11-03)
-                gzip_aceito = "gzip" in self.headers.get("Accept-Encoding", "")
-                if gzip_aceito:
-                    corpo = gzip.compress(corpo, compresslevel=6)
-                self.send_response(200)
-                self.send_header('Content-Type', 'application/javascript; charset=utf-8')
-                if gzip_aceito:
-                    self.send_header('Content-Encoding', 'gzip')
-                self.send_header('Content-Length', str(len(corpo)))
-                self.end_headers()
-                if self.command != 'HEAD':
-                    self.wfile.write(corpo)
-                return
+        nome = arquivo_do_painel(self.translate_path(self.path))
+        # Etapa 7c (spec 016): os dados dos clientes saem só por rota, pelo papel. mensagens.js tem as conversas de
+        # todos os clientes e não sai para ninguém (a ficha pede a conversa aberta em /api/conversa/ID).
+        if nome == 'mensagens.js':
+            return self._json(403, {'erro': 'use a ficha da conversa'})
+        if nome == 'data.js':
+            return self._enviar_data_js()
+        if self._carteira() and nome not in ARQUIVOS_DO_PAINEL:
+            return self.send_error(404)
         return self._estatico()
+
+    def _enviar_data_js(self):
+        """data.js montado pelo servidor, nunca o arquivo direto do disco: gerente e equipe recebem a base da loja,
+        a carteira só as conversas dela, sem os modelos de retomada da loja (etapa 7c da spec 016)."""
+        antes = _cache_painel["assinatura"]
+        dados = self._dados_painel()
+        # Só guarda a montagem quando os dados lidos são os da versão marcada: o arquivo pode ter mudado no meio
+        assinatura = antes if antes == _cache_painel["assinatura"] else None
+        permitidos = self._ids_carteira(dados)
+        if permitidos is None:
+            corpo, gz = data_js_da_equipe(dados, assinatura)
+        else:
+            dados['conversas'] = [c for c in dados.get('conversas', []) if c['id'] in permitidos]
+            dados['templates_retomada'] = []
+            dados['meta'] = meta_da_carteira(dados.get('meta', {}), dados['conversas'])
+            corpo, gz = corpo_data_js(dados), None
+        comprimir = "gzip" in self.headers.get("Accept-Encoding", "")
+        if comprimir:
+            corpo = gz if gz is not None else gzip.compress(corpo, compresslevel=6)
+        self.send_response(200)
+        self.send_header('Content-Type', 'application/javascript; charset=utf-8')
+        if comprimir:
+            self.send_header('Content-Encoding', 'gzip')
+        self.send_header('Content-Length', str(len(corpo)))
+        self.end_headers()
+        if self.command != 'HEAD':
+            self.wfile.write(corpo)
 
     def _estatico(self):
         """Arquivo da pasta do painel. Código sem dado pessoal responde 304 quando o navegador já tem a versão atual."""
@@ -1229,7 +1277,7 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
 
     def do_HEAD(self):
         if self._checar_acesso():
-            if self._carteira():
+            if self._carteira() or arquivo_do_painel(self.translate_path(self.path)) in ARQUIVOS_DE_DADOS:
                 return self.do_GET()
             super().do_HEAD()
 

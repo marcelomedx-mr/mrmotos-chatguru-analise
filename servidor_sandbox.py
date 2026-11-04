@@ -497,12 +497,9 @@ class SandboxHandler(servidor.PainelHandler):
     def translate_path(self, path):
         if caminho_privado(path):
             return os.path.join(SANDBOX_DIR, "nao-existe")
-        traduzido = super().translate_path(path)
-        nome = os.path.basename(traduzido)
-        if nome in ("data.js", "mensagens.js") and not self._carteira():
-            garantir_juntado()
-            return os.path.join(REAL_DASHBOARD_DIR, nome)
-        return traduzido
+        # data.js e mensagens.js não saem do disco: o servidor monta data.js pela rota, por papel, a partir de
+        # _dados_painel_real, e mensagens.js não sai para ninguém (etapa 7c da spec 016)
+        return super().translate_path(path)
 
 
 def main():

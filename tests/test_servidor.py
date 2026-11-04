@@ -583,7 +583,9 @@ def test_metas_so_o_gerente_define(servidor):
     assert pedir(porta, "POST", "/api/metas", "beto", metas)[0] == 403
     status, _, r = pedir(porta, "POST", "/api/metas", "ana", metas)
     assert status == 200 and r["metas"]["2026-09"]["loja"] == 20
-    assert pedir(porta, "GET", "/api/metas", "beto")[2]["2026-09"]["vendedores"] == {"Bruna Costa": 8}
+    # Login de carteira vê a meta da loja e a dele, não a dos colegas (auditoria P-10, etapa 7c)
+    assert pedir(porta, "GET", "/api/metas", "beto")[2]["2026-09"] == {"loja": 20, "vendedores": {}}
+    assert pedir(porta, "GET", "/api/metas", "ana")[2]["2026-09"]["vendedores"] == {"Bruna Costa": 8}
     assert pedir(porta, "POST", "/api/metas", "ana", {"mes": "setembro", "loja": 20})[0] == 400
     assert pedir(porta, "POST", "/api/metas", "ana", {"mes": "2026-09", "loja": -1})[0] == 400
     log = [json.loads(l) for l in (dados / "registros_log.jsonl").read_text(encoding="utf-8").splitlines()]
@@ -1176,4 +1178,4 @@ def test_data_js_sem_gzip_sai_da_memoria(servidor, monkeypatch):
     status, cab, corpo = pedir(porta, 'GET', '/data.js', 'ana')
     assert status == 200 and corpo.decode('utf-8') == conteudo
     assert cab['Content-Length'] == str(len(conteudo.encode('utf-8'))) and 'Content-Encoding' not in cab
-    assert pedir(porta, 'GET', '/mensagens.js', 'ana')[0] == 404
+    assert pedir(porta, 'GET', '/mensagens.js', 'ana')[0] == 403   # não sai para ninguém (etapa 7c, spec 016)
