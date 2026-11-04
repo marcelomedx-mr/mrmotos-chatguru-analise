@@ -43,9 +43,9 @@ def servidor(projeto, tmp_path, monkeypatch):
     srv.shutdown()
 
 
-def pedir(porta, metodo, caminho, usuario=None, corpo=None, tipo="application/json", senha="senha-segura-123"):
+def pedir(porta, metodo, caminho, usuario=None, corpo=None, tipo="application/json", senha="senha-segura-123", extra=None):
     con = http.client.HTTPConnection("127.0.0.1", porta, timeout=10)
-    cab = {}
+    cab = dict(extra or {})
     if usuario:
         cab["Authorization"] = "Basic " + base64.b64encode(f"{usuario}:{senha}".encode()).decode()
     if corpo is not None:
@@ -294,6 +294,40 @@ def test_carteira_filtra_dados_conversas_registros_e_post(servidor, tmp_path, mo
     assert pedir(porta, 'POST', '/api/retomadas', 'beto', {'id': 'outro', 'resultado': 'tentativa'})[0] == 403
     assert pedir(porta, 'POST', '/api/retomadas', 'beto', {'id': 'meu', 'resultado': 'tentativa'})[0] == 200
     assert b'Segredo A' in pedir(porta, 'GET', '/data.js', 'ana')[2]
+
+
+def test_carteira_recebe_data_js_comprimido_e_contagens_da_propria_carteira(servidor, tmp_path, monkeypatch):
+    """Bateria de usabilidade de 2026-11-03: o data.js da carteira saía sem gzip (4,4 vezes o do gerente) e o
+    rodapé dizia "174 de 58 conversas classificadas", com as contagens da loja inteira."""
+    import gzip
+    m, porta, _ = servidor
+    dash = tmp_path / 'dashboard'
+    dash.mkdir()
+    monkeypatch.setattr(m, 'DASHBOARD_DIR', str(dash))
+    meta_loja = {'total_conversas': 3, 'classificadas_por_ia': 3, 'analises_desatualizadas': 2, 'processado_em': 'x'}
+    conteudo = {'meta': meta_loja, 'templates_retomada': [], 'conversas': [
+        {'id': 'meu1', 'vendedor_principal': 'Beto Vendedor', 'fonte': 'ia', 'validade_ia': {'estado': 'desatualizada'}},
+        {'id': 'meu2', 'vendedor_principal': 'Beto Vendedor', 'fonte': 'regras', 'validade_ia': {'estado': 'valida'}},
+        {'id': 'outro', 'vendedor_principal': 'Ana', 'fonte': 'ia', 'validade_ia': {'estado': 'desatualizada'}}]}
+    (dash / 'data.js').write_text('const DASHBOARD_DATA = ' + json.dumps(conteudo) + ';', encoding='utf-8')
+    usuarios = m.carregar(m.USUARIOS_PATH, {})
+    usuarios['beto']['escopo'] = 'carteira'
+    m.salvar(m.USUARIOS_PATH, usuarios)
+
+    status, cab, corpo = pedir(porta, 'GET', '/data.js', 'beto', extra={'Accept-Encoding': 'gzip, deflate, br'})
+    assert status == 200 and cab.get('Content-Encoding') == 'gzip'
+    assert cab['Content-Length'] == str(len(corpo))
+    texto = gzip.decompress(corpo).decode('utf-8')
+    dados = json.loads(texto[texto.index('{'):texto.rindex('}') + 1])
+    assert [c['id'] for c in dados['conversas']] == ['meu1', 'meu2']
+    assert dados['meta'] == dict(meta_loja, total_conversas=2, classificadas_por_ia=1, analises_desatualizadas=1)
+
+    # Sem gzip no pedido, sai como antes, sem compressão
+    status, cab, corpo = pedir(porta, 'GET', '/data.js', 'beto')
+    assert status == 200 and 'Content-Encoding' not in cab and corpo.startswith(b'const DASHBOARD_DATA = ')
+    # HEAD diz o mesmo tamanho do GET comprimido, sem corpo
+    status, cab, corpo = pedir(porta, 'HEAD', '/data.js', 'beto', extra={'Accept-Encoding': 'gzip'})
+    assert status == 200 and cab.get('Content-Encoding') == 'gzip' and corpo == b''
 
 
 def test_carteira_nao_recebe_copia_temporaria_nem_fluxo_alternativo(servidor, tmp_path, monkeypatch):

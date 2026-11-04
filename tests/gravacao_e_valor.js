@@ -1,0 +1,109 @@
+// Gravação no servidor e valor da venda (bateria de usabilidade de 2026-11-03). Rodar com:
+// node tests/gravacao_e_valor.js sandbox_painel/app.js
+// O app.js precisa da página para rodar inteiro; aqui entram só as funções testadas, tiradas do arquivo.
+const assert = require('assert/strict');
+const fs = require('fs');
+const vm = require('vm');
+
+const fonte = fs.readFileSync(process.argv[2], 'utf8');
+
+function funcao(nome) {
+    const m = new RegExp(`(?:async\\s+)?function ${nome}\\(`).exec(fonte);
+    assert.ok(m, `${nome} deve existir em app.js`);
+    let i = m.index + m[0].length, nivel = 1;
+    while (nivel) { const ch = fonte[i++]; if (ch === '(') nivel++; else if (ch === ')') nivel--; }
+    let fim = fonte.indexOf('{', i);
+    nivel = 0;
+    do { const ch = fonte[fim++]; if (ch === '{') nivel++; else if (ch === '}') nivel--; } while (nivel);
+    return fonte.slice(m.index, fim);
+}
+
+const minimo = /const VALOR_MINIMO_VENDA = \d+;/.exec(fonte);
+assert.ok(minimo, 'VALOR_MINIMO_VENDA deve existir em app.js');
+const conexao = [];
+const contexto = { AbortSignal, definirConexao: e => conexao.push(e), exigirGravacaoDisponivel() {}, fetch: null };
+vm.createContext(contexto);
+vm.runInContext([minimo[0], ...['pedirAPI', 'sessaoTerminou', 'postJSON', 'erroGravacaoIncerta', 'fmtReais',
+    'parseValor', 'valorLidoTexto', 'lerCamposVenda'].map(funcao)].join('\n'), contexto);
+
+const resposta = (status, corpo, type = 'basic') => ({ status, type, ok: status >= 200 && status < 300,
+    json: async () => { if (corpo === undefined) throw new SyntaxError('sem corpo'); return corpo; } });
+
+async function enviar(r) {
+    let pedido;
+    conexao.length = 0;
+    contexto.fetch = async (url, opcoes) => { pedido = opcoes; if (r instanceof Error) throw r; return r; };
+    try { return { dados: await contexto.postJSON('/api/retomadas', { id: 'x' }), pedido }; }
+    catch (erro) { return { erro, pedido }; }
+}
+
+(async () => {
+    // 1. Sessão do painel vencida: o servidor responde 401 sem corpo. Antes, ler o corpo primeiro dava
+    //    "Não foi possível confirmar o salvamento" e a conexão seguia "Conectado".
+    let { erro, pedido } = await enviar(resposta(401));
+    assert.match(erro.message, /^Sua sessão terminou/);
+    assert.equal(erro.confirmacaoDesconhecida, undefined);
+    assert.deepEqual(conexao, ['expirada']);
+    assert.equal(pedido.method, 'POST');
+    assert.equal(pedido.redirect, 'manual');
+    assert.equal(pedido.headers['X-Requested-With'], 'XMLHttpRequest');   // a Cloudflare responde 401, não redireciona
+    assert.equal(pedido.headers['Content-Type'], 'application/json');
+
+    // 2. Login do veredus vencido: redirecionamento para a página de login, ou 403 em página (não em JSON)
+    for (const r of [resposta(0, undefined, 'opaqueredirect'), resposta(403)]) {
+        ({ erro } = await enviar(r));
+        assert.match(erro.message, /^Sua sessão terminou/);
+        assert.deepEqual(conexao, ['expirada']);
+    }
+
+    // 3. Recusa do próprio painel: a mensagem dele, sem mexer na conexão; recusa sem JSON diz que nada foi gravado
+    ({ erro } = await enviar(resposta(403, { erro: 'Sem permissão para este cliente.' })));
+    assert.equal(erro.message, 'Sem permissão para este cliente.');
+    assert.deepEqual(conexao, []);
+    ({ erro } = await enviar(resposta(429)));
+    assert.match(erro.message, /código 429.*nada foi gravado/);
+    assert.equal(erro.confirmacaoDesconhecida, undefined);
+
+    // 4. Incerto (pode ter gravado): queda de rede, erro do servidor e resposta sem JSON
+    ({ erro } = await enviar(new TypeError('Failed to fetch')));
+    assert.equal(erro.confirmacaoDesconhecida, true);
+    assert.deepEqual(conexao, ['offline']);
+    for (const r of [resposta(500, { erro: 'falhou' }), resposta(502), resposta(200), resposta(200, [1])]) {
+        ({ erro } = await enviar(r));
+        assert.equal(erro.confirmacaoDesconhecida, true);
+    }
+
+    // 5. Gravou
+    const { dados } = await enviar(resposta(200, { registros: [] }));
+    assert.deepEqual(dados, { registros: [] });
+
+    // 6. Valor da venda: "33 mil" virava R$ 33 e "-5000" virava 5000
+    const valor = contexto.parseValor;
+    for (const [txt, esperado] of [['45.900', 45900], ['45900', 45900], ['R$ 45.900,00', 45900], ['45900,5', 45900.5],
+        ['33 mil', 33000], ['33mil', 33000], ['33k', 33000], ['33 K', 33000], ['33,9 mil', 33900], ['33.9 mil', 33900],
+        ['45,9 mil reais', 45900], ['1,2 milhão', 1.2]]) {
+        assert.equal(valor(txt), esperado, txt);
+    }
+    for (const txt of ['-5000', 'R$ -45.900', '33-35 mil', 'abc', '', '0']) assert.equal(valor(txt), null, txt);
+
+    // 7. Regra: venda abaixo de R$ 1.000 é recusada no formulário ("47.9" querendo dizer R$ 47.900); sem valor, pode
+    const caixa = campos => ({ querySelector: sel => {
+        const nome = /name="(\w+)"/.exec(sel)[1];
+        return nome in campos ? { value: campos[nome] } : null;
+    } });
+    const base = { moto: 'Honda CG 160', data: '2026-11-03', vendedor: 'Vendedor Inventado' };
+    assert.equal(contexto.lerCamposVenda(caixa({ ...base, valor: '33 mil' })).valor, 33000);
+    assert.equal(contexto.lerCamposVenda(caixa({ ...base, valor: '1.000' })).valor, 1000);
+    assert.equal(contexto.lerCamposVenda(caixa({ ...base, valor: '' })).valor, null);
+    assert.match(contexto.lerCamposVenda(caixa({ ...base, valor: '47.9' })).erro, /R\$\s47,90 é baixo para uma moto/);
+    assert.match(contexto.lerCamposVenda(caixa({ ...base, valor: '1,2 milhão' })).erro, /baixo para uma moto/);
+    assert.match(contexto.lerCamposVenda(caixa({ ...base, valor: '-5000' })).erro, /^Valor inválido/);
+
+    // 8. O formulário mostra o que vai ser gravado
+    assert.equal(contexto.valorLidoTexto(''), '');
+    assert.match(contexto.valorLidoTexto('33 mil'), /^Vai gravar R\$\s33\.000$/);
+    assert.match(contexto.valorLidoTexto('47.9'), /^R\$\s47,90: baixo para uma moto/);
+    assert.match(contexto.valorLidoTexto('-5000'), /^Valor não reconhecido/);
+
+    console.log('Gravação e valor da venda: sessão terminada reconhecida, "33 mil" vira R$ 33.000, menos de R$ 1.000 recusado.');
+})().catch(e => { console.error(e); process.exit(1); });

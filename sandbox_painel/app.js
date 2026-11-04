@@ -550,8 +550,8 @@ async function buscarEstoqueAgora(forcar = false) {
     if (!intervaloEstoque) intervaloEstoque = setInterval(() => { if (!document.hidden) buscarEstoque(); }, 5 * 60000);
     const antes = `${estoqueAoVivo}|${estoqueFalhou}`;
     try {
-        const r = await fetch('/api/estoque', { signal: AbortSignal.timeout(10000) });
-        if (r.status === 401) { definirConexao('expirada'); return; }
+        const r = await pedirAPI('/api/estoque', { signal: AbortSignal.timeout(10000) });
+        if (sessaoTerminou(r)) { definirConexao('expirada'); return; }
         if (!r.ok) throw new Error(r.status);
         const est = await r.json();
         estoqueAoVivo = true;
@@ -3289,8 +3289,8 @@ function redesenharAbaAtual() {
 async function sincronizar() {
     if (!location.protocol.startsWith('http')) { definirConexao('local'); return; }
     try {
-        const eu = await fetch('/api/eu', { signal: AbortSignal.timeout(10000) });
-        if (!eu.ok) { definirConexao(eu.status === 401 ? 'expirada' : 'offline'); return; }
+        const eu = await pedirAPI('/api/eu', { signal: AbortSignal.timeout(10000) });
+        if (!eu.ok) { definirConexao(sessaoTerminou(eu) ? 'expirada' : 'offline'); return; }
         const quem = await eu.json();
         usuarioAtual = quem.usuario;
         vendedorAtual = quem.vendedor || '';
@@ -3360,9 +3360,9 @@ let assinaturaRegistros = '';
 
 // Busca retomadas e vendas do servidor; só redesenha se algo mudou (por exemplo, outra pessoa registrou)
 async function buscarRegistros() {
-    const consultar = url => fetch(url, { signal: AbortSignal.timeout(10000) });
+    const consultar = url => pedirAPI(url, { signal: AbortSignal.timeout(10000) });
     const [a, b, m, iv, aj] = await Promise.all([consultar('/api/retomadas'), consultar('/api/vendas'), consultar('/api/metas'), consultar('/api/vendedores'), consultar('/api/ajustes')]);
-    if (!a.ok || !b.ok) { definirConexao(a.status === 401 || b.status === 401 ? 'expirada' : 'offline'); return false; }
+    if (!a.ok || !b.ok) { definirConexao(sessaoTerminou(a) || sessaoTerminou(b) ? 'expirada' : 'offline'); return false; }
     const novos = [await a.json(), await b.json(), m.ok ? await m.json() : metas, iv.ok ? await iv.json() : vendedoresInativos, aj.ok ? await aj.json() : ajustesLeads];
     const assinatura = JSON.stringify(novos);
     if (assinatura !== assinaturaRegistros) {
@@ -3407,8 +3407,8 @@ function acompanharAtualizacao() {
         let st;
         let situacao;
         try {
-            const r = await fetch('/api/status', { signal: AbortSignal.timeout(10000) });
-            if (!r.ok) { definirConexao(r.status === 401 ? 'expirada' : 'offline'); return; }
+            const r = await pedirAPI('/api/status', { signal: AbortSignal.timeout(10000) });
+            if (!r.ok) { definirConexao(sessaoTerminou(r) ? 'expirada' : 'offline'); return; }
             st = await r.json();
             if (jaBuscou !== true && !(await buscarRegistros())) return;
             definirConexao('compartilhado');
@@ -3435,24 +3435,40 @@ function acompanharAtualizacao() {
     if (!intervaloAtualizacao) intervaloAtualizacao = setInterval(() => checar(), 60000);
 }
 
+// Pedido à API do painel. Com X-Requested-With, o login da Cloudflare (veredus) responde 401 quando o acesso vence,
+// em vez de redirecionar para a página de login; e o painel nunca redireciona a API, então um redirecionamento
+// também é o login pedindo para entrar de novo. Antes, o fetch seguia o redirecionamento e dava "sem conexão".
+function pedirAPI(url, opcoes = {}) {
+    return fetch(url, { ...opcoes, redirect: 'manual', headers: { 'X-Requested-With': 'XMLHttpRequest', ...(opcoes.headers || {}) } });
+}
+
+function sessaoTerminou(r) {
+    return r.status === 401 || r.type === 'opaqueredirect';
+}
+
 async function postJSON(url, corpo) {
     exigirGravacaoDisponivel();
     let r;
     try {
-        r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(20000) });
+        r = await pedirAPI(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(20000) });
     } catch (e) {
         definirConexao('offline');
         throw erroGravacaoIncerta();
     }
-    let dados = {};
-    try { dados = await r.json(); } catch (e) { throw erroGravacaoIncerta(); }
-    if (!dados || typeof dados !== 'object' || Array.isArray(dados)) throw erroGravacaoIncerta();
-    if (!r.ok) {
-        if (r.status === 401) definirConexao('expirada');
-        if (r.status >= 500) throw erroGravacaoIncerta();
-        throw new Error(r.status === 401 ? 'Sua sessão terminou. Entre novamente; este envio foi recusado.' : dados.erro || `o servidor recusou (código ${r.status})`);
+    // O status vem antes do corpo: o 401 do servidor chega vazio, e ler o corpo primeiro trocava "sua sessão
+    // terminou" por "não foi possível confirmar o salvamento" (bateria de usabilidade, 2026-11-03)
+    let dados = null;
+    try { dados = await r.json(); } catch (e) { /* sem corpo JSON: o status decide */ }
+    const objeto = !!dados && typeof dados === 'object' && !Array.isArray(dados);
+    if (r.ok && objeto) return dados;
+    if (r.ok || r.status >= 500) throw erroGravacaoIncerta();
+    // Daqui em diante o pedido foi recusado na entrada: nada foi gravado. 403 sem resposta do painel é o login do
+    // veredus recusando o acesso; o painel responde as próprias recusas em JSON.
+    if (sessaoTerminou(r) || (r.status === 403 && !objeto)) {
+        definirConexao('expirada');
+        throw new Error('Sua sessão terminou. Entre novamente; este envio foi recusado.');
     }
-    return dados;
+    throw new Error((objeto && dados.erro) || `o servidor recusou (código ${r.status}); nada foi gravado`);
 }
 
 function erroGravacaoIncerta() {
@@ -3550,16 +3566,39 @@ function fmtReais(v) {
     return v == null ? '' : v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 });
 }
 
-// "45.900", "45900", "R$ 45.900,00" e "45900,5" viram número
+// "45.900", "45900", "R$ 45.900,00", "45900,5", "33 mil", "33,9 mil" e "33k" viram número. Antes, "33 mil" virava
+// R$ 33 e "-5000" virava 5000, gravados sem aviso (bateria de usabilidade, 2026-11-03).
 function parseValor(txt) {
-    let t = String(txt).replace(/[^\d,.]/g, '');
+    const s = String(txt).toLowerCase();
+    if (s.includes('-')) return null;                      // valor negativo ou faixa ("33-35 mil"): pede o valor certo
+    const mil = /\d\s*(mil|k)(?![a-z])/.test(s);          // "mil" sozinho; "milhão" não conta
+    let t = s.replace(/[^\d,.]/g, '');
     if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
     else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, '');
-    const n = Number(t);
+    let n = Number(t);
+    if (mil) n = Math.round(n * 100000) / 100;             // × 1000, em centavos para não sobrar 33900,000000004
     return t && isFinite(n) && n > 0 && n < 1e7 ? n : null;
 }
 
+// Nenhuma moto sai por menos que isso: abaixo, quase sempre é "47.9" querendo dizer R$ 47.900
+const VALOR_MINIMO_VENDA = 1000;
+
+// O que vai ser gravado, mostrado embaixo do campo enquanto se digita
+function valorLidoTexto(txt) {
+    if (!String(txt || '').trim()) return '';
+    const n = parseValor(txt);
+    if (n == null) return 'Valor não reconhecido. Ex.: 45.900 ou 45,9 mil';
+    return n < VALOR_MINIMO_VENDA ? `${fmtReais(n)}: baixo para uma moto. Escreva o valor inteiro, ex.: 47.900`
+        : `Vai gravar ${fmtReais(n)}`;
+}
+
+document.addEventListener('input', e => {
+    const dica = e.target.matches?.('input[name="valor"]') && e.target.closest('label')?.querySelector('[data-valor-lido]');
+    if (dica) dica.textContent = valorLidoTexto(e.target.value);
+});
+
 function camposVendaHTML(c, v = {}) {
+    const valorInicial = v.valor != null ? String(v.valor).replace('.', ',') : '';
     const vend = v.vendedor || c.vendedor_principal;
     const opcoes = VENDEDORES.includes(vend) ? VENDEDORES : [vend, ...VENDEDORES].filter(Boolean);
     return `
@@ -3570,7 +3609,8 @@ function camposVendaHTML(c, v = {}) {
                 pattern="[Mm][Rr][0-9]{5}" value="${esc(v.codigo || sugestaoCodigo(c))}"></label>
         <datalist id="listaCodigosVenda">${opcoesCodigoHTML()}</datalist>
         <label class="campo"><span>Valor (R$)</span>
-            <input type="text" name="valor" inputmode="decimal" placeholder="ex.: 45.900" value="${v.valor != null ? esc(String(v.valor).replace('.', ',')) : ''}"></label>
+            <input type="text" name="valor" inputmode="decimal" placeholder="ex.: 45.900" value="${esc(valorInicial)}">
+            <small class="campo-dica" data-valor-lido aria-live="polite">${esc(valorLidoTexto(valorInicial))}</small></label>
         <label class="campo"><span>Data da venda</span>
             <input type="date" name="data" required max="${hojeISO()}" value="${esc(v.data || (c._vendaRM && !c._vendaStatus && c._vendaRM.data) || hojeISO())}"></label>
         <label class="campo campo-largo"><span>Vendedor</span>
@@ -3582,7 +3622,8 @@ function lerCamposVenda(box) {
     if (!g('moto')) return { erro: 'Informe a moto vendida.' };
     if (!/^\d{4}-\d{2}-\d{2}$/.test(g('data'))) return { erro: 'Informe a data da venda.' };
     const valor = g('valor') ? parseValor(g('valor')) : null;
-    if (g('valor') && valor == null) return { erro: 'Valor inválido. Use só números, ex.: 45900 ou 45.900,00.' };
+    if (g('valor') && valor == null) return { erro: 'Valor inválido. Use números, ex.: 45.900, 45.900,00 ou 45,9 mil.' };
+    if (valor != null && valor < VALOR_MINIMO_VENDA) return { erro: `Confira o valor: ${fmtReais(valor)} é baixo para uma moto. Escreva o valor inteiro, ex.: 47.900 ou 47,9 mil.` };
     const codigo = g('codigo').toUpperCase();
     if (codigo && !/^MR\d{5}$/.test(codigo)) return { erro: 'Código da moto: MR e 5 números (ex.: MR21001), ou deixe em branco.' };
     return { moto: g('moto'), codigo: codigo || null, valor, data: g('data'), vendedor: g('vendedor'), obs: g('obs') };

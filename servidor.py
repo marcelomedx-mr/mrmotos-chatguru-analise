@@ -417,6 +417,15 @@ def dados_painel():
         return dict(_cache_painel["dados"])
 
 
+def meta_da_carteira(meta, conversas):
+    """Contagens do topo do data.js refeitas só com as conversas da carteira. Com as da loja, o rodapé do vendedor
+    dizia "174 de 58 conversas classificadas" e mostrava o tamanho da loja (bateria de usabilidade, 2026-11-03)."""
+    return dict(meta, total_conversas=len(conversas),
+                classificadas_por_ia=sum(c.get('fonte') == 'ia' for c in conversas),
+                analises_desatualizadas=sum((c.get('validade_ia') or {}).get('estado') == 'desatualizada'
+                                            for c in conversas))
+
+
 def conversa(chat_id):
     """Mensagens de uma conversa, lidas do dashboard/mensagens.js (relido quando o atualizar.py troca o arquivo)."""
     caminho = os.path.join(DASHBOARD_DIR, "mensagens.js")
@@ -1084,10 +1093,17 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
                 permitidos = self._ids_carteira(dados)
                 dados['conversas'] = [c for c in dados.get('conversas', []) if c['id'] in permitidos]
                 dados['templates_retomada'] = []
-                dados['meta'] = dict(dados.get('meta', {}), total_conversas=len(dados['conversas']))
+                dados['meta'] = meta_da_carteira(dados.get('meta', {}), dados['conversas'])
                 corpo = ('const DASHBOARD_DATA = ' + json.dumps(dados, ensure_ascii=False) + ';').encode('utf-8')
+                # Comprimido como o do gerente: sem isso o vendedor baixava 4,4 vezes mais (2,7 MB numa base do
+                # tamanho da loja), vendo menos clientes (bateria de usabilidade, 2026-11-03)
+                gzip_aceito = "gzip" in self.headers.get("Accept-Encoding", "")
+                if gzip_aceito:
+                    corpo = gzip.compress(corpo, compresslevel=6)
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/javascript; charset=utf-8')
+                if gzip_aceito:
+                    self.send_header('Content-Encoding', 'gzip')
                 self.send_header('Content-Length', str(len(corpo)))
                 self.end_headers()
                 if self.command != 'HEAD':

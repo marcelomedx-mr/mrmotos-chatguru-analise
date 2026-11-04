@@ -23,6 +23,20 @@ def test_regras_do_painel_v2():
     assert "Regras do painel v2" in resultado.stdout
 
 
+def test_gravacao_e_valor_da_venda():
+    """Bateria de usabilidade de 2026-11-03: sessão vencida aparecia como "não foi possível confirmar o salvamento"
+    e "33 mil" era gravado como R$ 33. Testado em Node por tests/gravacao_e_valor.js."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node não instalado")
+    resultado = subprocess.run(
+        [node, os.path.join(RAIZ, "tests", "gravacao_e_valor.js"), os.path.join(RAIZ, "sandbox_painel", "app.js")],
+        cwd=RAIZ, capture_output=True, text=True, encoding="utf-8", timeout=60,
+    )
+    assert resultado.returncode == 0, resultado.stdout + resultado.stderr
+    assert "Gravação e valor da venda" in resultado.stdout
+
+
 @pytest.mark.parametrize("pasta", ["sandbox_painel", "dashboard"])
 def test_scripts_do_painel_nao_repetem_nomes(pasta, tmp_path):
     # Os scripts do painel dividem o mesmo escopo global: um `const` com o mesmo nome em dois arquivos derruba a

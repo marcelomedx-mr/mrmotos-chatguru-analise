@@ -2147,6 +2147,8 @@ a.ficha-post:focus-visible { outline: 2px solid var(--accent-primary); outline-o
 .campos .campo[hidden], .venda-campos[hidden] { display: none; }
 .campo { display: flex; flex-direction: column; gap: 0.3rem; font-size: var(--fs-xs); color: var(--text-secondary); font-weight: 600; }
 .campo-largo { grid-column: 1 / -1; }
+.campo-dica { font-weight: 400; color: var(--text-muted); min-height: 1.2em; }
+.campo-dica:empty { display: none; }
 .campo input, .campo select { background: var(--bg-input); border: 1px solid var(--border-color); color: var(--text-primary); padding: 0.5rem 0.65rem; border-radius: var(--radius-sm); font-family: var(--font); font-weight: 400; font-size: var(--fs-md); }
 .campo input:focus, .campo select:focus { outline: none; border-color: var(--accent-primary); box-shadow: 0 0 0 2px var(--accent-primary-glow); }
 .form-erro { color: var(--accent-danger-light); font-size: var(--fs-sm); margin: 0; }
