@@ -943,12 +943,26 @@ def modulo_ia():
     return _ia_mod
 
 
+def sem_placa(texto):
+    """Placa (a mesma regra do envio à IA) fora do texto livre que a IA escreveu, antes de ir ao data.js. A IA às vezes
+    repete o que o cliente digitou: uma placa passou no campo evidencia (bateria de usabilidade, 2026-11-04). Só muda
+    a saída: nada é reclassificado."""
+    return operacao_local.mascarar_placa(texto) if isinstance(texto, str) and texto else texto
+
+
+def mascarar_texto_livre(texto):
+    """Evidência, mensagem e resposta à objeção: CPF, data completa e telefone (regra do 02) e placa. Resumo, próximo
+    passo e comentário levam só sem_placa: a regra do 02 trocaria "volta em 10/11/2026" por [DATA], e CPF e
+    telefone já chegam mascarados à IA."""
+    return sem_placa(modulo_ia().mascarar_dados_pessoais(texto)) if isinstance(texto, str) and texto else texto
+
+
 def campos_v3(ia):
     """Campos da classificação v3 para o painel (classificações v2 não têm: o painel trata a falta).
     Só entra o que tem valor, e textos livres passam de novo pelo mascaramento de dados pessoais."""
     if not ia:
         return {}
-    mascarar = modulo_ia().mascarar_dados_pessoais
+    mascarar = mascarar_texto_livre
     out = {}
     criterios = {k: v for k, v in (ia.get('criterios') or {}).items() if v not in (None, 0)}
     if criterios:
@@ -1285,7 +1299,7 @@ def main():
         if ia:
             funnel, bottleneck, quality, financing, urgency, sentiment, interest = aplicar_ia(
                 ia, funnel, bottleneck, quality, financing, urgency, sentiment, interest)
-            summary = ia['resumo']
+            summary = sem_placa(ia['resumo'])
         else:
             summary = generate_summary(conv, funnel, bottleneck, interest, financing)
 
@@ -1351,8 +1365,8 @@ def main():
                 'tipo_negocio': ia['tipo_negocio'],
                 'cidade_lead': ia.get('cidade_lead'),
                 'prioridade_retomada': ia['prioridade_retomada'],
-                'proximo_passo': ia['proximo_passo'],
-                'comentario_atendimento': ia['comentario_atendimento'],
+                'proximo_passo': sem_placa(ia['proximo_passo']),
+                'comentario_atendimento': sem_placa(ia['comentario_atendimento']),
                 **campos_v3(ia),
             } if ia else None,
         }

@@ -129,6 +129,19 @@ def test_formulario_de_senha_vai_por_post(pasta, pagina):
     assert formularios and all(re.search(r'method="post"', fm, re.I) for fm in formularios), formularios
 
 
+@pytest.mark.parametrize("pagina", ["login.html", "primeiro-acesso.html"])
+def test_pagina_de_entrar_carrega_estilos_e_scripts_sem_login(servidor, pagina):
+    """Tudo o que a página de entrar pede sai sem login. O apple.css voltava 303 para o login e a página aparecia sem
+    o visual (bateria de usabilidade, 2026-11-04)."""
+    _, porta, _ = servidor
+    status, _, corpo = pedir(porta, "GET", "/" + pagina)
+    assert status == 200
+    recursos = re.findall(r'(?:href|src)="([^"/:][^":]*\.(?:css|js))"', corpo.decode("utf-8"))
+    assert "apple.css" in recursos and "style.css" in recursos, recursos
+    for recurso in recursos:
+        assert pedir(porta, "GET", "/" + recurso)[0] == 200, recurso
+
+
 def test_pedido_lento_vai_para_o_log_com_o_tempo(servidor, monkeypatch):
     import io
     m, porta, _ = servidor

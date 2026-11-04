@@ -24,15 +24,18 @@ const VISITAS_MEDIA_MINIMA = 10;
 const VISITAS_FRACAO_POUCA = 0.2;
 let VISITAS_SITE = null;     // {lido_em, motos: {slug: {visitas7d, whatsapp7d, ...}}, erro}
 let ultimaBuscaVisitas = 0;
+// Hora da última consulta que não deu certo, por fonte: o rodapé diz "não consegui consultar às HH:MM" (DADOS.md)
+const consultaFalhou = { visitas: null, instagram: null };
 
 function slugDoAnuncio(url) {
     const m = /\/(?:motos|produtos)\/([a-z0-9-]{1,150})\/?(?:[?#].*)?$/.exec(url || '');
     return m ? m[1] : null;
 }
 
-// null = ainda sem leitura do site; anúncio sem nenhum registro conta como zero
+// null = ainda sem leitura do site; anúncio sem nenhum registro numa leitura que valeu conta como zero.
+// Sem leitura (o servidor responde {lido_em: null, motos: {}} quando o site falha), todo card mostrava 0 visitas.
 function visitasDa(it) {
-    if (!VISITAS_SITE || !VISITAS_SITE.motos) return null;
+    if (!VISITAS_SITE || !VISITAS_SITE.lido_em || !VISITAS_SITE.motos) return null;
     const s = slugDoAnuncio(it.url);
     if (!s) return null;
     return VISITAS_SITE.motos[s] || { visitas7d: 0, whatsapp7d: 0, simulacoes7d: 0, visitas30d: 0, whatsapp30d: 0, simulacoes30d: 0, conversao30d: 0 };
@@ -59,9 +62,10 @@ async function buscarVisitasSite() {
     ultimaBuscaVisitas = Date.now();
     try {
         const r = await fetch('/api/visitas-site', { signal: AbortSignal.timeout(20000) });
-        if (!r.ok) return;
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
         VISITAS_SITE = await r.json();
-    } catch (e) { return; }
+        consultaFalhou.visitas = VISITAS_SITE.erro ? new Date() : null;
+    } catch (e) { consultaFalhou.visitas = new Date(); }
     if (document.getElementById('estGrade')) {
         renderFonteEstoque();
         desenharGradeEstoque();
@@ -136,9 +140,10 @@ async function buscarInstagramEstoque() {
     ultimaBuscaInstagram = Date.now();
     try {
         const r = await fetch('/api/instagram-estoque', { signal: AbortSignal.timeout(20000) });
-        if (!r.ok) return;
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
         INSTAGRAM_ESTOQUE = await r.json();
-    } catch (e) { return; }
+        consultaFalhou.instagram = INSTAGRAM_ESTOQUE.erro ? new Date() : null;
+    } catch (e) { consultaFalhou.instagram = new Date(); }
     if (document.getElementById('estGrade')) {
         renderFonteEstoque();
         desenharGradeEstoque();
@@ -654,7 +659,7 @@ function abrirRadarCompradoresMoto(it) {
             </div>
             ${todosIds.length ? `
                 <button type="button" class="btn-action btn-primary radar-atender-todos-btn" data-radar-atender="1">
-                    ▶ Atender Todos da Moto (${fmt(todosIds.length)})
+                    ${ic('play')} Atender todos da moto (${fmt(todosIds.length)})
                 </button>
             ` : ''}
         </div>`;
@@ -920,7 +925,7 @@ function abrirPreVendaFaltamNoSite(l) {
             </div>
             <div style="display: flex; gap: 8px; flex-wrap: wrap;">
                 <button type="button" class="btn-action btn-primary radar-atender-todos-btn" data-prevenda-atender="1" style="flex: 1; min-width: 200px;">
-                    ▶ Atender Fila de Pré-Venda (${fmt(clientes.length)})
+                    ${ic('play')} Atender fila de pré-venda (${fmt(clientes.length)})
                 </button>
                 <button type="button" class="btn-action" data-prevenda-copiar-geral="1" title="Copiar pitch padrão de pré-venda">
                     ${ic('clipboard')} Copiar Pitch Geral
@@ -1234,16 +1239,24 @@ function renderEstoqueAgora(R) {
 }
 
 // De quando é o que está na tela, e de onde veio. Estado saudável fica discreto; fonte parada aparece por extenso
+// Uma fonte de números no rodapé do estoque: de quando é a leitura que vale e, se a última consulta falhou, a hora da
+// falha. Sem leitura nenhuma fica só a falha, e os cards ficam sem o número (DADOS.md: "nunca zero")
+function textoDaFonte(nome, dados, falhouEm, simulado) {
+    const lido = dados && dados.lido_em ? `${nome} de ${formatDate(dados.lido_em)}${dados.sintetico ? ` (${simulado})` : ''}` : '';
+    if (!falhouEm) return lido;
+    const hora = falhouEm.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+    return lido ? `${lido} (não consegui consultar às ${hora})` : `${nome}: não consegui consultar às ${hora}`;
+}
+
 function renderFonteEstoque() {
     const est = D.estoque || {}, f = est.fontes || {};
     const partes = [estoqueFalhou ? 'Não foi possível atualizar agora: esta é a última leitura'
         : estoqueAoVivo ? 'Ao vivo' : 'Leitura da última atualização do painel'];
     if (est.lido_em) partes.push(`site conferido em ${formatDate(est.lido_em)}`);
     if (f.alertas_ate) partes.push(`RevendaMais até ${formatDia(f.alertas_ate)}`);
-    if (VISITAS_SITE && VISITAS_SITE.lido_em) partes.push(`visitas do site de ${formatDate(VISITAS_SITE.lido_em)}${VISITAS_SITE.sintetico ? ' (simuladas)' : ''}`);
-    if (INSTAGRAM_ESTOQUE && INSTAGRAM_ESTOQUE.lido_em) {
-        partes.push(`Instagram de ${formatDate(INSTAGRAM_ESTOQUE.lido_em)}${INSTAGRAM_ESTOQUE.sintetico ? ' (simulado)' : ''}`
-            + (INSTAGRAM_ESTOQUE.erro ? ' (não consegui consultar o ig-intel agora)' : ''));
+    for (const texto of [textoDaFonte('visitas do site', VISITAS_SITE, consultaFalhou.visitas, 'simuladas'),
+        textoDaFonte('Instagram', INSTAGRAM_ESTOQUE, consultaFalhou.instagram, 'simulado')]) {
+        if (texto) partes.push(texto);
     }
     let alerta = '';
     const conferido = [f.site_listado_em, f.ultima_rodada_em].filter(Boolean).sort().pop();
@@ -1345,13 +1358,19 @@ const ORDENS_ESTOQUE = {
     instagram: (a, b) => ((instagramDa(b) || {}).views ?? -1) - ((instagramDa(a) || {}).views ?? -1) || a.nome.localeCompare(b.nome),
 };
 
+// O que a busca do estoque procura: modelo, marca, cor e o código da moto (MR21001). Sem o código, buscar "MR21116"
+// dava "0 motos" (bateria de usabilidade, 2026-11-04)
+function textoDeBuscaDaMoto(it) {
+    return `${it.nome || ''} ${it.marca || ''} ${it.cor || ''} ${it.codigo || ''}`;
+}
+
 function estoqueFiltrado() {
     const semAcento = t => (t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
     const busca = semAcento(document.getElementById('estBusca').value.trim());
     const marca = document.getElementById('estMarca').value;
     const passa = SITUACOES_ESTOQUE[document.getElementById('estSituacao').value] || SITUACOES_ESTOQUE.todas;
     return ESTOQUE.filter(it => (!marca || (it.marca || '').toUpperCase() === marca)
-        && (!busca || semAcento(`${it.nome} ${it.marca || ''} ${it.cor || ''}`).includes(busca)) && passa(it))
+        && (!busca || semAcento(textoDeBuscaDaMoto(it)).includes(busca)) && passa(it))
         .sort(ORDENS_ESTOQUE[document.getElementById('estOrdem').value] || ORDENS_ESTOQUE.interessados);
 }
 

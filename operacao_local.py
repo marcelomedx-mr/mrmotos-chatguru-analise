@@ -57,6 +57,15 @@ def validade_ia(conv, entrada, classificador):
             'mensagens_analisadas': (entrada.get('memoria') or {}).get('quantidade_mensagens')}
 
 
+def mascarar_placa(texto):
+    """Placa Mercosul (ABC1D23) sempre; a antiga (ABC1234) só com hífen ou depois de "placa", porque sem isso
+    casaria com modelos como CBR1000 e GSX1300, que a classificação precisa ver. Sem espaço no meio de propósito:
+    "das 8h30" tem o formato de uma placa Mercosul com espaço. Vale no envio à IA e nos textos que vão ao painel."""
+    texto = re.sub(r'(?i)\b[a-z]{3}-?\d[a-z]\d{2}\b', '[placa]', texto)
+    texto = re.sub(r'(?i)\b[a-z]{3}-\d{4}\b', '[placa]', texto)
+    return re.sub(r'(?i)(\bplaca\b\W{0,4}(?:[ée]\W{0,3})?)[a-z]{3}\s?\d{4}\b', r'\1[placa]', texto)
+
+
 def anonimizar_payload(texto):
     """Só o envio muda: a representação canônica usada pelo cache permanece estável."""
     def chat(m):
@@ -69,11 +78,7 @@ def anonimizar_payload(texto):
         texto = re.sub(r'(?i)\b[\w.+-]{1,64}@[\w.-]{1,255}\.[a-z]{2,}\b', '[e-mail]', texto)
     # Endereço explicitamente identificado; preserva cidade/DDD e critérios de compra.
     texto = re.sub(r'(?im)\b(?:rua|avenida|av\.|alameda|travessa)\s+[^\n,;]{3,100}(?:,?\s*\d{1,6})?', '[endereço]', texto)
-    # Placa Mercosul (ABC1D23) sempre; a antiga (ABC1234) só com hífen ou depois de "placa", porque
-    # sem isso casaria com modelos como CBR1000 e GSX1300, que a classificação precisa ver.
-    texto = re.sub(r'(?i)\b[a-z]{3}-?\d[a-z]\d{2}\b', '[placa]', texto)
-    texto = re.sub(r'(?i)\b[a-z]{3}-\d{4}\b', '[placa]', texto)
-    texto = re.sub(r'(?i)(\bplaca\b\W{0,4}(?:[ée]\W{0,3})?)[a-z]{3}\s?\d{4}\b', r'\1[placa]', texto)
+    texto = mascarar_placa(texto)
     # Celular com o 9 separado ("(62) 9 9999-1234", "+55 62 9 9999 1234") e o formato do ChatGuru, 55 + DDD
     # sem espaço ("5562999991234"): o 02 não pega. Fica aqui, e não no 02, porque lá mudaria o hash do cache
     # e reclassificaria as conversas (IA paga)

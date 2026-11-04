@@ -447,7 +447,7 @@ document.addEventListener('submit', async event => {
     const aviso = document.getElementById('ajusteAviso'), button = form.querySelector('button');
     button.disabled = true;
     try {
-        exigirGravacaoDisponivel();
+        await exigirGravacaoDisponivel();
         if (modoServidor) {
             const r = await postJSON('/api/ajustes', { id: cid, campos, obs: form.elements.obs.value });
             if (!Object.hasOwn(r, 'ajuste')) throw erroGravacaoIncerta();

@@ -3,19 +3,20 @@
 // O app.js precisa da página para rodar inteiro; aqui entram só as funções testadas, tiradas do arquivo.
 const assert = require('assert/strict');
 const fs = require('fs');
+const path = require('path');
 const vm = require('vm');
 
 const fonte = fs.readFileSync(process.argv[2], 'utf8');
 
-function funcao(nome) {
-    const m = new RegExp(`(?:async\\s+)?function ${nome}\\(`).exec(fonte);
-    assert.ok(m, `${nome} deve existir em app.js`);
+function funcao(nome, texto = fonte) {
+    const m = new RegExp(`(?:async\\s+)?function ${nome}\\(`).exec(texto);
+    assert.ok(m, `${nome} deve existir`);
     let i = m.index + m[0].length, nivel = 1;
-    while (nivel) { const ch = fonte[i++]; if (ch === '(') nivel++; else if (ch === ')') nivel--; }
-    let fim = fonte.indexOf('{', i);
+    while (nivel) { const ch = texto[i++]; if (ch === '(') nivel++; else if (ch === ')') nivel--; }
+    let fim = texto.indexOf('{', i);
     nivel = 0;
-    do { const ch = fonte[fim++]; if (ch === '{') nivel++; else if (ch === '}') nivel--; } while (nivel);
-    return fonte.slice(m.index, fim);
+    do { const ch = texto[fim++]; if (ch === '{') nivel++; else if (ch === '}') nivel--; } while (nivel);
+    return texto.slice(m.index, fim);
 }
 
 const minimo = /const VALOR_MINIMO_VENDA = \d+;/.exec(fonte);
@@ -24,7 +25,7 @@ const conexao = [];
 const contexto = { AbortSignal, definirConexao: e => conexao.push(e), exigirGravacaoDisponivel() {}, fetch: null };
 vm.createContext(contexto);
 vm.runInContext([minimo[0], ...['pedirAPI', 'sessaoTerminou', 'postJSON', 'erroGravacaoIncerta', 'fmtReais',
-    'parseValor', 'valorLidoTexto', 'lerCamposVenda'].map(funcao)].join('\n'), contexto);
+    'parseValor', 'valorLidoTexto', 'lerCamposVenda'].map(nome => funcao(nome))].join('\n'), contexto);
 
 const resposta = (status, corpo, type = 'basic') => ({ status, type, ok: status >= 200 && status < 300,
     json: async () => { if (corpo === undefined) throw new SyntaxError('sem corpo'); return corpo; } });
@@ -105,5 +106,47 @@ async function enviar(r) {
     assert.match(contexto.valorLidoTexto('47.9'), /^R\$\s47,90: baixo para uma moto/);
     assert.match(contexto.valorLidoTexto('-5000'), /^Valor não reconhecido/);
 
-    console.log('Gravação e valor da venda: sessão terminada reconhecida, "33 mil" vira R$ 33.000, menos de R$ 1.000 recusado.');
+    // 9. Rede que oscilou no celular (bateria de 2026-11-04): a conexão ficava "offline" até a próxima consulta automática
+    //    e salvar era recusado com a rede já de volta. Agora, antes de recusar, confere na hora.
+    const pasta = path.dirname(process.argv[2]);
+    const interfaceJs = fs.readFileSync(path.join(pasta, 'interface.js'), 'utf8');
+    const trocas = [];
+    let consultas = [];
+    const ctx = { AbortSignal, estado: 'offline', fetch: null };
+    vm.createContext(ctx);
+    vm.runInContext(['var estadoConexao = "offline";', 'function definirConexao(e) { estadoConexao = e; trocas.push(e); }',
+        funcao('pedirAPI'), funcao('sessaoTerminou'), funcao('exigirGravacaoDisponivel', interfaceJs),
+        funcao('conferirConexaoAgora', interfaceJs)].join('\n'), Object.assign(ctx, { trocas }));
+    const gravarCom = async (estado, r) => {
+        vm.runInContext(`estadoConexao = ${JSON.stringify(estado)}`, ctx);
+        trocas.length = 0;
+        consultas = [];
+        ctx.fetch = async (url, opcoes) => { consultas.push([url, opcoes]); if (r instanceof Error) throw r; return r; };
+        try { await ctx.exigirGravacaoDisponivel(); return { ok: true }; } catch (erro) { return { erro }; }
+    };
+    let g = await gravarCom('offline', resposta(200, { usuario: 'ana' }));
+    assert.equal(g.ok, true, 'a rede voltou: grava');
+    assert.deepEqual(trocas, ['compartilhado']);
+    assert.equal(consultas[0][0], '/api/eu');
+    assert.equal(consultas[0][1].redirect, 'manual');
+    g = await gravarCom('offline', new TypeError('Failed to fetch'));
+    assert.match(g.erro.message, /^Sem conexão com o time/, 'ainda sem rede: recusa sem perder o que foi preenchido');
+    assert.deepEqual(trocas, []);
+    g = await gravarCom('offline', resposta(401));
+    assert.match(g.erro.message, /^Sua sessão terminou/);
+    assert.deepEqual(trocas, ['expirada']);
+    g = await gravarCom('expirada', resposta(200, {}));
+    assert.match(g.erro.message, /^Sua sessão terminou/, 'sessão encerrada não volta sozinha');
+    assert.equal(consultas.length, 0);
+    g = await gravarCom('compartilhado', resposta(200, {}));
+    assert.equal(g.ok, true);
+    assert.equal(consultas.length, 0, 'conectado: grava sem consultar antes');
+    // Toda chamada espera a conferência: sem o await, a recusa virava promessa esquecida e a gravação seguia
+    for (const arquivo of ['app.js', 'operacao.js']) {
+        const texto = fs.readFileSync(path.join(pasta, arquivo), 'utf8');
+        const chamadas = texto.match(/(?:await\s+)?exigirGravacaoDisponivel\(\)/g) || [];
+        assert.ok(chamadas.length && chamadas.every(c => c.startsWith('await')), `${arquivo}: ${chamadas}`);
+    }
+
+    console.log('Gravação e valor da venda: sessão terminada reconhecida, "33 mil" vira R$ 33.000, menos de R$ 1.000 recusado, conexão conferida antes de recusar.');
 })().catch(e => { console.error(e); process.exit(1); });

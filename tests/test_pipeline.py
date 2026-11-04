@@ -246,3 +246,17 @@ def test_troca_do_painel_tenta_de_novo_se_o_arquivo_estiver_em_uso(projeto, monk
         analise.gravar_js_do_painel(destino, "// teste\n", "const DASHBOARD_DATA", {"conversas": [4]})
     assert open(destino, encoding="utf-8").read().endswith('{"conversas":[3]};\n'), "o painel anterior continua"
     assert not os.path.exists(os.path.join(projeto, "dados", "data.js.tmp")), "o temporário é apagado"
+
+
+def test_placa_sai_dos_textos_livres_da_ia(projeto):
+    """A IA às vezes repete o que o cliente digitou: uma placa passou no campo evidencia do data.js (bateria de
+    usabilidade, 2026-11-04). Os textos livres da IA saem sem placa; modelo (CBR1000) e data do resumo ficam."""
+    analise = carregar(os.path.join(projeto, "scripts", "03_analisar_conversas.py"), "analise_placa")
+    v3 = analise.campos_v3({"evidencia": "Cliente mandou a placa RTX2B45 da moto de troca",
+                            "mensagem_retomada": "Oi! Sobre a moto QWE-9876 que você ofereceu na troca...",
+                            "objecao": "PRECO", "resposta_objecao": "Placa ABC1234 conferida, valor mantido"})
+    assert "RTX2B45" not in v3["evidencia"] and "[placa]" in v3["evidencia"]
+    assert "QWE-9876" not in v3["mensagem"] and "ABC1234" not in v3["resposta_objecao"]
+    resumo = "Troca a CBR1000 (placa RTX2B45) na MT-07, volta em 10/11/2026"
+    assert analise.sem_placa(resumo) == "Troca a CBR1000 (placa [placa]) na MT-07, volta em 10/11/2026"
+    assert analise.sem_placa(None) is None and analise.sem_placa("") == ""

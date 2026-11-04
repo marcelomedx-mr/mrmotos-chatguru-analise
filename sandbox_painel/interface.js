@@ -17,10 +17,23 @@ function definirConexao(estado) {
     document.getElementById('btnReconectar').textContent = estado === 'expirada' ? 'Conferir sessão' : 'Reconectar';
     document.getElementById('btnLogin').hidden = estado !== 'expirada';
 }
-function exigirGravacaoDisponivel() {
+// Antes de gravar. Com a conexão marcada como caída, confere de novo na hora: no celular, uma falha passageira de rede
+// deixava "Sem conexão" até a próxima consulta automática, e salvar era recusado com a rede já de volta (bateria de
+// usabilidade, 2026-11-04). Sessão encerrada não volta sozinha: essa continua pedindo para entrar de novo.
+async function exigirGravacaoDisponivel() {
+    if (estadoConexao === 'offline') await conferirConexaoAgora();
     if (estadoConexao === 'compartilhado' || estadoConexao === 'local') return;
     throw new Error(estadoConexao === 'expirada' ? 'Sua sessão terminou. Entre novamente; este registro ainda não foi salvo.'
         : 'Sem conexão com o time. Reconecte antes de salvar; os campos preenchidos continuam disponíveis.');
+}
+// Uma consulta curta ao servidor (quem sou eu): respondeu, a conexão voltou; 401, a sessão terminou; falhou, segue caída.
+// pedirAPI e sessaoTerminou ficam no app.js.
+async function conferirConexaoAgora() {
+    try {
+        const r = await pedirAPI('/api/eu', { signal: AbortSignal.timeout(5000) });
+        if (r.ok) definirConexao('compartilhado');
+        else if (sessaoTerminou(r)) definirConexao('expirada');
+    } catch (e) { /* sem rede ainda: continua "Sem conexão" */ }
 }
 function orientarAviso(texto) {
     if (/áudio|audio|links vencidos|links expir/i.test(texto)) return 'Os textos foram importados, mas parte dos áudios pode estar fora da análise. Faça uma nova exportação do mesmo período e salve os novos CSVs em raw imediatamente. Reenviar o arquivo antigo não renova os links.';

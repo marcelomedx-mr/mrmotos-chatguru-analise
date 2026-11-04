@@ -119,7 +119,7 @@ conferido em 29/10 e 01/11): o lead fica como "esperando resposta" e "Sem vended
 coluna que cabe ao lado do ChatGuru: situação (esperando há quanto tempo, follow-up vencido), moto, resumo da IA,
 **mensagem sugerida pronta para copiar**, o que o cliente pode pagar e as últimas mensagens.
 
-- Registre o que aconteceu com **um clique** (ou as teclas **1 a 7**). "Chamar depois" e "visita" pedem só a data
+- Registre o que aconteceu com **um clique** (ou as teclas **1 a 8**; quem está no pós-venda ganha a **9**). "Chamar depois" e "visita" pedem só a data
   (amanhã, em 3 ou 7 dias, ou outra); "Comprou" abre a janela da venda. O cliente sai da lista e vem o próximo.
 - Atalhos: **J / →** próximo, **K / ←** anterior, **C** copia a mensagem, **O** abre a conversa no ChatGuru, **Esc** sai.
 - A observação permanece ao pular um cliente e voltar, ou fechar e reabrir Atender na mesma aba. Recarregar ou

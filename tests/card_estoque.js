@@ -13,6 +13,7 @@ const contexto = {
     esc: s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'),
     ic: nome => `[${nome}]`,
     formatDia: d => d,
+    formatDate: d => d,
     // do app.js: aqui cada moto do teste diz se chegou ou está parada
     chegouAgora: it => !!it._chegou,
     motoParada: it => !!it._parada,
@@ -155,4 +156,30 @@ const instagram = motos => vm.runInContext(`INSTAGRAM_ESTOQUE = ${JSON.stringify
     assert.doesNotMatch(nunca, /fichaDossie/, 'sem dossiê e sem painel do Dossiê, sem a parte');
 }
 
-console.log('Card do estoque: número curto, um selo só na foto, nunca postada, nome do PDF, botão Posts e ficha da moto verificados.');
+// 7. A busca do estoque acha a moto pelo código (MR21001), além de modelo, marca e cor (bateria de usabilidade, 2026-11-04)
+{
+    assert.match(contexto.textoDeBuscaDaMoto({ nome: 'Honda CB 500', marca: 'HONDA', cor: 'Preta', codigo: 'MR21116' }), /MR21116/);
+    assert.doesNotMatch(contexto.textoDeBuscaDaMoto({ nome: 'Honda CB 500' }), /undefined/);
+}
+
+// 8. Leitura do site ou do Instagram que falha: "não consegui consultar às HH:MM", nunca zero (DADOS.md). O servidor
+//    responde {lido_em: null, motos: {}} quando nunca conseguiu ler: antes, todo card mostrava 0 visitas
+{
+    const url = 'https://mrmotos.com.br/motos/honda-x/';
+    vm.runInContext(`VISITAS_SITE = ${JSON.stringify({ lido_em: null, motos: {}, erro: 'leitura do site falhou (URLError)' })}`, contexto);
+    assert.equal(contexto.visitasDa({ url }), null, 'sem leitura, sem número');
+    vm.runInContext(`VISITAS_SITE = ${JSON.stringify({ lido_em: '2026-11-04T09:00', motos: {} })}`, contexto);
+    assert.equal(contexto.visitasDa({ url }).visitas7d, 0, 'numa leitura que valeu, anúncio sem registro tem 0 visitas');
+    vm.runInContext('VISITAS_SITE = null', contexto);
+
+    const falha = new Date(2026, 10, 4, 14, 5);
+    const fonte = contexto.textoDaFonte;
+    assert.equal(fonte('visitas do site', { lido_em: null, motos: {} }, falha, 'simuladas'), 'visitas do site: não consegui consultar às 14:05');
+    assert.equal(fonte('visitas do site', null, falha, 'simuladas'), 'visitas do site: não consegui consultar às 14:05');
+    assert.equal(fonte('Instagram', { lido_em: '2026-11-04T09:00' }, falha, 'simulado'),
+        'Instagram de 2026-11-04T09:00 (não consegui consultar às 14:05)', 'vale a leitura anterior, com a hora da falha');
+    assert.equal(fonte('Instagram', { lido_em: '2026-11-04T09:00', sintetico: true }, null, 'simulado'), 'Instagram de 2026-11-04T09:00 (simulado)');
+    assert.equal(fonte('Instagram', null, null, 'simulado'), '', 'sem consulta ainda, nada no rodapé');
+}
+
+console.log('Card do estoque: número curto, um selo só na foto, nunca postada, nome do PDF, botão Posts, ficha da moto, busca pelo código e leitura que falha verificados.');

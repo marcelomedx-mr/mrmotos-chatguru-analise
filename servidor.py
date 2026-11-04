@@ -1041,8 +1041,10 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         caminho = self.path.split("?")[0]
         if caminho == "/api/primeiro-acesso":
             return self._get_primeiro_acesso()
-        if caminho in ("/primeiro-acesso.html", "/primeiro-acesso.js", '/login.html', '/login.js', '/style.css', '/tema.js'):
-            return self._estatico()   # a página de criar a própria senha é pública: quem chega aqui ainda não tem login
+        # A página de entrar e a de criar a própria senha são públicas: quem chega aqui ainda não tem login. Vão junto
+        # os estilos e scripts que elas pedem (sem o apple.css, voltava 303 e a página aparecia sem o visual, 2026-11-04)
+        if caminho in ("/primeiro-acesso.html", "/primeiro-acesso.js", '/login.html', '/login.js', '/style.css', '/apple.css', '/tema.js'):
+            return self._estatico()
         if not self._checar_acesso():
             return
         if self.path == "/api/eu":

@@ -410,15 +410,15 @@
                 <p class="opp-nota" id="oppPeriodoNota" hidden>O período do topo vale pela última mensagem: aparece quem conversou no período, mesmo que o primeiro contato seja antigo. Em "Tudo", a fila inteira.</p>
                 <div class="results-bar">
                     <span id="oppCount">—</span>
-                    <span class="results-hint">✔ registra o que aconteceu no contato (fica neste navegador). O lead volta para a fila na data combinada ou quando o cliente escrever.</span>
-                    <button type="button" id="btnAtenderFila" class="btn-export" title="Um cliente por vez, com mensagem pronta e registro em um clique">▶ Atender esta fila</button>
+                    <span class="results-hint"><svg class="ic" aria-hidden="true"><use href="#i-check-circle"/></svg> registra o que aconteceu no contato (fica neste navegador). O lead volta para a fila na data combinada ou quando o cliente escrever.</span>
+                    <button type="button" id="btnAtenderFila" class="btn-export" title="Um cliente por vez, com mensagem pronta e registro em um clique"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg> Atender esta fila</button>
                     <button type="button" id="btnExportFila" class="btn-secondary"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg> Exportar fila</button>
                 </div>
                 <div id="oppPillsBar" class="opp-pills-bar" role="region" aria-label="Atalhos das filas de oportunidades"></div>
                 <div class="opp-view-bar">
                     <div class="opp-view-switch" role="group" aria-label="Modo de visualização da fila">
                         <button type="button" class="opp-view-btn active" id="btnViewLista" data-opp-view="lista"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg> Lista</button>
-                        <button type="button" class="opp-view-btn" id="btnViewKanban" data-opp-view="kanban">⊞ Kanban (Fluxo)</button>
+                        <button type="button" class="opp-view-btn" id="btnViewKanban" data-opp-view="kanban"><svg class="ic" aria-hidden="true"><use href="#i-table"/></svg> Kanban (Fluxo)</button>
                     </div>
                     <div id="oppOvernightBanner" class="opp-overnight-banner" hidden></div>
                 </div>
@@ -426,7 +426,7 @@
                     <table class="leads-table opp-table">
                         <thead>
                             <tr>
-                                <th title="Registrar retomada">✔</th>
+                                <th title="Registrar retomada"><svg class="ic" aria-hidden="true"><use href="#i-check-circle"/></svg><span class="sr-only">Registrar retomada</span></th>
                                 <th>Prioridade</th>
                                 <th>Cliente</th>
                                 <th>Moto / etapa</th>
@@ -481,7 +481,7 @@
                 <!-- Barra de ferramentas do estoque: busca, o que mostrar, marca, ordem e contagem -->
                 <div class="chart-card leads-ferramentas est-ferramentas">
                     <div class="leads-barra">
-                        <label class="leads-busca"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="estBusca" placeholder="Buscar por modelo, marca ou cor…" aria-label="Buscar no estoque"></label>
+                        <label class="leads-busca"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="estBusca" placeholder="Buscar por modelo, marca, cor ou código…" aria-label="Buscar no estoque"></label>
                         <label class="est-campo"><span>Mostrar</span>
                         <select id="estSituacao">
                             <option value="todas" selected>Todas as disponíveis</option>

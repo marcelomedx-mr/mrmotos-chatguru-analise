@@ -799,7 +799,7 @@ function detalhesV3(c, { comMotivo = true } = {}) {
         const chips = ROTEIRO.filter(([k]) => c.roteiro[k] != null).map(([k, label]) => {
             const ok = c.roteiro[k] === 1;
             return `<span class="roteiro-chip ${ok ? 'feito' : 'faltou'}">
-                ${ok ? '✔ Feito:' : '○ Faltou:'} ${esc(label)}
+                ${ic(ok ? 'check-circle' : 'x-circle')} ${ok ? 'Feito' : 'Faltou'}: ${esc(label)}
             </span>`;
         }).join('');
         if (chips) {
@@ -1802,7 +1802,7 @@ function renderCommandDeckOverview(R) {
             <div class="cmd-tick-section">${tickHtml}</div>
             <div class="cmd-mini-days-section">${miniBarsHtml}</div>
             <div class="cmd-card-foot">
-                ${pendentes > 0 ? `<button type="button" class="btn-link cmd-foot-cta text-tone-warning" id="cmdBtnConfirmarVendas">${ic('zap')} Conferir ${fmt(pendentes)} vendas sugeridas (IA) →</button>` : `<span class="text-tone-muted">✔ Todas indicações conferidas</span>`}
+                ${pendentes > 0 ? `<button type="button" class="btn-link cmd-foot-cta text-tone-warning" id="cmdBtnConfirmarVendas">${ic('zap')} Conferir ${fmt(pendentes)} vendas sugeridas (IA) →</button>` : `<span class="text-tone-muted">${ic('check-circle')} Todas indicações conferidas</span>`}
                 <button type="button" class="btn-link cmd-foot-cta" id="cmdBtnVerVendas">${usarRM ? 'RevendaMais →' : 'Ver confirmadas →'}</button>
             </div>
         `;
@@ -1847,7 +1847,7 @@ function renderCommandDeckOverview(R) {
                         <span class="cmd-hero-unit--reg">leads nas 4 filas abaixo (${esc(rotuloJanela)})</span>
                     </div>
                 </div>
-                <span class="badge ${feitasHoje > 0 ? 'badge-success' : 'badge-neutral'}" title="Retomadas registradas na data de referência da base (${esc(rotuloDiaBase)})">✔ ${fmt(feitasHoje)} feitas</span>
+                <span class="badge ${feitasHoje > 0 ? 'badge-success' : 'badge-neutral'}" title="Retomadas registradas na data de referência da base (${esc(rotuloDiaBase)})">${ic('check-circle')} ${fmt(feitasHoje)} feitas</span>
             </div>
             <div class="cmd-prog-section">
                 <div class="cmd-prog-track"
@@ -2253,7 +2253,8 @@ function renderInsights(R) {
     if (quentes.length) out.push({
         type: 'critical', title: 'Clientes quentes sem resposta', metric: fmt(quentes.length),
         body: `${fmt(quentes.filter(c => c._diasParado <= 2).length)} escreveram nos últimos 2 dias e aguardam vendedor.`,
-        action: ['Abrir fila de follow-up', abrirQuentes],
+        // Abre os "Quentes" (aguardando resposta, alta, até 7 dias); dizia "fila de follow-up", que é outro botão
+        action: ['Abrir os quentes na fila', abrirQuentes],
     });
 
     // Lista de tarefas: mesma base da fila (segue o período pela última mensagem), para o clique mostrar o mesmo número
@@ -3273,7 +3274,7 @@ function retornoDevido(c) {
 }
 
 function descricaoRetomada(r, curta = false) {
-    const o = RESULTADOS[r.resultado] || { icone: '✔', label: r.resultado };
+    const o = RESULTADOS[r.resultado] || { icone: 'check-circle', label: r.resultado };
     return `${o.label} — ${r.por || 'sem nome'} em ${formatDate(r.em)}`
         + (r.proximo_em ? ` • ${curta ? 'volta' : 'próximo contato'} ${formatDia(r.proximo_em)}` : '')
         + (r.obs && !curta ? ` • ${r.obs}` : '');
@@ -3322,8 +3323,8 @@ async function sincronizar() {
         document.getElementById('mobileSaude').disabled = !verSaude;
         if (!verSaude && currentTab === 'saude') showTab('overview');
         if (currentTab === 'history') renderHistorico();
-        document.querySelector('.results-hint').textContent =
-            `✔ registra o que aconteceu no contato (você: ${usuarioAtual}${vendedorAtual ? `, fila de ${shortName(vendedorAtual)}` : ''}); o time todo vê. O lead volta para a fila na data combinada ou quando o cliente escrever.`;
+        document.querySelector('.results-hint').innerHTML =
+            `${ic('check-circle')} registra o que aconteceu no contato (você: ${esc(usuarioAtual)}${vendedorAtual ? `, fila de ${esc(shortName(vendedorAtual))}` : ''}); o time todo vê. O lead volta para a fila na data combinada ou quando o cliente escrever.`;
         // Gerente ligado a um vendedor abre o painel da loja toda, não a própria fila
         if (vendedorAtual && !gerenteNoPainel()) abrirMinhaFila();
         else if (vendedorAtual && G.vendedor === vendedorAtual) {
@@ -3448,7 +3449,7 @@ function sessaoTerminou(r) {
 }
 
 async function postJSON(url, corpo) {
-    exigirGravacaoDisponivel();
+    await exigirGravacaoDisponivel();
     let r;
     try {
         r = await pedirAPI(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(corpo), signal: AbortSignal.timeout(20000) });
@@ -3489,7 +3490,7 @@ function idOperacaoRetomada() {
 
 // Grava primeiro e só então muda a tela: se o servidor recusar, nada fica marcado por engano
 async function gravarRetomada(c, dados) {
-    exigirGravacaoDisponivel();
+    await exigirGravacaoDisponivel();
     if (modoServidor) {
         const corpo = { id: c.id, ultima_msg_iso: c.ultima_msg_iso, ...dados };
         const chave = `${usuarioAtual}:${c.id}`;
@@ -3529,7 +3530,7 @@ async function gravarRetomada(c, dados) {
 }
 
 async function gravarVenda(c, dados) {
-    exigirGravacaoDisponivel();
+    await exigirGravacaoDisponivel();
     if (modoServidor) {
         const r = await postJSON('/api/vendas', { id: c.id, ...dados });
         if (!Object.hasOwn(r, 'venda')) throw erroGravacaoIncerta();
@@ -3635,7 +3636,7 @@ function historicoHTML(c, limite = 0) {
     if (!lista.length) return '<p class="empty-inline">Nenhuma retomada registrada ainda.</p>';
     const ativa = retomadaAtiva(c);
     const itens = (limite ? lista.slice(0, limite) : lista).map((r, i) => {
-        const o = RESULTADOS[r.resultado] || { icone: '✔', label: r.resultado };
+        const o = RESULTADOS[r.resultado] || { icone: 'check-circle', label: r.resultado };
         return `<li class="${i === 0 && ativa ? '' : 'antigo'}">
             <span class="hist-resultado">${ic(o.icone)} ${esc(o.label)}</span>
             <span class="hist-meta">${esc(r.por || '—')} • ${esc(formatDate(r.em))}${r.proximo_em ? ` • próximo contato ${esc(formatDia(r.proximo_em))}` : ''}</span>
@@ -4238,8 +4239,8 @@ function renderOpportunities(R) {
         const comDossie = dossieDoLead(c);
         const veiculo = [c.marca !== 'N/I' ? c.marca : '', c.modelo !== 'N/I' ? c.modelo : '', c.ano !== 'N/I' ? c.ano : ''].filter(Boolean).join(' ') || 'Moto não identificada';
         const botao = r
-            ? `<button type="button" class="opp-reg feito" data-reg="${esc(c.id)}" title="${esc(descricaoRetomada(r) + ' — clique para registrar de novo')}" aria-label="Registrar nova retomada de ${esc(c.nome)}">${RESULTADOS[r.resultado] ? ic(RESULTADOS[r.resultado].icone) : '✔'}</button>`
-            : `<button type="button" class="opp-reg" data-reg="${esc(c.id)}" title="Registrar retomada" aria-label="Registrar retomada de ${esc(c.nome)}">✔</button>`;
+            ? `<button type="button" class="opp-reg feito" data-reg="${esc(c.id)}" title="${esc(descricaoRetomada(r) + ' — clique para registrar de novo')}" aria-label="Registrar nova retomada de ${esc(c.nome)}">${RESULTADOS[r.resultado] ? ic(RESULTADOS[r.resultado].icone) : ic('check-circle')}</button>`
+            : `<button type="button" class="opp-reg" data-reg="${esc(c.id)}" title="Registrar retomada" aria-label="Registrar retomada de ${esc(c.nome)}">${ic('check-circle')}</button>`;
         return `<tr class="${isRetomado(c) ? 'row-done' : ''}" data-ficha="${esc(c.id)}" title="Clique para ver a Ficha Completa do Lead">
             <td>${botao}</td>
             <td><span class="badge badge-prio-${c.prioridade}">${PRIORITY_LABELS[c.prioridade]}</span></td>
@@ -4318,8 +4319,8 @@ function renderOpportunities(R) {
                             const veiculo = [c.marca !== 'N/I' ? c.marca : '', c.modelo !== 'N/I' ? c.modelo : '', c.ano !== 'N/I' ? c.ano : ''].filter(Boolean).join(' ') || 'Moto não identificada';
                             const alerta = c.gargalo_desc || est.texto || 'Aguardando';
                             const botao = r
-                                ? `<button type="button" class="opp-reg feito" data-reg="${esc(c.id)}" title="${esc(descricaoRetomada(r) + ' — clique para registrar de novo')}">${RESULTADOS[r.resultado] ? ic(RESULTADOS[r.resultado].icone) : '✔'}</button>`
-                                : `<button type="button" class="opp-reg" data-reg="${esc(c.id)}" title="Registrar retomada">✔</button>`;
+                                ? `<button type="button" class="opp-reg feito" data-reg="${esc(c.id)}" title="${esc(descricaoRetomada(r) + ' — clique para registrar de novo')}">${RESULTADOS[r.resultado] ? ic(RESULTADOS[r.resultado].icone) : ic('check-circle')}</button>`
+                                : `<button type="button" class="opp-reg" data-reg="${esc(c.id)}" title="Registrar retomada" aria-label="Registrar retomada de ${esc(c.nome)}">${ic('check-circle')}</button>`;
                             return `<div class="opp-kanban-card ${isRetomado(c) ? 'row-done' : ''}" data-ficha="${esc(c.id)}">
                                 <div class="opp-kanban-card-head">
                                     <span class="badge badge-prio-${c.prioridade}">${PRIORITY_LABELS[c.prioridade]}</span>
@@ -4445,7 +4446,7 @@ function renderResultadoRetomadas(R) {
         responderam: p.clientes.size ? p.responderam.size / p.clientes.size : null, avancos: p.avancos, perdidos: p.perdidos, vendas: p.vendas.size });
     document.getElementById('retomadasInfo').textContent = time.registros
         ? `${fmt(time.registros)} registro(s) em ${fmt(time.clientes.size)} cliente(s)${G.de || G.ate ? ' no período' : ''}: ${pct(time.responderam.size, time.clientes.size)} responderam depois e ${fmt(time.vendas.size)} viraram venda confirmada. É o que aconteceu depois da retomada, não prova de que foi por causa dela.`
-        : 'Nenhuma retomada registrada no período. Use o ✔ na fila (ou "Registrar retomada" na ficha) para anotar o resultado de cada contato.';
+        : 'Nenhuma retomada registrada no período. Use o botão de registrar na fila (ou "Registrar retomada" na ficha) para anotar o resultado de cada contato.';
     renderDataTable('tblRetomadas', [
         { key: 'quem', label: 'Quem registrou' },
         { key: 'registros', label: 'Registros', num: true, fmt: fmt },
@@ -4614,7 +4615,7 @@ async function onGerenciarChange(e) {
     aviso.hidden = true;
     caixa.disabled = true;
     try {
-        exigirGravacaoDisponivel();
+        await exigirGravacaoDisponivel();
         if (modoServidor) {
             const r = await postJSON('/api/vendedores', { vendedor, ativo });
             if (!r.inativos || typeof r.inativos !== 'object' || Array.isArray(r.inativos)
@@ -4727,7 +4728,7 @@ async function onMetasClick(e) {
     const corpo = { mes: mesDasMetas || mesAtual(), loja, vendedores };
     b.disabled = true;
     try {
-        exigirGravacaoDisponivel();
+        await exigirGravacaoDisponivel();
         if (modoServidor) {
             const r = await postJSON('/api/metas', corpo);
             if (!r.metas || typeof r.metas !== 'object' || Array.isArray(r.metas)) throw erroGravacaoIncerta();
@@ -5625,7 +5626,7 @@ function renderCaptacao() {
                                 <div class="opp-kanban-card-name">Compradores com demanda ativa</div>
                                 <div class="drawer-c2b-meta">${matches.length} cliente(s) procurando este modelo</div>
                             </div>
-                            <button type="button" class="btn-export drawer-action-btn" id="btnAtenderCompradores">▶ Atender Compradores</button>
+                            <button type="button" class="btn-export drawer-action-btn" id="btnAtenderCompradores">${ic('play')} Atender compradores</button>
                         </div>
                         ${matches.map(comp => `
                             <div class="drawer-c2b-card">
@@ -7259,10 +7260,15 @@ function onLeadActionClick(e) {
 }
 
 function copyText(text, el) {
+    // O botão mostra o ícone de feito por um instante e volta como era (com o ícone dele: antes voltava só o texto).
+    // Dois cliques seguidos não guardam o ícone de feito como se fosse o conteúdo do botão.
     const done = () => {
-        const old = el.textContent;
-        el.textContent = '✔';
-        setTimeout(() => { el.textContent = old; }, 1200);
+        if (el && !el.dataset.copiado) {
+            el.dataset.copiado = '1';
+            const antes = el.innerHTML;
+            el.innerHTML = ic('check-circle');
+            setTimeout(() => { el.innerHTML = antes; delete el.dataset.copiado; }, 1200);
+        }
         mostrarAviso('Texto copiado.');
     };
     if (navigator.clipboard && window.isSecureContext) {
@@ -7672,7 +7678,7 @@ async function atRegistrar(k, proximo) {
         atRascunhos.delete(c.id);
         document.getElementById('atObs').value = '';
         atConcluidos++;
-        mostrarAviso(`✔ ${c.nome}: ${o.label.toLowerCase()}${proximoEm ? ` • volta em ${formatDia(proximoEm)}` : ''}`);
+        mostrarAviso(`${c.nome}: ${o.label.toLowerCase()}${proximoEm ? ` • volta em ${formatDia(proximoEm)}` : ''}`);
         aoMudarRegistros();   // tira o cliente da lista e mostra o próximo (atSincronizar)
         if (atAtual()?.id === c.id) atSincronizar(true);
         const titulo = document.getElementById('atNome');
