@@ -81,6 +81,9 @@ foi descoberta.
   existe no Windows): os testes em Python passam `PYTHON=sys.executable`.
 - **2026-10-22 · Depois de publicar o sandbox, rode a bateria de novo.** Os testes de `test_painel.py` e
   `test_refino_interface.py` abrem `dashboard/`: rodando só antes da publicação, 4 falhas só apareceram no CI.
+  Repetiu em 2026-11-04 (o "Ajustar" do celular escondeu `#oppGrupo` dos smokes). Para pegar antes: monte uma base com
+  `sintetico.montar_base`, copie a tela do sandbox para o `dashboard/` dela e rode `painel_smoke.js` e `ux_smoke.js`
+  com `PYTHON` definido. Nunca teste gravando no `dashboard/` real.
 - **2026-10-22 · `page.clock` do Playwright esvazia o `performance` da página** (`getEntriesByType` volta vazio). Para
   medir a ordem dos pedidos, use `page.on('request')` no script do teste.
 - **2026-10-21 · A base sintética do pytest é uma só para a sessão** (`base_pronta`) e os testes de navegador

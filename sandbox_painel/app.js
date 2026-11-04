@@ -1589,7 +1589,10 @@ function initSaasHoverTooltip() {
         activeTarget = null;
     }
 
+    // Só com mouse ou caneta: no celular cada toque dispara pointerover e o balão abria por cima do que se tocou
+    // (revisão do celular, 2026-11-04)
     document.addEventListener('pointerover', e => {
+        if (e.pointerType === 'touch') return;
         const target = e.target.closest('[data-tip-title], [data-tip-hero], [data-tip-rows], [data-tip-text]');
         if (target) {
             showTooltip(target, e);
@@ -2216,7 +2219,7 @@ function kpi(icon, value, label, sub, cls, actionLabel, action, ativo = false) {
     }
     const cleanVal = stripHtml(value);
     const cleanSub = stripHtml(sub);
-    const tipAttrs = ` data-tip-title="${esc(label)}" data-tip-hero="${esc(cleanVal)}" data-tip-badge="${esc(actionLabel || 'KPI')}" data-tip-rows="${esc(cleanSub)}" data-tip-foot="${action ? 'Clique para explorar leads detalhados' : ''}"`;
+    const tipAttrs = ` data-tip-title="${esc(label)}" data-tip-hero="${esc(cleanVal)}" data-tip-badge="${esc(actionLabel || 'KPI')}" data-tip-rows="${esc(cleanSub)}" data-tip-foot="${action ? (ativo ? 'Filtro aplicado: clique para voltar' : 'Clique para ver na lista') : ''}"`;
 
     return `<div class="kpi-card ${cls}${action ? ' kpi-clickable' : ''}${ativo ? ' kpi-active' : ''}"${attrs}${tipAttrs}>
         <div class="kpi-head"><span class="kpi-icon">${ic(icon)}</span><span class="kpi-label">${esc(label)}</span></div>
@@ -3607,7 +3610,7 @@ function camposVendaHTML(c, v = {}) {
         <label class="campo campo-largo"><span>Moto vendida</span>
             <input type="text" name="moto" maxlength="120" required value="${esc(v.moto || sugestaoMoto(c))}"></label>
         <label class="campo"><span>Código da moto</span>
-            <input type="text" name="codigo" list="listaCodigosVenda" maxlength="7" placeholder="MR21001" autocomplete="off"
+            <input type="text" name="codigo" list="listaCodigosVenda" maxlength="7" placeholder="ex.: MR21001" autocapitalize="characters" autocomplete="off"
                 pattern="[Mm][Rr][0-9]{5}" value="${esc(v.codigo || sugestaoCodigo(c))}"></label>
         <datalist id="listaCodigosVenda">${opcoesCodigoHTML()}</datalist>
         <label class="campo"><span>Valor (R$)</span>
@@ -3926,6 +3929,8 @@ function initOpportunities() {
     ['oppGrupo', 'oppPrioridade', 'oppJanela', 'oppOcultarFeitos'].forEach(id =>
         document.getElementById(id).addEventListener('change', () => { filtroIdsFila = null; oppPage = 1; renderOpportunities(filaDaTela()); }));
     document.getElementById('oppBusca').addEventListener('input', debounce(() => { oppPage = 1; renderOpportunities(filaDaTela()); }, 250));
+    const faixaDeGrupos = document.getElementById('oppPillsBar');
+    faixaDeGrupos.addEventListener('scroll', () => bordasDaFaixa(faixaDeGrupos), { passive: true });
     document.getElementById('oppAjustar').addEventListener('click', e => {
         const aberto = document.getElementById('oppControles').classList.toggle('ajustes-abertos');
         e.currentTarget.setAttribute('aria-expanded', String(aberto));
@@ -4079,6 +4084,23 @@ function aplicarFiltroFila(grupo, prio, idsEspecificos = null, { manterOrdem = f
     }
 }
 
+// Celular: os 14 grupos da fila ficam numa faixa que rola de lado, com só 2 e meio à vista. A borda esmaece do lado em
+// que há mais grupos, e o grupo escolhido entra na parte à vista (revisão do celular, 2026-11-04). No computador os
+// grupos quebram linha e a faixa não rola: nada muda
+function bordasDaFaixa(faixa) {
+    const fim = faixa.scrollWidth - faixa.clientWidth;
+    faixa.classList.toggle('mais-a-direita', fim > 2 && faixa.scrollLeft < fim - 2);
+    faixa.classList.toggle('mais-a-esquerda', fim > 2 && faixa.scrollLeft > 2);
+}
+function mostrarPilulaAtiva(faixa) {
+    const ativa = faixa.querySelector('.opp-pill.active');
+    if (ativa && faixa.scrollWidth > faixa.clientWidth) {
+        const esquerda = ativa.getBoundingClientRect().left - faixa.getBoundingClientRect().left;
+        if (esquerda < 0 || esquerda + ativa.offsetWidth > faixa.clientWidth) faixa.scrollLeft += esquerda - 16;
+    }
+    bordasDaFaixa(faixa);
+}
+
 // Altura do que fica preso no topo ao rolar: a barra inteira no computador; no celular, só a linha do título e dos
 // botões (o cabeçalho se desmonta com display: contents e período e Filtros rolam com a página, 2026-11-04)
 function alturaPresaNoTopo() {
@@ -4190,6 +4212,7 @@ function renderOpportunities(R) {
                 renderOpportunities(filaDaTela());
             });
         });
+        mostrarPilulaAtiva(pillsBar);
     }
 
     // Banner "Chegaram fora do horário"
@@ -4278,10 +4301,10 @@ function renderOpportunities(R) {
             <td data-label="Vendedor">${esc(shortName(c.vendedor_principal))}${desligado(c.vendedor_principal) ? ' <span class="tag-mini tag-parada" title="Vendedor desligado: lead para outro vendedor assumir">desligado</span>' : ''}</td>
             <td class="cell-next" data-label="Próximo passo">${esc(c.proximo_passo || '—')}</td>
             <td class="cell-actions">
-                <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir conversa no ${sistemaDaConversa(c.id)}" aria-label="Abrir a conversa de ${esc(c.nome)} no ${sistemaDaConversa(c.id)}">${ic('message')}</a>
-                ${c.whatsapp ? `<a class="btn-icon btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener" title="Abrir no WhatsApp" aria-label="Abrir ${esc(c.nome)} no WhatsApp">${ic('phone')}</a>` : ''}
-                ${mensagemSugerida(c) ? `<button type="button" class="btn-icon" data-action="msg" data-id="${esc(c.id)}" title="${esc('Copiar mensagem sugerida:\n' + mensagemSugerida(c))}" aria-label="Copiar a mensagem sugerida para ${esc(c.nome)}">${ic('mail')}</button>` : ''}
-                ${comDossie ? `<a class="btn-icon" href="${esc(linkDossiePdf(comDossie))}" target="_blank" rel="noopener" title="${esc('Abrir o dossiê aprovado (PDF) da ' + comDossie.nome)}" aria-label="${esc('Abrir o dossiê aprovado (PDF) da ' + comDossie.nome)}">${ic('file-text')}</a>` : ''}
+                <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir conversa no ${sistemaDaConversa(c.id)}" aria-label="Abrir a conversa de ${esc(c.nome)} no ${sistemaDaConversa(c.id)}">${ic('message')}<span class="acao-rotulo">${sistemaDaConversa(c.id)}</span></a>
+                ${c.whatsapp ? `<a class="btn-icon btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener" title="Abrir no WhatsApp" aria-label="Abrir ${esc(c.nome)} no WhatsApp">${ic('phone')}<span class="acao-rotulo">WhatsApp</span></a>` : ''}
+                ${mensagemSugerida(c) ? `<button type="button" class="btn-icon" data-action="msg" data-id="${esc(c.id)}" title="${esc('Copiar mensagem sugerida:\n' + mensagemSugerida(c))}" aria-label="Copiar a mensagem sugerida para ${esc(c.nome)}">${ic('clipboard')}<span class="acao-rotulo">Mensagem</span></button>` : ''}
+                ${comDossie ? `<a class="btn-icon" href="${esc(linkDossiePdf(comDossie))}" target="_blank" rel="noopener" title="${esc('Abrir o dossiê aprovado (PDF) da ' + comDossie.nome)}" aria-label="${esc('Abrir o dossiê aprovado (PDF) da ' + comDossie.nome)}">${ic('file-text')}<span class="acao-rotulo">Dossiê</span></a>` : ''}
                 <button type="button" class="btn-view-lead" data-ficha="${esc(c.id)}">Ficha</button>
             </td>
         </tr>`;
@@ -4301,7 +4324,7 @@ function renderOpportunities(R) {
     const pagin = document.getElementById('oppPagination');
     const kanbanEl = document.getElementById('oppKanban');
 
-    if (oppViewMode === 'kanban') {
+    if (oppViewMode === 'kanban' && !matchMedia('(max-width: 768px)').matches) {
         if (tabWrap) tabWrap.hidden = true;
         if (pagin) pagin.hidden = true;
         if (kanbanEl) {
@@ -6743,8 +6766,8 @@ function renderTable() {
             <td>${esc(shortName(c.vendedor_principal))}</td>
             <td>${esc(c.canal)}</td>
             <td class="cell-actions">
-                <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir conversa no ${sistemaDaConversa(c.id)}" aria-label="Abrir a conversa de ${esc(c.nome)} no ${sistemaDaConversa(c.id)}">${ic('message')}</a>
-                ${c.whatsapp ? `<a class="btn-icon btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener" title="Abrir no WhatsApp" aria-label="Abrir ${esc(c.nome)} no WhatsApp">${ic('phone')}</a>` : ''}
+                <a class="btn-icon btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener" title="Abrir conversa no ${sistemaDaConversa(c.id)}" aria-label="Abrir a conversa de ${esc(c.nome)} no ${sistemaDaConversa(c.id)}">${ic('message')}<span class="acao-rotulo">${sistemaDaConversa(c.id)}</span></a>
+                ${c.whatsapp ? `<a class="btn-icon btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener" title="Abrir no WhatsApp" aria-label="Abrir ${esc(c.nome)} no WhatsApp">${ic('phone')}<span class="acao-rotulo">WhatsApp</span></a>` : ''}
                 <button type="button" class="btn-view-lead" data-ficha="${esc(c.id)}">Ficha</button>
             </td>
         </tr>`;
@@ -6765,7 +6788,7 @@ function openLeadModal(leadId, lista = null, origem = null) {
 
     document.getElementById('mAvatar').textContent = (c.nome || 'L').charAt(0).toUpperCase();
     document.getElementById('mNome').textContent = c.nome;
-    document.getElementById('mMeta').textContent = `Chat ID: ${c.id} • 1º contato ${c.primeira_msg || '—'} • Última mensagem ${c.ultima_msg || '—'} (${c.ultimo_autor === 'lead' ? 'do cliente' : 'do vendedor'})`;
+    document.getElementById('mMeta').innerHTML = `<span class="meta-chat-id">Chat ID: ${esc(c.id)} • </span>1º contato ${esc(c.primeira_msg || '—')} • Última mensagem ${esc(c.ultima_msg || '—')} (${c.ultimo_autor === 'lead' ? 'do cliente' : 'do vendedor'})`;
     const cg = document.getElementById('mLinkChatguru');
     cg.href = chatguruUrl(c.id) || '#';
     cg.dataset.id = c.id;

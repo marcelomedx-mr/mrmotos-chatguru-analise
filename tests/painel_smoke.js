@@ -96,6 +96,9 @@ async function escolherAba(page, aba) {
             }
             // Fila: passa o mouse em tudo (dispara onmouseover injetado, se houver)
             await escolherAba(page, 'opportunities');
+            // No celular, grupo, prioridade e janela ficam atrás do "Ajustar" (revisão do celular, 2026-11-04)
+            const ajustar = page.locator('#oppAjustar');
+            if (await ajustar.isVisible() && (await ajustar.getAttribute('aria-expanded')) !== 'true') await ajustar.click();
             if (!(await page.locator('#queueFilters').evaluate(el => el.open))) await page.locator('#queueFilters summary').click();
             await page.selectOption('#oppPrioridade', 'alta,media,baixa').catch(() => {});
             await page.selectOption('#oppJanela', '').catch(() => {});

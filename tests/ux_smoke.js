@@ -108,11 +108,15 @@ const {chromium} = require('playwright');
         }
         await page.setViewportSize({width:390,height:900});
         await page.evaluate(()=>showTab('opportunities'));   // o menu do celular é a gaveta lateral; o seletor "Ir para" ficou oculto
+        // No celular, grupo, prioridade e janela ficam atrás do "Ajustar" (revisão do celular, 2026-11-04)
+        const ajustar = page.locator('#oppAjustar');
+        if (await ajustar.isVisible()) await ajustar.click();
         await page.selectOption('#oppGrupo','todas');
         await page.locator('#queueFilters summary').click();
         await page.selectOption('#oppPrioridade','alta,media,baixa');
         await page.selectOption('#oppJanela','');
         await page.locator('#queueFilters summary').click();
+        if (await ajustar.isVisible()) await ajustar.click();
         await page.evaluate(()=>scrollTo(0,0));
         assert((await page.locator('#oppBody').boundingBox()).y<900,'Fila deve aparecer na primeira tela');
         if(process.env.MRMOTOS_TEST_PRINTS) { await page.waitForTimeout(350); await page.screenshot({path:path.join(process.env.MRMOTOS_TEST_PRINTS,'ux-fila-celular.png')}); }

@@ -89,12 +89,14 @@ window.__verificarSandbox = async function ({ celular = false } = {}) {
     await espera(300);
     const transbordam = [...document.querySelectorAll('#oppBody td')].filter(td => td.getClientRects().length && td.scrollHeight > td.clientHeight + 2);
     if (transbordam.length) problemas.push(`${transbordam.length} célula(s) da fila com o texto saindo da célula (${transbordam[0].dataset.label || 'sem rótulo'})`);
-    // Kanban do recontato tem coluna própria
+    // Kanban do recontato tem coluna própria (no computador). No celular a fila é sempre a lista (2026-11-04): o
+    // Kanban de 10 colunas não cabe, e mesmo com o modo Kanban escolhido no computador a tela estreita mostra a lista
     document.querySelector('[data-pill-grupo="recontato"]')?.click();
     await espera(200);
     document.getElementById('btnViewKanban')?.click();
     await espera(300);
-    if (!document.querySelector('.opp-kanban-col[data-col="recontato"]')) problemas.push('Kanban sem a coluna Recontato');
+    if (!celular && !document.querySelector('.opp-kanban-col[data-col="recontato"]')) problemas.push('Kanban sem a coluna Recontato');
+    if (celular && getComputedStyle(document.getElementById('oppKanban')).display !== 'none') problemas.push('Kanban aparece no celular');
     document.getElementById('btnViewLista')?.click();
     await espera(200);
     // Voltar do Kanban para a Lista esconde o quadro (o display: grid dele vencia o "hidden")
@@ -558,6 +560,45 @@ window.__verificarSandbox = async function ({ celular = false } = {}) {
         document.getElementById('atFechar').click();
         await espera(300);
         await sincronizar();   // a falha simulada marcou a conexão como caída
+
+        // e. Segunda rodada (2026-11-04): botões da fila com nome, faixa de grupos esmaecida, sem Kanban no celular
+        await abrirAba('opportunities');
+        document.querySelector('[data-pill-grupo="todas"]')?.click();
+        await espera(300);
+        const rotulo = document.querySelector('#oppBody .cell-actions .acao-rotulo');
+        if (!rotulo || !rotulo.getClientRects().length) problemas.push('botões da fila sem o nome embaixo do ícone no celular');
+        if (document.querySelector('#oppBody [data-action="msg"] use[href="#i-mail"]')) problemas.push('copiar a mensagem ainda com o envelope (parece e-mail)');
+        const faixa = document.getElementById('oppPillsBar');
+        faixa.scrollLeft = 0;
+        bordasDaFaixa(faixa);
+        if (faixa.scrollWidth > faixa.clientWidth && !faixa.classList.contains('mais-a-direita')) problemas.push('faixa de grupos sem a borda esmaecida mostrando que há mais grupos');
+        if (getComputedStyle(document.querySelector('.opp-view-switch')).display !== 'none') problemas.push('seletor Lista/Kanban aparece no celular');
+        // f. Balão de ajuda não abre com o toque, e nenhum diz "explorar leads" num cartão que filtra outra coisa
+        await abrirAba('stock');
+        const cartaoKpi = document.querySelector('.kpi-card[data-tip-title]');
+        cartaoKpi?.dispatchEvent(new PointerEvent('pointerover', { pointerType: 'touch', bubbles: true, clientX: 100, clientY: 100 }));
+        await espera(150);
+        const balaoDeAjuda = document.getElementById('saasHoverTooltip');
+        if (balaoDeAjuda && !balaoDeAjuda.hidden) problemas.push('balão de ajuda abre com o toque no celular');
+        if (document.querySelector('[data-tip-foot*="explorar leads"]')) problemas.push('balão com "Clique para explorar leads detalhados" num cartão que não abre leads');
+        // g. Explorar Leads em cartão compacto, sem a planilha e o link do ChatGuru no celular
+        await abrirAba('leads');
+        const alturasLeads = [...document.querySelectorAll('#leadsTableBody tr')].slice(0, 5).map(t => Math.round(t.getBoundingClientRect().height));
+        if (alturasLeads.some(a => a > 320)) problemas.push(`cartão do Explorar Leads alto demais no celular: ${alturasLeads.join(', ')} px`);
+        if (getComputedStyle(document.getElementById('btnExportCSV')).display !== 'none') problemas.push('Exportar CSV aparece no celular');
+        // h. Rótulos da barra de baixo com 12 px, o mínimo do painel
+        const rotuloBarra = parseFloat(getComputedStyle(document.querySelector('.tabbar-item')).fontSize);
+        if (rotuloBarra < 12) problemas.push(`rótulos da barra de baixo com ${rotuloBarra} px`);
+        // i. Ficha: sem o Chat ID, × e setas com 44 px e os 4 botões em duas colunas
+        document.querySelector('#leadsTableBody tr .btn-view-lead')?.click();
+        await espera(800);
+        if (document.querySelector('#mMeta .meta-chat-id')?.getClientRects().length) problemas.push('ficha no celular mostra o Chat ID técnico');
+        const fechar = document.getElementById('btnCloseModal').getBoundingClientRect();
+        if (fechar.width < 44 || fechar.height < 44) problemas.push(`× da ficha com ${Math.round(fechar.width)}×${Math.round(fechar.height)} px`);
+        const colunasBotoes = new Set([...document.querySelectorAll('#leadModal .modal-actions > .btn-action')].map(b => Math.round(b.getBoundingClientRect().left)));
+        if (colunasBotoes.size !== 2) problemas.push(`botões da ficha em ${colunasBotoes.size} coluna(s), e não em 2 × 2`);
+        closeLeadModal();
+        await espera(300);
     }
 
     // 10. Nomes maliciosos da base não executam

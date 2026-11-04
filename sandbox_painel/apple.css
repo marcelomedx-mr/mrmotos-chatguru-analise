@@ -1319,7 +1319,7 @@ details > summary::-webkit-details-marker { display: none; }
     border: 0; background: transparent;
     color: var(--text-muted);
     font-family: var(--font);
-    font-size: 0.625rem;                  /* 10 px: rótulo da barra de abas do iOS */
+    font-size: var(--fs-xs);              /* 12 px, o mínimo do painel (19/10); o iOS usa 10 px (revisão do celular, 2026-11-04) */
     font-weight: 500;
     letter-spacing: 0.01em;
     cursor: pointer;
@@ -1679,4 +1679,85 @@ details > summary::-webkit-details-marker { display: none; }
     .opp-table tbody td.cell-next::before { content: 'Próximo passo: '; display: inline; font-size: inherit; letter-spacing: 0; font-weight: 600; color: var(--text-muted); }
     .opp-table .cell-actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 4px; }
     .opp-table .cell-actions .btn-view-lead { margin-left: auto; }
+}
+
+/* ── 18b. Celular, segunda rodada (revisão do celular, 2026-11-04) ──────────────────────────────────────── */
+.acao-rotulo { display: none; }
+/* Contraste: a contagem branca no laranja do "Aguardando" ficava em 2:1; texto escuro no laranja passa de 8:1 */
+:root .opp-pill--destaque:not(.active) .opp-pill-count { color: #1d1d1f; }
+
+@media (max-width: 768px) {
+    /* Botões da fila e do Explorar Leads com o nome embaixo do ícone: no celular não há o nome ao passar o mouse, e o
+       envelope (copiar a mensagem) parecia e-mail */
+    :is(.opp-table, #leadsTable) .cell-actions .btn-icon {
+        display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+        min-width: 64px; min-height: 52px; height: auto; padding: 4px 6px; border-radius: 14px;
+    }
+    .acao-rotulo { display: block; font-size: var(--fs-xs); font-weight: 500; line-height: 1.1; color: var(--text-secondary); }
+
+    /* Faixa de grupos da fila: a borda esmaece do lado em que há mais grupos (bordasDaFaixa no app.js) */
+    .opp-pills-bar.mais-a-direita {
+        -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent);
+        mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent);
+    }
+    .opp-pills-bar.mais-a-esquerda {
+        -webkit-mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent);
+        mask-image: linear-gradient(to left, #000 calc(100% - 40px), transparent);
+    }
+    .opp-pills-bar.mais-a-direita.mais-a-esquerda {
+        -webkit-mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 56px), transparent);
+        mask-image: linear-gradient(to right, transparent, #000 40px, #000 calc(100% - 56px), transparent);
+    }
+    /* No celular a fila é sempre a lista: o Kanban de 10 colunas não cabe numa tela estreita */
+    .opp-view-switch { display: none; }
+
+    /* Explorar Leads em cartão compacto: nome e selos, datas numa linha, moto, etapa/gargalo/urgência lado a lado,
+       local e "Vendedor / Canal / Score" curtos. Era 490 px por lead (25 mil px na página de 50). Link do ChatGuru e
+       planilha ficam para o computador */
+    #content-leads #btnConfigChatguru, #content-leads #btnExportCSV { display: none; }
+    #content-leads .leads-barra { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; }
+    #content-leads .leads-barra > .leads-busca { grid-column: 1 / -1; }
+    #content-leads .leads-barra > .leads-acoes { grid-column: 2; width: auto; justify-content: flex-start; }
+    #leadsTable.mobile-cards tbody tr:not(:has(> td.empty)) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+    #leadsTable.mobile-cards tbody td {
+        display: block; padding: 0; margin: 0; border: 0; text-align: left;
+        font-weight: 400; font-size: var(--fs-sm); color: var(--text-secondary);
+    }
+    #leadsTable.mobile-cards tbody td::before { content: none; }
+    #leadsTable.mobile-cards tbody td:nth-child(2) { order: 1; flex: 1 1 100%; color: var(--text-primary); font-size: var(--fs-md); }
+    #leadsTable.mobile-cards tbody td:nth-child(2) .cell-phone { display: none; }
+    #leadsTable.mobile-cards tbody td:nth-child(1) { order: 2; flex: 1 1 100%; font-size: var(--fs-xs); color: var(--text-muted); }
+    #leadsTable.mobile-cards tbody td:nth-child(1) > div { display: inline; font-size: inherit; color: inherit; }
+    #leadsTable.mobile-cards tbody td:nth-child(1) > div + div::before { content: ' · '; }
+    #leadsTable.mobile-cards tbody td:nth-child(4) { order: 3; flex: 1 1 100%; color: var(--text-primary); }
+    #leadsTable.mobile-cards tbody td:is(:nth-child(5), :nth-child(6), :nth-child(7)) { order: 4; flex: 0 0 auto; }
+    #leadsTable.mobile-cards tbody td:nth-child(3) { order: 5; flex: 1 1 100%; }
+    #leadsTable.mobile-cards tbody td:is(:nth-child(8), :nth-child(9), :nth-child(10)) { order: 6; flex: 0 0 auto; }
+    #leadsTable.mobile-cards tbody td:is(:nth-child(8), :nth-child(9), :nth-child(10))::before {
+        content: attr(data-label) ': '; display: inline; font-size: inherit; font-weight: 400; letter-spacing: 0; color: var(--text-muted);
+    }
+    #leadsTable.mobile-cards tbody td:nth-child(8) .score-cell { display: inline-flex; }
+    #leadsTable.mobile-cards tbody td.cell-actions { order: 7; flex: 1 1 100%; display: flex; flex-wrap: wrap; justify-content: flex-start; gap: 6px; padding-top: 4px; }
+    #leadsTable.mobile-cards tbody td.cell-actions .btn-view-lead { margin-left: auto; }
+
+    /* Toque de 44 px. Os 3 botões do topo continuam com 36 px de desenho (o título precisa do espaço), com a área de
+       toque aumentada em volta */
+    .header-tools > .btn-tool { position: relative; }
+    .header-tools > .btn-tool::after { content: ''; position: absolute; inset: -4px; }
+    .gf-preset, .bento-tab-btn, .opp-view-btn { min-height: 44px; }
+    #mAnterior, #mProximo, .atender-topo .btn-icone { width: 44px; min-width: 44px; min-height: 44px; }
+    #btnCloseModal { width: 44px; height: 44px; min-width: 44px; }
+    .task-prog-item { min-height: 44px; }
+
+    /* Contraste: o número branco no vermelho do selo (Atender e barra de baixo) ficava em 3,4:1 */
+    #btnAtender .btn-contagem:not(:empty), .tabbar-badge { background: #c81e1e; font-size: var(--fs-xs); }
+
+    /* Ficha do cliente: sem o Chat ID técnico no topo, e os 4 botões em 2 × 2 em vez de um embaixo do outro */
+    #leadModal .meta-chat-id { display: none; }
+    /* Setas e × numa linha própria no alto: ao lado do nome tiravam ~140 px e os botões quebravam o texto */
+    #leadModal .modal-header { flex-direction: column; align-items: stretch; gap: 8px; }
+    #leadModal .modal-header-direita { order: -1; flex-direction: row; align-items: center; justify-content: flex-start; margin: 0; }
+    #leadModal .modal-header-direita .modal-close { margin-left: auto; }
+    #leadModal .modal-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    #leadModal .modal-actions > .btn-action { justify-content: center; width: auto; min-width: 0; }
 }
