@@ -15,12 +15,18 @@ csv_processados/, áudios e transcrições ligados, classificação, retomadas, 
 dados/ (*.log, *.log.N) sem gravação dentro do prazo. CSV de raw/ com menos de 1 dia (caixa de entrada) não é
 regravado nessa rodada. Vendas (vendas.json) e auditoria (registros_log.jsonl) não são tocadas.
 
-Registro: dados/retencao.jsonl (data, prazo e contagens; nenhum dado pessoal).
+Registro: dados/retencao.jsonl (data, prazo, impressões dos chat_id e contagens; nenhum dado pessoal). Duas linhas
+por execução (etapa 7d da spec 016): 'iniciado', com as impressões das conversas vencidas, antes de mexer em
+qualquer coisa, e 'concluido' no fim. Se a execução cair no meio (com as linhas já fora dos CSV, o último contato
+some e a conversa não seria mais achada), a próxima completa pelas impressões. O banco do Painel sai primeiro, numa
+transação só; se ele recusar, nenhum arquivo é tocado (código de saída 4). Precisa de dados/chave_telefones.bin.
 """
 
 import argparse
 import os
 import re
+import secrets
+import sqlite3
 import sys
 import time
 from datetime import datetime, timedelta
@@ -90,6 +96,10 @@ def main():
     hoje = datetime.strptime(args.referencia, '%Y-%m-%d') if args.referencia else datetime.now()
     corte = hoje - timedelta(days=dias)
     executar = not args.simular
+    chave = lg.chave_bytes(base)
+    if executar and chave is None:
+        print('Sem dados/chave_telefones.bin: não dá para registrar o que vai ser apagado. Nada foi apagado.')
+        sys.exit(2)
 
     trava = lg.travar(base) if executar else None
     if executar and trava is None:
@@ -102,7 +112,22 @@ def main():
         agora = time.time()
         pular = [p for p, _, _, _ in todos
                  if os.path.normcase(os.path.dirname(os.path.abspath(p))) == raw and agora - os.path.getmtime(p) < CAIXA_NOVA_S]
-        contagens, _ = lg.aplicar(base, vencidas, set(), executar, pular=pular, orfaos_antes_de=corte)
+        # execução que caiu no meio (etapa 7d): as conversas dela entram de novo, pelas impressões
+        pendentes = lg.pendentes(base, REGISTRO) if chave else []
+        if pendentes:
+            p_chats, _ = lg.alvos_das_impressoes(base, chave, todos, (), {h for p in pendentes for h in p.get('chats', [])})
+            vencidas |= p_chats
+            print(f'{"Completando" if executar else "Atenção:"} {len(pendentes)} execução(ões) que pararam no meio.')
+        pedido = secrets.token_hex(6) if executar else None
+        if pedido:
+            lg.iniciar(base, REGISTRO, pedido, dias=dias, corte=corte.strftime('%Y-%m-%d'),
+                       chats=sorted(lg.impressao_chat(c, chave) for c in vencidas))
+        try:
+            contagens, _ = lg.aplicar(base, vencidas, set(), executar, pular=pular, orfaos_antes_de=corte)
+        except sqlite3.Error as erro:
+            print(f'O banco do Painel (dados/painel.db) não deixou apagar ({type(erro).__name__}). Nenhum arquivo '
+                  'foi alterado; a próxima execução tenta de novo.')
+            sys.exit(4)
 
         dados = os.path.join(base, 'dados')
         logs = [os.path.join(dados, n) for n in (os.listdir(dados) if os.path.isdir(dados) else [])
@@ -113,8 +138,9 @@ def main():
         if executar:
             for p in logs:
                 os.remove(p)
-            lg.registrar(base, REGISTRO, {'em': lg.agora(), 'dias': dias, 'corte': corte.strftime('%Y-%m-%d'),
-                                          'contagens': contagens})
+            for p in pendentes:
+                lg.concluir(base, REGISTRO, p['pedido'], completado_depois=True)
+            lg.concluir(base, REGISTRO, pedido, dias=dias, corte=corte.strftime('%Y-%m-%d'), contagens=contagens)
         lg.mostrar(f'Prazo de guarda: {dias} dias (último contato antes de {corte:%d/%m/%Y})', contagens, {}, executar)
     finally:
         if trava is not None:

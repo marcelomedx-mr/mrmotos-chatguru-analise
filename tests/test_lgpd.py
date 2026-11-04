@@ -177,9 +177,10 @@ def test_executar_por_telefone_remove_tudo_do_titular(base):
 
     registro = (base / 'dados' / 'exclusoes_titulares.jsonl').read_text(encoding='utf-8')
     sem_dado_pessoal(registro)
-    pedido = json.loads(registro)
-    assert pedido['tipo'] == 'telefone' and len(pedido['impressoes']) == 1 and len(pedido['chats']) == 2
-    assert pedido['contagens']['conversas'] == 2 and pedido['contagens']['audios'] == 2
+    inicio, fim = [json.loads(l) for l in registro.splitlines()]      # registrado antes de mexer, e no fim (7d)
+    assert inicio['estado'] == 'iniciado' and fim['estado'] == 'concluido' and inicio['pedido'] == fim['pedido']
+    assert inicio['tipo'] == 'telefone' and len(inicio['impressoes']) == 1 and len(inicio['chats']) == 2
+    assert fim['contagens']['conversas'] == 2 and fim['contagens']['audios'] == 2
 
 
 def test_por_chat_id_pega_o_mesmo_numero_em_outra_conversa(base):
@@ -206,7 +207,7 @@ def test_reaplicar_depois_de_restaurar_uma_copia(base, tmp_path):
     r = rodar(EXCLUIR, copia, '--reaplicar', '--executar')
     assert r.returncode == 0, r.stderr
     assert {l['Chat_ID'] for l in todas_as_linhas(copia)} == {'chatOutro', 'chatAntigo'}
-    assert len((copia / 'dados' / 'exclusoes_titulares.jsonl').read_text(encoding='utf-8').splitlines()) == 1
+    assert len((copia / 'dados' / 'exclusoes_titulares.jsonl').read_text(encoding='utf-8').splitlines()) == 2
 
 
 def test_sem_chave_de_telefones_recusa(base):
@@ -225,8 +226,8 @@ def test_telefone_invalido_ou_sem_alvo(base):
 def test_numero_sem_conversa_registra_o_pedido_mesmo_assim(base):
     r = rodar(EXCLUIR, base, '--telefone', '(11) 90000-0001', '--executar')
     assert r.returncode == 0 and 'conversas: 0' in r.stdout
-    pedido = json.loads((base / 'dados' / 'exclusoes_titulares.jsonl').read_text(encoding='utf-8'))
-    assert pedido['contagens']['conversas'] == 0
+    fim = json.loads((base / 'dados' / 'exclusoes_titulares.jsonl').read_text(encoding='utf-8').splitlines()[-1])
+    assert fim['estado'] == 'concluido' and fim['contagens']['conversas'] == 0
 
 
 def test_audio_so_dentro_da_pasta_de_audios(base, tmp_path):
@@ -296,8 +297,10 @@ def test_retencao_apaga_conversa_sem_contato_ha_mais_que_o_prazo(base):
     trans = json.loads((base / 'dados' / 'transcricoes.json').read_text(encoding='utf-8'))
     assert not any('chatAntigo' in v for v in trans.values())
     assert not velho.exists() and novo.exists()
-    registro = json.loads((base / 'dados' / 'retencao.jsonl').read_text(encoding='utf-8'))
-    assert registro['dias'] == 365 and registro['contagens']['conversas'] == 1
+    inicio, registro = [json.loads(l) for l in (base / 'dados' / 'retencao.jsonl').read_text(encoding='utf-8').splitlines()]
+    assert inicio['estado'] == 'iniciado' and len(inicio['chats']) == 1
+    assert registro['estado'] == 'concluido' and registro['dias'] == 365 and registro['contagens']['conversas'] == 1
+    sem_dado_pessoal(json.dumps(inicio))
     sem_dado_pessoal(json.dumps(registro))
 
 

@@ -13,8 +13,11 @@ a conversa em conversas_processadas.json e o cache de ingestão. Vendas confirma
 auditoria (registros_log.jsonl) ficam e são só contadas: guardar venda é obrigação legal; o prazo é do dono.
 O painel (dashboard/data.js e mensagens.js) deixa de mostrar a conversa na próxima atualização (01 e 03, sem IA).
 
-Registro: dados/exclusoes_titulares.jsonl, uma linha por pedido executado, só com a impressão do telefone e do
-chat_id (HMAC com dados/chave_telefones.bin) e as contagens. Nada de telefone, nome ou texto, nem na tela.
+Registro: dados/exclusoes_titulares.jsonl, só com a impressão do telefone e do chat_id (HMAC com
+dados/chave_telefones.bin) e as contagens. Nada de telefone, nome ou texto, nem na tela. Duas linhas por pedido
+(etapa 7d da spec 016): 'iniciado', com os alvos, antes de mexer em qualquer coisa, e 'concluido', com as contagens,
+no fim. Se a execução cair no meio, a próxima com --executar completa o pedido. O banco do Painel (dados/painel.db)
+sai primeiro, numa transação só; se ele recusar, nenhum arquivo é tocado (código de saída 4).
 Guarde o pedido do titular (e-mail) fora daqui. Este registro vai nas cópias: numa restauração, rode --reaplicar
 com o registro mais novo.
 
@@ -25,6 +28,7 @@ Não mexe em: cópias cifradas (não se editam: expiram pelo rodízio, até 12 m
 import argparse
 import os
 import secrets
+import sqlite3
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -39,23 +43,13 @@ Fora do Painel (à mão, ver ../specs/015-auditoria-seguranca/lgpd-roteiro.md):
   - Cópias cifradas: não se editam; expiram pelo rodízio (diárias 30 dias, mensais 12 meses, semanais 8 semanas)."""
 
 
-def alvos_do_registro(base, chave, todos):
-    """Chats e números que batem com as impressões guardadas nos pedidos já executados."""
-    pedidos = lg.ler_registro(base, REGISTRO)
+def alvos_do_registro(base, chave, todos, pedidos=None):
+    """Chats e números que batem com as impressões guardadas nos pedidos (todos os do registro, por padrão)."""
+    pedidos = lg.ler_registro(base, REGISTRO) if pedidos is None else pedidos
     imps = {i for p in pedidos for i in p.get('impressoes', [])}
     hchats = {h for p in pedidos for h in p.get('chats', [])}
-    chats, numeros = set(), set()
-    for _, _, _, linhas in todos:
-        for l in linhas:
-            cid = (l.get('Chat_ID') or '').strip()
-            num = lg.normalizar(l.get('Nº do Chat'))
-            if (num and lg.impressao_telefone(num, chave) in imps) or (cid and lg.impressao_chat(cid, chave) in hchats):
-                if cid:
-                    chats.add(cid)
-                if num:
-                    numeros.add(num)
-    chats.update(cid for cid in lg.ids_conhecidos(base) if lg.impressao_chat(cid, chave) in hchats)
-    return chats, numeros, len(pedidos)
+    chats, numeros = lg.alvos_das_impressoes(base, chave, todos, imps, hchats)
+    return chats, numeros, len({p.get('pedido') for p in pedidos if 'impressoes' in p or 'chats' in p})
 
 
 def main():
@@ -96,14 +90,33 @@ def main():
             chats = {args.chat_id.strip()} if args.chat_id else set()
             chats, numeros = lg.chats_e_numeros(todos, chats, numeros)
             titulo = 'Exclusão a pedido do titular'
-        contagens, mantidos = lg.aplicar(base, chats, numeros, executar)
-        if executar and not args.reaplicar:
-            pedido = secrets.token_hex(6)
-            lg.registrar(base, REGISTRO, {
-                'pedido': pedido, 'em': lg.agora(), 'tipo': 'telefone' if args.telefone else 'chat_id',
-                'impressoes': sorted(lg.impressao_telefone(n, chave) for n in numeros),
-                'chats': sorted(lg.impressao_chat(c, chave) for c in chats),
-                'contagens': contagens, 'mantidos': mantidos})
+        # pedido que caiu no meio (etapa 7d): entra junto nesta execução
+        pendentes = lg.pendentes(base, REGISTRO)
+        if pendentes:
+            p_chats, p_numeros, _ = alvos_do_registro(base, chave, todos, pendentes)
+            chats |= p_chats
+            numeros |= p_numeros
+            if executar:
+                titulo += f' (completando {len(pendentes)} pedido(s) que pararam no meio)'
+            else:
+                print(f'Atenção: {len(pendentes)} pedido(s) pararam no meio; para completar, rode '
+                      '`--reaplicar --executar` (ou eles entram junto no próximo pedido com --executar).')
+        pedido = secrets.token_hex(6) if executar and not args.reaplicar else None
+        if pedido:
+            lg.iniciar(base, REGISTRO, pedido, tipo='telefone' if args.telefone else 'chat_id',
+                       impressoes=sorted(lg.impressao_telefone(n, chave) for n in numeros),
+                       chats=sorted(lg.impressao_chat(c, chave) for c in chats))
+        try:
+            contagens, mantidos = lg.aplicar(base, chats, numeros, executar)
+        except sqlite3.Error as erro:
+            print(f'O banco do Painel (dados/painel.db) não deixou apagar ({type(erro).__name__}). Nenhum arquivo '
+                  'foi alterado; o pedido ficou registrado e é completado na próxima execução com --executar.')
+            sys.exit(4)
+        if executar:
+            for p in pendentes:
+                lg.concluir(base, REGISTRO, p['pedido'], completado_depois=True)
+        if pedido:
+            lg.concluir(base, REGISTRO, pedido, contagens=contagens, mantidos=mantidos)
             titulo += f' (pedido {pedido} registrado em dados/{REGISTRO})'
         lg.mostrar(titulo, contagens, mantidos, executar)
         if not args.reaplicar:

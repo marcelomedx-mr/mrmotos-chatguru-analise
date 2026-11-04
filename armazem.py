@@ -25,6 +25,10 @@ script da rodada continua gravando o seu arquivo como sempre e depois chama `ace
 as conversas que mudaram (uma linha por conversa, comparada pelo resumo SHA-256). `ler_rodada` lê do banco com a
 chave em 'banco' (o arquivo vence se mudou por fora). A comparação da 7b (`comparar_rodada`) roda num processo à
 parte (scripts/migrar_painel_banco.py --rodada), para os arquivos grandes não pesarem no servidor.
+
+Etapa 7d: a exclusão a pedido e o prazo de guarda (scripts/lgpd_comum.py) tiram as conversas de todas as coleções
+do banco numa transação só (`apagar_conversas`), antes de regravar os arquivos; os backups copiam o banco pela API
+de backup do SQLite (`copiar_banco`).
 """
 
 import hashlib
@@ -547,6 +551,81 @@ def comparar_rodada(pasta_dados):
     finally:
         conn.close()
     return resultado
+
+
+# ── etapa 7d: exclusão a pedido e prazo de guarda ────────────────────────────
+
+# Coleções com uma linha por conversa (chave = chat_id). Vendas e auditoria não entram: guardar venda é obrigação
+# legal, e o prazo delas é do dono (lgpd_comum.SO_CONTAR).
+POR_CONVERSA_7A = ("retomadas", "retomados", "ajustes")
+POR_CONVERSA_7B = ("conversas", "analise", "classificacao")
+
+
+def apagar_conversas(pasta_dados, chats, transcricoes=()):
+    """Tira do banco, numa transação só, tudo das conversas `chats` (7a: retomadas, retomados e ajustes; 7b:
+    conversas processadas, análise e classificação, também as cópias repetidas chat_id#2) e as `transcricoes` pelo
+    nome do áudio. Ou sai tudo ou nada: uma queda no meio deixa o banco como estava. Depois esvazia o WAL, para a
+    conversa apagada não ficar nele (secure_delete só limpa o arquivo principal).
+    Sem banco, não faz nada (nunca cria um). Erro do SQLite sobe: quem chama não mexe nos arquivos.
+    Devolve quantas linhas saíram."""
+    if not os.path.exists(caminho_banco(pasta_dados)):
+        return 0
+    chats = sorted({str(c) for c in chats if c})
+    transcricoes = sorted({str(t) for t in transcricoes if t})
+    if not chats and not transcricoes:
+        return 0
+    with _trava:
+        conn = conectar(pasta_dados)
+        try:
+            antes = conn.total_changes
+            conn.execute("BEGIN IMMEDIATE")
+            try:
+                for cid in chats:
+                    conn.execute(f"DELETE FROM itens WHERE chave = ? AND colecao IN ({','.join('?' * len(POR_CONVERSA_7A))})",
+                                 (cid, *POR_CONVERSA_7A))
+                    # chat_id repetido na lista vira chat_id#2 (_decompor); substr evita os curingas do LIKE
+                    conn.execute(f"DELETE FROM rodada WHERE colecao IN ({','.join('?' * len(POR_CONVERSA_7B))}) "
+                                 "AND (chave = ? OR substr(chave, 1, ?) = ?)",
+                                 (*POR_CONVERSA_7B, cid, len(cid) + 1, cid + "#"))
+                conn.executemany("DELETE FROM rodada WHERE colecao = 'transcricoes' AND chave = ?",
+                                 [(t,) for t in transcricoes])
+                conn.execute("COMMIT")
+            except BaseException:
+                conn.execute("ROLLBACK")
+                raise
+            saiu = conn.total_changes - antes
+            try:
+                conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            except sqlite3.Error as erro:   # um leitor segurando o WAL: o próximo checkpoint limpa
+                log.warning("armazém: checkpoint depois da exclusão não terminou (%s)", type(erro).__name__)
+            return saiu
+        finally:
+            conn.close()
+
+
+def copiar_banco(pasta_dados, destino):
+    """Cópia consistente do painel.db pela API de backup do SQLite (o arquivo copiado direto, com o WAL aberto,
+    pode sair pela metade). Confere a cópia com integrity_check. Devolve as contagens por tabela, ou None sem banco."""
+    origem_caminho = caminho_banco(pasta_dados)
+    if not os.path.exists(origem_caminho):
+        return None
+    os.makedirs(os.path.dirname(os.path.abspath(destino)), exist_ok=True)
+    if os.path.exists(destino):
+        os.remove(destino)
+    from pathlib import Path
+    origem = sqlite3.connect(f"{Path(origem_caminho).resolve().as_uri()}?mode=ro", uri=True, timeout=30)
+    copia = sqlite3.connect(destino)
+    try:
+        origem.backup(copia)
+        if copia.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+            raise sqlite3.DatabaseError("a cópia do painel.db não passou no integrity_check")
+        copia.execute("PRAGMA journal_mode = DELETE")   # cópia num arquivo só, sem -wal ao lado
+        tabelas = [t for (t,) in copia.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")]
+        return {t: copia.execute(f'SELECT count(*) FROM "{t}"').fetchone()[0] for t in tabelas}
+    finally:
+        copia.close()
+        origem.close()
 
 
 def comparar_rodada_e_gravar(pasta_dados):

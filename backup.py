@@ -10,7 +10,8 @@ O que entra: exportações do ChatGuru (csv_processados/), classificações da I
 (foram pagas), áudios (os links expiram: não dá para baixar de novo), retomados do time,
 logins do painel, estoque e seu histórico, retomadas registradas, vendas confirmadas e a auditoria
 das mudanças. O que o pipeline recria sozinho (conversas_processadas.json,
-analise_completa.json, dashboard/data.js) fica de fora.
+analise_completa.json, dashboard/data.js) fica de fora. O banco do Painel (dados/painel.db, spec 016) entra por
+uma cópia consistente feita pela API de backup do SQLite (adicionar_banco).
 
 Configuração (variáveis de ambiente do usuário, via setx):
     MRMOTOS_BACKUP_SENHA    senha do arquivo — OBRIGATÓRIA. Sem ela o backup não abre: guarde num cofre de senhas.
@@ -36,6 +37,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -263,6 +265,14 @@ def validar_restaurado(pasta):
             with open(path, encoding='utf-8') as f:
                 if not isinstance(json.load(f), dict):
                     raise ValueError(f'{nome} restaurado é inválido.')
+    banco = os.path.join(pasta, 'dados', 'painel.db')
+    if os.path.exists(banco):   # spec 016, etapa 7d: o banco do Painel restaurado precisa abrir inteiro
+        conn = sqlite3.connect(banco)
+        try:
+            if conn.execute('PRAGMA integrity_check').fetchone()[0] != 'ok':
+                raise ValueError('painel.db restaurado não passou na conferência do SQLite.')
+        finally:
+            conn.close()
     return len(cache)
 
 
@@ -363,6 +373,36 @@ def listar(destino):
     return sorted(glob.glob(os.path.join(destino, PREFIXO + "*.7z")))
 
 
+def _armazem():
+    """O armazem.py desta pasta (carregado pelo caminho: o backup também roda numa cópia isolada do projeto)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('armazem_do_backup', os.path.join(BASE, 'armazem.py'))
+    modulo = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modulo)
+    return modulo
+
+
+def adicionar_banco(arquivo, senha, sete_zip):
+    """dados/painel.db no backup (spec 016, etapa 7d). Copiar o arquivo direto, com o servidor gravando no WAL,
+    pode levar um banco pela metade: a cópia sai pela API de backup do SQLite (conferida com integrity_check) numa
+    pasta dentro de dados/, onde o banco já fica, entra no .7z como dados/painel.db e é apagada em seguida.
+    Sem banco (chaves MRMOTOS_PAINEL_* nunca ligadas), não faz nada. Devolve o caminho no backup, ou None."""
+    dados = os.path.join(BASE, 'dados')
+    if not os.path.exists(os.path.join(dados, 'painel.db')):
+        return None
+    pasta = os.path.join(dados, '.copia-banco-backup')
+    shutil.rmtree(pasta, ignore_errors=True)
+    try:
+        _armazem().copiar_banco(dados, os.path.join(pasta, 'dados', 'painel.db'))
+        r = rodar_7zip(sete_zip, senha, ["a", "-t7z", "-mx=5", "-mhe=on", arquivo, os.path.join('dados', 'painel.db')],
+                       cwd=pasta)
+        if r.returncode != 0:
+            raise ValueError(f"7-Zip falhou ao juntar o painel.db (código {r.returncode})")
+    finally:
+        shutil.rmtree(pasta, ignore_errors=True)
+    return os.path.join('dados', 'painel.db')
+
+
 def fazer_backup(destino, senha, sete_zip):
     itens = [p for p in INCLUIR if os.path.exists(os.path.join(BASE, p))]
     if not itens:
@@ -381,6 +421,13 @@ def fazer_backup(destino, senha, sete_zip):
             if os.path.exists(temporario):
                 os.remove(temporario)
             sys.exit(f"❌ 7-Zip falhou (código {r.returncode}):\n{(r.stderr or r.stdout)[-800:]}")
+        try:
+            banco = adicionar_banco(temporario, senha, sete_zip)
+        except (ValueError, OSError, sqlite3.Error) as erro:
+            os.remove(temporario)
+            sys.exit(f"❌ A cópia do banco do Painel (painel.db) falhou ({type(erro).__name__}); nada foi substituído.")
+        if banco:
+            itens.append(banco)
         # Confere se o arquivo abre com a senha antes de considerar o backup feito
         t = rodar_7zip(sete_zip, senha, ["t", temporario])
         if t.returncode != 0:

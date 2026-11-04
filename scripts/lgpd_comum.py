@@ -252,10 +252,14 @@ def aplicar(base, chats, numeros, executar, pular=(), orfaos_antes_de=None):
     """Remove (ou só conta, sem `executar`) tudo das conversas `chats` / números `numeros` (normalizados).
     `pular`: CSVs que não são regravados (caixa de entrada recém-chegada). `orfaos_antes_de` (datetime): também
     apaga áudios sem nenhuma linha que os cite e mais velhos que essa data (prazo de guarda).
-    Devolve as contagens (só números)."""
+    Ordem (etapa 7d da spec 016): primeiro conta tudo; depois tira as conversas do dados/painel.db numa transação
+    só (armazem.apagar_conversas); só então regrava os arquivos. Se o banco recusar (sqlite3.Error), nenhum arquivo
+    foi tocado. Uma queda no meio dos arquivos é completada pela próxima execução (o pedido fica registrado antes
+    como 'iniciado': veja pendentes). Devolve as contagens (só números)."""
     chats, numeros = set(chats), set(numeros)
     c = defaultdict(int)
     removidas, citadas, achados = set(), set(), set()
+    regravar = []   # (caminho, info, campos, linhas que ficam): só depois do banco
     pular = {os.path.normcase(os.path.abspath(p)) for p in pular}
     for caminho, info, campos, linhas in ler_todos(base):
         ficam, saem = [], []
@@ -276,8 +280,7 @@ def aplicar(base, chats, numeros, executar, pular=(), orfaos_antes_de=None):
             achados.add((l.get('Chat_ID') or '').strip() or ('numero', normalizar(l.get('Nº do Chat'))))
             if (l.get('Tipo') or '').strip() == 'audio' and l.get('Link'):
                 removidas.add(chave_audio(l['Link'].strip()))
-        if executar:
-            gravar_csv(caminho, info, campos, ficam)
+        regravar.append((caminho, info, campos, ficam))
 
     dados = os.path.join(base, 'dados')
     pasta_audios = os.path.join(dados, 'audios')
@@ -288,6 +291,13 @@ def aplicar(base, chats, numeros, executar, pular=(), orfaos_antes_de=None):
             p = os.path.join(pasta_audios, nome)
             if nome not in citadas and nome_seguro(nome) and os.path.isfile(p) and os.path.getmtime(p) < limite:
                 apagar_audios.add(nome)
+    if executar:
+        # o banco primeiro, numa transação só: se ele recusar, nada dos arquivos foi tocado
+        saiu = armazem.apagar_conversas(dados, chats, (removidas - citadas) | apagar_audios)
+        if saiu:
+            c['linhas_banco'] = saiu
+        for caminho, info, campos, ficam in regravar:
+            gravar_csv(caminho, info, campos, ficam)
     for nome in sorted(apagar_audios):
         p = os.path.join(pasta_audios, nome)
         if os.path.isfile(p) and not os.path.islink(p) and \
@@ -370,11 +380,51 @@ def ler_registro(base, nome):
         return [json.loads(l) for l in f if l.strip()]
 
 
+# ---------------------------------------------------------------- pedido registrado antes (etapa 7d)
+#
+# Cada execução que apaga grava duas linhas no seu registro: {'estado': 'iniciado', ...alvos em impressões} antes de
+# mexer em qualquer coisa e {'estado': 'concluido', 'pedido': ...} no fim. Uma linha 'iniciado' sem a 'concluido'
+# quer dizer que a execução caiu no meio: a próxima execução com --executar refaz aquele alvo (apagar de novo o que
+# já saiu não muda nada). Linhas antigas, sem 'estado', são pedidos que terminaram.
+
+def iniciar(base, nome, pedido, **dados):
+    registrar(base, nome, {'pedido': pedido, 'em': agora(), 'estado': 'iniciado', **dados})
+
+
+def concluir(base, nome, pedido, **dados):
+    registrar(base, nome, {'pedido': pedido, 'em': agora(), 'estado': 'concluido', **dados})
+
+
+def pendentes(base, nome):
+    """Pedidos 'iniciado' sem a linha 'concluido': a execução caiu no meio."""
+    linhas = ler_registro(base, nome)
+    feitos = {l.get('pedido') for l in linhas if l.get('estado') == 'concluido'}
+    return [l for l in linhas if l.get('estado') == 'iniciado' and l.get('pedido') not in feitos]
+
+
+def alvos_das_impressoes(base, chave, todos, impressoes, hchats):
+    """Chats e números que batem com impressões guardadas (telefone ou chat_id): nos CSV e, para conversa cujas
+    linhas já saíram dos CSV, nos arquivos por conversa."""
+    impressoes, hchats = set(impressoes), set(hchats)
+    chats, numeros = set(), set()
+    for _, _, _, linhas in todos:
+        for l in linhas:
+            cid = (l.get('Chat_ID') or '').strip()
+            num = normalizar(l.get('Nº do Chat'))
+            if (num and impressao_telefone(num, chave) in impressoes) or (cid and impressao_chat(cid, chave) in hchats):
+                if cid:
+                    chats.add(cid)
+                if num:
+                    numeros.add(num)
+    chats.update(cid for cid in ids_conhecidos(base) if impressao_chat(cid, chave) in hchats)
+    return chats, numeros
+
+
 def mostrar(titulo, contagens, mantidos, executar):
     print(('' if executar else 'SIMULAÇÃO (nada foi alterado; use --executar para valer)\n') + titulo)
     print(f"  conversas: {contagens.get('conversas', 0)}")
     for k in ('linhas_csv', 'csv_alterados', 'csv_apagados', 'audios', 'transcricoes', *ARQUIVOS_POR_CHAT,
-              'conversas_processadas.json', 'analise_completa.json', 'cache_ingestao_apagado', 'logs'):
+              'conversas_processadas.json', 'analise_completa.json', 'cache_ingestao_apagado', 'linhas_banco', 'logs'):
         if contagens.get(k):
             print(f'  {k}: {contagens[k]}')
     for k, n in mantidos.items():
