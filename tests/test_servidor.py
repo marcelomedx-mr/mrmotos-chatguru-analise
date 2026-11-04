@@ -392,6 +392,30 @@ def test_lista_de_arquivos_da_carteira_cobre_o_painel(servidor):
     assert not set(m.ARQUIVOS_DE_DADOS) & m.ARQUIVOS_DO_PAINEL
 
 
+def test_icone_da_tela_inicial_sai_sem_login_e_para_a_carteira(servidor):
+    """O Safari busca o ícone ao pôr o atalho na tela inicial: sem ele, o iPhone mostra só uma letra. Não tem dado
+    nenhum, então sai sem login e também para o login de vendedor (2026-11-04)."""
+    _, porta, _ = servidor
+    for arquivo in ('/apple-touch-icon.png', '/favicon.png'):
+        for usuario in (None, 'beto', 'ana'):
+            status, cab, corpo = pedir(porta, 'GET', arquivo, usuario)
+            assert status == 200, (arquivo, usuario, status)
+            assert cab.get('Content-type', cab.get('Content-Type', '')).startswith('image/png')
+            assert corpo[:8] == b'\x89PNG\r\n\x1a\n'
+    # O resto continua pedindo login
+    assert pedir(porta, 'GET', '/index.html')[0] in (302, 303, 401)
+
+
+@pytest.mark.parametrize("pasta", ["dashboard", "sandbox_painel"])
+@pytest.mark.parametrize("pagina", ["index.html", "login.html"])
+def test_paginas_apontam_o_icone_e_o_nome_do_atalho(pasta, pagina):
+    raiz = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(raiz, pasta, pagina), encoding="utf-8") as f:
+        texto = f.read()
+    assert '<link rel="apple-touch-icon" href="apple-touch-icon.png">' in texto
+    assert '<meta name="apple-mobile-web-app-title" content="Painel">' in texto
+
+
 def test_sem_senha_so_atende_endereco_local(servidor, monkeypatch):
     """--sem-senha: com Host de outro nome (DNS rebinding), a página de um site qualquer leria e gravaria
     os dados como gerente. Só localhost, 127.0.0.1 e [::1] passam."""

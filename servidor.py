@@ -491,7 +491,11 @@ ARQUIVOS_DO_PAINEL = frozenset({
     "login.html", "login.js", "primeiro-acesso.html", "primeiro-acesso.js", "vendor/chart.umd.min.js",
     "apple.css", "apple-shell.js", "cadencia_retomada.js",   # visual Apple e cartão "Quando retomar" (só agregados), 2026-10-22
     "saude.js",   # tela de Saúde (spec 016): o código vai a todos; os dados (/api/saude/geral) só ao gerente
+    "apple-touch-icon.png", "favicon.png",   # ícone da tela inicial e da aba, sem dado nenhum (2026-11-04)
 })
+# Sem login: a página de criar a própria senha, a de entrar e o ícone (o Safari busca o ícone ao pôr o atalho)
+ARQUIVOS_PUBLICOS = ("/primeiro-acesso.html", "/primeiro-acesso.js", "/login.html", "/login.js", "/style.css",
+                     "/apple.css", "/tema.js", "/apple-touch-icon.png", "/favicon.png")
 # --sem-senha: só pelo endereço local. Outro nome apontado para 127.0.0.1 (DNS rebinding) deixaria a página
 # de qualquer site ler e gravar os dados como gerente
 RE_HOST_LOCAL = re.compile(r'(?i)(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?')
@@ -1043,7 +1047,8 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             return self._get_primeiro_acesso()
         # A página de entrar e a de criar a própria senha são públicas: quem chega aqui ainda não tem login. Vão junto
         # os estilos e scripts que elas pedem (sem o apple.css, voltava 303 e a página aparecia sem o visual, 2026-11-04)
-        if caminho in ("/primeiro-acesso.html", "/primeiro-acesso.js", '/login.html', '/login.js', '/style.css', '/apple.css', '/tema.js'):
+        # e o ícone da tela inicial (ARQUIVOS_PUBLICOS)
+        if caminho in ARQUIVOS_PUBLICOS:
             return self._estatico()
         if not self._checar_acesso():
             return
