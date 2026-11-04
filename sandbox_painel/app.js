@@ -3926,6 +3926,10 @@ function initOpportunities() {
     ['oppGrupo', 'oppPrioridade', 'oppJanela', 'oppOcultarFeitos'].forEach(id =>
         document.getElementById(id).addEventListener('change', () => { filtroIdsFila = null; oppPage = 1; renderOpportunities(filaDaTela()); }));
     document.getElementById('oppBusca').addEventListener('input', debounce(() => { oppPage = 1; renderOpportunities(filaDaTela()); }, 250));
+    document.getElementById('oppAjustar').addEventListener('click', e => {
+        const aberto = document.getElementById('oppControles').classList.toggle('ajustes-abertos');
+        e.currentTarget.setAttribute('aria-expanded', String(aberto));
+    });
     document.getElementById('oppBody').addEventListener('click', e => {
         const b = e.target.closest('.opp-reg');
         if (b) return abrirRetomada(b.dataset.reg);
@@ -4071,10 +4075,24 @@ function aplicarFiltroFila(grupo, prio, idsEspecificos = null, { manterOrdem = f
     const alvo = document.querySelector('#content-opportunities .results-bar');
     const topo = alvo.getBoundingClientRect().top;
     if (topo > window.innerHeight * 0.6) {
-        const barra = document.querySelector('.sticky-bar');
-        const fixa = getComputedStyle(barra).position === 'sticky' ? barra.offsetHeight : 0;
-        window.scrollTo({ top: window.scrollY + topo - fixa - 12, behavior: 'smooth' });
+        window.scrollTo({ top: window.scrollY + topo - alturaPresaNoTopo() - 12, behavior: 'smooth' });
     }
+}
+
+// Altura do que fica preso no topo ao rolar: a barra inteira no computador; no celular, só a linha do título e dos
+// botões (o cabeçalho se desmonta com display: contents e período e Filtros rolam com a página, 2026-11-04)
+function alturaPresaNoTopo() {
+    const barra = document.querySelector('.sticky-bar');
+    if (getComputedStyle(barra).display === 'contents') return document.getElementById('pageTitle').offsetHeight;
+    return getComputedStyle(barra).position === 'sticky' ? barra.offsetHeight : 0;
+}
+
+// Celular: grupo, prioridade e janela recolhidos atrás do "Ajustar". O botão ganha um ponto quando a prioridade, a
+// janela ou o "ocultar já retomados" saem do padrão, para o filtro escondido não passar despercebido
+function marcarAjustesFila() {
+    const mudou = document.getElementById('oppPrioridade').value !== 'alta,media' || document.getElementById('oppJanela').value !== '7'
+        || !document.getElementById('oppOcultarFeitos').checked;
+    document.getElementById('oppAjustar').classList.toggle('com-ajuste', mudou);
 }
 
 function lerFiltrosFila() {
@@ -4129,6 +4147,7 @@ function filtrarOportunidades(R, f = lerFiltrosFila()) {
 function renderOpportunities(R) {
     const resumoFiltros = document.querySelector('#queueFilters > summary');
     resumoFiltros.textContent = `Prioridade e janela • ${document.querySelector('#oppPrioridade option:checked').textContent} • ${document.querySelector('#oppJanela option:checked').textContent}`;
+    marcarAjustesFila();
     const f = lerFiltrosFila();
     const base = { ...f, ids: null, ocultar: true, busca: '' };
     const conta = (grupo, prios = f.prios) => filtrarOportunidades(R, { ...base, grupo, prios }).length;
@@ -4273,9 +4292,7 @@ function renderOpportunities(R) {
         renderOpportunities(filaDaTela());
         // A página nova começa do primeiro cliente: o botão fica no pé da lista, e a lista seguia rolada até ele
         const alvo = document.querySelector('#content-opportunities .results-bar');
-        const barra = document.querySelector('.sticky-bar');
-        const fixa = getComputedStyle(barra).position === 'sticky' ? barra.offsetHeight : 0;
-        const topo = alvo.getBoundingClientRect().top - fixa - 12;
+        const topo = alvo.getBoundingClientRect().top - alturaPresaNoTopo() - 12;
         if (topo < 0) window.scrollTo({ top: window.scrollY + topo, behavior: 'smooth' });
     });
 
@@ -7335,6 +7352,10 @@ function initFerramentas() {
     document.getElementById('atFechar').addEventListener('click', fecharAtender);
     document.getElementById('atAnterior').addEventListener('click', () => atMover(-1));
     document.getElementById('atProximo').addEventListener('click', () => atMover(1));
+    document.getElementById('atIrRegistro').addEventListener('click', () => {
+        const alvo = document.querySelector('#atCorpo .at-registro');
+        if (alvo) alvo.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    });
     document.getElementById('atCorpo').addEventListener('click', onAtenderClick);
     document.getElementById('atCorpo').addEventListener('input', e => {
         if (e.target.id === 'atObs') guardarRascunhoAtender();
@@ -7543,6 +7564,7 @@ function renderAtender() {
         corpo.innerHTML = `<div class="at-fim"><h2 id="atNome">${atConcluidos ? 'Atendimentos desta fila registrados' : 'Nenhum cliente neste filtro'}</h2>
             <p>${atConcluidos ? `${atConcluidos} contato(s) registrado(s) nesta sessão. ` : ''}Confira o grupo, a prioridade e a janela em Oportunidades para ver outras pendências.</p>
             <button type="button" class="btn-export" data-at="sair">Voltar ao painel</button></div>`;
+        vigiarRegistroAtender();
         return;
     }
     const est = cadencia(c);
@@ -7611,6 +7633,7 @@ function renderAtender() {
                 : '<button type="button" class="btn-secondary at-pular" data-at="pular">Pular por agora <kbd>J</kbd></button>'}
         </aside>`;
     controlesAtender(atSalvando.has(c.id));
+    vigiarRegistroAtender();
     mensagensDe(c.id).then(todas => {
         if (atLista[atIdx] !== c.id) return;
         const msgs = todas.slice(-4);
@@ -7668,11 +7691,9 @@ async function atRegistrar(k, proximo) {
         return;
     }
     const proximoEm = o.encerra ? null : (proximo || (o.prazo ? somarDias(hojeISO(), o.prazo) : null));
-    const erro = document.getElementById('atErro');
     atSalvando.add(c.id);
     controlesAtender(true);
-    erro.hidden = false;
-    erro.textContent = 'Salvando registro…';
+    avisoDoAtender('Salvando registro…');
     try {
         await gravarRetomada(c, { resultado: k, proximo_em: proximoEm, obs: document.getElementById('atObs').value.trim() });
         atRascunhos.delete(c.id);
@@ -7684,12 +7705,35 @@ async function atRegistrar(k, proximo) {
         const titulo = document.getElementById('atNome');
         titulo.tabIndex = -1; titulo.focus();
     } catch (err) {
-        erro.textContent = err.message;
-        erro.hidden = false;
+        avisoDoAtender(err.message);
     } finally {
         atSalvando.delete(c.id);
         controlesAtender(false);
     }
+}
+
+// "Salvando…" e o erro da gravação no Atender, sempre à vista. No celular o aviso ficava abaixo da borda da tela:
+// o vendedor tocava o botão no meio da tela e não via que não tinha salvado (revisão do celular, 2026-11-04)
+function avisoDoAtender(texto) {
+    const erro = document.getElementById('atErro');
+    if (!erro) return;
+    erro.textContent = texto;
+    erro.hidden = false;
+    erro.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+
+// Celular e tablet (uma coluna): o "O que aconteceu?" fica no fim do cliente, a mais de uma tela do topo. O botão fixo
+// leva até ele e some quando ele aparece (revisão do celular, 2026-11-04). No computador a coluna da direita já está
+// à vista e o CSS esconde o botão
+let atObservador = null;
+function vigiarRegistroAtender() {
+    const botao = document.getElementById('atIrRegistro');
+    const alvo = document.querySelector('#atCorpo .at-registro');
+    if (atObservador) { atObservador.disconnect(); atObservador = null; }
+    botao.hidden = !alvo;
+    if (!alvo || !('IntersectionObserver' in window)) return;
+    atObservador = new IntersectionObserver(([e]) => { botao.hidden = e.isIntersecting; }, { root: document.getElementById('atender') });
+    atObservador.observe(alvo);
 }
 
 let avisoTimer = null;

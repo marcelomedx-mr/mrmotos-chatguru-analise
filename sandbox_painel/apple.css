@@ -1571,3 +1571,112 @@ details > summary::-webkit-details-marker { display: none; }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
 }
+
+/* ── 18. Celular: mais espaço para o conteúdo (revisão do celular, 2026-11-04) ─────────────────────────────── */
+.opp-ajustar, .at-ir-registro { display: none; }
+
+/* Atender em uma coluna (celular e tablet): o "O que aconteceu?" fica no fim do cliente, a mais de uma tela do topo.
+   Um botão fixo leva até ele (some quando ele aparece, vigiarRegistroAtender) e a observação vem antes dos botões,
+   que gravam no toque: antes era preciso rolar até o campo, escrever e voltar. A ordem das partes (19/10) não muda. */
+@media (max-width: 1023px) {
+    .at-ir-registro {
+        display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+        position: fixed; left: 16px; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 960;
+        min-height: 48px; border: 0; border-radius: 14px;
+        background: var(--accent-fill); color: #fff;
+        font-family: inherit; font-size: var(--fs-md); font-weight: 600;
+        box-shadow: var(--shadow-2); cursor: pointer;
+    }
+    .atender-painel { padding-bottom: 88px; }
+    .atender .at-registro > .at-secao-titulo { order: 0; }
+    .atender .at-registro > #atObs { order: 1; }
+    .atender .at-registro > .at-resultados { order: 2; }
+    .atender .at-registro > .at-data { order: 3; }
+    .atender .at-registro > #atErro { order: 4; }
+    .atender .at-registro > .at-ultimo-registro { order: 5; }
+}
+
+@media (max-width: 768px) {
+    /* Só a linha do título e dos botões fica presa ao rolar; período e Filtros rolam com a página. Antes os 150 px do
+       topo ficavam sempre na tela: com a barra de baixo, 25% de um iPhone e 31% de um Android pequeno. O cabeçalho se
+       desmonta (display: contents) e título e botões entram na grade do .app-main, cada um preso ao topo. */
+    .app-main { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; }
+    .app-main > * { grid-column: 1 / -1; min-width: 0; }
+    .app-main > .header { display: contents; }
+    .app-main > .header > .page-title,
+    .app-main > .header > .header-tools,
+    .app-main > .header > .header-tools:has(.operation-strip[data-state="erro"]) {
+        position: sticky; top: 0; z-index: 100; grid-row: 1; align-self: stretch;
+        padding-top: calc(6px + env(safe-area-inset-top)); padding-bottom: 8px;
+        background: var(--canvas);
+        border-bottom: 0.5px solid transparent;
+        transition: border-color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
+    }
+    .app-main > .header > .page-title { grid-column: 1; margin: 0; padding-left: 16px; padding-right: 8px; line-height: 44px; }
+    .app-main > .header > .header-tools,
+    .app-main > .header > .header-tools:has(.operation-strip[data-state="erro"]) {
+        grid-column: 2; display: flex; align-items: center; gap: 6px; padding-right: 16px;
+    }
+    .app-main > .header > .filter-bar { grid-row: 2; padding: 0 16px 10px; }
+    body.rolou .app-main > .header > :is(.page-title, .header-tools) {
+        border-bottom-color: var(--separator);
+        background: color-mix(in srgb, var(--canvas) 97%, var(--bg-card));
+    }
+    /* Sem conexão ou sessão vencida: o aviso desce da barra presa, por cima do conteúdo, em vez de abrir uma linha nela */
+    .app-main > .header > .header-tools .operation-strip[data-state="erro"] {
+        position: absolute; top: 100%; right: 16px; width: min(calc(100vw - 32px), 560px);
+        padding: 10px 12px; border-radius: 12px; background: var(--bg-card); box-shadow: var(--shadow-2);
+    }
+
+    /* Fila: busca e "Ajustar" numa linha; grupo, prioridade e janela atrás do Ajustar (os atalhos da fila já trocam o
+       grupo). Antes o bloco de filtros, os atalhos e os botões somavam ~550 px e o 1º cliente ficava atrás da barra */
+    #content-opportunities .opp-controls {
+        grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px;
+        padding: 0; margin-bottom: 8px; background: none; border: 0; box-shadow: none;
+    }
+    #content-opportunities .opp-controls > .filter-search { grid-column: 1; grid-row: 1; }
+    #content-opportunities .opp-controls > .filter-search > label {
+        position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+    }
+    .opp-ajustar { display: inline-flex; align-items: center; gap: 6px; grid-column: 2; grid-row: 1; position: relative; }
+    .opp-ajustar.com-ajuste::after {
+        content: ''; position: absolute; top: 7px; right: 7px; width: 8px; height: 8px; border-radius: 50%;
+        background: var(--accent-primary);
+    }
+    #content-opportunities .opp-controls:not(.ajustes-abertos) > :is(.filter-group:not(.filter-search), .queue-filter-details) { display: none; }
+    #content-opportunities .opp-controls.ajustes-abertos {
+        padding: 12px; background: var(--bg-card); border-radius: var(--radius-lg); box-shadow: var(--shadow-1);
+    }
+    #content-opportunities .opp-controls.ajustes-abertos > :is(.filter-group:not(.filter-search), .queue-filter-details) { grid-column: 1 / -1; }
+    /* Contagem e "Atender esta fila" numa linha; a planilha da fila fica para o computador */
+    #content-opportunities .results-bar { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+    #content-opportunities .results-bar > span:first-child { grid-column: 1; }
+    #btnExportFila { display: none; }
+
+    /* Cartão compacto do cliente: sem os rótulos de tabela, prioridade e nome na 1ª linha, moto e etapa numa linha,
+       sem a linha do telefone (WhatsApp nos botões; copiar o telefone fica na ficha). Era 1 cliente por tela (501 px) */
+    .opp-table tbody tr:not(:has(> td.empty)) {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        grid-template-areas: "prio cliente reg" "moto moto moto" "sit sit sit" "vend vend vend" "prox prox prox" "acoes acoes acoes";
+        column-gap: 8px; row-gap: 4px; align-items: center;
+    }
+    .opp-table tbody td { padding: 0; border: 0; }
+    .opp-table tbody td[data-label]::before { content: none; }
+    .opp-table tbody tr > td:nth-child(1) { grid-area: reg; float: none; }
+    .opp-table tbody tr > td:nth-child(2) { grid-area: prio; }
+    .opp-table tbody tr > td:nth-child(3) { grid-area: cliente; min-width: 0; }
+    .opp-table tbody tr > td:nth-child(4) { grid-area: moto; }
+    .opp-table tbody tr > td:nth-child(5) { grid-area: sit; }
+    .opp-table tbody tr > td:nth-child(6) { grid-area: vend; }
+    .opp-table tbody tr > td:nth-child(7) { grid-area: prox; }
+    .opp-table tbody tr > td:nth-child(8) { grid-area: acoes; }
+    .opp-table td[data-label="Cliente"] > div:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .opp-table td[data-label="Cliente"] .cell-phone { display: none; }
+    .opp-table td[data-label="Moto / etapa"] > div { display: inline; margin-right: 6px; }
+    .opp-table td[data-label="Vendedor"], .opp-table td.cell-next { font-size: var(--fs-sm); color: var(--text-secondary); }
+    .opp-table tbody td[data-label="Vendedor"]::before { content: 'Vendedor: '; display: inline; font-size: inherit; letter-spacing: 0; color: var(--text-muted); }
+    .opp-table tbody td.cell-next::before { content: 'Próximo passo: '; display: inline; font-size: inherit; letter-spacing: 0; font-weight: 600; color: var(--text-muted); }
+    .opp-table .cell-actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 4px; }
+    .opp-table .cell-actions .btn-view-lead { margin-left: auto; }
+}

@@ -497,6 +497,69 @@ window.__verificarSandbox = async function ({ celular = false } = {}) {
     if (getComputedStyle(document.body).backgroundColor !== 'rgb(242, 242, 247)') problemas.push(`tema claro sem o fundo da Apple: ${getComputedStyle(document.body).backgroundColor}`);
     if (temaInicial !== 'light') document.getElementById('btnTema').click();
 
+    // 11. Celular: espaço útil (revisão do celular, 2026-11-04)
+    if (celular) {
+        await abrirAba('opportunities');
+        document.querySelector('[data-pill-grupo="todas"]')?.click();
+        await espera(300);
+        scrollTo(0, 0);
+        await espera(200);
+        // a. A fila abre com um cliente à vista, acima da barra de baixo, em cartão compacto (era 1 por tela, 501 px)
+        const linha = document.querySelector('#oppBody tr');
+        const barraDeBaixo = document.getElementById('tabbar').getBoundingClientRect().top;
+        const topoLinha = linha ? Math.round(linha.getBoundingClientRect().top) : null;
+        if (topoLinha === null || topoLinha >= barraDeBaixo) problemas.push(`fila no celular abre sem cliente à vista (1º em y=${topoLinha}, barra em ${Math.round(barraDeBaixo)})`);
+        const alturas = [...document.querySelectorAll('#oppBody tr')].slice(0, 5).map(t => Math.round(t.getBoundingClientRect().height));
+        if (alturas.some(a => a > 320)) problemas.push(`cartão da fila alto demais no celular: ${alturas.join(', ')} px`);
+        // b. Grupo, prioridade e janela atrás do "Ajustar"
+        if (document.getElementById('oppGrupo').getClientRects().length) problemas.push('fila no celular mostra o "Mostrar" sem tocar em Ajustar');
+        document.getElementById('oppAjustar').click();
+        await espera(100);
+        if (!document.getElementById('oppGrupo').getClientRects().length) problemas.push('"Ajustar" não abriu grupo, prioridade e janela');
+        document.getElementById('oppAjustar').click();
+        await espera(100);
+        // c. Ao rolar, só a linha do título e dos botões fica presa; período e Filtros saem da tela
+        scrollTo(0, 800);
+        await espera(300);
+        const titulo = document.getElementById('pageTitle').getBoundingClientRect();
+        const periodos = document.querySelector('.filter-bar').getBoundingClientRect();
+        if (Math.abs(titulo.top) > 1 || titulo.height > 80) problemas.push(`título não ficou preso no topo ao rolar (topo ${Math.round(titulo.top)}, altura ${Math.round(titulo.height)})`);
+        if (periodos.bottom > titulo.bottom) problemas.push('período e Filtros continuam presos no topo ao rolar');
+        scrollTo(0, 0);
+        await espera(200);
+        // d. Atender: botão fixo até o registro, observação antes dos botões e o erro da gravação à vista
+        document.getElementById('btnAtenderFila').click();
+        await espera(800);
+        const ir = document.getElementById('atIrRegistro');
+        if (ir.hidden || !ir.getClientRects().length) problemas.push('Atender no celular sem o botão "O que aconteceu?"');
+        if (document.getElementById('atObs').getBoundingClientRect().top > document.querySelector('.at-resultado').getBoundingClientRect().top) {
+            problemas.push('Atender no celular com a observação depois dos botões, que gravam no toque');
+        }
+        ir.click();
+        await espera(900);
+        const registro = document.querySelector('#atCorpo .at-registro').getBoundingClientRect();
+        if (registro.top < 0 || registro.top > innerHeight - 100) problemas.push(`"O que aconteceu?" não levou ao registro (topo em ${Math.round(registro.top)})`);
+        if (!ir.hidden) problemas.push('botão "O que aconteceu?" continua na tela com o registro à vista');
+        // Gravação que falha (só nesta página: o POST não sai): antes o aviso ficava abaixo da borda da tela
+        const fetchOriginal = window.fetch;
+        window.fetch = (url, op = {}) => (op.method === 'POST' ? Promise.reject(new TypeError('Failed to fetch')) : fetchOriginal(url, op));
+        try {
+            const botao = document.querySelector('.at-resultado[data-resultado="tentativa"]');
+            botao.scrollIntoView({ block: 'center' });
+            await espera(200);
+            botao.click();
+            await espera(1500);
+        } finally {
+            window.fetch = fetchOriginal;
+        }
+        const erro = document.getElementById('atErro');
+        const caixa = erro.getBoundingClientRect();
+        if (erro.hidden || caixa.top < 0 || caixa.bottom > innerHeight + 1) problemas.push(`erro da gravação no Atender fora da tela (${Math.round(caixa.top)}–${Math.round(caixa.bottom)} de ${innerHeight})`);
+        document.getElementById('atFechar').click();
+        await espera(300);
+        await sincronizar();   // a falha simulada marcou a conexão como caída
+    }
+
     // 10. Nomes maliciosos da base não executam
     if (window.__pwned) problemas.push(`código injetado pelo nome do cliente executou (__pwned=${window.__pwned})`);
     return problemas;

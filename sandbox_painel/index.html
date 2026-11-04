@@ -360,7 +360,7 @@
                 <!-- Indicadores da fila fora da tela (pedido do dono em 2026-10-21): os atalhos abaixo já mostram as mesmas contagens -->
                 <details class="queue-metrics" id="queueMetrics" open hidden><summary>Indicadores e resultados da fila</summary><div class="kpi-grid" id="oppKpis"></div></details>
 
-                <div class="filters-bar opp-controls">
+                <div class="filters-bar opp-controls" id="oppControles">
                     <div class="filter-group">
                         <label for="oppGrupo">Mostrar</label>
                         <select id="oppGrupo">
@@ -408,6 +408,8 @@
                         <label for="oppBusca">Buscar</label>
                         <input type="text" id="oppBusca" placeholder="Cliente, moto, próximo passo...">
                     </div>
+                    <!-- Celular: grupo, prioridade e janela ficam recolhidos atrás deste botão (os atalhos da fila já trocam o grupo) -->
+                    <button type="button" class="btn-secondary opp-ajustar" id="oppAjustar" aria-expanded="false" aria-controls="oppControles" title="Grupo, prioridade e janela da fila"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg> Ajustar</button>
                 </div>
 
                 <p class="opp-nota" id="oppPeriodoNota" hidden>O período do topo vale pela última mensagem: aparece quem conversou no período, mesmo que o primeiro contato seja antigo. Em "Tudo", a fila inteira.</p>
@@ -1106,6 +1108,8 @@
             </div>
             <div class="atender-corpo" id="atCorpo"></div>
         </div>
+        <!-- Celular e tablet (uma coluna): leva até o "O que aconteceu?", que fica no fim; some quando ele aparece -->
+        <button type="button" class="at-ir-registro" id="atIrRegistro" hidden><svg class="ic" aria-hidden="true"><use href="#i-check-circle"/></svg> O que aconteceu?</button>
     </div>
 
     <!-- BUSCA (Ctrl+K ou /) -->
