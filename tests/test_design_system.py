@@ -129,8 +129,41 @@ def test_painel_carrega_uma_folha_de_estilo_so():
         assert not ler_regras(f.read())
 
 
+# ── Tipografia ────────────────────────────────────────────────────────────────────────────────────────────────────
+def test_fonte_minima_de_12px(regras):
+    pequenas = []
+    for sel, ctx, p, v, imp in _decls(regras):
+        if p == "font-size" or p.startswith("--fs"):
+            px = em_px(v)
+            if px is not None and px < 12:
+                pequenas.append(f"{sel} {{{p}: {v}}}")
+    assert not pequenas, pequenas
+
+
 # ── Raios, sombras e cores ────────────────────────────────────────────────────────────────────────────────────────
 RAIOS = {"--radius-sm", "--radius-md", "--radius-lg", "--radius-xl"}
+
+
+def test_no_maximo_4_raios_por_token(regras):
+    tokens = {p for sel, ds in _blocos_de_tokens(regras) for p, v, imp in ds if p.startswith("--radius")}
+    assert tokens - {"--radius-full"} == RAIOS, tokens
+    soltos = []
+    for sel, ctx, p, v, imp in _decls(regras):
+        if "radius" in p and not p.startswith("--"):
+            # cantos concêntricos derivam do token (o de dentro = o de fora menos o respiro): calc(var(--radius-sm) - 2px)
+            resto = re.sub(r"calc\(var\(--radius-(sm|md|lg|xl)\)\s*[-+/*]\s*[\d.]+(px)?\)|var\(--radius-(sm|md|lg|xl|full)\)|\b0\b|50%|inherit",
+                           "", v).strip()
+            if resto:
+                soltos.append(f"{sel} {{{p}: {v}}}")
+    assert not soltos, soltos
+
+
+def test_sombras_em_2_niveis(regras):
+    tokens = {p for sel, ds in _blocos_de_tokens(regras) for p, v, imp in ds if p.startswith("--shadow")}
+    assert tokens == {"--shadow-1", "--shadow-2"}, tokens
+    soltas = [f"{sel} {{box-shadow: {v}}}" for sel, ctx, p, v, imp in _decls(regras)
+              if p == "box-shadow" and not re.fullmatch(r"none|var\(--(shadow-1|shadow-2|anel-foco|contorno-[\w-]+)\)", v)]
+    assert not soltas, soltas
 
 
 def test_cores_semanticas_definidas_uma_vez(regras):
@@ -233,6 +266,13 @@ def test_hover_so_com_mouse(regras):
 
 
 # ── Números e acessibilidade ──────────────────────────────────────────────────────────────────────────────────────
+def test_numeros_com_largura_fixa(regras):
+    com = {sel for sel, ctx, p, v, imp in _decls(regras) if p == "font-variant-numeric" and "tabular-nums" in v}
+    texto = " ".join(com)
+    for classe in (".kpi-value", "td", ".badge", ".opp-pill-count"):
+        assert classe in texto, f"{classe} sem tabular-nums"
+
+
 def test_contraste_alto_e_transparencia_reduzida(css):
     assert re.search(r"@media\s*\(prefers-contrast:\s*more\)", css)
     assert re.search(r"@media\s*\(prefers-reduced-transparency:\s*reduce\)", css)
