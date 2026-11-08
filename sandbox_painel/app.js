@@ -295,7 +295,6 @@ function casaVeiculoRM(c, v) {
         c._fora = foraDoHorario(c);
         // Só conversas com resposta humana: mensagem automática sai com o nome do vendedor e a IA dá nota 0
         c._respondeu = c.tempo_1a_resposta != null;
-        c._nota = c._respondeu ? (c.score_cordialidade + c.score_proatividade + c.score_clareza) / 3 : null;
         if (c._mk) {
             nomes[c._mk] = nomes[c._mk] || { nome: {}, marca: {} };
             nomes[c._mk].nome[c.modelo] = (nomes[c._mk].nome[c.modelo] || 0) + 1;
@@ -4564,7 +4563,6 @@ const T1R_FAIXAS = [
 function statsVendedor(rows, primeiras = rows) {
     const t = primeiras.map(c => c.tempo_1a_resposta).filter(x => x != null && x >= 0);
     const tUtil = primeiras.map(c => c.tempo_1a_resposta_util).filter(x => x != null && x >= 0);
-    const notas = rows.map(c => c._nota).filter(x => x != null);
     const n = rows.length;
     return {
         leads: n,
@@ -4575,87 +4573,12 @@ function statsVendedor(rows, primeiras = rows) {
         naoSeguiu: rows.filter(c => c.gargalo_cod === 'VEND_NAO_SEGUIU').length / (n || 1),
         proposta: rows.filter(c => c._proposta).length / (n || 1),
         vendas: rows.filter(c => c._vendaStatus === 'confirmada').length,
-        nota: notas.length ? notas.reduce((a, b) => a + b, 0) / notas.length : null,
     };
 }
 
-// ── Ranking dos vendedores pela nota da conversa ──
-// Só entram conversas em que houve resposta humana (mensagem automática sai com o nome do vendedor e a
-// IA dá nota 0). Quem tem poucas conversas avaliadas aparece, mas sem posição: uma conversa boa ou ruim
-// não faz ninguém o melhor ou o pior do time.
-const MIN_CONVERSAS_RANKING = 20;
-const CRITERIOS_NOTA = [['score_cordialidade', 'Cordialidade'], ['score_proatividade', 'Proatividade'], ['score_clareza', 'Clareza']];
-
-function renderRankingNotas() {
-    // Compara pessoas: ignora o filtro de vendedor (período, canal e tipo de negócio continuam valendo)
-    const R = baseRows(G.de, G.ate, { semVendedor: true }).filter(c => c._nota != null && c.vendedor_principal !== 'Sem vendedor');
-    const media = (rows, campo) => rows.reduce((s, c) => s + c[campo], 0) / rows.length;
-    const por = {};
-    R.forEach(c => (por[c.vendedor_principal] = por[c.vendedor_principal] || []).push(c));
-    const linhas = Object.entries(por).filter(([vendedor]) => naEquipe(vendedor)).map(([vendedor, rows]) => ({
-        vendedor, n: rows.length, nota: media(rows, '_nota'),
-        ...Object.fromEntries(CRITERIOS_NOTA.map(([campo]) => [campo, media(rows, campo)])),
-    }));
-    // A média do time é a de quem está na loja: quem saiu não puxa o número para cima nem para baixo
-    const atuais = R.filter(c => !desligado(c.vendedor_principal));
-    const notaTime = atuais.length ? media(atuais, '_nota') : null;
-    const ativos = linhas.filter(l => !desligado(l.vendedor));
-    const ranqueados = ativos.filter(l => l.n >= MIN_CONVERSAS_RANKING).sort((a, b) => b.nota - a.nota || b.n - a.n);
-    const fora = ativos.filter(l => l.n < MIN_CONVERSAS_RANKING).sort((a, b) => b.n - a.n);
-    const saidos = linhas.filter(l => desligado(l.vendedor)).sort((a, b) => b.n - a.n);
-
-    const cor = v => v >= 7 ? 'cell-good' : v < 5 ? 'cell-bad' : '';
-    const nota1 = v => v == null ? '—' : v.toFixed(1).replace('.', ',');
-    const badgeMedia = document.getElementById('rankingMediaBadge');
-    if (badgeMedia) {
-        badgeMedia.textContent = notaTime != null ? `Média time: ${nota1(notaTime)}` : 'Sem nota';
-    }
-
-    document.getElementById('rankingInfo').textContent = R.length
-        ? `Entra na posição quem tem ${MIN_CONVERSAS_RANKING}+ conversas avaliadas.`
-          + (saidos.length ? ' Ex-vendedores ficam no fim e fora da média.' : '')
-        : 'Nenhuma conversa com resposta do vendedor neste filtro.';
-
-    const diff = l => {
-        if (notaTime == null || desligado(l.vendedor)) return '—';
-        const d = l.nota - notaTime;
-        return Math.abs(d) < 0.05 ? '=' : `${d > 0 ? '▲' : '▼'} ${nota1(Math.abs(d))}`;
-    };
-    const linha = (l, pos) => `<tr class="clickable ${pos ? '' : 'rank-fora'} ${l.vendedor === vendedorAtual ? 'rank-voce' : ''}" data-vendedor="${esc(l.vendedor)}"
-            data-tip-title="${esc(shortName(l.vendedor))}"
-            data-tip-hero="Nota IA: ${nota1(l.nota)} / 10"
-            data-tip-badge="${pos ? `${pos}º no ranking` : 'Fora do ranking'}"
-            data-tip-rows="Cordialidade: ${nota1(l.score_cordialidade)} | Proatividade: ${nota1(l.score_proatividade)} | Clareza: ${nota1(l.score_clareza)} | Conversas avaliadas: ${fmt(l.n)} | Diferença vs. time: ${diff(l)}"
-            data-tip-foot="Clique para abrir os atendimentos deste vendedor">
-        <td class="rank-pos">${pos ? (pos <= 3 ? `<span class="rank-medal rank-${pos}">${pos}º</span>` : pos + 'º') : '—'}</td>
-        <td><strong>${esc(shortName(l.vendedor))}</strong>${l.vendedor === vendedorAtual ? ' <span class="tag-mini tag-novo">você</span>' : ''}${desligado(l.vendedor) ? ' <span class="tag-mini tag-parada">desligado</span>' : ''}
-            ${pos ? '' : `<div class="cell-sub">${desligado(l.vendedor) ? 'ex-vendedor, fora do ranking' : `< ${MIN_CONVERSAS_RANKING} conversas`}</div>`}</td>
-        <td class="num ${cor(l.nota)}"><div class="rank-nota"><strong>${nota1(l.nota)}</strong>
-            <span class="rank-barra"><i style="width:${Math.max(0, Math.min(100, l.nota * 10))}%"></i></span></div></td>` + // estilo inline dinâmico: largura calculada em tempo real
-        `
-        ${CRITERIOS_NOTA.map(([campo]) => `<td class="num ${cor(l[campo])}">${nota1(l[campo])}</td>`).join('')}
-        <td class="num" title="Conversas em que o vendedor respondeu e a IA avaliou">${fmt(l.n)}</td>
-        <td class="num" title="Diferença para a média do time (${nota1(notaTime)})">${diff(l)}</td>
-    </tr>`;
-    document.getElementById('tblRanking').innerHTML = linhas.length
-        ? `<thead><tr><th>#</th><th>Vendedor</th><th class="num">Nota</th>${CRITERIOS_NOTA.map(([, nome]) => `<th class="num">${nome}</th>`).join('')}
-            <th class="num">Avaliadas</th><th class="num" title="Diferença para a média do time">vs. time</th></tr></thead>
-           <tbody>${ranqueados.map((l, i) => linha(l, i + 1)).join('')}${fora.map(l => linha(l, 0)).join('')}${saidos.map(l => linha(l, 0)).join('')}</tbody>
-           <tfoot><tr><td></td><td>Média do time</td><td class="num"><div class="rank-nota"><strong>${nota1(notaTime)}</strong>
-            <span class="rank-barra"><i style="width:${notaTime == null ? 0 : Math.max(0, Math.min(100, notaTime * 10))}%"></i></span></div></td>
-            ${CRITERIOS_NOTA.map(([campo]) => `<td class="num">${atuais.length ? nota1(media(atuais, campo)) : '—'}</td>`).join('')}<td class="num">${fmt(atuais.length)}</td><td></td></tr></tfoot>`
-        : '<tbody><tr><td class="empty">Sem dados no filtro atual.</td></tr></tbody>';
-    document.getElementById('tblRanking').onclick = e => {
-        const tr = e.target.closest('tr[data-vendedor]');
-        if (tr) {
-            G.vendedor = tr.dataset.vendedor;
-            onGlobalChange();
-            drillTo(`atendimentos de ${shortName(G.vendedor)}`, c => c.vendedor_principal === tr.dataset.vendedor);
-        }
-    };
-    renderGerenciarVendedores();
-    return { ranqueados, notaTime, atuais };
-}
+// ── Avaliação do atendimento (spec 018) ──
+// O ranking pela nota da IA saiu: a tabela do time (gerente) e o cartão "Sua semana" (carteira) ficam em
+// gamificacao.js (renderAvaliacao), com os números prontos do bloco `avaliacao` do data.js.
 
 // ── Vendedores que saíram: o gerente desliga, todos os logins passam a ver a mesma lista ──
 // O histórico continua todo lá (Visão Geral, Explorar Leads); só o ranking, o placar e os gráficos
@@ -4916,66 +4839,40 @@ function abrirDrawerDesafogarVendedor(vendedorAlvo, vendedoresLista) {
 }
 
 function renderSellersCommandDeck(resumo, R, vendedores) {
-    const notaFmt = v => v == null ? '—' : Number(v).toFixed(1).replace('.', ',');
-
-    // Card 1: Pulso de Qualidade IA
+    // Card 1: o checklist do time (spec 018: a nota da IA saiu da tela). Mostra os passos que o time mais deixa de
+    // fazer no período; o de cada pessoa fica na Avaliação do atendimento, sem ranking
     const elQual = document.getElementById('bentoSellersQualidade');
     if (elQual) {
-        const q = resumo.qualidade;
-        const pctCord = q.cordialidade != null ? Math.round(q.cordialidade * 10) : 0;
-        const pctProat = q.proatividade != null ? Math.round(q.proatividade * 10) : 0;
-        const pctClar = q.clareza != null ? Math.round(q.clareza * 10) : 0;
-        const liderTxt = q.lider ? `${shortName(q.lider.vendedor)} (${notaFmt(q.lider.nota)})` : 'Sem líder no filtro';
-
+        const a = resumo.atendimento;
+        const nomeItem = Object.fromEntries(ROTEIRO);
+        const pct = x => Math.round(x * 100);
         elQual.innerHTML = `
             <div class="cmd-card-head">
                 <div>
-                    <span class="cmd-card-kicker">${ic('star')} Qualidade da conversa (IA)</span>
+                    <span class="cmd-card-kicker">${ic('clipboard')} Atendimento (checklist)</span>
                     <div class="cmd-hero-row">
-                        <span class="cmd-hero-val">${notaFmt(q.notaTime)}</span>
-                        <span class="cmd-hero-unit">/ 10 no time</span>
+                        <span class="cmd-hero-val">${a.taxa == null ? '—' : a.taxa + '%'}</span>
+                        <span class="cmd-hero-unit">dos passos feitos</span>
                     </div>
                 </div>
-                <span class="badge ${q.notaTime >= 7 ? 'badge-success' : q.notaTime != null && q.notaTime < 5 ? 'badge-danger' : 'badge-primary'}">${esc(liderTxt)}</span>
+                <span class="badge badge-neutral">${fmt(a.feitos)} de ${fmt(a.aplicaveis)} passos</span>
             </div>
             <div class="task-prog-list">
-                <div class="sla-faixa-row"
-                     data-tip-title="Cordialidade (IA)"
-                     data-tip-hero="${notaFmt(q.cordialidade)} / 10"
-                     data-tip-rows="Avaliadas: ${fmt(q.avaliadas)} conversas com resposta humana"
-                     data-tip-foot="Média dos vendedores ativos no período">
-                    <span class="sla-faixa-label"><span class="status-dot-sm fill-tone-success"></span>Cordialidade</span>
+                ${a.faltam.length ? a.faltam.map(x => `<div class="sla-faixa-row"
+                     data-tip-title="${esc(nomeItem[x.item] || x.item)}"
+                     data-tip-hero="${pct(x.taxa)}% das conversas em que se aplicava"
+                     data-tip-rows="Feito em ${fmt(x.sim)} de ${fmt(x.aplicaveis)} conversas"
+                     data-tip-foot="Um dos passos que o time mais deixa de fazer no período">
+                    <span class="sla-faixa-label"><span class="status-dot-sm fill-tone-info"></span>${esc(nomeItem[x.item] || x.item)}</span>
                     <div class="sellers-pilar-bar-wrap">
-                        <div class="bento-gargalo-track"><div class="bento-gargalo-fill fill-tone-success" style="width:${pctCord}%"></div></div>` + // estilo inline dinâmico: largura calculada em tempo real
-                        `<strong class="sla-faixa-val">${notaFmt(q.cordialidade)}</strong>
+                        <div class="bento-gargalo-track"><div class="bento-gargalo-fill fill-tone-info" style="width:${pct(x.taxa)}%"></div></div>` + // estilo inline dinâmico: largura calculada em tempo real
+                        `<strong class="sla-faixa-val">${pct(x.taxa)}%</strong>
                     </div>
-                </div>
-                <div class="sla-faixa-row"
-                     data-tip-title="Proatividade (IA)"
-                     data-tip-hero="${notaFmt(q.proatividade)} / 10"
-                     data-tip-rows="Mede condução para visita, simulação, troca e próximo passo"
-                     data-tip-foot="Clique nos pontos de atenção abaixo para ver onde falhou">
-                    <span class="sla-faixa-label"><span class="status-dot-sm fill-tone-primary"></span>Proatividade</span>
-                    <div class="sellers-pilar-bar-wrap">
-                        <div class="bento-gargalo-track"><div class="bento-gargalo-fill fill-tone-primary" style="width:${pctProat}%"></div></div>` + // estilo inline dinâmico: largura calculada em tempo real
-                        `<strong class="sla-faixa-val">${notaFmt(q.proatividade)}</strong>
-                    </div>
-                </div>
-                <div class="sla-faixa-row"
-                     data-tip-title="Clareza (IA)"
-                     data-tip-hero="${notaFmt(q.clareza)} / 10"
-                     data-tip-rows="Objetividade nas condições, valores e respostas às dúvidas"
-                     data-tip-foot="Média de ${fmt(q.avaliadas)} conversas avaliadas">
-                    <span class="sla-faixa-label"><span class="status-dot-sm fill-tone-info"></span>Clareza</span>
-                    <div class="sellers-pilar-bar-wrap">
-                        <div class="bento-gargalo-track"><div class="bento-gargalo-fill fill-tone-info" style="width:${pctClar}%"></div></div>` + // estilo inline dinâmico: largura calculada em tempo real
-                        `<strong class="sla-faixa-val">${notaFmt(q.clareza)}</strong>
-                    </div>
-                </div>
+                </div>`).join('') : `<div class="cmd-sub-note">${ic('clipboard')} Os passos aparecem quando a IA marcar o checklist das conversas do período.</div>`}
             </div>
             <div class="cmd-card-foot">
-                <span>${fmt(q.avaliadas)} conversas avaliadas</span>
-                ${q.lider ? `<button type="button" class="btn-link cmd-foot-cta" data-sellers-drill="${esc(q.lider.vendedor)}">Ver líder →</button>` : '<span>—</span>'}
+                <span>${fmt(a.conversas)} ${a.conversas === 1 ? 'conversa' : 'conversas'} com checklist</span>
+                <button type="button" class="btn-link cmd-foot-cta" data-sellers-avaliacao="1">Avaliação de cada um →</button>
             </div>
         `;
     }
@@ -5152,6 +5049,9 @@ function renderSellersCommandDeck(resumo, R, vendedores) {
             if (e.target.closest('#cmdBtnSellersMetas')) {
                 mostrarVistaTime('metas', { rolar: true });
             }
+            if (e.target.closest('[data-sellers-avaliacao]')) {
+                mostrarVistaTime('avaliacao', { rolar: true });
+            }
             if (e.target.closest('#cmdBtnSellersVerFila')) {
                 showTab('opportunities');
             }
@@ -5192,10 +5092,18 @@ function renderAtividadeTime(ativ) {
     document.getElementById('atividadeVerPlacar').onclick = () => mostrarVistaTime('placar');
 }
 
+// O checklist em colunas do placar: taxa (para ordenar) e quantos passos se aplicavam
+function passosDe(ck) {
+    return { checklist: ck, passos: ck.aplicaveis ? ck.feitos / ck.aplicaveis : null, passosAplicaveis: ck.aplicaveis };
+}
+
 function renderSellers(R) {
     if (typeof renderDesafio === 'function') renderDesafio();   // vista Desafio (gamificacao.js)
     if (MOSTRAR_METAS && !editandoMetas) renderMetas();
-    const infoRank = renderRankingNotas() || { ranqueados: [], notaTime: null, atuais: [] };
+    if (typeof renderAvaliacao === 'function') renderAvaliacao();   // Avaliação do atendimento (gamificacao.js)
+    renderGerenciarVendedores();
+    // Checklist por pessoa (spec 018, R5): o roteiro_por_vendedor de cada conversa; data.js antigo, o da conversa toda
+    const porVendedor = !!D.avaliacao;
     // Quem saiu da loja fica de fora (a menos que a pessoa peça para ver): placar, boas práticas, roteiro e gráficos
     const vendedores = [...new Set(R.flatMap(c => [c.vendedor_principal, c.primeiro_responsavel]).filter(naEquipe))].sort();
     // "Quentes esperando" é a pendência de hoje: conta como a fila, sem o período
@@ -5213,6 +5121,7 @@ function renderSellers(R) {
         vendedor: v,
         desligado: desligado(v),
         ...statsVendedor(R.filter(c => c.vendedor_principal === v), R.filter(c => c.primeiro_responsavel === v)),
+        ...passosDe(checklistConversas(R, v, { porVendedor })),
         quentes: quentes.filter(c => c.vendedor_principal === v).length,
         atendidas: doDia(ativ.porVendedor.get(v), 'conversas'),
         soModelo: doDia(ativ.porVendedor.get(v), 'soModelo'),
@@ -5220,13 +5129,14 @@ function renderSellers(R) {
     }));
     const time = {
         ...statsVendedor(R.filter(c => naEquipe(c.vendedor_principal))),
+        ...passosDe(checklistConversas(R.filter(c => naEquipe(c.vendedor_principal)))),
         quentes: quentes.filter(c => naEquipe(c.vendedor_principal)).length,
         atendidas: doDia(ativ.time, 'conversas'),
         soModelo: doDia(ativ.time, 'soModelo'),
         mensagens: doDia(ativ.time, 'mensagens'),
     };
 
-    const resumoExec = resumoAtendimentoTime(linhas, time, infoRank.ranqueados, infoRank.atuais);
+    const resumoExec = resumoAtendimentoTime(linhas, time, time.checklist);
     renderSellersCommandDeck(resumoExec, R, vendedores);
 
     renderDataTable('tblVendedores', [
@@ -5241,7 +5151,7 @@ function renderSellers(R) {
         { key: 'naoSeguiu', label: 'Sem seguimento', num: true, html: r => pctComBarra(r.naoSeguiu, r.leads, 'danger'), bad: v => v > time.naoSeguiu * 1.3, title: '% dos leads em que a IA apontou que o vendedor abandonou a conversa' },
         { key: 'proposta', label: 'Chegou a proposta', num: true, html: r => pctComBarra(r.proposta, r.leads, 'primary'), good: v => v > time.proposta * 1.15, title: '% dos leads que receberam valor/condição ou foram além (entre parênteses, quantos leads)' },
         { key: 'vendas', label: 'Vendas', num: true, fmt: fmt },
-        { key: 'nota', label: 'Nota IA', num: true, fmt: v => v == null ? '—' : v.toFixed(1), bad: v => v != null && v < 5, good: v => v != null && v >= 7, title: 'Média de cordialidade, proatividade e clareza (IA, 0–10)' },
+        { key: 'passos', label: 'Atendimento', num: true, html: r => pctComBarra(r.passos, r.passosAplicaveis, 'info'), title: 'Passos do checklist que o vendedor fez ÷ os que se aplicavam nas conversas que ele atendeu (entre parênteses, quantos passos). Cada passo conta para quem fez; o que faltou só pesa para quem atendeu de verdade.' },
         { key: 'quentes', label: 'Quentes', num: true, html: r => {
             const num = fmt(r.quentes);
             const desafogar = (r.quentes > 0 && gerenteNoPainel())
@@ -5290,27 +5200,29 @@ function renderSellers(R) {
         },
     });
 
-    const media = (rows, k) => { const a = rows.filter(c => c._respondeu).map(c => c[k]); return a.length ? +(a.reduce((x, y) => x + y, 0) / a.length).toFixed(1) : 0; };
+    // Passos do checklist de cada um (spec 018): a nota da IA saiu da tela; ordem alfabética, uma cor só
+    const passosPorVendedor = vendedores.map(v => checklistConversas(R, v, { porVendedor }));
     mkChart('chartQualidade', {
         type: 'bar',
         data: {
             labels: vendedores.map(shortName),
-            datasets: [
-                ['score_cordialidade', 'Cordialidade', '#30d158'],
-                ['score_proatividade', 'Proatividade', '#0a84ff'],
-                ['score_clareza', 'Clareza', '#64d2ff'],
-            ].map(([k, label, color]) => ({
-                label, backgroundColor: color, borderRadius: 3,
-                data: vendedores.map(v => media(R.filter(c => c.vendedor_principal === v), k)),
-            })),
+            datasets: [{
+                label: 'Passos feitos (%)', backgroundColor: '#0a84ff', borderRadius: 3,
+                data: passosPorVendedor.map(p => (p.aplicaveis ? Math.round(p.feitos / p.aplicaveis * 100) : null)),
+            }],
         },
-        options: { responsive: true, indexAxis: 'y', plugins: { legend: { position: 'top' } }, scales: { x: { beginAtZero: true, max: 10 } } },
+        options: {
+            responsive: true, indexAxis: 'y', plugins: { legend: { display: false },
+                tooltip: { callbacks: { label: ctx => { const p = passosPorVendedor[ctx.dataIndex]; return `${ctx.raw ?? '—'}% (${p.feitos} de ${p.aplicaveis} passos)`; } } } },
+            scales: { x: { beginAtZero: true, max: 100, ticks: { callback: v => v + '%' } } },
+        },
     });
 
     renderVendedoresAtencao(R);
 }
 
-// Pontos de atenção: onde o vendedor falhou em leads que valiam a pena
+// Pontos de atenção: onde a IA viu falta de condução ou de seguimento em leads que valiam a pena (a nota de
+// proatividade só escolhe a conversa: não aparece na tela, spec 018)
 const ATENCAO_POR_PAGINA = 9;
 let atencaoPagina = 1;
 function renderVendedoresAtencao(R) {
@@ -5336,7 +5248,7 @@ function renderVendedoresAtencao(R) {
             data-tip-title="${esc(c.nome)}"
             data-tip-hero="Atendido por ${esc(shortName(c.vendedor_principal))}"
             data-tip-badge="${esc(PRIORITY_LABELS[c.prioridade] || c.prioridade)}"
-            data-tip-rows="Interesse: ${esc(motoTxt)} | Nota Proatividade: ${c.score_proatividade ?? '—'}/10 | Gargalo: ${esc(BOTTLENECK_LABELS[c.gargalo_cod] || c.gargalo_cod)}"
+            data-tip-rows="Interesse: ${esc(motoTxt)} | Gargalo: ${esc(BOTTLENECK_LABELS[c.gargalo_cod] || c.gargalo_cod)}"
             data-tip-foot="Clique para abrir a ficha completa e ouvir/ler a conversa">
             <div class="attention-head">
                 <strong>${esc(shortName(c.vendedor_principal))}</strong>
@@ -5362,34 +5274,35 @@ function pctComBarra(v, n, tone = 'primary') {
         + `<span class="cell-micro-bar"><i class="fill-tone-${tone}" style="width:${w}%"></i></span></div>`; // estilo inline dinâmico: largura calculada em tempo real
 }
 
-// O que o vendedor fez em cada conversa, segundo a IA (v3). Só conta onde o item se aplica
+// Checklist do atendimento por vendedor (spec 018, R5): cada passo conta para quem fez (roteiro_por_vendedor); o que
+// faltou só pesa para quem atendeu de verdade. O time soma o checklist da conversa inteira. Sem cor por pessoa
 function renderRoteiro(R, vendedores) {
-    const com = R.filter(c => c.roteiro);
-    const stats = rows => {
-        const out = { n: rows.length };
+    const porVendedor = !!D.avaliacao;
+    const stats = ck => {
+        const out = { n: ck.conversas, passos: ck.aplicaveis ? ck.feitos / ck.aplicaveis : null, passos_n: ck.aplicaveis };
         ROTEIRO.forEach(([k]) => {
-            const aplica = rows.filter(c => c.roteiro[k] != null);
-            out[k] = aplica.length ? aplica.filter(c => c.roteiro[k] === 1).length / aplica.length : null;
-            out[k + '_n'] = aplica.length;
+            const [sim, aplic] = ck.itens[k];
+            out[k] = aplic ? sim / aplic : null;
+            out[k + '_n'] = aplic;
         });
         return out;
     };
-    const time = stats(com.filter(c => naEquipe(c.vendedor_principal)));
-    const linhas = vendedores.map(v => ({ vendedor: v, ...stats(com.filter(c => c.vendedor_principal === v)) })).filter(l => l.n);
-    document.getElementById('roteiroInfo').textContent = com.length
-        ? `${fmt(com.length)} de ${fmt(R.length)} conversas avaliadas no filtro. Só conta onde o passo se aplica. Clique no vendedor para listar.`
-        : 'Aparece quando a IA reclassificar as conversas com a versão nova (v3).';
+    const time = stats(checklistConversas(R.filter(c => naEquipe(c.vendedor_principal))));
+    const linhas = vendedores.map(v => ({ vendedor: v, ...stats(checklistConversas(R, v, { porVendedor })) })).filter(l => l.n);
+    document.getElementById('roteiroInfo').textContent = time.n
+        ? `${fmt(time.n)} de ${fmt(R.length)} conversas com checklist no filtro. Cada passo conta para quem fez; o que faltou só pesa para quem atendeu de verdade. Clique no vendedor para listar.`
+        : 'Aparece quando a IA marcar o checklist das conversas (versão nova).';
+    const participou = (c, v) => (porVendedor ? !!(c.roteiro_por_vendedor || {})[v] : c.vendedor_principal === v && !!c.roteiro);
     renderDataTable('tblRoteiro', [
         { key: 'vendedor', label: 'Vendedor', fmt: shortName },
-        { key: 'n', label: 'Avaliadas', num: true, fmt: fmt },
-        ...ROTEIRO.map(([k, label]) => ({
-            key: k, label, num: true, html: r => pctComBarra(r[k], r[k + '_n'], 'info'),
-            good: v => v != null && time[k] != null && v >= time[k] * 1.15, bad: v => v != null && time[k] != null && v <= time[k] * 0.85,
-        })),
+        { key: 'n', label: 'Conversas', num: true, fmt: fmt },
+        { key: 'passos', label: 'Passos feitos', num: true, html: r => pctComBarra(r.passos, r.passos_n, 'primary'),
+          title: 'Passos feitos ÷ passos que se aplicavam (entre parênteses, quantos passos)' },
+        ...ROTEIRO.map(([k, label]) => ({ key: k, label, num: true, html: r => pctComBarra(r[k], r[k + '_n'], 'info') })),
     ], linhas, {
         sort: 'n',
-        onRow: r => drillTo(`conversas de ${shortName(r.vendedor)} com roteiro avaliado`, c => c.vendedor_principal === r.vendedor && !!c.roteiro),
-        footer: com.length ? { vendedor: 'Time', ...time } : null,
+        onRow: r => drillTo(`conversas de ${shortName(r.vendedor)} com checklist`, c => participou(c, r.vendedor)),
+        footer: time.n ? { vendedor: 'Time', ...time } : null,
     });
 }
 
@@ -6986,10 +6899,12 @@ function openLeadModal(leadId, lista = null, origem = null) {
     scoreEl.classList.add(c.score_geral >= 7 ? 'score-badge-high' : c.score_geral >= 5 ? 'score-badge-mid' : 'score-badge-low');
 
     set('mT1RVal', c.tempo_1a_resposta != null ? formatMinutes(c.tempo_1a_resposta) : 'Sem resposta');
-    [['Tempo', 'score_tempo'], ['Cordialidade', 'score_cordialidade'], ['Proatividade', 'score_proatividade'], ['Clareza', 'score_clareza']].forEach(([nome, k]) => {
+    // Spec 018: proatividade saiu da tela; cordialidade e clareza são só informação do gerente
+    [['Tempo', 'score_tempo'], ['Cordialidade', 'score_cordialidade'], ['Clareza', 'score_clareza']].forEach(([nome, k]) => {
         set('mScore' + nome, `${c[k]}/10`);
         document.getElementById('bar' + nome).style.width = `${Math.min(100, c[k] * 10)}%`; // estilo inline dinâmico: largura calculada em tempo real
     });
+    document.querySelectorAll('#leadModal [data-so-gerente]').forEach(el => { el.hidden = !gerenteNoPainel(); });
 
     set('mResumo', c.resumo || 'Sem resumo disponível.');
     document.getElementById('mIaExtra').hidden = c.fonte !== 'ia';

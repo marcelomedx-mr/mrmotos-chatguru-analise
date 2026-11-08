@@ -299,23 +299,49 @@ function formatarVariacaoSeta(valorOuDiff, opcoes = {}) {
     return n > 0 ? `▲ ${abs}${sufixo}` : `▼ ${abs}${sufixo}`;
 }
 
-// 7. Resumo executivo da aba Atendimento (Command Deck dos vendedores)
-function resumoAtendimentoTime(linhasVendedores = [], timeStats = {}, ranqueadosNota = [], conversasAtivas = []) {
+// 7a. Checklist do atendimento (spec 018, R5): os 8 passos do roteiro, "feitos ÷ que se aplicavam". Com `vendedor`,
+// só o que AQUELE vendedor fez na conversa (roteiro_por_vendedor, que o 03 grava: "sim"/"nao"; o passo que não se
+// aplicava nem vem). Sem `vendedor`, o checklist da conversa inteira (roteiro 1/0/null): é o número do time. data.js
+// antigo, sem a avaliação (`porVendedor: false`): o checklist da conversa vai para o vendedor principal, como antes.
+const ITENS_CHECKLIST = ['se_apresentou', 'qualificou_pagamento', 'apresentou_a_moto', 'ofereceu_simulacao',
+    'ofereceu_alternativa', 'convidou_visita', 'pediu_fechamento', 'fez_follow_up'];
+
+function checklistConversas(conversas, vendedor = null, { porVendedor = true } = {}) {
+    const out = { feitos: 0, aplicaveis: 0, conversas: 0, itens: Object.fromEntries(ITENS_CHECKLIST.map(i => [i, [0, 0]])) };
+    const valor = x => (x === 1 || x === 'sim' ? 1 : x === 0 || x === 'nao' ? 0 : null);
+    (conversas || []).forEach(c => {
+        let itens = null;
+        if (!vendedor) itens = c.roteiro;
+        else if (porVendedor) itens = vendedor.startsWith('_') ? null : (c.roteiro_por_vendedor || {})[vendedor];
+        else if (c.vendedor_principal === vendedor) itens = c.roteiro;
+        if (!itens || typeof itens !== 'object') return;
+        let contou = false;
+        ITENS_CHECKLIST.forEach(i => {
+            const v = valor(itens[i]);
+            if (v == null) return;
+            out.itens[i][0] += v;
+            out.itens[i][1] += 1;
+            out.feitos += v;
+            out.aplicaveis += 1;
+            contou = true;
+        });
+        if (contou) out.conversas += 1;
+    });
+    return out;
+}
+
+// 7. Resumo executivo da aba Atendimento (Command Deck dos vendedores). O 1º cartão é o checklist do time (spec 018:
+// a nota da IA saiu da tela), sem "líder": nada de ranking por pessoa
+function resumoAtendimentoTime(linhasVendedores = [], timeStats = {}, checklistTime = null) {
     const ativos = (linhasVendedores || []).filter(l => !l.desligado);
     const comMinLeads = ativos.filter(l => (l.leads || 0) >= 3);
     const baseComp = comMinLeads.length ? comMinLeads : ativos;
 
-    // 1. Qualidade IA
-    const avaliadas = (conversasAtivas || []).filter(c => c._nota != null);
-    const mediaCampo = k => {
-        const vals = avaliadas.map(c => Number(c[k])).filter(v => Number.isFinite(v));
-        return vals.length ? +(vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(1) : null;
-    };
-    const notaTime = timeStats.nota != null ? +Number(timeStats.nota).toFixed(1) : mediaCampo('_nota');
-    const cordialidade = mediaCampo('score_cordialidade');
-    const proatividade = mediaCampo('score_proatividade');
-    const clareza = mediaCampo('score_clareza');
-    const liderNota = (ranqueadosNota && ranqueadosNota.length) ? ranqueadosNota[0] : null;
+    // 1. Atendimento: passos do checklist feitos pelo time, e os que mais ficam para trás
+    const ck = checklistTime || {};
+    const itensCk = Object.entries(ck.itens || {}).filter(([, par]) => par && par[1] > 0)
+        .map(([item, [sim, aplic]]) => ({ item, sim, aplicaveis: aplic, taxa: sim / aplic }));
+    const faltam = [...itensCk].sort((a, b) => a.taxa - b.taxa || b.aplicaveis - a.aplicaveis).slice(0, 3);
 
     // 2. Velocidade 1ª resposta
     const comT1rUtil = baseComp.filter(l => l.t1rUtil != null && l.t1rUtil >= 0).sort((a, b) => a.t1rUtil - b.t1rUtil);
@@ -333,13 +359,13 @@ function resumoAtendimentoTime(linhasVendedores = [], timeStats = {}, ranqueados
     const quentesTotal = comQuentes.reduce((s, l) => s + (l.quentes || 0), 0);
 
     return {
-        qualidade: {
-            notaTime,
-            cordialidade,
-            proatividade,
-            clareza,
-            avaliadas: avaliadas.length,
-            lider: liderNota ? { vendedor: liderNota.vendedor, nota: +Number(liderNota.nota).toFixed(1), n: liderNota.n } : null,
+        atendimento: {
+            feitos: ck.feitos || 0,
+            aplicaveis: ck.aplicaveis || 0,
+            taxa: ck.aplicaveis ? Math.round((ck.feitos || 0) / ck.aplicaveis * 100) : null,
+            conversas: ck.conversas || 0,
+            itens: itensCk,
+            faltam,
         },
         velocidade: {
             t1rUtil: timeStats.t1rUtil ?? null,
