@@ -290,8 +290,9 @@ function redimensionarGraficos(card) {
     setTimeout(() => graficos.forEach(([, g]) => g.resize()), 60);   // setTimeout, não rAF: rAF para com a aba em segundo plano
 }
 
-// Card "Desempenho do time": Ranking (nota da IA), Placar operacional e Metas do mês no mesmo lugar, um de cada vez
-const VISTAS_TIME = { ranking: 'vistaRanking', placar: 'vistaPlacar', metas: 'vistaMetas' };
+// Card "Desempenho do time": Avaliação do atendimento (spec 018), Placar operacional e Metas do mês no mesmo lugar,
+// um de cada vez
+const VISTAS_TIME = { avaliacao: 'vistaAvaliacao', placar: 'vistaPlacar', metas: 'vistaMetas' };
 
 function mostrarVistaTime(vista, { rolar = false } = {}) {
     const card = document.getElementById('cardDesempenhoTime');
