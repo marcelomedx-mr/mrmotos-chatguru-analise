@@ -286,4 +286,16 @@ caso('chave do card da fila', () => {
     assert.equal(G.cardDaFilaLigado({ chave: false, toast: () => {} }), false);
 });
 
+// 19. A hora vem do evento (timeStamp do navegador): com o relógio da página parado, o arrasto lento não vira peteleco
+caso('hora do evento', () => {
+    const { zona, registro, el } = montar();
+    const comHora = (x, t) => ev(x, 300, { timeStamp: t });
+    zona.disparar('pointerdown', comHora(250, 1000));
+    for (let i = 1; i <= 10; i++) zona.disparar('pointermove', comHora(250 - i * 5, 1000 + i * 80));   // relógio do teste parado
+    zona.disparar('pointerup', comHora(200, 1900));
+    avancar(600);
+    assert.equal(registro.confirmou.length, 0, '50 px em 900 ms não é peteleco');
+    assert.equal(el.style.transform, 'translateX(0px)');
+});
+
 console.log(`Regras dos gestos ok (${casos} casos)`);

@@ -36,6 +36,10 @@
         },
     };
 
+    // Hora do evento (a do dedo, dada pelo navegador); sem ela, o relógio do ambiente. O relógio falso dos testes de
+    // navegador congela o performance.now() da página, mas não o timeStamp dos eventos
+    const tempo = e => (e && typeof e.timeStamp === 'number' && e.timeStamp > 0 ? e.timeStamp : ambiente.agora());
+
     // Borda elástica: passou do limite, anda uma fração do dedo (e nunca mais que o próprio tamanho)
     function elastico(passou, dim, c = 0.55) {
         return (passou * dim * c) / (dim + c * Math.abs(passou));
@@ -72,7 +76,7 @@
         const dimensao = () => (o.eixo === 'x' ? o.el.offsetWidth : o.el.offsetHeight);
 
         function aoClicar(e) {
-            if (ambiente.agora() - ultimoArraste < CLIQUE_ENGOLIDO) { e.stopPropagation(); e.preventDefault(); }
+            if (tempo(e) - ultimoArraste < CLIQUE_ENGOLIDO) { e.stopPropagation(); e.preventDefault(); }
         }
         function aoDescer(e) {
             if (g || e.pointerType !== 'touch' || e.isPrimary === false || !ambiente.toque()) return;
@@ -80,7 +84,7 @@
             if (e.target && e.target.closest && e.target.closest(NAO_ARRASTA)) return;
             if (o.bordas && (e.clientX < BORDA_PX || e.clientX > ambiente.larguraJanela() - BORDA_PX)) return;
             const pos = ambiente.posicaoAtual(o.el, o.eixo) || 0;   // pegar no meio da soltura: parte de onde está
-            g = { id: e.pointerId, x0: e.clientX, y0: e.clientY, base: pos, pos, t0: ambiente.agora(), decidiu: false, hist: [], armado: false };
+            g = { id: e.pointerId, x0: e.clientX, y0: e.clientY, base: pos, pos, t0: tempo(e), decidiu: false, hist: [], armado: false };
         }
         function aoMoverDedo(e) {
             if (!g || e.pointerId !== g.id) return;
@@ -102,7 +106,7 @@
             g.pos = p;
             o.el.style.transform = T(p);
             if (o.aoMover) o.aoMover(p, 0);
-            const t = ambiente.agora();
+            const t = tempo(e);
             g.hist.push({ p, t });
             if (g.hist.length > 30) g.hist.shift();
             const armado = Math.abs(p) >= o.limite() && (p < 0 ? min < 0 : max > 0);
@@ -112,11 +116,11 @@
                 if (armado) ambiente.vibrar();
             }
         }
-        function fim(soltou) {
+        function fim(soltou, e) {
             const a = g;
             g = null;
             if (!a.decidiu) return;
-            const agora = ambiente.agora();
+            const agora = tempo(e);
             ultimoArraste = agora;
             o.el.classList.remove('armado');
             const [min, max] = o.limites();
@@ -153,7 +157,7 @@
                 o.el.style.transition = '';
             }, ms);
         }
-        const soltar = ok => e => { if (g && e.pointerId === g.id) fim(ok); };
+        const soltar = ok => e => { if (g && e.pointerId === g.id) fim(ok, e); };
         const aoSoltar = soltar(true), aoCancelar = soltar(false);
 
         o.zona.addEventListener('click', aoClicar, true);
