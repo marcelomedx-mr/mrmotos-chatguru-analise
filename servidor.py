@@ -65,6 +65,21 @@ do ar e pede a conferência do site/RevendaMais e a rodada completa nos interval
     POST /api/primeiro-acesso ← {"usuario","token","senha"}  define a senha e consome o convite (sem login;
                                  veja --convidar-usuario). A senha antiga (se houver) continua valendo até aqui.
 
+Spec 019 (autonomia do gerente e LGPD; contrato completo nos testes test_*_019.py):
+    GET  /api/usuarios            → {login: {vendedor, gerente, escopo, ativo, convite_pendente, desligado_em, desligado_por}} (gerente)
+    POST /api/usuarios/acesso     ← {"usuario", "ativo": bool}: desliga/religa sem apagar (gerente; nunca o próprio nem o do dono)
+    GET  /api/horario-loja        → {"vigente", "proxima"} (todo login); POST ← {"dias": {"0": [8, 18], ..., "6": null}} (gerente;
+                                    vale da próxima segunda). O data.js leva o mesmo em "horario_loja"
+    GET  /api/folgas              → {"folgas": {vendedor: [dias]}}; POST ← {"vendedor", "adicionar": [...], "remover": [...]} (gerente)
+    GET  /api/sem-dono            → {"itens", "total", "dias", "referencia"} (login com vendedor e gerente)
+    POST /api/sem-dono/assumir    ← {"id"}: vira transferência para o vendedor do login, só se ainda sem dono
+    GET  /api/redistribuir?vendedor=NOME[&para=NOME...] → prévia com "assinatura"; POST ← {"vendedor", "assinatura", "para"?} (gerente)
+    GET  /api/atualizar-agora     → estado e o que vai rodar; POST ← {} ou {"confirmar_lote": true, "pendentes": N} (gerente)
+    POST /api/mensagem-copiada    ← {"id", "origem", "modelo"?, "tela"?} (sem texto) → dados/mensagens_copiadas.jsonl
+    POST /api/registro/exportou   ← {"tela", "linhas", "formato"?} → auditoria "exportou N linhas"
+    Login sem vendedor e sem ser gerente: /api/eu escopo "time" e data.js sem conversas ("acesso", "resumo_loja").
+    Auditoria de leitura: abrir a conversa e o login (certo ou errado, com o IP) também vão para o registros_log.jsonl.
+
 Toda mudança em retomadas e vendas também vai para dados/registros_log.jsonl (quem, quando, antes e
 depois): o arquivo só cresce, serve de auditoria e para desfazer um engano à mão. Cada dossiê baixado
 também fica registrado ali (quem e de qual moto).
@@ -345,6 +360,7 @@ def listar_usuarios():
         print("Nenhum usuário cadastrado.")
     for nome, u in usuarios.items():
         pendente = " — convite pendente (ainda sem senha)" if not u.get("hash") else ""
+        pendente += f" — DESLIGADO pela tela ({u.get('desligado_por')}, {u.get('desligado_em')})" if desligado(u) else ""
         papel = ("gerente" if eh_gerente(nome, u) else "só a carteira" if so_carteira(nome, u)
                  else "só os números do time (sem vendedor)" if so_time(nome, u) else "vê a equipe")
         print(f"  {nome:<16} {u.get('vendedor') or '(sem vendedor)'} — {papel}{pendente}")
