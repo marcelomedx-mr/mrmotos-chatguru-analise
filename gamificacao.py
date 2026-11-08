@@ -1,23 +1,42 @@
 # -*- coding: utf-8 -*-
-"""Jogo do atendimento (piloto v1) e análise dos vendedores v2. Funções puras, como o operacao_local.py: não lê nem
+"""Jogo do atendimento (piloto v1.1) e análise dos vendedores v2. Funções puras, como o operacao_local.py: não lê nem
 grava arquivo e não chama a IA. Quem lê os registros e grava o estado é o scripts/03_analisar_conversas.py.
 
-Escopo do v1 (crítica de 08/11/2026 sobre a spec): meta do time em degraus, dois itens com estrela (`resposta` e
-`retomada`), `ritmo` e `roteiro` só como informativos do gerente, sequência de dias limpos (conquistas de 5 e 10 dias),
-desafio da semana, aviso de clientes em risco, revisão do dono e o filtro de carteira. XP, níveis e mural ficam para
-depois. Glossário: docs/memoria/conceitos.md (no prazo, resposta com conteúdo, vez do cliente, sumiço, dia limpo)."""
+Escopo do v1 (crítica de 08/11/2026 sobre a spec): dois itens com estrela (`resposta` e `retomada`), `ritmo` e
+`roteiro` só como informativos do gerente, dias limpos, desafio da semana, aviso de clientes em risco, revisão do dono e
+o filtro de carteira. XP, níveis e mural ficam para depois. Glossário: docs/memoria/conceitos.md.
+
+v1.1 (spec 018, seção 6, calibrada com 12 semanas reais em 08/11/2026; tudo em PADROES e configurável por
+dados/gamificacao_config.json):
+- Itens com estrela lidos da avaliação do atendimento: com `itens` (o 03 passa avaliacao.agregar dos eventos que o
+  próprio cálculo anotou), as taxas de resposta e retomada de cada um são as da avaliação, sem conta duplicada.
+- Meta do time em catraca: partida calibrada (`meta_time_base` + 1º degrau), sobe `meta_time_degraus[1]` só depois de
+  batida em 2 das últimas 3 semanas daquele nível (`meta_time_batidas`), nunca desce; semanas atípicas não contam.
+- Etapas por data (`etapas`: semana como data ou nº de semanas depois do `inicio_piloto`): resposta, meta do time e dias
+  limpos; depois retomada; depois desafio; depois evolução. Sem `etapas`, tudo liga no início do piloto (como no v1).
+- Dias limpos: cada cliente esquecido conta uma vez, no dia em que passa de 4 h úteis (`esquecido_uma_vez`), com
+  tolerância (`dia_limpo_tolerancia`) e coringa por semana (`coringa_semana`); conquistas "5 dias limpos em 2 semanas"
+  e "10 em 4 semanas"; a volta ao dia limpo é destacada e nunca se avisa "quebrou".
+- Evolução pela mediana das 4 semanas antes do ciclo de 4 semanas (congelada no ciclo): +5 pp na resposta, +3 pp na
+  retomada; quem está no ouro ganha por se manter.
+- Desafio: alvo = mediana das 4 semanas anteriores do time + 5 pp (+3 pp nos sumidos), ou o alvo fixo da configuração;
+  a cada 4 semanas de desafio, 1 sem desafio.
+- Prêmio do time proporcional aos dias trabalhados (`premio_proporcional`).
+- R2 (folga → time) também na retomada e nos esquecidos; quem está fora do jogo ou inativo conta só no time (R4).
+- Aviso de cliente em risco só com a loja aberta e para quem trabalha no dia."""
 
 import hashlib
 import math
 import os
 import re
+import statistics
 import sys
 import unicodedata
 from bisect import bisect_left, bisect_right
 from datetime import date, datetime, timedelta
 
 VERSAO = 1
-VERSAO_REGRAS = 1   # regra nova só vale na segunda seguinte: suba aqui e avise no "Como funciona"
+VERSAO_REGRAS = 2   # regra nova só vale na segunda seguinte: suba aqui e avise no "Como funciona" (v1.1: 2)
 CHAVE = "MRMOTOS_GAMIFICACAO"
 
 # Horário da loja (0 = segunda), o mesmo HORARIO_COMERCIAL do 01 e do painel
@@ -40,22 +59,41 @@ RESULTADOS_QUE_ENCERRAM = {"comprou", "perdido", "pos_venda", "fin_negado"}
 TIPOS_MIDIA = {"image", "video", "audio", "ptt", "voice", "document", "file"}
 TIPOS_MIDIA_DESAFIO = {"image", "video", "audio", "ptt", "voice"}
 
+# Padrões da v1.1 com a calibração de 08/11/2026 (12 semanas, 17/08 a 07/11; contas no relatório da calibração)
 PADROES = {
-    "inicio_piloto": "2026-11-23",                       # crítica: piloto de 23/11 a 19/12
+    "inicio_piloto": "2026-11-23",                       # semana sombra 16–21/11; piloto em etapas a partir de 23/11
     "feriados": ["2026-11-20", "2026-12-25", "2027-01-01"],
     "premio_meta_time": "",
-    "fora_do_jogo": ["Marcelo - Análise de Chats por IA"],
-    "faixas": {"resposta": [0.35, 0.50, 0.65], "retomada": [0.30, 0.45, 0.60]},
-    # Meta em degraus (crítica): base (semana zero, ou a média das 8 semanas medidas: 37%) + 3 pp na 1ª semana do
-    # piloto e + 2 pp a cada semana, com teto. "meta_time_no_prazo" fixa um valor e ignora os degraus.
-    "meta_time_base": 0.37, "meta_time_degraus": [0.03, 0.02], "meta_time_teto": 0.60, "meta_time_no_prazo": None,
-    # Clientes esquecidos tolerados no dia limpo. A spec pede 0; na base de 11/2026 os dois vendedores com mais conversas
-    # não tiveram nenhum dia com 0 em 8 semanas: a semana zero decide se sobe.
-    "dia_limpo_tolerancia": 0,
-    # Alvo = valor da semana zero + 10 pp (crítica). Os padrões usam o "hoje" da spec; a semana zero ajusta.
-    "desafios": [{"id": "fila_manha", "alvo": 0.39}, {"id": "foto_video", "alvo": 0.48},
-                 {"id": "proximo_passo", "alvo": 0.45}, {"id": "sumidos", "alvo": 0.29}],
+    "premio_proporcional": True,                         # prêmio do time proporcional aos dias trabalhados na semana
+    # R4: o login de análise do dono e o app do Instagram (sem nome) ficam só nos números do time
+    "fora_do_jogo": ["Marcelo - Análise de Chats por IA", "Equipe (app do Instagram)"],
+    # Bronze perto da mediana das medianas individuais (27%), prata perto do p75 (37%), ouro no topo (45%). Retomada:
+    # o nível real é 3% (2–6% conferido: não é falha de medição); provisório, refazer a conta em 30/11
+    "faixas": {"resposta": [0.25, 0.35, 0.45], "retomada": [0.05, 0.10, 0.20]},
+    # Meta do time em catraca: partida = base + 1º degrau (30%: entre a mediana 29% e o p75 34% do WhatsApp); sobe o
+    # 2º degrau depois de batida em `meta_time_batidas` [2, 3] (2 das últimas 3 semanas naquele nível), nunca desce.
+    # "meta_time_no_prazo" fixa um valor e ignora a catraca.
+    "meta_time_base": 0.30, "meta_time_degraus": [0.0, 0.02], "meta_time_teto": 0.60, "meta_time_no_prazo": None,
+    "meta_time_batidas": [2, 3],
+    # Semanas que não mexem na meta (feriado, Black Friday, Natal, Ano-Novo)
+    "semanas_atipicas": ["2026-11-16", "2026-11-23", "2026-12-21", "2026-12-28"],
+    # Etapas: semana como data (AAAA-MM-DD) ou nº de semanas depois do inicio_piloto (0 = 23/11, 2 = 07/12...)
+    "etapas": [{"semana": 0, "liga": ["resposta", "meta_time", "dias_limpos"]}, {"semana": 2, "liga": ["retomada"]},
+               {"semana": 3, "liga": ["desafio"]}, {"semana": 4, "liga": ["evolucao"]}],
+    # Dia limpo: cada cliente esquecido conta uma vez (no dia em que passa de 4 h úteis); até 2 tolerados; 1 coringa por
+    # semana. Com a recontagem diária do v1, os 2 vendedores com mais conversas teriam 0 dia limpo em 72
+    "dia_limpo_tolerancia": 2, "esquecido_uma_vez": True, "coringa_semana": 1,
+    "evolucao_pp": {"resposta": 0.05, "retomada": 0.03},
+    # Desafio: sem "alvo" na configuração, alvo = mediana das 4 semanas anteriores do time + desafio_pp
+    "desafios": [{"id": "fila_manha"}, {"id": "sumidos"}, {"id": "foto_video"}, {"id": "proximo_passo"}],
+    "desafio_pp": {"padrao": 0.05, "sumidos": 0.03},
+    "desafio_folga_a_cada": 4,                           # a cada 4 semanas de desafio, 1 sem desafio
+    "retomada_com_conteudo": False,                      # True: modelo e "e aí?" deixam de valer como toque
+    "medir_instagram": None,                             # False: o jogo mede só o WhatsApp (captura do Instagram a conferir)
 }
+ETAPAS = ("resposta", "meta_time", "dias_limpos", "retomada", "desafio", "evolucao")
+# Alvo do desafio sem histórico (mediana das últimas 4 semanas + 5 pp, ou + 3 pp nos sumidos, na calibração)
+ALVOS_DESAFIO = {"fila_manha": 0.36, "sumidos": 0.08, "foto_video": 0.43, "proximo_passo": 0.42}
 
 DESAFIOS = {
     "fila_manha": ("Fila da manhã", "Leads que chegaram com a loja fechada e tiveram resposta com conteúdo até as 9h."),
@@ -63,31 +101,49 @@ DESAFIOS = {
     "proximo_passo": ("Próximo passo", "Conversas de compradores com simulação, convite para visita ou pedido de fechamento."),
     "sumidos": ("Caçador de sumidos", "Clientes que pararam de responder e foram chamados de novo até o segundo dia trabalhado."),
 }
+CAMPO_DESAFIO = {"fila_manha": "fila", "foto_video": "midia", "proximo_passo": "pp", "sumidos": "retomada"}
+# (nome, regra, semanas da janela, dias limpos na janela). O coringa conta como dia limpo.
 CONQUISTAS = {
-    "sequencia_5": ("5 dias limpos", "Cinco dias trabalhados seguidos sem cliente esquecido."),
-    "sequencia_10": ("10 dias limpos", "Dez dias trabalhados seguidos sem cliente esquecido."),
+    "limpos_5_em_2": ("5 dias limpos em 2 semanas", "Cinco dias trabalhados sem cliente esquecido em duas semanas.", 2, 5),
+    "limpos_10_em_4": ("10 dias limpos em 4 semanas", "Dez dias trabalhados sem cliente esquecido em quatro semanas.", 4, 10),
 }
 TEXTOS = {
     "resposta": "Lead novo que chegou com a loja aberta e teve resposta com conteúdo (preço, foto, pergunta que "
                 "qualifica) em até 15 min úteis. Lead que passou do prazo conta como fora para quem estava atendendo "
                 "na hora, dividido entre todos.",
-    "retomada": "Cliente que parou de responder depois de uma resposta sua: alguém do time voltou a chamar (modelo vale) "
-                "ou registrou o resultado no primeiro ou no segundo dia trabalhado seguinte.",
+    "retomada": "Cliente que parou de responder depois de uma resposta sua: alguém do time voltou a chamar ou registrou "
+                "o resultado no primeiro ou no segundo dia trabalhado seguinte. De folga no dia, fica com o time.",
 }
-COMO_FUNCIONA = [
-    "O centro é a meta do time. A sua semana compara você com faixas fixas e com você mesmo: não há posição.",
-    "Conta o que você controla: responder rápido e com conteúdo e voltar a chamar quem sumiu. A venda entra na meta do time.",
-    "Conta taxa, não volume. Abaixo da amostra mínima vale a soma de 4 semanas; sem ela, o item fica cinza e não pesa.",
-    "Quem ficar 5 pontos acima da própria média das 4 semanas anteriores ganha 1 estrela, mesmo abaixo do bronze.",
-    "O relógio só corre com a loja aberta (seg a sex 8h–18h, sáb 8h–12h). Trabalhar fora do horário não dá ponto.",
-    "Mensagem de modelo, mensagem vazia (\"oi, já te respondo\") e texto colado igual para 5 ou mais clientes não param o relógio.",
-    "Lead que passou de 15 min conta como fora para quem estava atendendo na hora (mandou mensagem até 1 h antes ou depois). Cobrir o colega conta a seu favor.",
-    "Folga e férias: o gerente registra. Sem registro, o dia de loja aberta conta como trabalhado.",
-    "Registro de retomada sem mensagem vale, mas no máximo 1 a cada 3 acertos da semana.",
-    "O jogo não muda quem é o dono do cliente nem a comissão. Prêmio do time: só para quem trabalhou 3 dias ou mais.",
-    "Regra nova só vale na segunda-feira. Semana fechada não muda mais.",
-    "Os números servem para o time melhorar: no piloto não servem para punir ninguém. Avisos só aqui no painel.",
-]
+
+
+def como_funciona(cfg):
+    """Regras escritas para a tela "Como funciona", com os números da configuração."""
+    tol = int(cfg.get("dia_limpo_tolerancia") or 0)
+    coringa = int(cfg.get("coringa_semana") or 0)
+    pp = cfg.get("evolucao_pp") or {}
+    premio = ("Prêmio do time: proporcional aos dias trabalhados na semana." if cfg.get("premio_proporcional")
+              else "Prêmio do time: só para quem trabalhou 3 dias ou mais.")
+    return [
+        "O centro é a meta do time. A sua semana compara você com faixas fixas e com você mesmo: não há posição.",
+        "Conta o que você controla: responder rápido e com conteúdo e voltar a chamar quem sumiu. A venda entra na meta do time.",
+        "Conta taxa, não volume. Abaixo da amostra mínima vale a soma de 4 semanas; sem ela, o item fica cinza e não pesa.",
+        f"Evolução: quem ficar {pp.get('resposta', 0.05) * 100:.0f} pontos (retomada: {pp.get('retomada', 0.03) * 100:.0f}) acima da "
+        "própria mediana das 4 semanas antes do ciclo ganha 1 estrela, mesmo abaixo do bronze; quem está no ouro ganha por se manter.",
+        "A meta do time só sobe depois de batida em 2 das últimas 3 semanas e nunca desce. Semanas atípicas não mexem nela.",
+        "O relógio só corre com a loja aberta (seg a sex 8h–18h, sáb 8h–12h). Trabalhar fora do horário não dá ponto.",
+        "Mensagem de modelo, mensagem vazia (\"oi, já te respondo\") e texto colado igual para 5 ou mais clientes não param o relógio.",
+        "Lead que passou de 15 min conta como fora para quem estava atendendo na hora (mandou mensagem até 1 h antes ou depois). Cobrir o colega conta a seu favor.",
+        f"Dia limpo: até {tol} cliente{'s' if tol != 1 else ''} esquecido{'s' if tol != 1 else ''} (cada um conta uma vez, no dia em que passa de 4 h úteis)"
+        + (f" e {coringa} coringa por semana." if coringa else "."),
+        "Folga e férias: o gerente registra. Sem registro, o dia de loja aberta conta como trabalhado. De folga, a falta fica com o time.",
+        "Registro de retomada sem mensagem vale, mas no máximo 1 a cada 3 acertos da semana.",
+        "O jogo não muda quem é o dono do cliente nem a comissão. " + premio,
+        "As peças ligam por etapas. Regra nova só vale na segunda-feira. Semana fechada não muda mais.",
+        "Os números servem para o time melhorar: no piloto não servem para punir ninguém. Avisos só aqui no painel e só no horário da loja.",
+    ]
+
+
+COMO_FUNCIONA = como_funciona(PADROES)
 
 # ── frases vazias ────────────────────────────────────────────────────────────────────────────────────────────────
 # Texto já em minúsculas e sem acento. O que sobra depois de tirar estas frases (e emoji e pontuação) é o que conta.
@@ -450,11 +506,24 @@ def vendas_que_contam(resultados, vendas=None):
     return saida
 
 
+_VALOR_ROTEIRO = {"sim": "sim", "nao": "nao", "nao_se_aplica": "nao_se_aplica", 1: "sim", 0: "nao"}
+
+
+def roteiro_normal(roteiro):
+    """{passo: "sim"|"nao"|"nao_se_aplica"} de um roteiro da IA ("sim"/"nao"/"nao_se_aplica") ou do data.js (1, 0 ou
+    null: o 03 grava assim). Antes o jogo só lia "sim"/"nao" e, sobre o data.js, o roteiro e o próximo passo ficavam
+    sempre vazios (calibração de 08/11/2026)."""
+    if not isinstance(roteiro, dict):
+        return {}
+    return {k: (_VALOR_ROTEIRO.get(v, "nao_se_aplica") if isinstance(v, (str, int, float)) else "nao_se_aplica")
+            for k, v in roteiro.items()}
+
+
 def roteiro_essencial(res):
     """Média dos passos aplicáveis: se apresentou, qualificou o pagamento, apresentou a moto e próximo passo
     (simulação, visita ou fechamento). None quando nenhum se aplica. Usa a revisão do gerente, se houver."""
-    roteiro = campo_revisado(res, "roteiro") or {}
-    if not isinstance(roteiro, dict):
+    roteiro = roteiro_normal(campo_revisado(res, "roteiro"))
+    if not roteiro:
         return None
     valores = []
     for k in ("se_apresentou", "qualificou_pagamento", "apresentou_a_moto"):
@@ -470,8 +539,8 @@ def roteiro_essencial(res):
 
 
 def proximo_passo(res):
-    roteiro = campo_revisado(res, "roteiro") or {}
-    passo = [roteiro.get(k) for k in ("ofereceu_simulacao", "convidou_visita", "pediu_fechamento")] if isinstance(roteiro, dict) else []
+    roteiro = roteiro_normal(campo_revisado(res, "roteiro"))
+    passo = [roteiro.get(k) for k in ("ofereceu_simulacao", "convidou_visita", "pediu_fechamento")]
     return True if "sim" in passo else False if "nao" in passo else None
 
 
@@ -532,18 +601,91 @@ class Escala:
 # ── cálculo ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
 def _config(config):
-    c = {**PADROES, **{k: v for k, v in (config or {}).items() if v is not None}}
-    c["faixas"] = {**PADROES["faixas"], **((config or {}).get("faixas") or {})}
+    """PADROES com o que o dono gravou em dados/gamificacao_config.json (campo a campo; dicionários campo a campo)."""
+    user = config if isinstance(config, dict) else {}
+    c = {**PADROES, **{k: v for k, v in user.items() if v is not None}}
+    c["faixas"] = {**PADROES["faixas"], **(user.get("faixas") if isinstance(user.get("faixas"), dict) else {})}
+    for chave in ("evolucao_pp", "desafio_pp"):
+        c[chave] = {**PADROES[chave], **(user.get(chave) if isinstance(user.get(chave), dict) else {})}
+    # "tolerancia" é o nome da spec; "dia_limpo_tolerancia", o do v1 (vale o do v1 quando os dois vierem)
+    if "dia_limpo_tolerancia" not in user and isinstance(user.get("tolerancia"), int):
+        c["dia_limpo_tolerancia"] = user["tolerancia"]
     desafios = []
     for d in c.get("desafios") or []:
-        item = {"id": d} if isinstance(d, str) else dict(d)
+        item = {"id": d} if isinstance(d, str) else dict(d) if isinstance(d, dict) else {}
         if item.get("id") in DESAFIOS:
-            padrao = next((x for x in PADROES["desafios"] if x["id"] == item["id"]), {})
-            item.setdefault("alvo", padrao.get("alvo", 0.5))
+            alvo = item.get("alvo")
+            item["alvo"] = float(alvo) if isinstance(alvo, (int, float)) and not isinstance(alvo, bool) and 0 < alvo < 1 else None
             desafios.append(item)
-    c["desafios"] = desafios or PADROES["desafios"]
+    c["desafios"] = desafios or [dict(x, alvo=None) for x in PADROES["desafios"]]
     c["feriados"] = set(c.get("feriados") or [])
+    c["semanas_atipicas"] = {d.isoformat() for d in (_dia(x) for x in c.get("semanas_atipicas") or []) if d}
     return c
+
+
+def etapas_do_piloto(cfg):
+    """[(segunda, {peças})] em ordem de data. `etapas` da configuração: semana como data ou nº de semanas depois do
+    inicio_piloto. Sem `etapas` (lista vazia), tudo liga no início do piloto, como no v1."""
+    inicio = _dia(cfg.get("inicio_piloto"))
+    lista = cfg.get("etapas")
+    if not lista:
+        return [(semana_de(inicio), set(ETAPAS))] if inicio else []
+    saida = []
+    for e in lista if isinstance(lista, list) else []:
+        if not isinstance(e, dict):
+            continue
+        s = e.get("semana")
+        if isinstance(s, int) and not isinstance(s, bool):
+            if not inicio:
+                continue
+            quando = semana_de(inicio) + timedelta(days=7 * s)
+        else:
+            d = _dia(s)
+            if not d:
+                continue
+            quando = semana_de(d)
+        saida.append((quando, {x for x in e.get("liga") or [] if x in ETAPAS}))
+    return sorted(saida, key=lambda x: x[0])
+
+
+def ligadas_em(semana, etapas):
+    """Peças do jogo ligadas na semana (as das etapas que já começaram)."""
+    return set().union(*[pecas for quando, pecas in etapas if quando <= semana])
+
+
+def inicio_da_peca(peca, etapas):
+    return next((quando for quando, pecas in etapas if peca in pecas), None)
+
+
+def _meta(semana, congeladas, cfg, etapas):
+    if cfg.get("meta_time_no_prazo"):
+        return round(float(cfg["meta_time_no_prazo"]), 3)
+    degraus = list(cfg.get("meta_time_degraus") or [0.0, 0.02]) + [0.02]
+    teto = cfg.get("meta_time_teto") or 1
+    batidas = cfg.get("meta_time_batidas")
+    precisa, janela = (int(batidas[0]), int(batidas[1])) if isinstance(batidas, list) and len(batidas) >= 2 else (2, 3)
+    alvo = min(teto, float(cfg.get("meta_time_base") or 0) + degraus[0])
+    ini = inicio_da_peca("meta_time", etapas)
+    if ini is None:
+        return round(alvo, 3)
+    s, historico = ini, []
+    while s < semana:
+        reg = congeladas.get(s.isoformat())
+        if reg and s.isoformat() not in cfg["semanas_atipicas"]:
+            historico.append(bool((reg.get("time") or {}).get("meta_batida")))
+            if sum(historico[-janela:]) >= precisa:
+                alvo = min(teto, alvo + degraus[1])
+                historico = []   # nível novo: precisa ser batido de novo antes de subir outra vez
+        s += timedelta(days=7)
+    return round(alvo, 3)
+
+
+def meta_do_time(semana, congeladas, config=None):
+    """Alvo do no prazo do time na semana (catraca da v1.1): a partida calibrada; +1 degrau depois de batida em 2 das
+    últimas 3 semanas fechadas daquele nível (as semanas atípicas não contam); errou 2 seguidas, fica parada; nunca
+    desce. `congeladas`: as semanas do estado ({semana: {"time": {"meta_batida"}}})."""
+    cfg = _config(config)
+    return _meta(_dia(semana), congeladas or {}, cfg, etapas_do_piloto(cfg))
 
 
 def _taxa(f, t):
@@ -570,7 +712,7 @@ def _novo_contador():
     return {"resposta": [0, 0.0], "retomada_msg": 0, "retomada_reg": 0, "retomada_total": 0, "ritmo": [0, 0],
             "roteiro": [0.0, 0], "pp": [0, 0], "t1": [], "vazia": [0, 0], "esperas": 0, "atrasado": 0,
             "objecoes": [0, 0], "notas": [], "vendas": 0, "fila": [0, 0], "midia": [0, 0], "revisao": set(),
-            "dias_sem_mensagem": 0}
+            "dias_sem_mensagem": 0, "esquecidos": 0, "dias_esquecidos": [0, 0, 0, 0]}
 
 
 def _item_retomada(c):
@@ -579,7 +721,7 @@ def _item_retomada(c):
     return [c["retomada_msg"] + reg, c["retomada_total"]]
 
 
-def calcular(conversas, resultados, registros, estado, config, referencia, agora, anotar=None):
+def calcular(conversas, resultados, registros, estado, config, referencia, agora, anotar=None, itens=None):
     """Monta o bloco `gamificacao` do data.js, o estado novo e {chat_id: em_risco}.
 
     conversas: as de dados/conversas_processadas.json (com `mensagens`). resultados: {chat_id: conversa do painel}
@@ -593,24 +735,37 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
     esquecido, abandonado), "chat_id", "vendedor" (autor ou None), "quando", "semana", "resultado" (ok, fora, time),
     "peso", "trabalhou" (o responsável trabalhou no dia da omissão) e detalhes para o motivo (espera, pessoas, como)}.
     Também anota quem está fora do jogo ou inativo (os contadores do jogo continuam sem eles): a avaliação os põe só
-    no número do time (R4)."""
+    no número do time (R4).
+
+    itens: função opcional que recebe a lista dessas ocorrências e devolve {(segunda AAAA-MM-DD, vendedor): {"resposta":
+    [feitos, total], "retomada": [feitos, total]}} (o 03 passa os itens da avaliação: avaliacao.agregar dos eventos, com
+    as contestações aceitas). Com ela, as estrelas e a análise usam esses itens; sem ela (ou se devolver None), os
+    contadores do próprio jogo, que seguem as mesmas regras."""
+    coletadas = []
+
     def _anota(**oc):
+        if itens is not None:
+            coletadas.append(oc)
         if anotar:
             anotar(oc)
     cfg = _config(config)
     feriados = cfg["feriados"]
+    etapas = etapas_do_piloto(cfg)
     agora = _dt(agora) or datetime.now()
     ref = _dt(referencia.get("data_referencia_iso")) or agora
-    instagram_medido = bool(referencia.get("instagram_medido"))
+    instagram_medido = bool(referencia.get("instagram_medido")) and cfg.get("medir_instagram") is not False
     base_wa = _dt(referencia.get("chatguru_ate")) or ref
     base_ig = _dt(referencia.get("sellflux_ate")) or ref
     chatguru_ligado = referencia.get("chatguru_csv") is not False
     base_dia = base_wa if chatguru_ligado else max(base_wa, base_ig, ref)   # até quando um dia pode ser avaliado
     inicio_piloto = _dia(cfg.get("inicio_piloto")) or date.max
+    inicio_dias = inicio_da_peca("dias_limpos", etapas) or date.max   # dia limpo só fica gravado a partir daqui
+    ligadas = lambda s: ligadas_em(s, etapas)
     retomadas = registros.get("retomadas") or {}
     ajustes = registros.get("ajustes") or {}
     inativos = set((registros.get("inativos") or {}).keys())
     fora = set(cfg.get("fora_do_jogo") or []) | inativos
+    com_conteudo = cfg.get("retomada_com_conteudo") is True
     logins = registros.get("logins")
     estado = _estado_valido(estado)
 
@@ -653,7 +808,7 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
     def t_de(semana):
         if semana not in time_:
             time_[semana] = {"no_prazo": [0, 0], "sem_resposta": [0, 0], "fila": [0, 0], "midia": [0, 0], "pp": [0, 0],
-                             "retomada": [0, 0], "vendas": 0}
+                             "retomada": [0, 0], "vendas": 0, "t1": []}
         return time_[semana]
 
     esperas_abertas = []   # vezes do cliente para "cliente esquecido": (inicio, fecha_em, cid)
@@ -743,6 +898,7 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
                         c_de(semana, conteudo["autor"])["atrasado"] += 1
                 if conteudo:
                     c_de(semana, conteudo["autor"])["t1"].append(espera)
+                    tm["t1"].append(espera)
             if primeira:
                 cp = c_de(semana, primeira["autor"])
                 cp["vazia"][0] += not primeira["conteudo"]
@@ -831,7 +987,7 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
                     continue   # o cliente voltou no mesmo dia: não sumiu
                 fim_d = datetime.combine(d, datetime.max.time())
                 s = resp_em(fim_d)
-                if not s or (s in fora and not anotar):
+                if not s:
                     continue
                 if prioridade_do_jogo(res, ajuste, fim_d) < PRIORIDADE["media"]:
                     continue
@@ -843,7 +999,8 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
                 if venda and venda["data"] <= dias_prazo[-1]:
                     continue
                 fim_prazo = datetime.combine(dias_prazo[-1], datetime.max.time())
-                toque_msg = next((m["t"] for m in gap if m["time"] and fim_d < m["t"] <= fim_prazo), None)
+                toque_msg = next((m["t"] for m in gap if (m["conteudo"] if com_conteudo else m["time"])
+                                  and fim_d < m["t"] <= fim_prazo), None)
                 toque_reg = next((t for t, _ in regs if fim_d < t <= fim_prazo), None)
                 cliente = prox_cli["t"] if prox_cli and prox_cli["t"] <= fim_prazo else None
                 primeiro_toque = min(x for x in (toque_msg, toque_reg, datetime.max) if x is not None)
@@ -855,21 +1012,22 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
                         continue   # prazo ainda correndo
                 semana = semana_de(dias_prazo[-1])
                 como = "mensagem" if toque_msg and toque_msg == primeiro_toque else "registro" if toque_reg else None
+                # R2: o responsável de folga no dia do sumiço não responde por ele (o caso fica com o time)
+                trabalhou_s = escala.trabalhou(s, d) or s in fora
                 _anota(tipo="retomada" if como else "retomada_fora", chat_id=cid, vendedor=s, quando=hum[0]["t"],
-                       semana=semana, resultado="ok" if como else "fora", peso=1, trabalhou=True, como=como,
+                       semana=semana, resultado="ok" if como else "fora", peso=1, trabalhou=trabalhou_s, como=como,
                        toque=primeiro_toque if como else None)
-                if s in fora:
-                    continue   # fora do jogo ou inativo: só a avaliação anota (número do time)
-                cs = c_de(semana, s)
-                cs["retomada_total"] += 1
                 tm = t_de(semana)
                 tm["retomada"][1] += 1
-                if toque_msg and toque_msg == primeiro_toque:
+                tm["retomada"][0] += bool(como)
+                if s in fora or not trabalhou_s:
+                    continue   # fora do jogo, inativo ou de folga: só no número do time (R4 e R2)
+                cs = c_de(semana, s)
+                cs["retomada_total"] += 1
+                if como == "mensagem":
                     cs["retomada_msg"] += 1
-                    tm["retomada"][0] += 1
-                elif toque_reg:
+                elif como == "registro":
                     cs["retomada_reg"] += 1
-                    tm["retomada"][0] += 1
 
     # Vendas que contam (pela data da venda)
     for cid, v in vendas.items():
@@ -912,6 +1070,10 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
 
     dias_estado = {d: dict(v) for d, v in estado["dias"].items()}
     esquecidos_anotados = set()
+    coringas = {}   # (semana, vendedor) → coringas usados
+    tolerancia = int(cfg.get("dia_limpo_tolerancia") or 0)
+    coringa_semana = int(cfg.get("coringa_semana") or 0)
+    uma_vez = cfg.get("esquecido_uma_vez") is not False
     d = semanas[-1]
     hoje = agora.date()
     while d <= ref.date():
@@ -919,43 +1081,63 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
         if T is None:
             d += timedelta(days=1)
             continue
-        equipe = escala.membros(semana_de(d))
+        sem_d = semana_de(d)
+        equipe = escala.membros(sem_d)
         avaliavel = T <= base_dia and T <= agora
-        esquecidos = esquecidos_em(T) if avaliavel else {}
-        if anotar and avaliavel:
-            # Avaliação: cada cliente esquecido conta uma vez, no dia em que passou de 4 h úteis esperando (calibração
-            # de 08/11: a recontagem diária cobrava a mesma espera até 5 dias seguidos); folga nesse dia → time (R2)
-            for quem, lista in sorted(esquecidos_em(T, com_fora=True).items()):
-                for cid_e, ini_e in lista:
-                    if (cid_e, ini_e) not in esquecidos_anotados:
-                        esquecidos_anotados.add((cid_e, ini_e))
-                        _anota(tipo="esquecido", chat_id=cid_e, vendedor=quem, quando=ini_e, semana=semana_de(d),
-                               resultado="fora", peso=1, trabalhou=escala.trabalhou(quem, d))
+        todos = esquecidos_em(T, com_fora=True) if avaliavel else {}
+        # Cada cliente esquecido conta uma vez, no dia em que passou de 4 h úteis esperando (calibração de 08/11: a
+        # recontagem diária cobrava a mesma espera até 5 dias seguidos); responsável de folga nesse dia → time (R2)
+        novos = {}
+        for quem, lista in sorted(todos.items()):
+            for cid_e, ini_e in lista:
+                if (cid_e, ini_e) in esquecidos_anotados:
+                    continue
+                esquecidos_anotados.add((cid_e, ini_e))
+                trabalhou_q = escala.trabalhou(quem, d)
+                _anota(tipo="esquecido", chat_id=cid_e, vendedor=quem, quando=ini_e, semana=sem_d,
+                       resultado="fora", peso=1, trabalhou=trabalhou_q, dia=d.isoformat())
+                if trabalhou_q:
+                    novos.setdefault(quem, []).append((cid_e, ini_e))
+        conta = novos if uma_vez else {q: lst for q, lst in todos.items() if q not in fora}
         chave = d.isoformat()
         for v in equipe:
             if not escala.trabalhou(v, d):
                 st = "folga"
-            elif chave in dias_estado and dias_estado[chave].get(v) in ("limpo", "esquecido"):
+            elif chave in dias_estado and dias_estado[chave].get(v) in ("limpo", "esquecido", "coringa"):
                 st = dias_estado[chave][v]   # dia já avaliado fica congelado
             elif not avaliavel:
                 st = "aguardando"
             else:
-                st = "esquecido" if len(esquecidos.get(v, ())) > int(cfg.get("dia_limpo_tolerancia") or 0) else "limpo"
-            if d >= inicio_piloto and st != "aguardando":
+                st = "esquecido" if len(conta.get(v, ())) > tolerancia else "limpo"
+                if st == "esquecido" and d >= inicio_dias and coringas.get((sem_d, v), 0) < coringa_semana:
+                    st = "coringa"   # o 1º dia esquecido da semana não quebra a sequência
+            if st == "coringa":
+                coringas[(sem_d, v)] = coringas.get((sem_d, v), 0) + 1
+            if d >= inicio_dias and st != "aguardando":
                 dias_estado.setdefault(chave, {})[v] = st
             elif chave in dias_estado and st == "aguardando":
                 dias_estado[chave].pop(v, None)
-            cd = c_de(semana_de(d), v)
+            cd = c_de(sem_d, v)
             cd.setdefault("dias", {})[chave] = st
+            if st not in ("folga", "aguardando"):
+                n_esq = len(conta.get(v, ()))
+                cd["esquecidos"] += n_esq
+                cd["dias_esquecidos"][min(n_esq, 3)] += 1
             if escala.trabalhou(v, d) and d not in atividade.get(v, ()):
                 cd["dias_sem_mensagem"] += 1
         d += timedelta(days=1)
+
+    # Itens da avaliação (sem conta duplicada): as estrelas usam os mesmos números que a avaliação mostra
+    externos = itens(list(coletadas)) if itens is not None else None
 
     # Membros e jogadores
     membros = escala.membros(semana_atual) | escala.membros(semana_atual - timedelta(days=7))
     jogadores = sorted(v for v in membros if logins is None or v in logins)
 
     def item(semana, v, nome):
+        if externos is not None and nome in ITENS_ESTRELA:
+            par = (externos.get((semana.isoformat(), v)) or {}).get(nome)
+            return [par[0], par[1]] if par else [0, 0]
         c = cont.get((semana, v)) or _novo_contador()
         if nome == "resposta":
             return [c["resposta"][0], c["resposta"][1]]
@@ -963,59 +1145,101 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
             return _item_retomada(c)
         return list(c[nome])
 
+    def pegar(s, v, nome, congeladas):
+        sem = congeladas.get(s.isoformat(), {}).get("vendedores", {}).get(v, {}).get("itens", {}).get(nome)
+        return sem if sem is not None else item(s, v, nome)
+
+    def referencia_evolucao(semana, v, nome, congeladas):
+        """Mediana das taxas semanais das 4 semanas antes do ciclo de 4 semanas (congelada no ciclo: semana boa não
+        sobe a régua da seguinte). None sem 2 semanas com casos ou abaixo da amostra mínima."""
+        ini = inicio_da_peca("evolucao", etapas)
+        if ini is None or semana < ini:
+            return None
+        ciclo = ini + timedelta(days=28 * ((semana - ini).days // 28))
+        taxas, total = [], 0
+        for k in range(1, 5):
+            f, t = pegar(ciclo - timedelta(days=7 * k), v, nome, congeladas)
+            if t > 0:
+                taxas.append(f / t)
+                total += t
+        if len(taxas) < 2 or total < MINIMOS[nome]:
+            return None
+        return statistics.median(taxas)
+
     def avaliar(semana, v, nome, congeladas):
-        """Taxa, estrelas e amostra de um item na semana: semana; abaixo do mínimo, soma de 4 semanas; sem isso, cinza."""
+        """Taxa, estrelas e amostra de um item na semana: semana; abaixo do mínimo, soma de 4 semanas; sem isso, cinza.
+        Peça ainda não ligada pelas etapas: taxa e amostra aparecem, sem estrela."""
         faixas = cfg["faixas"][nome]
         minimo = MINIMOS[nome]
-
-        def pegar(s):
-            sem = congeladas.get(s.isoformat(), {}).get("vendedores", {}).get(v, {}).get("itens", {}).get(nome)
-            return sem if sem is not None else item(s, v, nome)
-
-        f, t = pegar(semana)
+        ligado = nome in ligadas(semana)
+        f, t = pegar(semana, v, nome, congeladas)
         if t >= minimo:
             uf, ut, amostra = f, t, "semana"
         else:
-            soma = [pegar(semana - timedelta(days=7 * k)) for k in range(4)]
+            soma = [pegar(semana - timedelta(days=7 * k), v, nome, congeladas) for k in range(4)]
             uf, ut = sum(x[0] for x in soma), sum(x[1] for x in soma)
             amostra = "4sem" if ut >= minimo else "pouca"
         taxa = _taxa(uf, ut) if amostra != "pouca" else None
-        estrelas = estrelas_de(taxa, faixas)
-        evolucao = False
-        if amostra != "pouca" and estrelas == 0:
-            ant = [pegar(semana - timedelta(days=7 * k)) for k in range(1, 5)]
-            af, at = sum(x[0] for x in ant), sum(x[1] for x in ant)
-            if at >= minimo and taxa >= af / at + 0.05 - 1e-9:
-                estrelas, evolucao = 1, True
-        saida = {"feitos": _r(float(uf)), "total": _r(float(ut)), "taxa": taxa, "estrelas": estrelas, "amostra": amostra,
-                 "semana": [_r(float(f)), _r(float(t))], "taxa_semana": _taxa(f, t), "evolucao": evolucao}
         nivel = estrelas_de(taxa, faixas)
-        if amostra != "pouca" and nivel < 3:
+        estrelas = nivel if ligado else 0
+        evolucao, ref_evol = False, None
+        if ligado and amostra != "pouca" and "evolucao" in ligadas(semana):
+            ref_evol = referencia_evolucao(semana, v, nome, congeladas)
+            if ref_evol is not None:
+                delta = float((cfg.get("evolucao_pp") or {}).get(nome, 0.05))
+                evolucao = taxa >= ref_evol + delta - 1e-9 or (nivel == 3 and estrelas_de(ref_evol, faixas) == 3)
+                if evolucao and estrelas == 0:
+                    estrelas = 1
+        saida = {"feitos": _r(float(uf)), "total": _r(float(ut)), "taxa": taxa, "estrelas": estrelas, "amostra": amostra,
+                 "semana": [_r(float(f)), _r(float(t))], "taxa_semana": _taxa(f, t), "evolucao": evolucao,
+                 "ligado": ligado}
+        if ref_evol is not None:
+            saida["evolucao_ref"] = round(ref_evol, 3)
+        if ligado and amostra != "pouca" and nivel < 3:
             saida["proxima"] = {"faixa": FAIXAS_NOMES[nivel], "faltam": faltam_para(uf, ut, faixas[nivel])}
         return saida
 
-    def meta_alvo(semana):
-        if cfg.get("meta_time_no_prazo"):
-            return float(cfg["meta_time_no_prazo"])
-        n = max(1, (semana - semana_de(inicio_piloto)).days // 7 + 1) if inicio_piloto != date.max else 1
-        degraus = cfg.get("meta_time_degraus") or [0.03, 0.02]
-        return round(min(cfg.get("meta_time_teto") or 1, cfg["meta_time_base"] + degraus[0] + degraus[1] * (n - 1)), 3)
+    def estrelas_da_semana(av):
+        validos = [a for a in av.values() if a["ligado"]]
+        return sum(a["estrelas"] for a in validos), 3 * sum(a["amostra"] != "pouca" for a in validos)
+
+    inicio_desafio = inicio_da_peca("desafio", etapas)
+
+    def alvo_do_desafio(dz, semana):
+        """Alvo fixo da configuração, ou a mediana das 4 semanas anteriores do time + 5 pp (sumidos: + 3 pp)."""
+        if dz.get("alvo") is not None:
+            return dz["alvo"]
+        campo = CAMPO_DESAFIO[dz["id"]]
+        taxas = [f / t for f, t in (t_de(semana - timedelta(days=7 * k))[campo] for k in range(1, 5)) if t]
+        if not taxas:
+            return ALVOS_DESAFIO[dz["id"]]
+        pp = (cfg.get("desafio_pp") or {}).get(dz["id"], (cfg.get("desafio_pp") or {}).get("padrao", 0.05))
+        return round(min(0.95, statistics.median(taxas) + pp), 2)
 
     def desafio_da(semana):
-        if inicio_piloto == date.max or semana < semana_de(inicio_piloto):
+        """Desafio da semana pelas etapas; a cada `desafio_folga_a_cada` semanas de desafio, uma sem desafio."""
+        if inicio_desafio is None or semana < inicio_desafio or "desafio" not in ligadas(semana):
             return None
-        n = (semana - semana_de(inicio_piloto)).days // 7
-        return cfg["desafios"][n % len(cfg["desafios"])]
+        n = (semana - inicio_desafio).days // 7
+        ciclo = int(cfg.get("desafio_folga_a_cada") or 0)
+        if ciclo and n % (ciclo + 1) == ciclo:
+            return None
+        k = n - (n // (ciclo + 1) if ciclo else 0)
+        dz = dict(cfg["desafios"][k % len(cfg["desafios"])])
+        dz["alvo"] = alvo_do_desafio(dz, semana)
+        return dz
 
     def desafio_conta(semana, quem=None):
         dz = desafio_da(semana)
         if not dz:
             return None, None
-        campo = {"fila_manha": "fila", "foto_video": "midia", "proximo_passo": "pp", "sumidos": "retomada"}[dz["id"]]
+        campo = CAMPO_DESAFIO[dz["id"]]
         if quem is None:
             return dz, list(t_de(semana)[campo])
+        if campo == "retomada":
+            return dz, item(semana, quem, "retomada")
         c = cont.get((semana, quem)) or _novo_contador()
-        return dz, (_item_retomada(c) if campo == "retomada" else list(c[campo]))
+        return dz, list(c[campo])
 
     def meta_vendas(semana):
         metas = registros.get("metas") or {}
@@ -1033,6 +1257,14 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
                 tem = True
         return math.ceil(total - 1e-9) if tem else None
 
+    def dias_da_loja(semana):
+        return sum(1 for k in range(6) if faixa_do_dia(semana + timedelta(days=k), feriados))
+
+    def contar_dias(dias):
+        return {"dias_trabalhados": sum(1 for st in dias.values() if st != "folga"),
+                "dias_limpos": sum(1 for st in dias.values() if st == "limpo"),
+                "dias_coringa": sum(1 for st in dias.values() if st == "coringa")}
+
     # Fechamento: semana fechada fica congelada no estado (itens, estrelas, meta e desafio)
     congeladas = estado["semanas"]
     for semana in sorted(semanas):
@@ -1040,57 +1272,69 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
         if chave in congeladas or not semana_fechavel(semana, ref, agora):
             continue
         tm = t_de(semana)
-        alvo = meta_alvo(semana)
+        alvo = _meta(semana, congeladas, cfg, etapas)
         dz, conta = desafio_conta(semana)
         registro = {"fechada_em": _iso_min(agora), "base_ate": _iso_min(base_dia),
                     "time": {"no_prazo": list(tm["no_prazo"]), "alvo": alvo,
-                             "meta_batida": bool(tm["no_prazo"][1]) and tm["no_prazo"][0] / tm["no_prazo"][1] >= alvo - 1e-9},
+                             "meta_batida": bool(tm["no_prazo"][1]) and tm["no_prazo"][0] / tm["no_prazo"][1] >= alvo - 1e-9,
+                             "atipica": chave in cfg["semanas_atipicas"]},
                     "vendedores": {}}
         if dz:
-            registro["time"]["desafio"] = {"id": dz["id"], "feitos": conta[0], "total": conta[1],
+            registro["time"]["desafio"] = {"id": dz["id"], "feitos": conta[0], "total": conta[1], "alvo": dz["alvo"],
                                            "batido": bool(conta[1]) and conta[0] / conta[1] >= dz["alvo"] - 1e-9}
         for v in sorted(escala.membros(semana)):
-            itens = {n: [_r(float(x), 2) for x in item(semana, v, n)] for n in ITENS_ESTRELA}
-            registro["vendedores"][v] = {"itens": itens}
+            registro["vendedores"][v] = {"itens": {n: [_r(float(x), 2) for x in item(semana, v, n)] for n in ITENS_ESTRELA}}
         congeladas[chave] = registro
         # estrelas com a regra da 4 semanas, já com esta semana congelada
         for v in registro["vendedores"]:
             av = {n: avaliar(semana, v, n, congeladas) for n in ITENS_ESTRELA}
-            dias = (cont.get((semana, v)) or {}).get("dias", {})
-            registro["vendedores"][v].update({
-                "estrelas": sum(a["estrelas"] for a in av.values()),
-                "possiveis": 3 * sum(a["amostra"] != "pouca" for a in av.values()),
-                "dias_trabalhados": sum(1 for s in dias.values() if s in ("limpo", "esquecido", "aguardando")),
-                "dias_limpos": sum(1 for s in dias.values() if s == "limpo")})
+            estrelas, possiveis = estrelas_da_semana(av)
+            dias = contar_dias((cont.get((semana, v)) or {}).get("dias", {}))
+            registro["vendedores"][v].update({"estrelas": estrelas, "possiveis": possiveis,
+                                              "evolucao": [n for n, a in av.items() if a["evolucao"]], **dias})
 
-    # Sequência de dias limpos e conquistas (só a partir do início do piloto)
+    # Sequência de dias limpos (o coringa conta como limpo) e conquistas, a partir da etapa dos dias limpos
     sequencias, conquistas = {}, list(estado["conquistas"])
-    ganhas = {(c["vendedor"], c["id"]) for c in conquistas}
+    ganhas = {(c["vendedor"], c["id"], c.get("semana")) for c in conquistas}
+    dias_ordenados = sorted(k for k in dias_estado if inicio_dias != date.max and k >= inicio_dias.isoformat())
     for v in jogadores:
-        atual, recorde, ultimo = 0, 0, None
-        for chave in sorted(k for k in dias_estado if k >= inicio_piloto.isoformat() if inicio_piloto != date.max):
+        atual, recorde, ultimo, avaliados = 0, 0, None, []
+        for chave in dias_ordenados:
             st = dias_estado[chave].get(v)
-            if st == "limpo":
+            if st in ("limpo", "coringa"):
                 atual += 1
-                ultimo = chave
-                for n, cid_conq in ((5, "sequencia_5"), (10, "sequencia_10")):
-                    if atual >= n and (v, cid_conq) not in ganhas:
-                        ganhas.add((v, cid_conq))
-                        conquistas.append({"vendedor": v, "id": cid_conq, "semana": semana_de(chave).isoformat()})
             elif st == "esquecido":
                 atual = 0
-                ultimo = chave
+            else:
+                continue
+            ultimo = chave
+            avaliados.append(st)
             recorde = max(recorde, atual)
         anterior = estado["sequencias"].get(v, {})
-        sequencias[v] = {"atual": atual, "recorde": max(recorde, anterior.get("recorde", 0)), "ultimo_dia": ultimo}
+        # A volta ao dia limpo é destacada; o dia esquecido nunca vira aviso de "quebrou"
+        voltou = len(avaliados) >= 2 and avaliados[-1] != "esquecido" and avaliados[-2] == "esquecido"
+        sequencias[v] = {"atual": atual, "recorde": max(recorde, anterior.get("recorde", 0)), "ultimo_dia": ultimo,
+                         "voltou": voltou}
+        if inicio_dias == date.max:
+            continue
+        s = semana_de(inicio_dias)
+        while s <= semana_atual:
+            for id_conq, (_, _, n_semanas, minimo) in CONQUISTAS.items():
+                de, ate = (s - timedelta(days=7 * (n_semanas - 1))).isoformat(), (s + timedelta(days=6)).isoformat()
+                limpos = sum(1 for k in dias_ordenados if de <= k <= ate and dias_estado[k].get(v) in ("limpo", "coringa"))
+                if limpos >= minimo and (v, id_conq, s.isoformat()) not in ganhas:
+                    ganhas.add((v, id_conq, s.isoformat()))
+                    conquistas.append({"vendedor": v, "id": id_conq, "semana": s.isoformat()})
+            s += timedelta(days=7)
 
-    # Clientes em risco hoje: vão passar de 240 min úteis até o fechamento
+    # Clientes em risco hoje: vão passar de 240 min úteis até o fechamento. Aviso só com a loja aberta e para quem
+    # trabalha hoje (folga não recebe cobrança)
     em_risco = {}
     fecha_hoje = fechamento(hoje, feriados)
     risco_por = {}
-    if fecha_hoje and agora < fecha_hoje:
+    if fecha_hoje and loja_aberta(agora, feriados):
         for v, lista in esquecidos_em(agora, minimo=0).items():
-            if v not in jogadores:
+            if v not in jogadores or hoje in escala.folgas.get(v, ()):
                 continue
             for cid, ini in lista:
                 ate = somar_minutos_uteis(ini, ESQUECIDO_MIN, feriados)
@@ -1100,31 +1344,40 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
 
     # Bloco
     tm = t_de(semana_atual)
-    alvo = meta_alvo(semana_atual)
+    alvo = _meta(semana_atual, congeladas, cfg, etapas)
     taxa_time = _taxa(*tm["no_prazo"])
     meta_v = meta_vendas(semana_atual)
     dz, conta = desafio_conta(semana_atual)
     anterior = semana_atual - timedelta(days=7)
     estado_semana = lambda s: ("fechada" if s.isoformat() in congeladas else
                                "parcial" if s == semana_atual else "aguardando")
+    proporcional = bool(cfg.get("premio_proporcional"))
+    loja_na_semana = dias_da_loja(semana_atual)
     bloco = {
         "versao": VERSAO, "modo": referencia.get("modo") or "ligado", "gerado_em": _iso_min(agora),
         "base_ate": {"whatsapp": _iso_min(base_wa), **({"instagram": _iso_min(base_ig)} if instagram_medido else {})},
         "instagram_medido": instagram_medido,
         "inicio_piloto": inicio_piloto.isoformat() if inicio_piloto != date.max else None,
+        "etapas": {"ligadas": sorted(ligadas(semana_atual)),
+                   "calendario": [{"semana": q.isoformat(), "liga": sorted(p)} for q, p in etapas]},
         "semana": {"inicio": semana_atual.isoformat(), "fim": (semana_atual + timedelta(days=5)).isoformat(),
                    "estado": estado_semana(semana_atual),
                    "anterior": {"inicio": anterior.isoformat(), "estado": estado_semana(anterior)}},
         "regras": {"versao": VERSAO_REGRAS, "itens": list(ITENS_ESTRELA), "prazo_aberta_min": PRAZO_ABERTA,
                    "prazo_fechada_min": PRAZO_FECHADA, "esquecido_min": ESQUECIDO_MIN,
                    "faixas": {n: cfg["faixas"][n] for n in ITENS_ESTRELA}, "minimos": dict(MINIMOS),
-                   "textos": dict(TEXTOS), "como_funciona": list(COMO_FUNCIONA),
-                   "conquistas": [{"id": k, "nome": n, "regra": r} for k, (n, r) in CONQUISTAS.items()],
+                   "textos": dict(TEXTOS), "como_funciona": como_funciona(cfg),
+                   "conquistas": [{"id": k, "nome": n, "regra": r} for k, (n, r, _, _) in CONQUISTAS.items()],
+                   "dia_limpo": {"tolerancia": tolerancia, "coringa_semana": coringa_semana, "uma_vez": uma_vez},
+                   "evolucao_pp": dict(cfg.get("evolucao_pp") or {}), "premio_proporcional": proporcional,
+                   "semanas_atipicas": sorted(cfg["semanas_atipicas"]), "avisos_no_horario": True,
                    "horario": {"semana": [8, 18], "sabado": [8, 12]}, "feriados": sorted(feriados)},
         "time": {
             "no_prazo": {"feitos": tm["no_prazo"][0], "total": tm["no_prazo"][1], "taxa": taxa_time},
             "meta": {"alvo": alvo, "batida": taxa_time is not None and taxa_time >= alvo - 1e-9,
-                     "premio": cfg.get("premio_meta_time") or "",
+                     "premio": cfg.get("premio_meta_time") or "", "proporcional": proporcional,
+                     "ligada": "meta_time" in ligadas(semana_atual),
+                     "atipica": semana_atual.isoformat() in cfg["semanas_atipicas"],
                      "dias_restantes": sum(1 for k in range(6) if semana_atual + timedelta(days=k) > ref.date()
                                            and faixa_do_dia(semana_atual + timedelta(days=k), feriados))},
             "vendas": ({"feitas": tm["vendas"], "meta": meta_v} if meta_v else None),
@@ -1137,6 +1390,8 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
         },
         "vendedores": {},
         "analise": {},
+        # Números do time por semana (só gerente; a carteira não recebe): base dos informativos da avaliação
+        "analise_time": [],
         "risco_por_vendedor": risco_por,
     }
 
@@ -1144,25 +1399,30 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
                          default=None)
     for v in jogadores:
         av = {n: avaliar(semana_atual, v, n, congeladas) for n in ITENS_ESTRELA}
+        estrelas, possiveis = estrelas_da_semana(av)
         dias = (cont.get((semana_atual, v)) or {}).get("dias", {})
         trabalhados = sum(1 for s in dias.values() if s != "folga")
         _, contrib = desafio_conta(semana_atual, v)
         hoje_st = dias.get(hoje.isoformat())
         if faixa_do_dia(hoje, feriados) is None or hoje in escala.folgas.get(v, ()):
             hoje_st = "folga"
-        seq = sequencias.get(v, {"atual": 0, "recorde": 0})
+        seq = sequencias.get(v, {"atual": 0, "recorde": 0, "voltou": False})
+        minhas = [c for c in conquistas if c["vendedor"] == v]
         entrada = {
-            "semana": {"itens": av, "estrelas": sum(a["estrelas"] for a in av.values()),
-                       "possiveis": 3 * sum(a["amostra"] != "pouca" for a in av.values()),
+            "semana": {"itens": av, "estrelas": estrelas, "possiveis": possiveis,
                        "dias_trabalhados": trabalhados,
                        "desafio": ({"feitos": contrib[0], "total": contrib[1]} if contrib else None),
-                       "recebe_premio": trabalhados >= 3},
-            "sequencia": {"dias": seq["atual"], "recorde": seq["recorde"],
+                       "recebe_premio": trabalhados > 0 if proporcional else trabalhados >= 3,
+                       "premio_parte": (round(min(1.0, trabalhados / loja_na_semana), 2)
+                                        if proporcional and loja_na_semana else None)},
+            "sequencia": {"dias": seq["atual"], "recorde": seq["recorde"], "voltou": bool(seq.get("voltou")),
+                          "ligada": "dias_limpos" in ligadas(semana_atual),
+                          "coringas": max(0, coringa_semana - coringas.get((semana_atual, v), 0)),
                           "hoje": ("em_risco" if risco_por.get(v) else "folga" if hoje_st == "folga" else
-                                   "esquecido" if hoje_st == "esquecido" else "limpo")},
-            "conquistas": [{"id": c["id"], "semana": c["semana"]} for c in conquistas if c["vendedor"] == v],
-            "novidades": [{"tipo": "conquista", "id": c["id"], "chave": "conquista:" + c["id"]}
-                          for c in conquistas if c["vendedor"] == v],
+                                   "esquecido" if hoje_st == "esquecido" else "coringa" if hoje_st == "coringa" else "limpo")},
+            "conquistas": [{"id": c["id"], "semana": c["semana"]} for c in minhas],
+            "novidades": [{"tipo": "conquista", "id": c["id"], "chave": "conquista:" + c["id"] + ":" + str(c["semana"])}
+                          for c in minhas],
         }
         if ultima_fechada and v in congeladas[ultima_fechada]["vendedores"]:
             reg = congeladas[ultima_fechada]["vendedores"][v]
@@ -1180,8 +1440,8 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
             dias = c.get("dias", {})
             linhas.append({
                 "inicio": semana.isoformat(), "fechada": semana.isoformat() in congeladas,
-                "resposta": congelada.get("resposta") or [_r(float(c["resposta"][0]), 2), _r(c["resposta"][1], 2)],
-                "retomada": congelada.get("retomada") or _item_retomada(c),
+                "resposta": congelada.get("resposta") or [_r(float(x), 2) for x in item(semana, v, "resposta")],
+                "retomada": congelada.get("retomada") or item(semana, v, "retomada"),
                 "ritmo": list(c["ritmo"]),
                 "roteiro": [round(c["roteiro"][0] / c["roteiro"][1], 2) if c["roteiro"][1] else None, c["roteiro"][1]],
                 "t1_p50": _percentil(t1, 0.5), "t1_p90": _percentil(t1, 0.9),
@@ -1191,9 +1451,11 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
                 "pegou_atrasado": c["atrasado"], "proximo_passo": _taxa(*c["pp"]), "objecoes": list(c["objecoes"]),
                 "notas": [round(sum(n[k] for n in c["notas"]) / len(c["notas"]), 1) for k in range(3)] if c["notas"] else None,
                 "vendas": c["vendas"],
-                "dias_trabalhados": sum(1 for s in dias.values() if s != "folga"),
-                "dias_limpos": sum(1 for s in dias.values() if s == "limpo"),
+                **contar_dias(dias),
                 "dias_sem_mensagem": c["dias_sem_mensagem"],
+                # Esquecidos novos da semana (cada cliente uma vez) e dias trabalhados por quantos houve: 0, 1, 2, 3+
+                "esquecidos": c["esquecidos"],
+                "dias_por_esquecidos": dict(zip(("0", "1", "2", "3+"), c["dias_esquecidos"])),
             })
         # Revisão do dono: 5 conversas sorteadas (reproduzível) da última semana fechada, entre as que contaram
         alvo_rev = semana_atual - timedelta(days=7)
@@ -1201,6 +1463,12 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
                             key=lambda cid: hashlib.sha1(f"{alvo_rev.isoformat()}|{v}|{cid}".encode()).hexdigest())
         bloco["analise"][v] = {"semanas": linhas, "revisao": candidatos[:5], "revisao_semana": alvo_rev.isoformat(),
                                "joga": v in jogadores}
+    for semana in semanas[:SEMANAS_ANALISE]:
+        tm = time_.get(semana) or {"no_prazo": [0, 0], "sem_resposta": [0, 0], "fila": [0, 0], "retomada": [0, 0], "t1": []}
+        bloco["analise_time"].append({
+            "inicio": semana.isoformat(), "no_prazo": list(tm["no_prazo"]), "sem_resposta_1dia": list(tm["sem_resposta"]),
+            "fila_noite": list(tm["fila"]), "retomada": list(tm["retomada"]), "t1_p50": _percentil(sorted(tm["t1"]), 0.5),
+            "alvo": (congeladas.get(semana.isoformat(), {}).get("time") or {}).get("alvo")})
 
     novo_estado = {"versao": VERSAO, "semanas": congeladas,
                    "dias": {k: v for k, v in sorted(dias_estado.items()) if v}, "conquistas": conquistas,
