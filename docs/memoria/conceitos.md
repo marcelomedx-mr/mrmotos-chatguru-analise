@@ -30,7 +30,7 @@ Vocabulário do negócio e onde cada termo aparece no código.
   últimas mensagens já vistas e as novas, em vez do histórico inteiro. Depois de 4 atualizações
   seguidas, a próxima relê tudo, para não acumular erro (`preparar_requisicao`).
 - **Versão do prompt** (`VERSAO_PROMPT`, hoje `v3`): entra no hash; mudá-la reclassifica todas as conversas.
-- **Revisão do prompt** (`REVISAO_PROMPT`, hoje `v3.1`): marca o texto do prompt, fora do hash. Cada entrada de
+- **Revisão do prompt** (`REVISAO_PROMPT`, hoje `v3.2`, com o checklist por vendedor `roteiro_por_vendedor` e a régua de cordialidade e clareza): marca o texto do prompt, fora do hash. Cada entrada de
   `classificacao_ia.json` grava `revisao_prompt` ao lado de hash, modelo e tipo_api; ausente = v3.
 - **Carimbo da classificação**: `hash_conversa` = sha256(`VERSAO_PROMPT`|modelo|conversa formatada, sem a linha "Data da
   exportação"). `SYSTEM_PROMPT`, schema e o texto do pedido incremental não entram.
