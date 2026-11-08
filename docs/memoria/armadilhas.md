@@ -110,8 +110,12 @@ foi descoberta.
   esconderijo das chaves da máquina. Pipeline em fixture de sessão usa `conftest.montar_base_sem_chaves()`.
 - **2026-11-08 · Em teste de JS com `vm`, array criado dentro do contexto tem outro protótipo** e não passa no
   `assert.deepStrictEqual` contra array do Node: converta com `Array.from` antes de comparar.
-- **2026-11-07 · Sem versão fixa, o CI baixou o Chromium 158 e o `test_sandbox_navegador` falhou** por 2 px de rolagem
-  lateral (Oportunidades em 1440 px); na máquina, com o 156, passava. A rolagem é real: corrija antes de atualizar o playwright.
+- **2026-11-08 · O Linux do CI não tem a Segoe UI: a fonte lá é mais larga (mede como a Verdana daqui).** A rolagem
+  lateral do `test_sandbox_navegador` (1442/1462 px) e o cartão de 324 px vinham disso, não do Chromium (seguiu com o 156
+  fixo). Texto que não pode quebrar precisa poder encolher; o teste confere também com letras espaçadas (`comFonteLarga`).
+  Para ver aqui: `*{font-family:Verdana!important}` no navegador.
+- **2026-11-08 · No Linux o `shutil.rmtree` apaga por descritor:** `os.rmdir("dados", dir_fd=fd)`, nome relativo. Quem
+  audita caminho (a guarda) tem de juntar o nome à pasta do `dir_fd`, não à pasta atual; no Windows não há `dir_fd`.
 - **2026-10-21 · Nesta máquina a bateria passa inteira** com `PYTHONIOENCODING=utf-8` (sem ela, falha o
   teste do backup, console cp1252) e o `playwright` em `node_modules/`. Qualquer falha é de verdade.
 - **2026-10-21 · Os scripts de navegador sobem o servidor com `process.env.PYTHON`** (sem ela, `python3`, que não
