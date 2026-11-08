@@ -131,7 +131,7 @@ const instagram = motos => vm.runInContext(`INSTAGRAM_ESTOQUE = ${JSON.stringify
     assert.match(itens[2], /^<div class="ficha-post"/, 'link fora do Instagram não vira link');
     assert.doesNotMatch(itens[2], /javascript:/);
     assert.match(itens[2], /sem números ainda/);
-    assert.match(contexto.listaPostsFicha({ posts: [] }), /não tem posts ligados/);
+    assert.match(contexto.listaPostsFicha({ posts: [] }), /ainda não tem post no Instagram da loja/);   // sem o nome técnico (spec 019 C)
 }
 
 // 6. Ficha da moto: avisos por escrito, dossiê com os botões, procura e a parte do Instagram (onde "Posts" abre)

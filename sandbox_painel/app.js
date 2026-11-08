@@ -5101,7 +5101,10 @@ function renderSellersCommandDeck(resumo, R, vendedores) {
                             `<strong class="sla-faixa-val text-tone-warning">${fmt(item.quentes)}</strong>
                         </div>
                     </div>`;
-                }).join('') : '<div class="cmd-sub-note">' + ic('sparkles') + ' Nenhum lead quente parado aguardando resposta dos vendedores ativos.</div>'}
+                }).join('') : cg.quentesTotal
+                    // Quem não vê as linhas de cada um (login sem vendedor) vê só o total do time
+                    ? `<div class="cmd-sub-note">${ic('flame')} ${fmt(cg.quentesTotal)} cliente(s) quente(s) esperando no time. Abra a fila para atender.</div>`
+                    : '<div class="cmd-sub-note">' + ic('sparkles') + ' Nenhum lead quente parado aguardando resposta dos vendedores ativos.</div>'}
             </div>
             <div class="cmd-card-foot">
                 <span>${visiveis.length > top3.length ? `e mais ${fmt(visiveis.length - top3.length)} vendedor(es)` : cg.quentesTotal ? 'Clique num nome para ver os clientes' : 'Fila em dia'}</span>

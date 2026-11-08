@@ -40,7 +40,7 @@ function toastPausar(motivo, pausar) {
     });
 }
 
-// Os avisos que ficam deslizam para o lugar novo quando um entra ou sai (FLIP com WAAPI: só transform, curva do token),
+// Os avisos que ficam deslizam para o lugar novo quando um entra ou sai (FLIP com WAAPI: só translate, curva e duração dos tokens),
 // em vez de pular de uma vez. Com movimento reduzido, trocam de lugar sem deslizar.
 function toastsDeslizam(mudanca) {
     const regiao = document.getElementById('aviso');
@@ -48,11 +48,13 @@ function toastsDeslizam(mudanca) {
     const antes = reduzido || !regiao ? null : new Map([...regiao.children].map(el => [el, el.getBoundingClientRect().top]));
     mudanca();
     if (!antes) return;
-    const curva = getComputedStyle(document.documentElement).getPropertyValue('--ease-out').trim() || 'ease-out';
+    const tokens = getComputedStyle(document.documentElement);
+    const curva = tokens.getPropertyValue('--ease-out').trim() || 'ease-out';
+    const duracao = parseFloat(tokens.getPropertyValue('--dur-menu')) || 200;
     antes.forEach((topo, el) => {
         if (!el.isConnected || el.classList.contains('toast-saindo') || el.classList.contains('toast-arrastando')) return;
         const dy = topo - el.getBoundingClientRect().top;
-        if (Math.abs(dy) > 1) el.animate([{ translate: `0 ${dy}px` }, { translate: '0 0' }], { duration: 200, easing: curva });
+        if (Math.abs(dy) > 1) el.animate([{ translate: `0 ${dy}px` }, { translate: '0 0' }], { duration: duracao, easing: curva });
     });
 }
 
