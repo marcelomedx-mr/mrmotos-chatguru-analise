@@ -207,6 +207,37 @@ window.__verificarAvaliacao = async function ({ celular = false, jogo = false, d
         renderAvaliacao();
     }
 
+    // 6b. Checklist de cada pessoa (placar, gráfico e tabela do roteiro): o gerente vê o de todos; o vendedor, o próprio
+    // e o do time, sem virar ranking (servidor.py manda a ele só o próprio roteiro_por_vendedor; a tela também esconde)
+    const checklistNaTela = () => {
+        const cab = [...document.querySelectorAll('#tblVendedores thead th')];
+        const col = cab.findIndex(th => /Atendimento/.test(th.textContent));
+        const placar = [...document.querySelectorAll('#tblVendedores tbody tr')]
+            .filter(tr => /\d/.test(tr.children[col]?.textContent || '')).map(tr => tr.querySelector('strong')?.textContent.trim());
+        const roteiro = [...document.querySelectorAll('#tblRoteiro tbody tr')].map(tr => tr.children[0]?.textContent.trim());
+        const grafico = [...document.querySelectorAll('[data-chart-text="chartQualidade"] li')].map(li => li.textContent.split(':')[0].trim());
+        return { placar, roteiro, grafico };
+    };
+    try {
+        renderSellers(baseRows());
+        const doGerente = checklistNaTela();
+        if (doGerente.placar.length < 2 || (TEM_GRAFICOS && doGerente.grafico.length < 2)) problemas.push(`gerente devia ver o checklist de cada um (placar: ${doGerente.placar.length}, gráfico: ${doGerente.grafico.length})`);
+        window.__avalComoVendedor(eu);
+        try {
+            renderSellers(baseRows());
+            const meu = shortName(eu);
+            const { placar, roteiro, grafico } = checklistNaTela();
+            if (placar.some(n => n !== meu)) problemas.push(`vendedor vê o checklist de colegas no placar: ${placar.join(', ')}`);
+            if (roteiro.some(n => n !== meu)) problemas.push(`vendedor vê colegas na tabela do checklist: ${roteiro.join(', ')}`);
+            if (grafico.some(n => n !== meu && n !== 'Time') || (TEM_GRAFICOS && !grafico.includes('Time'))) problemas.push(`gráfico do checklist do vendedor: ${grafico.join(', ')}`);
+        } finally {
+            window.__avalComoGerente();
+            renderSellers(baseRows());
+        }
+    } catch (e) {
+        problemas.push('checklist por pessoa quebrou a tela: ' + e.message);
+    }
+
     // 7. Gerente: fila de contestações para decidir (a da base do jogo é de verdade: o POST vai ao servidor)
     if (decidir) {
         await espera(1200);

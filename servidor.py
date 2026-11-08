@@ -491,27 +491,30 @@ def avaliacao_da_carteira(bloco, vendedor):
 
 
 def conversa_da_carteira(c, vendedor):
-    """Conversa para a carteira: do checklist por vendedor fica só o da própria pessoa; do crédito da venda, se foi ela
-    quem fechou ou se ganhou assistência (o nome do colega e o "conferir" do gerente saem)."""
+    """Conversa para quem não é gerente: do checklist por vendedor fica só o da própria pessoa; do crédito da venda, se
+    foi ela quem fechou ou se ganhou assistência (o nome do colega e o "conferir" do gerente saem). Aplicar duas vezes
+    dá o mesmo resultado."""
     if "roteiro_por_vendedor" not in c and "venda_credito" not in c:
         return c
     c = dict(c)
     rpv = c.pop("roteiro_por_vendedor", None)
-    if isinstance(rpv, dict) and vendedor in rpv:
+    if isinstance(rpv, dict) and vendedor and vendedor in rpv:
         c["roteiro_por_vendedor"] = {vendedor: rpv[vendedor], "_fonte": rpv.get("_fonte")}
     vc = c.pop("venda_credito", None)
     if isinstance(vc, dict):
         fechou = vc.get("fechou")
-        c["venda_credito"] = {"fechou": vendedor if fechou == vendedor else None,
-                              "fechou_colega": bool(fechou) and fechou != vendedor,
-                              "assistencias": [vendedor] if vendedor in (vc.get("assistencias") or []) else []}
+        c["venda_credito"] = {"fechou": vendedor if vendedor and fechou == vendedor else None,
+                              "fechou_colega": bool(vc.get("fechou_colega")) or (bool(fechou) and fechou != vendedor),
+                              "assistencias": [vendedor] if vendedor and vendedor in (vc.get("assistencias") or []) else []}
     return c
 
 
 def dados_sem_avaliacao_alheia(dados, vendedor):
-    """data.js da loja para quem vê a equipe mas não é gerente (escopo equipe ou login sem vendedor): as conversas
-    seguem, mas a avaliação e o jogo saem só com a própria entrada e o time em percentual."""
+    """data.js da loja para quem não é gerente (escopo equipe, login sem vendedor ou carteira): as conversas seguem, mas
+    a avaliação e o jogo saem só com a própria entrada e o time em percentual, e cada conversa só com o próprio
+    checklist e o próprio crédito de venda (conversa_da_carteira)."""
     dados = dict(dados)
+    dados["conversas"] = [conversa_da_carteira(c, vendedor) for c in dados.get("conversas") or []]
     if "avaliacao" in dados:
         dados["avaliacao"] = avaliacao_da_carteira(dados["avaliacao"], vendedor)
     if "gamificacao" in dados:

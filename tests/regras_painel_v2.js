@@ -263,6 +263,14 @@ vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), contexto);
     const antigo = contexto.checklistConversas(conversas, 'Yara Teste', { porVendedor: false });
     assert.equal(antigo.feitos, 2);
     assert.equal(antigo.aplicaveis, 3);
+
+    // O número de checklist de cada pessoa é só do gerente; o vendedor vê o próprio (e o do time, sem vendedor)
+    assert.equal(typeof contexto.checklistVisivel, 'function', 'checklistVisivel deve existir em operacao.js');
+    assert.equal(contexto.checklistVisivel('Xavier Teste', { gerente: true, eu: 'Yara Teste' }), true);
+    assert.equal(contexto.checklistVisivel('Yara Teste', { gerente: false, eu: 'Yara Teste' }), true);
+    assert.equal(contexto.checklistVisivel('Xavier Teste', { gerente: false, eu: 'Yara Teste' }), false, 'nada do colega');
+    assert.equal(contexto.checklistVisivel('Xavier Teste', { gerente: false, eu: '' }), false, 'login sem vendedor: só o time');
+    assert.equal(contexto.checklistVisivel('', { gerente: false, eu: '' }), false);
 }
 
 // 8. Resumo executivo da aba Motos / Produtos (Command Deck)

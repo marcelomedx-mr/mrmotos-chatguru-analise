@@ -330,6 +330,13 @@ function checklistConversas(conversas, vendedor = null, { porVendedor = true } =
     return out;
 }
 
+// 7b. Quem vê o número do checklist de cada pessoa (spec 018): só o gerente vê o de todos; o vendedor vê o próprio
+// e o do time (o servidor manda a ele só o próprio roteiro_por_vendedor), e a coluna não vira ranking. Login sem
+// vendedor e sem ser gerente: só o time.
+function checklistVisivel(vendedor, { gerente = false, eu = '' } = {}) {
+    return !!gerente || (!!eu && vendedor === eu);
+}
+
 // 7. Resumo executivo da aba Atendimento (Command Deck dos vendedores). O 1º cartão é o checklist do time (spec 018:
 // a nota da IA saiu da tela), sem "líder": nada de ranking por pessoa
 function resumoAtendimentoTime(linhasVendedores = [], timeStats = {}, checklistTime = null) {
@@ -1070,6 +1077,7 @@ if (typeof module !== 'undefined' && module.exports) {
         contarVendasAConferir,
         distribuirFilaKanban,
         formatarVariacaoSeta,
+        checklistVisivel,
         resumoAtendimentoTime,
         resumoProdutosEstoque,
     };

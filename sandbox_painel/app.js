@@ -88,6 +88,10 @@ let vendedorAtual = '';   // login ligado a um vendedor (servidor.py --vincular)
 let ehGerenteAtual = false;   // mesma regra do servidor (_eh_gerente): um gerente pode estar ligado a um vendedor
 // Telas só do gerente: quem não tem vendedor ligado (ou é gerente mesmo ligado a um)
 const gerenteNoPainel = () => !vendedorAtual || ehGerenteAtual;
+// Número do checklist de cada pessoa (spec 018): o gerente vê o de todos; o vendedor, o próprio e o do time (sem virar
+// ranking). Abrindo o arquivo direto, sem servidor, é o computador da loja: vale como gerente
+const gerenteDoChecklist = () => ehGerenteAtual || !location.protocol.startsWith('http');
+const verChecklistDe = v => checklistVisivel(v, { gerente: gerenteDoChecklist(), eu: vendedorAtual });
 let escopoCarteira = false;   // login que só enxerga as próprias conversas: comparações com a loja toda não fazem sentido
 const AJUSTES_STORAGE_KEY = 'mrmotos.ajustesLeads';
 let ajustesLeads = lerLocal(AJUSTES_STORAGE_KEY);
@@ -5121,7 +5125,8 @@ function renderSellers(R) {
         vendedor: v,
         desligado: desligado(v),
         ...statsVendedor(R.filter(c => c.vendedor_principal === v), R.filter(c => c.primeiro_responsavel === v)),
-        ...passosDe(checklistConversas(R, v, { porVendedor })),
+        // O checklist do colega fica em branco para quem não é gerente: a coluna não vira ranking
+        ...passosDe(checklistConversas(verChecklistDe(v) ? R : [], v, { porVendedor })),
         quentes: quentes.filter(c => c.vendedor_principal === v).length,
         atendidas: doDia(ativ.porVendedor.get(v), 'conversas'),
         soModelo: doDia(ativ.porVendedor.get(v), 'soModelo'),
@@ -5153,7 +5158,7 @@ function renderSellers(R) {
         { key: 'naoSeguiu', label: 'Sem seguimento', num: true, html: r => pctComBarra(r.naoSeguiu, r.leads, 'danger'), bad: v => v > time.naoSeguiu * 1.3, title: '% dos leads em que a IA apontou que o vendedor abandonou a conversa' },
         { key: 'proposta', label: 'Chegou a proposta', num: true, html: r => pctComBarra(r.proposta, r.leads, 'primary'), good: v => v > time.proposta * 1.15, title: '% dos leads que receberam valor/condição ou foram além (entre parênteses, quantos leads)' },
         { key: 'vendas', label: 'Vendas', num: true, fmt: fmt },
-        { key: 'passos', label: 'Atendimento', num: true, html: r => pctComBarra(r.passos, r.passosAplicaveis, 'info'), title: 'Passos do checklist que o vendedor fez ÷ os que se aplicavam nas conversas que ele atendeu (entre parênteses, quantos passos). Cada passo conta para quem fez; o que faltou só pesa para quem atendeu de verdade.' },
+        { key: 'passos', label: 'Atendimento', num: true, html: r => pctComBarra(r.passos, r.passosAplicaveis, 'info'), title: 'Passos do checklist que o vendedor fez ÷ os que se aplicavam nas conversas que ele atendeu (entre parênteses, quantos passos). Cada passo conta para quem fez; o que faltou só pesa para quem atendeu de verdade.' + (gerenteDoChecklist() ? '' : ' Você vê o seu e o do time; o de cada colega, só o gerente.') },
         { key: 'quentes', label: 'Quentes', num: true, html: r => {
             const num = fmt(r.quentes);
             const desafogar = (r.quentes > 0 && gerenteNoPainel())
@@ -5202,12 +5207,15 @@ function renderSellers(R) {
         },
     });
 
-    // Passos do checklist de cada um (spec 018): a nota da IA saiu da tela; ordem alfabética, uma cor só
-    const passosPorVendedor = vendedores.map(v => checklistConversas(R, v, { porVendedor }));
+    // Passos do checklist de cada um (spec 018): a nota da IA saiu da tela; ordem alfabética, uma cor só. Quem não é
+    // gerente vê o próprio e o do time
+    const noGrafico = vendedores.filter(verChecklistDe).map(v => [shortName(v), checklistConversas(R, v, { porVendedor })]);
+    if (!gerenteDoChecklist()) noGrafico.push(['Time', time.checklist]);
+    const passosPorVendedor = noGrafico.map(([, p]) => p);
     mkChart('chartQualidade', {
         type: 'bar',
         data: {
-            labels: vendedores.map(shortName),
+            labels: noGrafico.map(([nome]) => nome),
             datasets: [{
                 label: 'Passos feitos (%)', backgroundColor: '#0a84ff', borderRadius: 3,
                 data: passosPorVendedor.map(p => (p.aplicaveis ? Math.round(p.feitos / p.aplicaveis * 100) : null)),
@@ -5290,7 +5298,8 @@ function renderRoteiro(R, vendedores) {
         return out;
     };
     const time = stats(checklistConversas(R.filter(c => naEquipe(c.vendedor_principal))));
-    const linhas = vendedores.map(v => ({ vendedor: v, ...stats(checklistConversas(R, v, { porVendedor })) })).filter(l => l.n);
+    // Uma linha por pessoa só para o gerente; o vendedor vê a própria e a do time
+    const linhas = vendedores.filter(verChecklistDe).map(v => ({ vendedor: v, ...stats(checklistConversas(R, v, { porVendedor })) })).filter(l => l.n);
     document.getElementById('roteiroInfo').textContent = time.n
         ? `${fmt(time.n)} de ${fmt(R.length)} conversas com checklist no filtro. Cada passo conta para quem fez; o que faltou só pesa para quem atendeu de verdade. Clique no vendedor para listar.`
         : 'Aparece quando a IA marcar o checklist das conversas (versão nova).';

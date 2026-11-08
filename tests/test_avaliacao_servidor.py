@@ -147,9 +147,16 @@ def test_equipe_sem_ser_gerente_ve_as_conversas_mas_so_a_propria_avaliacao(servi
     dados = _data_js(pedir(porta, "GET", "/data.js", "beto")[1])
     assert {c["id"] for c in dados["conversas"]} == {"meu", "dele"}
     assert set(dados["avaliacao"]["vendedores"]) == {BETO}
+    # dentro das conversas: só o próprio checklist e, da venda, se foi ele (nem o nome do colega, nem o "conferir")
+    meu = next(c for c in dados["conversas"] if c["id"] == "meu")
+    assert meu["roteiro_por_vendedor"] == {BETO: {"se_apresentou": "sim"}, "_fonte": "regra"}
+    assert meu["venda_credito"] == {"fechou": None, "fechou_colega": True, "assistencias": [BETO]}
     # login sem vendedor e sem ser gerente: só o time
     dados = _data_js(pedir(porta, "GET", "/data.js", "recepcao")[1])
     assert dados["avaliacao"]["vendedores"] == {} and "percentual" in dados["avaliacao"]["time"]["semanas"][0]
+    meu = next(c for c in dados["conversas"] if c["id"] == "meu")
+    assert "roteiro_por_vendedor" not in meu
+    assert meu["venda_credito"] == {"fechou": None, "fechou_colega": True, "assistencias": []}
 
 
 def test_contestar_so_o_proprio_evento_com_falta_no_prazo_e_uma_vez(servidor):
