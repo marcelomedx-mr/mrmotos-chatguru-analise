@@ -1464,6 +1464,7 @@ def main():
     print(f"\n[>] Gerando dados para dashboard: {DASHBOARD_DATA_PATH}")
     
     sinais = {c['chat_id']: sinais_de_follow_up(c['mensagens']) for c in conversas}
+    atividade = {c['chat_id']: operacao_local.atividade_do_time(c) for c in conversas}
     modelo_de = {r['chat_id']: r['interesse'].get('modelo') for r in resultados}
     nome_de = {r['chat_id']: r['perfil_lead']['nome'] for r in resultados}
     templates_retomada = ranking_templates(
@@ -1476,6 +1477,8 @@ def main():
             **({'compra_rm': compras[r['chat_id']]} if r['chat_id'] in compras else {}),
             'validade_ia': r['validade_ia'],
             **{k: r[k] for k in ('primeiro_responsavel', 'responsavel_inferido', 'historico_responsaveis')},
+            # por dia e por pessoa da equipe, pela data da mensagem (placar do Atendimento, botão "Hoje")
+            'atividade_time': atividade.get(r['chat_id'], []),
             **sinais.get(r['chat_id'], {}),
             'id': r['chat_id'],
             'nome': r['perfil_lead']['nome'],

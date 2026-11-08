@@ -34,6 +34,23 @@ def test_marcelo_reconhecido_como_atendente(projeto):
     assert [x['vendedor'] for x in r['historico_responsaveis']] == ['Marcelo - Análise de Chats por IA']
 
 
+def test_atividade_do_time_conta_como_o_relatorio_do_chatguru(projeto):
+    """Regra do dono (2026-11-06): no placar, o que o vendedor fez no dia bate com "Mensagens enviadas por usuário"
+    do ChatGuru: mensagem de modelo conta, a que falhou não; cliente e mensagem sem autor (N/D) não são da equipe.
+    O dia é o da mensagem, então o cliente antigo atendido hoje entra em hoje."""
+    m = modulo(projeto)
+    def msg(autor, data, **kw):
+        return dict(dict(autor=autor, criado_em=data, tipo='chat', is_lead=autor == 'LEAD', status='Enviada'), **kw)
+    msgs = [msg('LEAD', '20-10-2026 09:00:00'), msg('Ana', '20-10-2026 09:01:00'),
+            msg('LEAD', '05-11-2026 10:00:00'), msg('Ana', '05-11-2026 10:02:00'),
+            msg('Ana', '05-11-2026 10:03:00', tipo='image'), msg('Ana', '05-11-2026 10:04:00', tipo='template'),
+            msg('Ana', '05-11-2026 10:05:00', status='Erro'), msg('N/D', '05-11-2026 10:06:00'),
+            msg('Bia', '05/11/2026 18:30:00'), msg('Bia', 'sem data')]
+    assert m.atividade_do_time({'mensagens': msgs}) == [
+        ['2026-10-20', 'Ana', 1, 0], ['2026-11-05', 'Ana', 3, 1], ['2026-11-05', 'Bia', 1, 0]]
+    assert m.atividade_do_time({'mensagens': [msg('LEAD', '05-11-2026 10:00:00')]}) == []
+
+
 def test_validade_compara_mesmo_hash_sem_chamada(projeto):
     m = modulo(projeto)
     fake = SimpleNamespace(formatar_conversa=lambda c, ref: c['texto'], hash_conversa=lambda t, mod: t + mod)

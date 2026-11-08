@@ -757,5 +757,33 @@ vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), contexto);
     assert.deepEqual({ ...e.resumo }, { reducoes: 2, antes: 5, depois: 7, mais: 1, vendidas: 1 });
 }
 
+// Placar pelo dia (decisão do dono em 2026-11-06): o que o time fez no período vai pela data da MENSAGEM, com o
+// cliente antigo atendido no dia; no time cada conversa conta uma vez; o filtro escolhe quem entra
+{
+    const conv = (id, primeira, atividade) => ({ id, primeira_msg_iso: primeira + 'T09:00', atividade_time: atividade });
+    const base = [
+        conv('novo', '2026-11-05', [['2026-11-05', 'Ana', 4, 0], ['2026-11-05', 'Bia', 2, 1]]),
+        conv('antigo', '2026-10-20', [['2026-10-20', 'Ana', 3, 0], ['2026-11-05', 'Ana', 5, 2], ['2026-11-06', 'Ana', 1, 0]]),
+        conv('so_antes', '2026-10-01', [['2026-10-01', 'Bia', 7, 0]]),
+        conv('retomada', '2026-09-01', [['2026-11-05', 'Bia', 1, 1]]),
+        conv('desligado', '2026-11-05', [['2026-11-05', 'Caio', 9, 0]]),
+        { id: 'sem_campo', primeira_msg_iso: '2026-11-05T10:00' },
+    ];
+    const dia = contexto.atividadeNoPeriodo(base, '2026-11-05', '2026-11-05', { conta: v => v !== 'Caio' });
+    assert.equal(dia.temDados, true);
+    assert.deepEqual({ ...dia.time }, { conversas: 3, novas: 1, antigas: 2, soModelo: 1, mensagens: 12, modelos: 4 },
+        'os clientes antigos atendidos em 05/11 entram no dia; Caio fica de fora');
+    assert.deepEqual({ ...dia.porVendedor.get('Ana') }, { conversas: 2, novas: 1, antigas: 1, soModelo: 0, mensagens: 9, modelos: 2 });
+    assert.deepEqual({ ...dia.porVendedor.get('Bia') }, { conversas: 2, novas: 1, antigas: 1, soModelo: 1, mensagens: 3, modelos: 2 },
+        'na conversa nova Bia mandou modelo e texto; na retomada, só o modelo');
+    assert.equal(dia.porVendedor.has('Caio'), false);
+
+    const tudo = contexto.atividadeNoPeriodo(base, '', '');
+    assert.equal(tudo.time.conversas, 5, 'sem período, toda conversa com mensagem da equipe');
+    assert.equal(tudo.time.antigas, 0, 'sem data inicial não há "de antes"');
+    assert.equal(tudo.time.mensagens, 32);
+    assert.equal(contexto.atividadeNoPeriodo([{ id: 'x' }], '', '').temDados, false, 'data.js antigo, sem o campo');
+}
+
 console.log('Regras do painel v2: meta, carteira s/ RM, tarefas do dia, vendas a conferir, Kanban, setas, atendimento, produtos, navegação do Modo atendimento, baixou o preço, aviso de quentes, pós-venda, recontato, onde investir e estoque em dinheiro verificados.');
 

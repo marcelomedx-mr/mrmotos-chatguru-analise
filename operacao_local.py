@@ -38,6 +38,25 @@ def papeis_atendimento(conv):
             'historico_responsaveis': historico[-30:]}
 
 
+def atividade_do_time(conv):
+    """O que cada pessoa da equipe fez em cada dia nesta conversa: [[dia, autor, enviadas, modelos], ...].
+    Conta como o relatório "Mensagens enviadas por usuário" do ChatGuru: toda mensagem que alguém da equipe mandou,
+    inclusive a de modelo (template), menos as que falharam; sem as do cliente e sem as sem autor (N/D). O dia é o
+    da mensagem, não o do 1º contato: é o que deixa ver o que o vendedor fez no dia com clientes antigos também."""
+    contagem = {}
+    for m in conv.get('mensagens', []):
+        autor = m.get('autor')
+        if m.get('is_lead') or m.get('status') == 'Erro' or not autor or autor in ('N/D', 'LEAD'):
+            continue
+        quando = m.get('criado_em') or ''
+        if not re.match(r'\d{2}[-/]\d{2}[-/]\d{4}', quando):
+            continue
+        chave = (f'{quando[6:10]}-{quando[3:5]}-{quando[0:2]}', autor)
+        enviadas, modelos = contagem.get(chave, (0, 0))
+        contagem[chave] = (enviadas + 1, modelos + (m.get('tipo') == 'template'))
+    return [[dia, autor, enviadas, modelos] for (dia, autor), (enviadas, modelos) in sorted(contagem.items())]
+
+
 def _data(valor):
     try:
         return datetime.strptime((valor or '').replace('-', '/'), '%d/%m/%Y %H:%M:%S')

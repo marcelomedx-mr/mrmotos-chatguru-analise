@@ -115,6 +115,21 @@ def test_painel_gerado_com_base_sintetica(base_pronta):
     assert os.path.getsize(os.path.join(base_pronta, "dashboard", "mensagens.js")) > 1000
 
 
+def test_atividade_do_time_chega_ao_painel(base_pronta):
+    """Cada conversa leva ao painel o que a equipe mandou por dia (placar do Atendimento e botão "Hoje"): a soma
+    bate com as mensagens enviadas sem erro, e só aparecem nomes da equipe."""
+    texto = open(os.path.join(base_pronta, "dashboard", "data.js"), encoding="utf-8").read()
+    dados = json.loads(texto[texto.index("{"):texto.rstrip().rstrip(";").rindex("}") + 1])
+    proc = json.load(open(os.path.join(base_pronta, "dados", "conversas_processadas.json"), encoding="utf-8"))
+    enviadas = {c["chat_id"]: sum(1 for m in c["mensagens"] if not m["is_lead"] and m["status"] != "Erro"
+                                  and m["autor"] not in ("", "N/D")) for c in proc["conversas"]}
+    assert all(isinstance(c.get("atividade_time"), list) for c in dados["conversas"])
+    assert sum(len(c["atividade_time"]) for c in dados["conversas"]) > 100
+    for c in dados["conversas"]:
+        assert sum(n for _, _, n, _ in c["atividade_time"]) == enviadas[c["id"]]
+        assert all(len(dia) == 10 and dia[4] == "-" and autor in sintetico.VENDEDORES for dia, autor, _, _ in c["atividade_time"])
+
+
 def test_comprador_do_revendamais_reconhecido_pelo_telefone(base_pronta):
     """A 1ª conversa sintética comprou depois do 1º contato (venda pelo WhatsApp); a 2ª já tinha comprado antes
     de escrever (pós-venda). O telefone não vai para a compra, e só essas duas conversas ganham compra_rm."""

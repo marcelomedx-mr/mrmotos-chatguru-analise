@@ -492,6 +492,26 @@ window.__verificarSandbox = async function ({ celular = false } = {}) {
         await espera(300);
     }
 
+    // 8f. Botão "Hoje" (pedido do dono em 2026-11-06): marca só o dia de hoje (o relógio do teste está no dia da base) e,
+    //     no Atendimento, o placar conta o que o time fez no dia pela data da mensagem, com cliente antigo junto
+    const pHoje = document.querySelector('.gf-preset[data-dias="hoje"]');
+    if (!pHoje) problemas.push('sem o botão "Hoje" no topo');
+    else {
+        const antes = document.querySelector('.gf-preset.active');
+        pHoje.click();
+        await abrirAba('sellers');
+        await espera(300);
+        if (G.de !== hojeISO() || G.ate !== hojeISO() || !pHoje.classList.contains('active')) problemas.push(`"Hoje" marcou ${G.de} a ${G.ate}`);
+        const cab = [...document.querySelectorAll('#tblVendedores thead th')].map(th => th.textContent.trim());
+        if (cab.slice(1, 4).join('|') !== 'Conversas|Mensagens|Leads novos') problemas.push(`placar com as colunas ${cab.slice(1, 4).join(', ')}`);
+        const frase = document.getElementById('atividadeTime')?.textContent || '';
+        const noRodape = parseInt(document.querySelector('#tblVendedores tfoot td:nth-child(2)')?.textContent || '', 10);
+        if (!/conversas? com mensagem do time hoje/.test(frase) || !(noRodape > 0)) problemas.push(`placar do dia vazio: "${frase.slice(0, 80)}" / ${noRodape}`);
+        antes?.click();
+        await espera(300);
+    }
+    if (shortName('Equipe (app do Instagram)') !== 'App do Instagram') problemas.push(`nome curto da conta do Instagram: "${shortName('Equipe (app do Instagram)')}"`);
+
     // 12. Listas vazias com a ação que resolve, e metas com erro no cartão e confirmação (bateria de usabilidade,
     //     FS7-003 e FS7-006, 2026-11-04)
     if (!celular) {

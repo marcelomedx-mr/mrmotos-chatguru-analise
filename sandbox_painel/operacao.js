@@ -545,6 +545,38 @@ function ultimaMsgNoPeriodo(c, de, ate) {
     return (!de || dia >= de) && (!ate || dia <= ate);
 }
 
+// O que o time fez no período, pela data da MENSAGEM (decisão do dono em 2026-11-06): conta o cliente antigo atendido
+// no dia, que o filtro por 1º contato deixava de fora. `atividade_time` vem do 03 ([dia, autor, enviadas, modelos],
+// como o relatório "Mensagens enviadas por usuário" do ChatGuru). `conta(autor)` escolhe quem entra (time ativo,
+// filtro de vendedor). "novas" = conversa com 1º contato dentro do período; "soModelo" = conversa em que só saiu
+// mensagem de modelo (retomada); no time, cada conversa conta uma vez.
+function atividadeNoPeriodo(conversas, de, ate, { conta = () => true } = {}) {
+    const novo = () => ({ conversas: new Map(), novas: new Set(), mensagens: 0, modelos: 0 });   // id → [enviadas, modelos]
+    const time = novo();
+    const porVendedor = new Map();
+    let temDados = false;
+    for (const c of conversas || []) {
+        if (!Array.isArray(c.atividade_time)) continue;
+        temDados = true;
+        const primeira = (c.primeira_msg_iso || '').slice(0, 10);
+        for (const [dia, autor, enviadas, modelos] of c.atividade_time) {
+            if ((de && dia < de) || (ate && dia > ate) || !conta(autor)) continue;
+            if (!porVendedor.has(autor)) porVendedor.set(autor, novo());
+            for (const alvo of [porVendedor.get(autor), time]) {
+                const [e, m] = alvo.conversas.get(c.id) || [0, 0];
+                alvo.conversas.set(c.id, [e + (enviadas || 0), m + (modelos || 0)]);
+                if (!de || primeira >= de) alvo.novas.add(c.id);
+                alvo.mensagens += enviadas || 0;
+                alvo.modelos += modelos || 0;
+            }
+        }
+    }
+    const resumo = x => ({ conversas: x.conversas.size, novas: x.novas.size, antigas: x.conversas.size - x.novas.size,
+        soModelo: [...x.conversas.values()].filter(([e, m]) => e > 0 && e === m).length,
+        mensagens: x.mensagens, modelos: x.modelos });
+    return { temDados, time: resumo(time), porVendedor: new Map([...porVendedor].map(([v, x]) => [v, resumo(x)])) };
+}
+
 // Modo atendimento: anda pela fila sem dar a volta (da primeira não salta para a última).
 // Devolve o novo índice, ou null quando não há para onde ir.
 function indiceVizinho(idx, passo, total) {
@@ -973,6 +1005,7 @@ if (typeof module !== 'undefined' && module.exports) {
         primeiroNome,
         resumoFunil,
         ultimaMsgNoPeriodo,
+        atividadeNoPeriodo,
         baldesDoPeriodo,
         intervaloAnterior,
         negocioDeCompra,

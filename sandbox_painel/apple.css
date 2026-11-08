@@ -1218,6 +1218,10 @@ details > summary::-webkit-details-marker { display: none; }
 #tblRanking tfoot td { font-weight: 600; }
 /* Com as abas no cabeçalho, o subtexto de cada aba fica a 12 px delas, e não colado */
 #cardDesempenhoTime > .bento-card-head { margin-bottom: 12px; }
+/* O que o time fez no período (pela data da mensagem), acima das três abas do cartão */
+.atividade-time { margin: 0 0 12px; }
+.atividade-time strong { color: var(--text-primary); }
+.atividade-time .btn-link { margin-left: 4px; }
 .time-vista > .chart-help:first-child, .time-vista-titulo + .chart-help { margin-top: 0; }
 #tblRanking tfoot .rank-barra i { background: var(--text-muted); }
 /* Cabeçalho de cartão: abas à esquerda; ferramentas e tela cheia sempre encostadas à direita, na mesma linha */
@@ -1388,7 +1392,7 @@ details > summary::-webkit-details-marker { display: none; }
     }
     .header-tools { grid-column: 2; grid-row: 1; margin: 0; gap: 6px; }
     .filter-bar { grid-column: 1 / -1; grid-row: 2; order: 0; width: 100%; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
-    .gf-presets { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); width: 100%; }
+    .gf-presets { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); width: 100%; }
     .gf-preset { min-height: 32px; padding: 0 4px; font-size: var(--fs-sm); }
     .gf-popover { width: 100%; }
     .gf-toggle { width: 100%; max-width: none; justify-content: flex-start; min-height: 36px; border-radius: 10px; background: var(--fill-3); }

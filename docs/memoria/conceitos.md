@@ -29,6 +29,8 @@ Vocabulário do negócio e onde cada termo aparece no código.
 
 ## Atendimento
 
+- **Período do topo**: as análises contam a conversa pelo dia do 1º contato (`_dia`); a fila vai pela última
+  mensagem e o placar do Atendimento (Conversas, Mensagens) pela data de cada mensagem (`atividade_time`).
 - **Fila de oportunidades / Atender fila**: as conversas que pedem ação agora. Segue o período do topo pela
   data da última mensagem (`filaDaTela`).
 - **Fila de hoje**: os 4 grupos do cartão Tarefas — esperando resposta em horário, plantão fora do

@@ -48,6 +48,7 @@ let DIA_DOS_CALCULOS = hojeISO();
 function virouODia() {
     if (hojeISO() === DIA_DOS_CALCULOS) return;
     DIA_DOS_CALCULOS = hojeISO();
+    if (G.dias === 'hoje') { aplicarPreset('hoje', false); syncGlobalInputs(); }   // "Hoje" anda junto com o dia
     D.conversas.forEach(c => { c._diasParado = diasParadoDe(c); });
     aplicarVendas();   // _desfecho depende de _diasParado
     ABAS_DADOS.forEach(t => dirtyTabs.add(t));
@@ -1117,11 +1118,18 @@ function initGlobalFilters() {
 
 // Nome do período escolhido no filtro do topo, para rótulos ("7 dias", "este mês", "período", "toda a base")
 function rotuloPeriodoG() {
-    return G.dias === 'mes' ? 'este mês' : G.dias ? `${G.dias} dias` : (G.de || G.ate ? 'período' : 'toda a base');
+    return G.dias === 'hoje' ? 'hoje' : G.dias === 'mes' ? 'este mês' : G.dias ? `${G.dias} dias` : (G.de || G.ate ? 'período' : 'toda a base');
 }
 
 function aplicarPreset(dias, disparar) {
     G.dias = dias || '';
+    if (dias === 'hoje') {
+        // O dia de hoje de verdade, não o da última exportação (como "7 dias"): é o que o time fez hoje.
+        // Aberto no dia seguinte, o botão volta a valer o novo dia (initGlobalFilters e virouODia)
+        G.de = G.ate = hojeISO();
+        if (disparar) onGlobalChange();
+        return;
+    }
     if (dias === 'mes') {
         G.de = isoLocal(REF).slice(0, 8) + '01';   // do dia 1 do mês dos dados até o fim da base
     } else if (dias) {
@@ -2199,7 +2207,7 @@ function delta(atual, anterior, { menorMelhor = false, pontos = false, fmtAnt = 
 }
 
 function tituloAnt(ant, valor) {
-    return `Período anterior (${formatDia(ant.de)} a ${formatDia(ant.ate)}, ${ant.dias} dias): ${valor}`;
+    return `Período anterior (${ant.dias === 1 ? formatDia(ant.de) : `${formatDia(ant.de)} a ${formatDia(ant.ate)}, ${ant.dias} dias`}): ${valor}`;
 }
 
 const kpiActions = {};
@@ -4985,7 +4993,7 @@ function renderSellersCommandDeck(resumo, R, vendedores) {
                  data-tip-title="Distribuição da 1ª Resposta"
                  data-tip-hero="${v.pctRapido15m}% até 15 min"
                  data-tip-rows="Até 15 min: ${fmt(nFast)} (${pFast}%) | 15 a 60 min: ${fmt(nMid)} (${pMid}%) | Acima de 1h ou s/ resp.: ${fmt(nSlow)} (${pSlow}%) | Mediana corrida: ${v.t1rCorrido == null ? '—' : formatMinutes(v.t1rCorrido)}"
-                 data-tip-foot="Base: ${fmt(rowsAtivas.length)} atendimentos iniciados pelo time">
+                 data-tip-foot="Base: ${fmt(rowsAtivas.length)} lead(s) novo(s) do período respondido(s) pelo time">
                 <div class="sla-bar-meta">
                     <span>Rápido ≤15m (${pFast}%)</span>
                     <span>15–60m (${pMid}%)</span>
@@ -5136,6 +5144,39 @@ function renderSellersCommandDeck(resumo, R, vendedores) {
     }
 }
 
+// Frase acima das abas do cartão do time: quantas conversas o time atendeu no período, pela data da mensagem, separando
+// cliente novo de quem já tinha conversado antes, e até quando vai o WhatsApp (a exportação do ChatGuru é feita à mão)
+function renderAtividadeTime(ativ) {
+    const el = document.getElementById('atividadeTime');
+    if (!el) return;
+    if (!ativ.temDados) {
+        el.textContent = 'O que cada vendedor fez no período (pela data da mensagem) aparece depois da próxima atualização dos dados.';
+        return;
+    }
+    const t = ativ.time;
+    const hoje = hojeISO();
+    const quando = !G.de && !G.ate ? 'em toda a base'
+        : G.de && G.de === G.ate ? (G.de === hoje ? 'hoje' : `em ${formatDia(G.de)}`)
+        : `de ${G.de ? formatDia(G.de) : 'início da base'} a ${G.ate ? formatDia(G.ate) : 'hoje'}`;
+    const plural = (n, um, varios) => `${fmt(n)} ${n === 1 ? um : varios}`;
+    const detalhes = [
+        G.de && t.conversas ? `${plural(t.novas, 'de cliente novo', 'de clientes novos')} e ${fmt(t.antigas)} de quem já tinha conversado antes` : '',
+        t.soModelo ? `${fmt(t.soModelo)} só com mensagem de modelo` : '',
+    ].filter(Boolean);
+    const partes = detalhes.length ? ` (${detalhes.join('; ')})` : '';
+    let aviso = '';
+    const cg = D.meta.chatguru_ate || '';
+    if (G.de && cg && D.meta.chatguru_csv !== false && (G.ate || hoje) >= cg.slice(0, 10)) {
+        aviso = (G.ate || hoje) > cg.slice(0, 10)
+            ? ` O WhatsApp entra até a última exportação do ChatGuru (${formatDia(cg)} ${cg.slice(11, 16)}): exporte de novo para ver o resto.`
+            : ` WhatsApp exportado do ChatGuru até ${cg.slice(11, 16)} desse dia.`;
+    }
+    el.innerHTML = `<strong>${plural(t.conversas, 'conversa', 'conversas')} com mensagem do time</strong> ${quando}${partes}, `
+        + `com ${plural(t.mensagens, 'mensagem enviada', 'mensagens enviadas')}. Conta pela data da mensagem, como o relatório do ChatGuru.${esc(aviso)}`
+        + ` <button type="button" class="btn-link" id="atividadeVerPlacar">Ver por vendedor →</button>`;
+    document.getElementById('atividadeVerPlacar').onclick = () => mostrarVistaTime('placar');
+}
+
 function renderSellers(R) {
     if (MOSTRAR_METAS && !editandoMetas) renderMetas();
     const infoRank = renderRankingNotas() || { ranqueados: [], notaTime: null, atuais: [] };
@@ -5143,15 +5184,30 @@ function renderSellers(R) {
     const vendedores = [...new Set(R.flatMap(c => [c.vendedor_principal, c.primeiro_responsavel]).filter(naEquipe))].sort();
     // "Quentes esperando" é a pendência de hoje: conta como a fila, sem o período
     const quentes = quentesAguardando();
-    const linhas = vendedores.map(v => ({
+    // O que cada um fez no período pela data da MENSAGEM, com o cliente antigo junto (atividadeNoPeriodo, operacao.js):
+    // é o número justo para olhar um dia. O vendedor do filtro do topo vale pelo autor; numa carteira, só o próprio
+    const ativ = atividadeNoPeriodo(baseRows('', '', { semVendedor: true }), G.de, G.ate, {
+        conta: v => naEquipe(v) && (!G.vendedor || v === G.vendedor) && (!escopoCarteira || !vendedorAtual || v === vendedorAtual),
+    });
+    renderAtividadeTime(ativ);
+    const doDia = (a, campo) => (ativ.temDados ? (a ? a[campo] : 0) : null);
+    // No placar entra também quem só atendeu cliente antigo no período (sem lead novo)
+    const noPlacar = [...new Set([...vendedores, ...ativ.porVendedor.keys()])].sort();
+    const linhas = noPlacar.map(v => ({
         vendedor: v,
         desligado: desligado(v),
         ...statsVendedor(R.filter(c => c.vendedor_principal === v), R.filter(c => c.primeiro_responsavel === v)),
         quentes: quentes.filter(c => c.vendedor_principal === v).length,
+        atendidas: doDia(ativ.porVendedor.get(v), 'conversas'),
+        soModelo: doDia(ativ.porVendedor.get(v), 'soModelo'),
+        mensagens: doDia(ativ.porVendedor.get(v), 'mensagens'),
     }));
     const time = {
         ...statsVendedor(R.filter(c => naEquipe(c.vendedor_principal))),
         quentes: quentes.filter(c => naEquipe(c.vendedor_principal)).length,
+        atendidas: doDia(ativ.time, 'conversas'),
+        soModelo: doDia(ativ.time, 'soModelo'),
+        mensagens: doDia(ativ.time, 'mensagens'),
     };
 
     const resumoExec = resumoAtendimentoTime(linhas, time, infoRank.ranqueados, infoRank.atuais);
@@ -5159,7 +5215,10 @@ function renderSellers(R) {
 
     renderDataTable('tblVendedores', [
         { key: 'vendedor', label: 'Vendedor', html: r => `<strong>${esc(shortName(r.vendedor))}</strong>` + (desligado(r.vendedor) ? ' <span class="tag-mini tag-parada">desligado</span>' : '') },
-        { key: 'leads', label: 'Leads', num: true, fmt: fmt, title: 'Carteira atual: responsável definido pelo gerente ou último atendimento humano entregue' },
+        { key: 'atendidas', label: 'Conversas', num: true, html: r => fmt(r.atendidas) + (r.soModelo ? `<div class="cell-sub">${fmt(r.soModelo)} só modelo</div>` : ''),
+          title: 'Conversas em que o vendedor mandou mensagem no período, pela data da mensagem: entra o cliente que já tinha conversado antes. "Só modelo": conversas em que ele só mandou mensagem de modelo (retomada). No Time, cada conversa conta uma vez.' },
+        { key: 'mensagens', label: 'Mensagens', num: true, fmt: fmt, title: 'Mensagens que o vendedor mandou no período, contadas como no relatório do ChatGuru (Mensagens enviadas por usuário): inclui mensagem de modelo, sem as que falharam.' },
+        { key: 'leads', label: 'Leads novos', num: true, fmt: fmt, title: 'Leads com 1º contato no período, na carteira do vendedor (responsável definido pelo gerente ou último atendimento humano entregue). As colunas à direita falam desses leads.' },
         { key: 't1r', label: '1ª resp. (med.)', num: true, fmt: v => v == null ? '—' : formatMinutes(v), bad: v => v != null && v > 60, good: v => v != null && v <= 15, title: 'Tempo corrido entre a 1ª mensagem do cliente e a 1ª resposta humana do vendedor (mensagens automáticas e com erro não contam)' },
         { key: 'rapido', label: 'Resp. ≤ 15 min', num: true, html: r => pctComBarra(r.rapido, r.primeiras, 'success'), good: v => v >= 0.5, title: '% dos atendimentos iniciados por esse vendedor respondidos em até 15 minutos' },
         { key: 't1rUtil', label: '1ª resp. (útil)', num: true, fmt: v => v == null ? '—' : formatMinutes(v), bad: v => v != null && v > 30, good: v => v != null && v <= 10, title: 'Mediana contando só o tempo dentro do horário comercial: lead das 22h respondido às 8h05 conta 5 min. É a comparação justa entre vendedores.' },
@@ -5175,7 +5234,7 @@ function renderSellers(R) {
             return `${num}${desafogar}`;
         }, bad: v => v >= 5, title: 'Prioridade alta com o cliente aguardando resposta há até 30 dias, fora os já retomados (independe do período escolhido)' },
     ], linhas, {
-        sort: 'leads',
+        sort: ativ.temDados ? 'atendidas' : 'leads',
         onRow: r => drillTo(`atendimentos de ${shortName(r.vendedor)}`, c => c.vendedor_principal === r.vendedor),
         footer: { vendedor: mostrarInativos ? 'Time (com desligados)' : 'Time', ...time },
     });
@@ -7900,6 +7959,10 @@ function shortName(name) {
         .replace(' Vendedor', '')
         .replace('Marcelo - Análise de Chats por IA', 'Marcelo')
         .trim();
+    // Conta da equipe com o canal entre parênteses ("Equipe (app do Instagram)", do SellFlux): vale o que está dentro.
+    // Primeiro e último nome cortavam no meio ("Equipe Instagram)")
+    const entre = limpo.match(/\(([^)]+)\)\s*$/);
+    if (entre) return entre[1].charAt(0).toUpperCase() + entre[1].slice(1);
     const partes = limpo.split(/\s+/);
     return limpo.length > NOME_CURTO_MAX && partes.length > 2 ? `${partes[0]} ${partes[partes.length - 1]}` : limpo;
 }

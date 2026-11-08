@@ -49,6 +49,10 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
 
 ## Vendas e indicadores
 
+- **2026-11-06 · Botão "Hoje" no topo, e o placar do Atendimento conta pela data da mensagem.** "Hoje" é o dia de
+  hoje de verdade, não o da última exportação. "Conversas" e "Mensagens" contam o que cada um mandou no período,
+  com cliente antigo junto, como "Mensagens enviadas por usuário" do ChatGuru (modelo conta, erro não; "só modelo" à
+  parte). As outras colunas seguem os "Leads novos" (1º contato no período). `atividade_time` (03), `atividadeNoPeriodo`.
 - **2026-09-23 · Venda é registrada por botão no painel ("Confirmar venda").** Não há sistema de
   vendas para importar. Ficam em `dados/vendas.json`; resultados de retomada em `dados/retomadas.json`.
 - **Venda = compra ou troca confirmada por uma pessoa.** Consignação e venda para a loja não contam.
@@ -168,6 +172,11 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
 - **2026-11-01 · Carteira é o padrão do vendedor e gerente só marcado (auditoria P-04, `specs/015`).** Login ligado
   a vendedor vê só a carteira dele, salvo gerente ou `--escopo USUARIO equipe`; login sem vendedor não vira mais
   gerente sozinho. Na produção vale depois de reiniciar: antes, marque com `--gerente` quem precisa de metas.
+- **2026-11-03 · Vendedores entram só pelo e-mail no veredus, cada um na própria carteira.** Logins `aliny`,
+  `george`, `joaonoel` e `mateus` ligados ao vendedor, escopo carteira, com senha aleatória descartada (não entram
+  pela senha). E-mails em `MRMOTOS_ACESSO_EMAILS`. O Painel ganhou aplicação própria no Access ("veredus - painel",
+  política "Painel - equipe"); `MRMOTOS_ACESSO_AUD` aceita só ela, então o login do Dossiê não abre mais o Painel (P-07).
+  A porta padrão continua só com o Marcelo: o Dossiê aceita qualquer e-mail que passe por ela.
 - **O responsável por uma conversa é o autor da última mensagem humana enviada**
   (`responsavel_inferido`, `operacao_local.py`). Quando alguém assume sem mandar mensagem, o gerente
   corrige pelo campo "Responsável atual" da ficha.
