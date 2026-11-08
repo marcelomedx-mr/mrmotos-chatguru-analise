@@ -123,6 +123,10 @@ if (TEM_GRAFICOS) {
     Chart.defaults.plugins.tooltip.usePointStyle = true;
     Chart.defaults.plugins.tooltip.titleFont = { weight: '600' };
     Chart.defaults.elements.bar.borderRadius = 6;
+    // Movimento (revisão de animação da spec 019): o padrão do Chart.js anima 1 s a cada redesenho, e o gráfico redesenha
+    // a cada filtro trocado. Fica no limite de UI (250 ms, saída forte) e some com o movimento reduzido
+    Chart.defaults.animation.duration = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 250;
+    Chart.defaults.animation.easing = 'easeOutQuart';
     Chart.defaults.elements.bar.borderSkipped = 'start';
     Chart.defaults.elements.line.tension = 0.35;
     Chart.defaults.elements.line.borderWidth = 2.5;

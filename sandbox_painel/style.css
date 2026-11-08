@@ -43,7 +43,7 @@
                  dica). Borda desenhada com box-shadow não é sombra: --anel-foco e --contorno-*.
    Movimento ... --ease-out (entra e sai) · --ease-in-out (muda de lugar na tela) · --ease-drawer (folha e gaveta,
                  a curva do Vaul) · --ease (cor no hover) · --dur-toque 120 · --dur-hover 150 · --dur-menu 200 ·
-                 --dur-modal 250 (com scale(.96)) · --dur-folha 500 · --dur-barra 250 (ms)
+                 --dur-modal 250 (com scale(.96)) · --dur-folha 500 · --dur-barra 250 · --dur-espera 300 (ms)
    Moldura ..... --sidebar-w · --sidebar-w-recolhido · --topbar-h · --tabbar-h
    Componentes . o que muda entre os temas e não é cor semântica (véus, folha, gaveta, aviso, dica, Kanban,
                  selos...), no fim de cada bloco.
@@ -184,6 +184,7 @@
     --dur-modal: 250ms;                                /* janela no meio da tela, com scale(.96) */
     --dur-folha: 500ms;                                /* folha que sobe de baixo e gaveta lateral */
     --dur-barra: 250ms;                                /* barra de valor (por transform: scaleX) */
+    --dur-espera: 300ms;                               /* espera antes do esqueleto: carga rápida não pisca */
     /* Medidas da moldura */
     --sidebar-w: 248px;
     --sidebar-w-recolhido: 64px;
@@ -6968,7 +6969,7 @@ details > summary::-webkit-details-marker { display: none; }
 @starting-style { .toast { opacity: 0; transform: translateY(calc(100% + 24px)); } }
 .toast.toast-saindo { opacity: 0; transform: var(--toast-saida); transition-duration: var(--dur-menu); pointer-events: none; }
 .toast.toast-arrastando { transition: none; }
-.toast-erro { box-shadow: var(--shadow-2), inset 3px 0 0 var(--accent-danger); }
+.toast-erro { background: linear-gradient(to right, var(--accent-danger) 0 4px, var(--toast-bg) 4px); }
 .toast-texto { flex: 1 1 auto; min-width: 0; margin: 0; padding: 6px 0; line-height: 1.35; overflow-wrap: anywhere; }
 .toast-acoes { display: contents; }
 .toast-acao, .toast-fechar {
@@ -7006,7 +7007,7 @@ details > summary::-webkit-details-marker { display: none; }
 .fila-atalhos > span { white-space: nowrap; }
 .fila-atalhos[hidden] { display: none; }
 .opp-table tbody tr.fila-atual > td { background: var(--accent-primary-glow); }
-.opp-table tbody tr.fila-atual > td:first-child { box-shadow: inset 3px 0 0 var(--accent-primary); }
+.opp-table tbody tr.fila-atual > td:first-child { background-image: linear-gradient(to right, var(--accent-primary) 0 3px, transparent 3px); }
 @media (pointer: coarse) { .fila-atalhos { display: none; } }
 
 /* Esqueleto de carregamento (spec 019 C). Só aparece depois de ~300 ms (carga rápida não pisca) e ocupa o lugar da
@@ -7014,12 +7015,12 @@ details > summary::-webkit-details-marker { display: none; }
    escondida; app.js tira o esqueleto e desenha no mesmo passo. Falha ao carregar (tema.js): volta a cápsula de aviso. */
 .carregando-dados:not(.carregando-falhou) {
     display: block; width: auto; margin: 0; padding: 0; border-radius: 0; background: none; box-shadow: none;
-    animation: esqueleto-aparece var(--dur-menu) var(--ease-out) 300ms both;
+    animation: esqueleto-aparece var(--dur-menu) var(--ease-out) var(--dur-espera) both;
 }
 body:has(#carregandoDados:not(.carregando-falhou)) .main-content > .tab-content.active { display: none; }
 @keyframes esqueleto-aparece { from { opacity: 0; } to { opacity: 1; } }
 .esqueleto-pagina { display: grid; gap: 16px; }
-.esqueleto { display: block; border-radius: var(--radius-sm); background: var(--fill-2); animation: esqueleto-pulsa 1.4s ease-in-out infinite; }
+.esqueleto { display: block; border-radius: var(--radius-sm); background: var(--fill-2); animation: esqueleto-pulsa 1.4s var(--ease) infinite; }
 .esqueleto-seletor { width: 163px; height: 32px; border-radius: var(--radius-sm); }
 .esqueleto-cartao { min-height: 310px; justify-content: flex-start; gap: 14px; }
 @media (min-width: 1025px) { .esqueleto-cartao { min-height: 350px; } }   /* medido nos cartões da tela Hoje */
@@ -7033,7 +7034,7 @@ body:has(#carregandoDados:not(.carregando-falhou)) .main-content > .tab-content.
 @media (max-width: 768px) { .esqueleto-seletor { width: 100%; height: 48px; } }
 @media (prefers-reduced-motion: reduce) { .esqueleto { animation: none; } }
 /* Conversa carregando: balões dos dois lados, depois de ~300 ms */
-.esqueleto-conversa { padding: 8px 4px; animation: esqueleto-aparece var(--dur-menu) var(--ease-out) 300ms both; }
+.esqueleto-conversa { padding: 8px 4px; animation: esqueleto-aparece var(--dur-menu) var(--ease-out) var(--dur-espera) both; }
 .esqueleto-conversa > div { display: grid; gap: 8px; }
 .esqueleto-balao { height: 38px; width: 62%; border-radius: var(--radius-md); }
 .esqueleto-balao-sai { justify-self: end; width: 48%; }

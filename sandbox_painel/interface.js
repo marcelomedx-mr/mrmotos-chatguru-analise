@@ -40,6 +40,22 @@ function toastPausar(motivo, pausar) {
     });
 }
 
+// Os avisos que ficam deslizam para o lugar novo quando um entra ou sai (FLIP com WAAPI: só transform, curva do token),
+// em vez de pular de uma vez. Com movimento reduzido, trocam de lugar sem deslizar.
+function toastsDeslizam(mudanca) {
+    const regiao = document.getElementById('aviso');
+    const reduzido = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const antes = reduzido || !regiao ? null : new Map([...regiao.children].map(el => [el, el.getBoundingClientRect().top]));
+    mudanca();
+    if (!antes) return;
+    const curva = getComputedStyle(document.documentElement).getPropertyValue('--ease-out').trim() || 'ease-out';
+    antes.forEach((topo, el) => {
+        if (!el.isConnected || el.classList.contains('toast-saindo') || el.classList.contains('toast-arrastando')) return;
+        const dy = topo - el.getBoundingClientRect().top;
+        if (Math.abs(dy) > 1) el.animate([{ translate: `0 ${dy}px` }, { translate: '0 0' }], { duration: 200, easing: curva });
+    });
+}
+
 function regiaoToasts() {
     const regiao = document.getElementById('aviso');
     if (regiao && !regiao.dataset.pronto) {
@@ -74,7 +90,7 @@ function toast(texto, { id, acao = null, tipo = '', duracao } = {}) {
         toastsVivos.set(id, t);
         el.querySelector('.toast-fechar').addEventListener('click', () => fecharToast(id));
         arrastarParaFechar(t);
-        regiao.appendChild(el);
+        toastsDeslizam(() => regiao.appendChild(el));
         const vivos = [...toastsVivos.values()].filter(x => !x.saindo);
         if (vivos.length > TOAST_MAX) fecharToast(vivos[0].id);
     }
@@ -112,7 +128,7 @@ function fecharToast(id, saida = '') {
     const tirar = () => {
         if (feito) return;
         feito = true;
-        el.remove();
+        toastsDeslizam(() => el.remove());
         if (toastsVivos.get(t.id) === t) toastsVivos.delete(t.id);
         const regiao = document.getElementById('aviso');
         if (regiao && ![...toastsVivos.values()].some(x => !x.saindo)) {
@@ -131,7 +147,7 @@ function arrastarParaFechar(t) {
     const el = t.el;
     let g = null;
     el.addEventListener('pointerdown', e => {
-        if (e.pointerType === 'mouse' || e.target.closest('button, a') || t.saindo) return;
+        if (g || e.pointerType === 'mouse' || e.target.closest('button, a') || t.saindo) return;   // 2º dedo não rouba
         g = { id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: performance.now(), eixo: '' };
     });
     el.addEventListener('pointermove', e => {
@@ -145,7 +161,8 @@ function arrastarParaFechar(t) {
             el.classList.add('toast-arrastando');
             toastPausar('foco', true);
         }
-        g.d = g.eixo === 'x' ? dx : Math.max(0, dy);
+        // Para cima não fecha: atrito crescente em vez de parede
+        g.d = g.eixo === 'x' ? dx : (dy >= 0 ? dy : -Math.sqrt(-dy) * 2);
         el.style.transform = g.eixo === 'x' ? `translateX(${g.d}px)` : `translateY(${g.d}px)`;
     });
     const soltar = e => {
@@ -155,7 +172,7 @@ function arrastarParaFechar(t) {
         el.classList.remove('toast-arrastando');
         toastPausar('foco', false);
         const rapido = Math.abs(a.d || 0) / Math.max(1, performance.now() - a.t0) > 0.11;
-        if (e.type === 'pointerup' && (Math.abs(a.d || 0) > 45 || rapido)) {
+        if (e.type === 'pointerup' && (a.d || 0) * (a.eixo === 'y' ? 1 : Math.sign(a.d || 0)) > 0 && (Math.abs(a.d || 0) > 45 || rapido)) {
             el.style.transform = '';
             fecharToast(t.id, a.eixo === 'x' ? `translateX(${a.d > 0 ? '' : '-'}110%)` : 'translateY(100%)');
         } else el.style.transform = '';
