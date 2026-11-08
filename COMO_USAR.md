@@ -193,22 +193,124 @@ ficam só o dia, o vendedor, o veículo, o ano e uma impressão digital do telef
 
 Toda mudança em venda, retomada ou meta também fica em `dados/registros_log.jsonl` (quem, quando, antes e depois).
 
+## Avaliação do atendimento (Atendimento → Avaliação do atendimento)
+
+Uma régua só para o jogo e para a análise do gerente (`avaliacao.py`, spec 018). Substitui o "ranking pela nota da
+IA". É calculada em **toda atualização, com ou sem a chave do jogo**, e guarda 12 semanas. A semana fecha na segunda
+seguinte, às 12h, e daí em diante não muda (só por contestação aceita).
+
+**Cada um pelos seus atos** (regras R1 a R7; texto para o time em `docs/jogo/regulamento.md`, item 7):
+
+- Mensagem que a pessoa mandou conta para ela. Modelo não conta para ninguém.
+- Cliente esperando conta para o responsável naquela hora: o transferido pelo gerente (campo "Responsável atual" da
+  ficha) ou o último que escreveu. De folga (`dados/folgas.json`), a falta vai para o time.
+- Lead que passou de 15 min: falta dividida entre quem estava atendendo na hora.
+- Checklist: cada passo feito conta para quem fez; o que faltou só pesa para quem teve atendimento substancial.
+- Venda: conta para quem fechou (vendedor do RevendaMais; sem ele, o da venda confirmada no painel). Quem atendeu nos
+  30 dias antes ganha assistência. Os dois sistemas com vendedores diferentes: vale o RevendaMais e a venda fica
+  marcada "conferir". Venda provável e pós-venda não contam.
+- Login de análise do dono, app do Instagram sem nome e vendedor inativo entram só nos números do time.
+
+**O gerente vê:** a tabela do time em **ordem alfabética**, sem posição nem medalha: resposta no prazo, 1ª resposta
+(mediana em minutos úteis), retomada, atendimento ("X de Y passos"), vendas (e assistências), esquecidos e
+abandonados, coloridos pelas faixas fixas. Clicar numa pessoa abre as 12 semanas (as fechadas marcadas), o ritmo, os
+eventos da semana com "por que contou", vendas e assistências, cordialidade e clareza (só informação, com a régua) e
+a **fila de contestações** para decidir. Vendas marcadas "conferir" e "nomes sem dono" também aparecem para ele.
+
+**O vendedor vê:** só o próprio cartão ("Sua semana"), com os mesmos itens, a lista "por que contou" e o botão
+**Contestar** em cada ponto dentro do prazo. O time aparece só em percentual (some com menos de 3 pessoas).
+Cordialidade e clareza não aparecem para ele. Login de equipe que não é gerente vê as conversas da loja, mas da
+avaliação só a própria entrada.
+
+**Contestação:** até 7 dias depois de a semana fechar, um pedido por ponto, motivo com até 300 caracteres e sem dado
+de cliente. O gerente aceita ou recusa (com nota). Aceita: a falta sai da pessoa e vai para o time, e a semana fica
+"corrigida por contestação" na próxima atualização. Tudo vai para `dados/registros_log.jsonl`. Rotas do servidor:
+`POST /api/avaliacao/contestar`, `GET /api/avaliacao/contestacoes` e `POST /api/avaliacao/decidir`.
+
+**Mapa de nomes entre sistemas** (`dados/vendedores_nomes.json`): o nome que vale é o do painel (autor no ChatGuru e
+o vendedor ligado ao login). O RevendaMais e o SellFlux escrevem os nomes de outro jeito. Para gerar o mapa:
+
+```
+python -P scripts/gerar_nomes_vendedores.py              # só mostra o mapa e quem ficou sem dono (não grava)
+python -P scripts/gerar_nomes_vendedores.py --confirmar  # grava; o que o gerente já escreveu no arquivo fica
+```
+
+Formato, editável à mão: `{"versao": 1, "pessoas": {"Nome no painel": {"revendamais": ["Nome completo no RM"],
+"sellflux": [], "outros": []}}}`. Nome que casa com mais de uma pessoa fica fora: a venda vai só para o time e o
+gerente vê o aviso "nome sem dono" até escrever o nome no arquivo. Nome sem par no painel (quem só vende no salão)
+ganha a venda com o próprio nome. Sem o arquivo, vale o casamento automático por palavra.
+
+**Arquivos** (todos em `dados/`, fora do git e no backup): `avaliacao_estado.json` (12 semanas congeladas; o 03
+grava), `avaliacao_contestacoes.json` (o servidor grava; decididas há mais de 13 semanas saem) e
+`vendedores_nomes.json`.
+
+**Reiniciar o servidor:** o filtro por papel do bloco novo e as rotas de contestação só valem depois de reiniciar o
+`servidor.py`. E o 03 já põe a avaliação no `data.js` na primeira rodada depois de a versão nova chegar à pasta: o
+servidor antigo entregaria a avaliação dos colegas a todo login. Reinicie junto com a atualização do código, antes da
+rodada seguinte (veja as armadilhas).
+
 ## Jogo do atendimento (Atendimento → Desafio)
 
-Meta do time, estrelas de "Resposta no prazo" e "Retomada em dia", sequência de dias limpos e desafio da semana
-(`gamificacao.py`). Desligado por padrão. A chave vale na próxima atualização, sem reiniciar:
+Meta do time, estrelas de "Resposta no prazo" e "Retomada em dia", dias limpos, desafio da semana e estrela de
+evolução (`gamificacao.py`, v1.1). As taxas de resposta e retomada vêm da avaliação do atendimento: uma conta só.
+Regulamento, aviso aos vendedores, relatório de impacto, plano do piloto e definição de conteúdo: `docs/jogo/`.
 
-- `setx MRMOTOS_GAMIFICACAO sombra` — calcula e grava só em `dados/gamificacao_sombra.json` (fora do painel), para a
-  semana zero. Números da semana zero, só em agregados: `python -P scripts/calibrar_gamificacao.py`.
-- `setx MRMOTOS_GAMIFICACAO 1` — liga a vista Desafio e o mini-cartão. **Só depois de reiniciar o `servidor.py` com a
-  versão que filtra o jogo por carteira**: sem isso, um login de carteira receberia os números dos colegas.
-- `setx MRMOTOS_GAMIFICACAO 0` — desliga (o estado fica guardado).
+A chave vale na próxima atualização, sem reiniciar:
 
-Ajustes em `dados/gamificacao_config.json` (todos opcionais; valem na próxima atualização):
-`{"inicio_piloto": "2026-11-23", "premio_meta_time": "Almoço do time", "feriados": ["2026-11-20"],
-"faixas": {"resposta": [0.35, 0.5, 0.65], "retomada": [0.3, 0.45, 0.6]}, "meta_time_base": 0.37,
-"desafios": [{"id": "fila_manha", "alvo": 0.39}, {"id": "foto_video", "alvo": 0.48}], "dia_limpo_tolerancia": 0}`.
-Regra nova só na segunda-feira. Folgas e férias (sem registro, o dia de loja aberta conta como trabalhado):
+- `setx MRMOTOS_GAMIFICACAO sombra` — calcula e grava só em `dados/gamificacao_sombra.json` (fora do painel). É a
+  semana sombra, de 16 a 21/11. Números só em agregados: `python -P scripts/calibrar_gamificacao.py [--semanas 12]`
+  (o mesmo cálculo do 03, sem gravar nada; sugere faixas, partida da meta e tolerância do dia limpo).
+- `setx MRMOTOS_GAMIFICACAO 1` — liga a vista Desafio e o mini-cartão (piloto a partir de 23/11). **Só depois de
+  reiniciar o `servidor.py` com o filtro por carteira**: sem isso, um login de carteira receberia os números dos colegas.
+- `setx MRMOTOS_GAMIFICACAO 0` — desliga (o estado fica guardado). A avaliação do atendimento continua.
+
+**Calendário (etapas):** 23/11 resposta, meta do time e dias limpos · 07/12 retomada · 14/12 desafio · 21/12
+evolução. Peça que ainda não ligou mostra a taxa, sem estrela. Decisão provisória em 19/12 e confirmação de 04 a
+30/01/2027 (`docs/jogo/piloto.md`). Regra nova só na segunda-feira.
+
+**Réguas da v1.1** (padrões no `PADROES` de `gamificacao.py`, calibrados com 12 semanas reais em 08/11/2026):
+
+- Meta do time: parte de 30%; sobe 2 pontos só depois de batida em 2 das últimas 3 semanas daquele nível; nunca desce;
+  teto 60%. Semanas atípicas não mexem nela (16/11, 23/11, 21/12, 28/12).
+- Estrelas: resposta 25/35/45%; retomada 5/10/20% (provisórias: refazer a conta em 30/11; se o time ficar em 8% ou mais,
+  usar 8/15/25%).
+- Dia limpo: cada cliente esquecido conta uma vez, no dia em que passa de 4 h úteis; até 2 tolerados; 1 coringa por
+  semana. Conquistas "5 dias limpos em 2 semanas" e "10 em 4 semanas". A volta ao dia limpo é destacada; nunca se
+  avisa "quebrou".
+- Evolução: +5 pontos na resposta e +3 na retomada sobre a própria mediana das 4 semanas antes do ciclo; quem está no
+  ouro ganha por se manter.
+- Desafio: alvo = mediana das 4 semanas anteriores do time + 5 pontos (sumidos: + 3); a cada 4 semanas, 1 sem desafio.
+- Prêmio do time proporcional aos dias trabalhados na semana. Avisos de risco só com a loja aberta e para quem
+  trabalha no dia.
+
+Ajustes em `dados/gamificacao_config.json` (todos opcionais; valem na próxima atualização). Proposta da calibração:
+
+```json
+{"inicio_piloto": "2026-11-23", "premio_meta_time": "", "premio_proporcional": true,
+ "feriados": ["2026-11-20", "2026-12-25", "2027-01-01"],
+ "fora_do_jogo": ["Marcelo - Análise de Chats por IA", "Equipe (app do Instagram)"],
+ "faixas": {"resposta": [0.25, 0.35, 0.45], "retomada": [0.05, 0.10, 0.20]},
+ "meta_time_base": 0.30, "meta_time_degraus": [0.0, 0.02], "meta_time_teto": 0.60,
+ "semanas_atipicas": ["2026-11-16", "2026-11-23", "2026-12-21", "2026-12-28"],
+ "etapas": [{"semana": "2026-11-23", "liga": ["resposta", "meta_time", "dias_limpos"]},
+            {"semana": "2026-12-07", "liga": ["retomada"]}, {"semana": "2026-12-14", "liga": ["desafio"]},
+            {"semana": "2026-12-21", "liga": ["evolucao"]}],
+ "desafios": [{"id": "fila_manha", "alvo": 0.36}, {"id": "sumidos", "alvo": 0.08},
+              {"id": "foto_video", "alvo": 0.43}, {"id": "proximo_passo", "alvo": 0.42}],
+ "dia_limpo_tolerancia": 2, "coringa_semana": 1,
+ "medir_instagram": false, "retomada_com_conteudo": false}
+```
+
+- `premio_meta_time`: o prêmio que o time escolher (fica vazio até lá).
+- `medir_instagram: false`: o jogo mede só o WhatsApp. Recomendado até conferir a captura das respostas do Instagram
+  (70% dos leads do Instagram estavam sem resposta registrada). Medindo o Instagram, use `meta_time_base` 0.25 e o
+  alvo da fila da manhã 0.30.
+- `retomada_com_conteudo: true`: modelo e "e aí, tudo bem?" deixam de valer como retomada (a pesquisa pede contato
+  sempre com conteúdo; a taxa cai para cerca de 3%).
+- `meta_time_no_prazo`: fixa a meta num valor e ignora a subida.
+- `tolerancia` é aceito como sinônimo de `dia_limpo_tolerancia`.
+
+Folgas e férias (sem registro, o dia de loja aberta conta como trabalhado, e a falta desse dia fica com a pessoa):
 `dados/folgas.json` = `{"Nome do vendedor como no painel": ["2026-11-18", "2026-11-19"]}`.
 
 ## Estoque × leads
@@ -329,7 +431,10 @@ Na versão atual (v3) também:
 - **o que o cliente pode pagar** (orçamento, entrada, parcela máxima, ano mínimo) e **a moto dele** (vender, consignar ou
   troca: modelo, ano, km, valor pedido, valor oferecido pela loja);
 - **roteiro do atendimento** — se o vendedor se apresentou, descobriu o pagamento, mostrou a moto, ofereceu simulação ou
-  alternativa, convidou para visita, pediu o fechamento e fez follow-up (aba Atendimento, por vendedor);
+  alternativa, convidou para visita, pediu o fechamento e fez follow-up. Desde 08/11 vira o **checklist por vendedor**
+  da Avaliação do atendimento ("X de Y passos"), que é a nota do atendimento. Na conversa com troca de vendedor, cada
+  passo vai para quem o fez (pelas mensagens de cada um); as próximas classificações poderão trazer a marcação da IA por
+  vendedor, sem reclassificar nada. Cordialidade e clareza ficam só como informação do gerente; proatividade sai da tela;
 - **objeção principal** do cliente, a resposta do vendedor e se o cliente seguiu depois — a aba Atendimento junta as
   respostas da própria loja que funcionaram, por objeção (material de treino);
 - **financeira** citada na análise de crédito (aba Funil: aprovação por banco);
@@ -362,7 +467,8 @@ As frases reconhecidas ficam em `scripts/03_analisar_conversas.py` (`ORIGENS_TEX
 Semanal e automático pelo `atualizar.py`, criptografado (7-Zip, AES-256, nomes de arquivo inclusos), em
 `E:\Backups MR Motos ChatGuru` (disco "MED - Backup"); guarda os 8 mais recentes.
 Entram: exportações, classificações e transcrições (pagas), áudios (irrecuperáveis), retomadas, vendas e metas
-registradas pelo time com a auditoria, logins, estoque e o histórico do estoque.
+registradas pelo time com a auditoria, logins, estoque e o histórico do estoque, e o estado do jogo e da avaliação do
+atendimento (com as contestações, a configuração e o mapa de nomes dos vendedores).
 
 **Uma vez**, defina a senha (e guarde num cofre de senhas — sem ela o backup não abre):
 
@@ -503,7 +609,8 @@ paga entre análise incremental e análise completa.
   original. Quando a conversa muda, as correções de análise aguardam nova conferência;
   o responsável definido continua valendo. Sem servidor, ficam só neste navegador.
   A nota da IA é da conversa inteira, incluindo participantes; não isola o desempenho
-  individual. Tempo da primeira resposta é atribuído a quem respondeu primeiro.
+  individual (desde 08/11 a avaliação por pessoa usa o checklist por vendedor; veja "Avaliação do
+  atendimento"). Tempo da primeira resposta é atribuído a quem respondeu primeiro.
 - **Histórico da IA:** nova aba no menu superior, disponível ao gerente. A visão
   **Últimas análises salvas** mostra uma análise por conversa, data, modelo, tokens
   disponíveis, validade e acesso à ficha atual. Não é um histórico de todas as versões.

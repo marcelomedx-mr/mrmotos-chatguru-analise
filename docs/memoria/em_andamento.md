@@ -34,6 +34,31 @@ celular e etapa 5 do Gestor) já está na `redesign/painel-saas`. O que elas dei
 - 2026-11-08 · testes · `test_refino_comportamento_no_navegador` deu "Page crashed" duas vezes na bateria cheia rodada
   na pasta da produção com o painel no ar (etapas diferentes); sozinho passa. Investigar memória do Chromium.
 
+### Rodada 018: avaliação do atendimento unificada ao jogo (08/11)
+
+Spec `D:\@MR Motos\specs\018-avaliacao-unificada\spec.md`. Branches `time/av-backend` (avaliacao.py, jogo v1.1, 03,
+servidor, backup, scripts), `time/av-tela` (sandbox) e `time/av-docs` (`docs/jogo/`, COMO_USAR, memória, mapa). A
+frente da classificação (`roteiro_por_vendedor` no 02, `REVISAO_PROMPT` v3.2) ainda não tem branch. Falta:
+
+- 2026-11-08 · coordenador · juntar as branches numa integração; bateria inteira + navegador; `02 --estimar` numa cópia
+  dos dados reais antes e depois (mesmos pendentes); 03 numa cópia dos dados reais com `MRMOTOS_SEM_IA=1` (sem erro;
+  conferir contagens, `nomes_sem_dono` e o filtro de carteira).
+- 2026-11-08 · coordenador · na produção, com o dono: juntar e **reiniciar o servidor no mesmo momento** (armadilha da
+  avaliação no `data.js`); `python -P scripts/gerar_nomes_vendedores.py` (conferir) e `--confirmar`; publicar o sandbox
+  e rodar a bateria de novo; push.
+- 2026-11-08 · coordenador · 16/11: `setx MRMOTOS_GAMIFICACAO sombra`; 21/11: `python -P scripts/calibrar_gamificacao.py`
+  com a semana sombra; 23/11: `setx MRMOTOS_GAMIFICACAO 1`; 30/11: refazer a conta da retomada (8% ou mais → 8/15/25%).
+- 2026-11-08 · dono · antes de 16/11: escolher o prêmio com o time e assinar o regulamento (`docs/jogo/regulamento.md`);
+  entregar o aviso (`docs/jogo/aviso_vendedores.md`) com assinatura de ciência; gravar `dados/gamificacao_config.json`
+  (proposta no `COMO_USAR.md`; decidir `medir_instagram` e `retomada_com_conteudo`; conferir feriados); registrar as
+  folgas em `dados/folgas.json` (sem tela ainda).
+- 2026-11-08 · dono · antes de 23/11: assinar o plano do piloto (`docs/jogo/piloto.md`); preencher o responsável no RIPD
+  (`docs/jogo/ripd.md`); montar as primeiras fichas do kit por moto (`docs/jogo/conteudo.md`); confirmar o papel de um
+  vendedor que quase não pega lead novo e leva faltas divididas (calibração).
+- 2026-11-08 · dono · até 05/12: advogado (CLT, LGPD, vendedor PJ), contador (NR-1 e avaliação ergonômica preliminar),
+  aviso de privacidade dos clientes citando a avaliação, cláusulas-padrão do contrato do Gemini; perguntar ao time se há
+  retomada por ligação ou celular e conferir 5 conversas antes de 07/12.
+
 ## Pendências para decidir (dono)
 
 - Conferido em 08/11: `MRMOTOS_SAUDE_TOKEN` (avisos HTTP 200 desde 03/11), `MRMOTOS_METRICAS_TOKEN` (leitura real de

@@ -223,6 +223,37 @@ foi descoberta.
 - **2026-11-08 · Na base real, cerca de 73% das primeiras respostas são saudações ou textos colados iguais** e contam
   como vazias: o "no prazo" com conteúdo dá 19–34% por semana, abaixo dos 37% medidos sem o filtro. Calibre na semana
   zero (`scripts/calibrar_gamificacao.py`) antes do piloto.
+- **2026-11-08 · O "37%" da spec antiga media outra coisa:** qualquer 1ª mensagem humana ("oi, um momento" vale), por
+  conversa, só WhatsApp. Com a régua do jogo (lead novo, resposta com conteúdo) a mesma janela dá 27%. Não use o 37% como
+  base de nada do jogo.
+- **2026-11-08 · Cliente esquecido recontado todo dia punia o volume:** a mesma espera aparecia em média em 4,5 dias, e os
+  2 vendedores com mais conversas teriam 0 dia limpo com qualquer tolerância de 0 a 3. A v1.1 conta cada um uma vez
+  (`esquecido_uma_vez`); se voltar a recontar, não ligue os dias limpos.
+- **2026-11-08 · Inativo fora da escala ganhava acertos e nunca falta** (aparecia com 100%), e o app do Instagram sem
+  nome entrava como pessoa. Os dois vão para `fora` (R4): o acerto fica só no time e a falta vira "time".
+- **2026-11-08 · O `data.js` guarda o roteiro como 1/0/null e o jogo esperava "sim"/"nao":** o próximo passo e o desafio
+  "Próximo passo" ficavam sempre vazios. Leia o roteiro por `gamificacao.roteiro_normal`, que aceita os dois.
+- **2026-11-08 · Respostas do Instagram quase não chegam:** 70% dos leads do Instagram (desde 28/10) estavam sem resposta
+  registrada, e o no prazo do time caía de 36% (WhatsApp) para 25%. É captura, não desempenho: meça só o WhatsApp
+  (`medir_instagram: false`) até conferir.
+
+## Avaliação do atendimento
+
+- **2026-11-08 · O 03 põe o bloco `avaliacao` no `data.js` na primeira rodada da vigia depois de o código chegar à pasta
+  da produção (o 03 roda em subprocesso, sem reinício).** O `servidor.py` antigo não conhece o bloco e o entregaria
+  inteiro, com os números e eventos dos colegas, à carteira e à equipe. Junte o código e reinicie o servidor no mesmo
+  momento, antes da rodada seguinte (com o dono).
+- **2026-11-08 · Campo novo da IA tem de ser opcional no `validar()` do 02.** Classificação antiga sem
+  `roteiro_por_vendedor` não pode virar "inválida": seria reclassificada (pago). Valide o campo só quando vier e descarte
+  vendedor que não é autor na conversa.
+- **2026-11-08 · O mesmo vendedor tem nomes diferentes em cada sistema** (ChatGuru com cargo ou apelido, RevendaMais com
+  nome completo, SellFlux com outro). Nunca compare nome cru: use `avaliacao.nome_canonico` e o mapa
+  `dados/vendedores_nomes.json`. Antes, o vendedor da venda do RevendaMais criava "pessoas" sem atividade no jogo.
+- **2026-11-08 · Endereço da loja não é convite para visita, "chave reserva" não é reserva e follow-up de 1 dia útil não
+  pegava nada** (na amostra conferida). A regra de evidência usa 2 h úteis de silêncio do cliente para o follow-up.
+  Mexeu numa regex de `EVIDENCIAS`? Confira contra a amostra antes (meta: 85% de acerto).
+- **2026-11-08 · Rotas novas e filtro novo do servidor só valem depois de reiniciar** (contestação dá erro e a carteira
+  recebe tudo até lá). Reiniciar desloga todos: combine com o dono.
 
 ## Modelos com o gabarito de vendas
 

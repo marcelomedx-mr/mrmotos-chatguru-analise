@@ -26,7 +26,7 @@ deste repositório). Antes de mexer, leia [decisões](memoria/decisoes.md), [arm
 | `dashboard/` | sim, menos `data.js`, `mensagens.js`, `cadencia_retomada.js` | A tela no ar (cópia publicada do sandbox) |
 | `sandbox_painel/` | sim, menos `_*/` e os dados | A tela em construção. `_base_sintetica/`, `_dados_sintetico/`, `_dados_teste/`, `_base_sellflux/` são cópias de dados, nunca servidas por HTTP |
 | `tests/` | sim | Bateria (pytest + scripts Node do navegador), base inventada em `tests/sintetico.py`, contratos em `tests/contratos/` |
-| `docs/` | sim | Este mapa, a memória (`memoria/`), contratos publicados (`contratos/`), plano do SellFlux, roteiro do redesign, ideias |
+| `docs/` | sim | Este mapa, a memória (`memoria/`), contratos publicados (`contratos/`), o jogo do atendimento (`jogo/`: regulamento, aviso aos vendedores, relatório de impacto, plano do piloto, definição de conteúdo), plano do SellFlux, roteiro do redesign, ideias |
 | `sellflux_alimentacao/` | sim | O que vai para o SellFlux (vocabulário, conhecimento, templates, agente). Leia o `LEIA.md` dela |
 | `.github/workflows/` | sim | CI: a bateria inteira a cada push (Ubuntu, Python 3.11, Chromium do playwright fixo) |
 | `.claude/launch.json`, `.codex/config.toml` | sim | Previews do Claude Code e servidores MCP do Codex (token só por variável) |
@@ -51,6 +51,8 @@ deste repositório). Antes de mexer, leia [decisões](memoria/decisoes.md), [arm
 | `python scripts/excluir_titular.py`, `scripts/retencao.py` | LGPD: exclusão a pedido e prazo de guarda (desligados até o dono decidir) |
 | `python scripts/migrar_painel_banco.py` | Migração dos JSON para `dados/painel.db` (`--rodada`) |
 | `python scripts/chance_compra.py`, `scripts/cadencia_retomada.py` | Estudos com o gabarito de vendas (`--backtest`; o 2º também gera o cartão "Quando retomar") |
+| `python -P scripts/gerar_nomes_vendedores.py` | Mapa de nomes dos vendedores entre sistemas, `dados/vendedores_nomes.json` (sem flag só mostra; `--confirmar` grava) |
+| `python -P scripts/calibrar_gamificacao.py` | Réguas do jogo e da avaliação, só em agregados (`--semanas 12`); não grava nada |
 | `python -I scripts/conferir_contratos.py`, `pwsh -File scripts/conferir_tarefas.ps1` | Conferem os contratos com o Dossiê e as tarefas do Windows (só leitura) |
 | `python scripts/sellflux_exportar.py`, `scripts/sandbox_sellflux.py` | Carga para o SellFlux (`dados/sellflux/`) e leitura do SellFlux para o sandbox |
 | `python scripts/icones_tela_inicial.py` | Gera os ícones da tela inicial (precisa de Pillow; uso raro) |
@@ -96,6 +98,8 @@ O resultado de cada etapa fica em `dados/atualizacao_etapas.json`, e o painel mo
 | `historico_ia.py`, `custos_ia.py` | Tela "Histórico da IA" (desligada) e custo estimado | servidor (o `custos_ia` pelo `historico_ia`) |
 | `instagram_estoque.py`, `visitas_site.py` | Instagram de cada moto (ig-intel) e procura no site | servidor, servidor_sandbox |
 | `midia_segura.py` | Confere host, nome e tamanho de mídia baixada | 00_audios, 00s |
+| `avaliacao.py` | Avaliação do atendimento (spec 018): nomes entre sistemas, checklist por vendedor, venda e assistência, eventos, contestação, 12 semanas congeladas. Funções puras | 03, servidor, gerar_nomes_vendedores; calibrar_gamificacao pelo 03 |
+| `gamificacao.py` | Jogo do atendimento v1.1 (meta do time, estrelas, dias limpos, desafio, filtro da carteira). Funções puras | 03, servidor, avaliacao; calibrar_gamificacao pelo 03 |
 
 Os scripts rodam com `python -P` a partir de `scripts/` e põem a raiz no `sys.path` (ou carregam o vizinho pelo
 caminho, com `importlib`). Módulo novo da raiz importado pelo 01 ou pelo 03 entra em `MODULOS_PIPELINE` (`backup.py`);
@@ -106,15 +110,18 @@ arquivo novo da tela entra em `ARQUIVOS_DO_PAINEL` (`servidor.py`).
 - **`dados/`** (fora do git, dados pessoais): `conversas_processadas.json`, `classificacao_ia.json` e `transcricoes.json`
   (pagos), `audios/`, `retomadas.json`, `vendas.json`, `metas.json`, `ajustes_leads.json`, `painel_usuarios.json`,
   `registros_log.jsonl` (auditoria), `uso_tokens.jsonl` (diário da IA), `painel.db`, estoque (`estoque*.json`),
-  `vendas_rm.json`, `chave_telefones.bin` (chave do HMAC), logs (`servidor.log`, `atualizacao.log`). O que entra no
-  backup está em `INCLUIR` (`backup.py`).
+  `vendas_rm.json`, `chave_telefones.bin` (chave do HMAC), logs (`servidor.log`, `atualizacao.log`). Jogo e avaliação:
+  `gamificacao_estado.json`, `gamificacao_config.json` (o dono grava), `gamificacao_sombra.json`, `folgas.json`,
+  `avaliacao_estado.json` (12 semanas congeladas, o 03 grava), `avaliacao_contestacoes.json` (o servidor grava) e
+  `vendedores_nomes.json` (mapa de nomes). O que entra no backup está em `INCLUIR` (`backup.py`).
 - **Segredos, só em variável do usuário (setx), nunca no código nem no git:** `GEMINI_API_KEY`, `MRMOTOS_BACKUP_SENHA`,
   `MRMOTOS_GMAIL_USUARIO` e `MRMOTOS_GMAIL_SENHA_APP`, `MRMOTOS_SELLFLUX_TOKEN`, `MRMOTOS_IGINTEL_TOKEN_PAINEL`,
   `MRMOTOS_METRICAS_TOKEN`, `MRMOTOS_SAUDE_TOKEN`. Quem define é o dono; nunca imprima.
 - **Chaves de comportamento** (setx; várias são relidas do registro e valem sem reiniciar, confira no módulo de cada uma): `MRMOTOS_SELLFLUX_LEITURA`,
   `MRMOTOS_CHATGURU_CSV`, `MRMOTOS_ZERNIO_RESPOSTAS`, `MRMOTOS_ESTOQUE_HISTORICO_FONTE`, `MRMOTOS_ESTOQUE_FONTE`,
   `MRMOTOS_VENDAS_RM_FONTE`, `MRMOTOS_PAINEL_BANCO`, `MRMOTOS_PAINEL_RODADA`, `MRMOTOS_ACESSO_EMAILS`,
-  `MRMOTOS_ACESSO_AUD`. Para rodar sem IA: `MRMOTOS_SEM_IA=1` (fora do pytest, que simula a IA).
+  `MRMOTOS_ACESSO_AUD`, `MRMOTOS_GAMIFICACAO` (vazio, `sombra` ou `1`; a avaliação do atendimento roda sempre).
+  Para rodar sem IA: `MRMOTOS_SEM_IA=1` (fora do pytest, que simula a IA).
 
 ## 7. Portas
 
@@ -155,7 +162,7 @@ Os outros sistemas da loja (Gestor 8090, Repassinho 8795, Lote de Peças 4173…
 | Site mrmotos.com.br | `D:\@MR Motos\@MR Motos - Site` | `/api/estoque.json` (00b) e `/api/metricas` (procura) |
 | Gestor Financeiro | `D:\@MR Motos\@MR Motos - Gestor Financeiro` | Vai ler `GET /api/vendas/confirmadas` do Painel |
 | Backup diário no Drive | `D:\@MR Motos\_backup` | Cópia criptografada às 23h (com `dados/painel.db`) e aviso na tela de Saúde |
-| Especificações | `D:\@MR Motos\specs\` | Specs 004 a 017 citadas no código e na memória |
+| Especificações | `D:\@MR Motos\specs\` | Specs 004 a 018 citadas no código e na memória (018: avaliação do atendimento unificada ao jogo) |
 | Acesso remoto | Tailscale e Cloudflare Tunnel (`painel.veredus.com.br`) | Nunca porta aberta no roteador |
 
 ## 10. Onde mexer para…
@@ -165,6 +172,8 @@ Os outros sistemas da loja (Gestor 8090, Repassinho 8795, Lote de Peças 4173…
 | Uma regra da fila, da prioridade ou da venda na tela | `sandbox_painel/operacao.js` (regras puras, testadas em Node) ou `sandbox_painel/app.js` |
 | O que a IA lê | `scripts/02_classificar_ia.py` (`SYSTEM_PROMPT`; mudar `VERSAO_PROMPT` reclassifica tudo e é pago) |
 | Uma regra calculada para o painel | `scripts/03_analisar_conversas.py` (gera o `data.js`) |
+| Quem leva cada ponto da avaliação (R1–R7), o checklist por vendedor, venda e assistência | `avaliacao.py` (puro; o 03 lê e grava, o servidor filtra por papel) |
+| Uma régua do jogo (meta, faixas, etapas, dias limpos) | `PADROES` em `gamificacao.py`; na loja, `dados/gamificacao_config.json` (o dono grava) |
 | Uma rota da API | `servidor.py` (vale depois de reiniciar) |
 | O que entra no backup | `INCLUIR` e `MODULOS_PIPELINE` em `backup.py` |
 | O que a carteira e a publicação podem levar | `ARQUIVOS_DO_PAINEL` em `servidor.py` |

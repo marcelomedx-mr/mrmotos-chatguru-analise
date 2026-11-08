@@ -100,10 +100,48 @@ Vocabulário do negócio e onde cada termo aparece no código.
   (modelo e frase vazia não fecham) e começa na 1ª mensagem que não é vazia.
 - **Sumiço**: o vendedor respondeu no dia D e o cliente não voltou no mesmo dia. Em dia = alguém do time escreveu (modelo
   vale) ou registrou resultado até o 2º dia trabalhado do vendedor depois de D. Cliente que escreve antes cancela.
-- **Dia limpo**: dia trabalhado em que, no fechamento, o vendedor tem 0 clientes esquecidos (esperando 240+ min úteis,
-  mensagem com até 7 dias, prioridade alta ou média, sem retomada). Dia que a base ainda não cobre fica "aguardando".
+- **Dia limpo** (v1.1): dia trabalhado em que, no fechamento, o vendedor tem no máximo `dia_limpo_tolerancia` (2)
+  clientes esquecidos novos (esperando 240+ min úteis, mensagem com até 7 dias, prioridade alta ou média, sem retomada;
+  cada um conta uma vez, no dia em que passa das 4 h). 1 coringa por semana conta como limpo. Dia que a base ainda não
+  cobre fica "aguardando".
 - **Estrela**: faixa fixa por item (bronze, prata, ouro). Abaixo da amostra mínima vale a soma de 4 semanas; sem amostra,
-  o item fica cinza. Estrela de evolução: subir 5 pontos sobre a própria média das 4 semanas anteriores.
+  o item fica cinza. Estrela de evolução (v1.1): +5 pontos na resposta (+3 na retomada) sobre a própria mediana das 4
+  semanas antes do ciclo de 4 semanas; quem está no ouro ganha por se manter.
+- **Etapas** (`etapas` na configuração): as peças do jogo ligam por data (`etapas_do_piloto`); peça desligada mostra a
+  taxa sem estrela.
+- **Meta em catraca** (`meta_do_time`): parte de `meta_time_base` e sobe um degrau depois de batida em 2 das últimas 3
+  semanas fechadas daquele nível; nunca desce; semana atípica não conta.
+
+## Avaliação do atendimento (spec 018)
+
+- **Avaliação do atendimento** (`avaliacao.py`, bloco `avaliacao` no `data.js`): os itens de cada pessoa por semana
+  (resposta, retomada, atendimento, vendas, esquecidos, abandonados e informativos), com 12 semanas. Calculada sempre.
+- **Evento**: cada ponto da avaliação, `{id, semana, vendedor, tipo, chat_id, quando, resultado, motivo, peso,
+  individual}`. `tipo`: resposta, resposta_fora, retomada, retomada_fora, esquecido, abandonado, roteiro, venda,
+  assistencia. `resultado`: ok, fora ou time. `id` = sha1(semana|tipo|chat_id|quando|vendedor)[:12], igual em toda
+  rodada. `motivo` é gerado pelo sistema, sem dado do cliente. `peso` fracionário = falta dividida.
+- **Falta do time** (`resultado: "time"`): omissão que não é de ninguém (responsável de folga, ninguém atendendo,
+  contestação aceita, pessoa fora da conta individual). Entra só no total do time.
+- **Responsável no momento** (R2): o transferido pelo gerente (`ajustes_leads.json`, campo `responsavel` com `em`) a
+  partir daquela hora; senão o autor da última mensagem humana antes do momento.
+- **Atendimento substancial** (R5.4, `participacao`): 2 ou mais mensagens humanas com conteúdo na conversa, ou um dia
+  trabalhado inteiro como responsável com o cliente esperando resposta. Só quem teve atendimento substancial leva "não"
+  no checklist.
+- **Checklist por vendedor** (`roteiro_por_vendedor` na conversa do `data.js`): `{nome: {passo: "sim"|"nao"}, "_fonte"}`,
+  passo ausente = não se aplica. `_fonte`: `ia` (marcado pela IA por vendedor), `unico` (conversa de um vendedor só),
+  `regra` (regra de evidência pelas mensagens, `EVIDENCIAS`) ou `time` (ninguém do time na conversa).
+- **Venda que conta** (R6, `credito_vendas`): venda do RevendaMais certo, forte ou revisado, ou venda confirmada no
+  painel. `venda_credito` na conversa: `{fechou, assistencias, conferir}`.
+- **Assistência**: quem mandou mensagem humana com conteúdo na conversa ligada nos 30 dias antes da venda e não fechou.
+- **Nome canônico**: o nome do vendedor no painel. `nome_canonico` devolve como casou: painel, mapa, token (palavra de 4+
+  letras sem cargo), ambiguo (sem dono), sem_par (fica com o próprio nome) ou sem_pessoa (app do Instagram).
+- **Nome sem dono** (`nomes_sem_dono` no bloco): nome do RevendaMais que casa com mais de uma pessoa; a venda fica só com
+  o time até o gerente escrever o nome em `dados/vendedores_nomes.json`.
+- **Semana congelada**: semana fechada (segunda seguinte, 12h) guardada em `dados/avaliacao_estado.json` com itens,
+  eventos das pessoas e informativos. Não muda mais, salvo contestação aceita (marca `corrigida`).
+- **Contestação** (`dados/avaliacao_contestacoes.json`): `{id: {evento, vendedor, motivo, criado_em, status: pendente |
+  aceita | recusada, decidido_por, decidido_em, nota}}`. Contestável: ponto da própria pessoa, com falta, sem pedido
+  anterior e até 7 dias depois de a semana fechar (`contestavel`, `prazo_contestacao`).
 
 ## Testes
 
