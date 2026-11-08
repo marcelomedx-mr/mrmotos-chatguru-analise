@@ -147,6 +147,13 @@ def test_cores_semanticas_definidas_uma_vez(regras):
     assert not fora, fora
 
 
+def test_tema_claro_so_por_tokens(regras):
+    """O tema claro troca tokens; não há regra de componente presa a um tema (eram ~133)."""
+    soltas = [sel for sel, ctx, ds in regras if "data-theme" in sel
+              and not (sel in (':root', ':root[data-theme="light"]') and all(p.startswith("--") or p == "color-scheme" for p, v, i in ds))]
+    assert not soltas, soltas
+
+
 # ── Movimento ─────────────────────────────────────────────────────────────────────────────────────────────────────
 def _tokens(regras, seletor=":root"):
     return {p: v for sel, ds in _blocos_de_tokens(regras) if sel == seletor for p, v, imp in ds}
