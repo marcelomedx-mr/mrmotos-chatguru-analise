@@ -21,7 +21,17 @@ def ia(projeto, tmp_path, monkeypatch):
     monkeypatch.setattr(m, "BATCH_STATE_PATH", str(tmp_path / "lote.json"))
     monkeypatch.setattr(m.time, "sleep", lambda s: None)
     monkeypatch.setattr(sys, "stdout", sys.stdout)   # o script troca o stdout; o teste devolve
+    sem_ia_de_verdade(monkeypatch)
     return m
+
+
+def sem_ia_de_verdade(monkeypatch):
+    """Os testes daqui usam clientes falsos. Com MRMOTOS_SEM_IA=1 no ambiente (como se roda a bateria nesta máquina) o
+    02 os recusava e 5 testes falhavam; sai a chave, e um cliente criado pelo main() também é falso: nada chega ao
+    Gemini."""
+    from google import genai
+    monkeypatch.delenv("MRMOTOS_SEM_IA", raising=False)
+    monkeypatch.setattr(genai, "Client", lambda *a, **kw: ClienteFalso())
 
 
 def resposta_valida(**mudar):
