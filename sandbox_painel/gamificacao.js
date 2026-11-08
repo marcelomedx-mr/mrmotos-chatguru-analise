@@ -1,7 +1,12 @@
-/* Jogo do atendimento: vista "Desafio" (Atendimento) e mini-cartão "Sua semana" (Visão Geral, Hoje).
- * Os números vêm prontos do bloco DASHBOARD_DATA.gamificacao (gamificacao.py, rodado pelo 03): a tela não recalcula
- * regra nenhuma, só compara o relógio com em_risco.ate dos clientes em risco. Sem o bloco, a vista some.
- * Nomes globais com o prefixo "jogo" (os scripts do painel dividem o escopo global). Nada de IA aqui. */
+/* Avaliação do atendimento e jogo do atendimento (spec 018: uma régua só).
+ * - Avaliação: cartão "Avaliação do atendimento" (Atendimento › Time). O gerente vê a tabela do time em ordem
+ *   alfabética, sem posição nem medalha, e abre cada pessoa (12 semanas, "por que contou", vendas e assistências,
+ *   contestações para decidir); a carteira vê só "Sua semana" e contesta os próprios eventos no prazo. Números do
+ *   bloco DASHBOARD_DATA.avaliacao (avaliacao.py, rodado sempre pelo 03; o servidor manda à carteira só a entrada dela).
+ * - Jogo: vista "Desafio" e mini-cartão "Sua semana" em Hoje, do bloco DASHBOARD_DATA.gamificacao (só com a chave
+ *   MRMOTOS_GAMIFICACAO): estrelas, meta do time, dias limpos. Os itens com estrela já vêm da avaliação.
+ * A tela não recalcula regra: só compara o relógio com prazos (cliente em risco, prazo da contestação). Sem o bloco,
+ * a parte dele some ou avisa. Nomes globais com os prefixos "jogo" e "aval" (os scripts dividem o escopo global). */
 
 const JOGO_OCULTO_KEY = 'mrmotos.jogoOculto';
 const JOGO_VISTOS_KEY = 'mrmotos.jogoVistos';
@@ -9,8 +14,12 @@ const JOGO_ITENS = {
     resposta: { nome: 'Resposta no prazo', um: 'resposta no prazo', varios: 'respostas no prazo' },
     retomada: { nome: 'Retomada em dia', um: 'retomada em dia', varios: 'retomadas em dia' },
 };
+// v1.1: nada de "quebrou"; o dia com cliente esquecido é só um fato, e o coringa segura a sequência
 const JOGO_ESTADO_HOJE = { limpo: 'hoje sem cliente esquecido até agora', em_risco: 'cliente esperando hoje',
-    folga: 'folga hoje', esquecido: 'hoje teve cliente esquecido' };
+    folga: 'folga hoje', esquecido: 'hoje teve cliente esquecido; amanhã é um dia novo',
+    coringa: 'hoje o coringa segurou a sequência' };
+const JOGO_PECAS = { resposta: 'resposta no prazo', meta_time: 'meta do time', dias_limpos: 'dias limpos',
+    retomada: 'retomada', desafio: 'desafio da semana', evolucao: 'estrela de evolução' };
 
 // ── regras de tela (puras: tests/regras_gamificacao.js) ─────────────────────────────────────────────────────────
 
@@ -76,14 +85,128 @@ function jogoTextoNovidade(n, regras) {
     return `Conquista: ${c ? c.nome : n.id}`;
 }
 
+// v1.1: linhas da sequência de dias limpos. A volta ao dia limpo é destacada; o coringa aparece; nunca "quebrou"
+function jogoTextosSequencia(seq, regras, ligaEm = '') {
+    const s = seq || {};
+    if (s.ligada === false) {
+        return [ligaEm ? `Os dias limpos entram no jogo em ${ligaEm}; até lá, só a contagem.` : 'Os dias limpos entram no jogo numa próxima etapa.'];
+    }
+    const linhas = [];
+    if (s.voltou) linhas.push('De volta aos dias limpos');
+    const coringa = Number(((regras || {}).dia_limpo || {}).coringa_semana || 0);
+    if (coringa) {
+        linhas.push(s.coringas > 0
+            ? `${s.coringas} ${s.coringas === 1 ? 'coringa' : 'coringas'} nesta semana: o primeiro dia com cliente esquecido não zera a sequência`
+            : 'O coringa da semana já foi usado; na segunda-feira vem outro');
+    }
+    return linhas;
+}
+
+// Estrela de evolução (v1.1): pontos sobre a mediana das 4 semanas antes do ciclo
+function jogoTextoEvolucao(nome, regras) {
+    const pp = ((regras || {}).evolucao_pp || {})[nome];
+    const pontos = Math.round((pp != null ? pp : nome === 'retomada' ? 0.03 : 0.05) * 100);
+    return `evolução: +${pontos} pontos sobre a mediana das suas 4 semanas`;
+}
+
+// Prêmio do time (v1.1): proporcional aos dias trabalhados, quando a configuração pede
+function jogoTextoPremio(meta, semana) {
+    const m = meta || {};
+    if (!m.premio) return '';
+    if (m.proporcional) {
+        const parte = semana && semana.premio_parte != null ? ` (sua parte: ${jogoPct(semana.premio_parte)})` : '';
+        return `Prêmio: ${m.premio}, proporcional aos dias trabalhados${parte}`;
+    }
+    return `Prêmio: ${m.premio}, para quem trabalhou 3 dias ou mais`;
+}
+
+// Dia em que uma peça do jogo liga, pelo calendário das etapas do piloto (DD/MM, ou '' sem a peça)
+function jogoLigaEm(peca, etapas) {
+    const e = ((etapas || {}).calendario || []).find(x => (x.liga || []).includes(peca));
+    return e ? jogoDia(e.semana) : '';
+}
+
+// ── Avaliação do atendimento: regras de tela (puras) ───────────────────────────────────────────────────────────
+
+const AVAL_FAIXAS_NOMES = ['abaixo do bronze', 'bronze', 'prata', 'ouro'];
+const AVAL_MINIMOS = { resposta: 8, retomada: 5, atendimento: 6 };   // abaixo disso, o número aparece sem cor
+const AVAL_PASSOS = {
+    se_apresentou: 'Se apresentou', qualificou_pagamento: 'Descobriu o pagamento', apresentou_a_moto: 'Mostrou a moto',
+    ofereceu_simulacao: 'Ofereceu simulação', ofereceu_alternativa: 'Ofereceu alternativa', convidou_visita: 'Convidou para visita',
+    pediu_fechamento: 'Pediu o fechamento', fez_follow_up: 'Fez follow-up',
+};
+const AVAL_TIPOS = {
+    resposta: 'Lead respondido no prazo', resposta_fora: 'Lead fora do prazo', retomada: 'Retomada',
+    retomada_fora: 'Retomada não feita', esquecido: 'Cliente esquecido', abandonado: 'Cliente sem resposta',
+    roteiro: 'Checklist do atendimento', venda: 'Venda', assistencia: 'Assistência na venda',
+};
+const AVAL_STATUS = { pendente: 'aguardando o gerente', aceita: 'aceita: corrigida na próxima atualização', recusada: 'recusada' };
+// Régua das notas da IA que ficam só para o gerente (spec 018): o que é 3, 6, 8 e 10
+const AVAL_REGUA = {
+    cordialidade: [[3, 'seco ou ríspido, sem cumprimentar'], [6, 'educado, mas frio e curto'],
+        [8, 'cordial: cumprimenta, chama pelo nome, agradece'], [10, 'acolhedor do começo ao fim, mesmo com cliente difícil']],
+    clareza: [[3, 'confuso: não responde o que o cliente perguntou'], [6, 'responde, mas falta preço, condição ou próximo passo'],
+        [8, 'responde direto, com preço e condição'], [10, 'tudo claro e organizado, com o próximo passo combinado']],
+};
+
+function avalTaxa(par) { return Array.isArray(par) && par[1] > 0 ? par[0] / par[1] : null; }
+
+// Faixa fixa de um item (0 = abaixo do bronze ... 3 = ouro). Sem faixa ou abaixo da amostra mínima: sem cor (null)
+function avalNivel(par, faixas, minimo = 0) {
+    const taxa = avalTaxa(par);
+    const pouca = taxa != null && par[1] < minimo;
+    const nivel = taxa == null || pouca || !Array.isArray(faixas) ? null : faixas.filter(f => taxa >= f - 1e-9).length;
+    return { taxa, nivel, pouca };
+}
+
+// Até `dias` depois de a semana fechar (a semana fecha na segunda seguinte, às 12h): o mesmo prazo do avaliacao.py
+function avalPrazoContestacao(semana, dias = 7) {
+    const [a, m, d] = String(semana || '').split('-').map(Number);
+    return new Date(a, (m || 1) - 1, (d || 1) + 7 + dias, 12, 0);
+}
+
+// O botão Contestar: evento contestável (o 03 marca: falta da própria pessoa), sem pedido feito e ainda no prazo
+// pelo relógio de agora (o painel pode ter sido gerado antes de o prazo vencer)
+function avalPodeContestar(e, agora, dias = 7, pedidos = null) {
+    if (!e || !e.contestavel || e.contestacao || (pedidos && pedidos.has(e.id))) return false;
+    return agora <= avalPrazoContestacao(e.semana, dias);
+}
+
+function avalTextoVendas(v) {
+    const f = (v && v.fechadas) || 0, a = (v && v.assistencias) || 0;
+    const partes = [f ? `${f} ${f === 1 ? 'venda' : 'vendas'}` : '', a ? `${a} ${a === 1 ? 'assistência' : 'assistências'}` : ''].filter(Boolean);
+    return partes.length ? partes.join(' e ') : 'nenhuma';
+}
+
+function avalTextoPassos(at) { return at && at.aplicaveis ? `${jogoNum(at.feitos)} de ${jogoNum(at.aplicaveis)} passos` : '—'; }
+
+// Pessoas da avaliação em ordem alfabética: nunca pela nota
+function avalNomes(bloco) {
+    return Object.keys((bloco && bloco.vendedores) || {}).sort((x, y) => x.localeCompare(y, 'pt-BR'));
+}
+
+// O que o evento fez na conta da pessoa, em palavras
+function avalResultado(e) {
+    if (e.tipo === 'roteiro' && e.aplicaveis != null) return `${e.feitos} de ${e.aplicaveis} passos`;
+    if (e.resultado === 'time') return 'ficou com o time';
+    if (e.resultado === 'fora') return e.peso != null && e.peso !== 1 ? `faltou (dividido: ${jogoNum(e.peso)})` : 'faltou';
+    return 'contou';
+}
+
 // ── estado da tela ─────────────────────────────────────────────────────────────────────────────────────────────
 
 function jogoBloco() { return (typeof D !== 'undefined' && D && D.gamificacao) || null; }
+function avalBloco() { return (typeof D !== 'undefined' && D && D.avaliacao) || null; }
 function jogoGerente() { return typeof gerenteNoPainel === 'function' ? gerenteNoPainel() : true; }
 function jogoMeuVendedor() {
     const b = jogoBloco();
     return b && typeof vendedorAtual !== 'undefined' && vendedorAtual && (b.vendedores || {})[vendedorAtual] ? vendedorAtual : '';
 }
+function avalMeuVendedor() {
+    const b = avalBloco();
+    return b && typeof vendedorAtual !== 'undefined' && vendedorAtual && (b.vendedores || {})[vendedorAtual] ? vendedorAtual : '';
+}
+function avalNomeCurto(v) { return typeof shortName === 'function' ? shortName(v) : v; }
 // Em "sombra" só o gerente vê; ligado, todo login vê pelo menos a meta do time
 function jogoVisivel() {
     const b = jogoBloco();
@@ -112,7 +235,11 @@ function jogoAtualizarVisibilidade() {
     if (grupo && !ver && !grupo.hidden && typeof primeiraVisao === 'function') primeiraVisao('sellers');
 }
 
-// ── pedaços ────────────────────────────────────────────────────────────────────────────────────────────────────
+// Avaliação: semana escolhida, pessoa aberta, contestação sendo escrita, contestações do servidor (gerente) e as
+// enviadas nesta sessão (vendedor)
+const avalEstado = { semana: null, pessoa: null, contestando: null, contestacoes: null, carregando: false, enviadas: new Map() };
+
+// ── pedaços do jogo ────────────────────────────────────────────────────────────────────────────────────────────
 
 function jogoEstrelas(n, cinza) {
     return `<span class="jogo-estrelas${cinza ? ' jogo-cinza' : ''}" role="img" aria-label="${cinza ? 'sem amostra' : n + ' de 3 estrelas'}">`
@@ -126,32 +253,46 @@ function jogoBarra(taxa, alvo, rotulo) {
         aria-valuemin="0" aria-valuemax="100" aria-valuenow="${v}"><span style="width:${v}%"></span>${a != null ? `<i style="left:${a}%"></i>` : ''}</div>`;
 }
 
-function jogoLinhaItem(nome, item) {
+function jogoLinhaItem(nome, item, b) {
     const it = JOGO_ITENS[nome] || { nome };
     const cinza = item.amostra === 'pouca';
     const semana = item.semana || [];
     const rotulo = cinza ? 'pouca amostra' : item.amostra === '4sem' ? '4 sem.' : 'semana';
     const faltam = jogoTextoFaltam(nome, item);
+    const liga = item.ligado === false ? jogoLigaEm(nome, b && b.etapas) : '';
     return `<li class="jogo-item${cinza ? ' cinza' : ''}">
-        <div class="jogo-item-topo"><strong>${esc(it.nome)}</strong>${jogoEstrelas(item.estrelas, cinza)}</div>
+        <div class="jogo-item-topo"><strong>${esc(it.nome)}</strong>${item.ligado === false
+            ? `<span class="jogo-rotulo">${liga ? `vale estrela a partir de ${esc(liga)}` : 'ainda sem estrela'}</span>` : jogoEstrelas(item.estrelas, cinza)}</div>
         <div class="jogo-item-numeros">
             <span class="jogo-taxa">${cinza ? '—' : jogoPct(item.taxa)}</span>
             <span class="jogo-rotulo">${esc(rotulo)}${item.amostra === '4sem' ? ` · ${jogoNum(item.feitos)} de ${jogoNum(item.total)}` : ''}</span>
             <span class="jogo-rotulo">esta semana: ${semana[1] ? `${jogoNum(semana[0])} de ${jogoNum(semana[1])} (${jogoPct(item.taxa_semana)})` : 'sem casos'}</span>
-            ${item.evolucao ? '<span class="jogo-evolucao">↑ evolução: +5 pontos sobre as suas 4 semanas</span>' : ''}
+            ${item.evolucao ? `<span class="jogo-evolucao">↑ ${esc(jogoTextoEvolucao(nome, b && b.regras))}</span>` : ''}
         </div>
         ${faltam ? `<p class="jogo-faltam">${esc(faltam)}</p>` : ''}
     </li>`;
 }
 
-function jogoCartaoSemana(nome, entrada, regras, titulo) {
+// Os outros itens da avaliação da pessoa na semana do jogo (checklist, vendas e assistências, esquecidos)
+function jogoResumoAvaliacao(nome, semana) {
+    const b = avalBloco();
+    const e = b && (b.vendedores || {})[nome];
+    const s = e && ((e.semanas || []).find(x => x.inicio === semana) || (e.semanas || [])[0]);
+    if (!s) return '';
+    return `<p class="jogo-aval">${ic('clipboard')} Na sua avaliação: atendimento ${esc(avalTextoPassos(s.atendimento))}
+        · vendas: ${esc(avalTextoVendas(s.vendas))} · esquecidos: ${s.esquecidos || 0}
+        <button type="button" class="btn-link" data-jogo="avaliacao">Por que contou →</button></p>`;
+}
+
+function jogoCartaoSemana(nome, entrada, b, titulo, comAvaliacao = false) {
     const s = entrada.semana || {};
-    const itens = (regras.itens || Object.keys(s.itens || {})).filter(n => (s.itens || {})[n]);
+    const itens = (b.regras.itens || Object.keys(s.itens || {})).filter(n => (s.itens || {})[n]);
     return `<div class="jogo-semana">
         ${titulo ? `<h4 class="jogo-nome">${esc(titulo)}</h4>` : ''}
-        <ul class="jogo-itens">${itens.map(n => jogoLinhaItem(n, s.itens[n])).join('')}</ul>
+        <ul class="jogo-itens">${itens.map(n => jogoLinhaItem(n, s.itens[n], b)).join('')}</ul>
         <p class="jogo-nota">${ic('star')} <strong>${s.estrelas || 0} de ${s.possiveis || 0}</strong> estrelas na semana
             ${s.possiveis ? '' : '<span class="jogo-rotulo">(ainda sem amostra)</span>'}</p>
+        ${comAvaliacao ? jogoResumoAvaliacao(nome, (b.semana || {}).inicio) : ''}
     </div>`;
 }
 
@@ -160,9 +301,12 @@ function jogoCartaoSequencia(entrada, b, nome) {
     const risco = jogoRiscoAgora(nome);
     const fecha = jogoFechamento(new Date(), b.regras.feriados || []);
     const conquistas = new Set((entrada.conquistas || []).map(c => c.id));
+    const linhas = jogoTextosSequencia(seq, b.regras, jogoLigaEm('dias_limpos', b.etapas));
     return `<div class="jogo-sequencia">
         <p class="jogo-seq-numero">${ic('flame')} <strong>${seq.dias}</strong> ${seq.dias === 1 ? 'dia limpo' : 'dias limpos'} seguidos</p>
+        ${seq.voltou ? `<p class="jogo-voltou">${ic('check-circle')} De volta aos dias limpos</p>` : ''}
         <p class="jogo-rotulo">Recorde: ${seq.recorde} · ${esc(JOGO_ESTADO_HOJE[seq.hoje] || '')}</p>
+        ${linhas.filter(l => l !== 'De volta aos dias limpos').map(l => `<p class="jogo-rotulo">${esc(l)}</p>`).join('')}
         ${risco.length && fecha ? `<p class="jogo-risco">${ic('alert')} ${esc(jogoTextoRisco(risco.length, fecha, seq.dias, b.base_ate && b.base_ate.whatsapp))}</p>
             <button type="button" class="btn-tool btn-tool-destaque" data-jogo="ver-clientes">${ic('play')} Ver clientes</button>` : ''}
         <ul class="jogo-conquistas">${(b.regras.conquistas || []).map(c => `<li class="${conquistas.has(c.id) ? 'ganha' : ''}">
@@ -171,41 +315,12 @@ function jogoCartaoSequencia(entrada, b, nome) {
     </div>`;
 }
 
-function jogoCelula(par, faixas, tipo = 'taxa') {
-    if (!par || par[1] == null || !par[1]) return '<td class="jogo-cel-vazia">—</td>';
-    const taxa = tipo === 'media' ? par[0] : par[0] / par[1];
-    const nivel = faixas ? faixas.filter(f => taxa >= f - 1e-9).length : -1;
-    const classe = nivel < 0 ? '' : ` class="jogo-faixa-${nivel}"`;
-    return `<td${classe}>${jogoPct(taxa)} <small>${tipo === 'media' ? `${par[1]} conv.` : `${jogoNum(par[0])}/${jogoNum(par[1])}`}</small></td>`;
-}
-
-function jogoTabelaAnalise(b) {
-    const faixas = (b.regras && b.regras.faixas) || {};
-    const nomes = Object.keys(b.analise || {}).sort((x, y) => x.localeCompare(y, 'pt-BR'));
-    const linhas = nomes.flatMap(v => (b.analise[v].semanas || []).slice(0, 4).map((s, i) => `<tr>
-        <td>${i === 0 ? `<strong>${esc(typeof shortName === 'function' ? shortName(v) : v)}</strong>${b.analise[v].joga ? '' : ' <small>(sem login)</small>'}` : ''}</td>
-        <td>${jogoDia(s.inicio)}${s.fechada ? '' : ' <small>parcial</small>'}</td>
-        ${jogoCelula(s.resposta, faixas.resposta)}${jogoCelula(s.retomada, faixas.retomada)}${jogoCelula(s.ritmo, null)}
-        ${jogoCelula(s.roteiro && s.roteiro[0] != null ? s.roteiro : null, null, 'media')}
-        <td>${s.t1_p50 == null ? '—' : `${jogoNum(s.t1_p50)} / ${jogoNum(s.t1_p90)} min`}</td>
-        <td>${jogoPct(s.comecou_vazia)}</td><td>${s.esperas_1dia}</td><td>${s.so_registro}</td><td>${s.pegou_atrasado}</td>
-        <td>${jogoPct(s.proximo_passo)}</td><td>${s.objecoes && s.objecoes[1] ? `${s.objecoes[0]} de ${s.objecoes[1]}` : '—'}</td>
-        <td>${s.notas ? s.notas.join(' · ') : '—'}</td><td>${s.vendas}</td>
-        <td>${s.dias_limpos}/${s.dias_trabalhados}</td><td>${s.dias_sem_mensagem}</td></tr>`));
-    return `<div class="table-wrapper"><table class="leads-table data-table jogo-tabela">
-        <thead><tr><th>Vendedor</th><th>Semana</th><th>Resposta no prazo</th><th>Retomada em dia</th><th>Ritmo na conversa</th>
-        <th>Roteiro essencial</th><th>1ª resposta (mediana / p90)</th><th>Começou com vazia</th><th>Esperas &gt; 1 dia</th>
-        <th>Só registro</th><th>Pegou atrasado</th><th>Próximo passo</th><th>Objeções contornadas</th><th>Notas da IA</th>
-        <th>Vendas</th><th>Dias limpos</th><th>Dias sem mensagem</th></tr></thead>
-        <tbody>${linhas.join('') || '<tr><td colspan="17">Sem vendedores no período.</td></tr>'}</tbody></table></div>`;
-}
-
 function jogoRevisao(b) {
     const nomes = Object.keys(b.analise || {}).sort((x, y) => x.localeCompare(y, 'pt-BR'));
     const existe = new Set(D.conversas.map(c => c.id));
     return nomes.map(v => {
         const ids = (b.analise[v].revisao || []).filter(id => existe.has(id));
-        return `<div class="jogo-revisao-linha"><strong>${esc(typeof shortName === 'function' ? shortName(v) : v)}</strong>
+        return `<div class="jogo-revisao-linha"><strong>${esc(avalNomeCurto(v))}</strong>
             ${ids.length ? ids.map((id, i) => `<button type="button" class="btn-view-lead" data-ficha="${esc(id)}">Ficha ${i + 1}</button>`).join('')
                 : '<span class="jogo-rotulo">nenhuma conversa contou na semana</span>'}</div>`;
     }).join('');
@@ -230,6 +345,8 @@ function renderDesafio() {
     const dz = t.desafio;
     const minha = eu ? b.vendedores[eu] : null;
     const contrib = minha && minha.semana && minha.semana.desafio;
+    const premio = jogoTextoPremio(meta, minha && minha.semana);
+    const metaLiga = meta.ligada === false ? jogoLigaEm('meta_time', b.etapas) : '';
     let individual;
     if (gerente) {
         const nomes = Object.keys(b.vendedores || {}).sort((x, y) => x.localeCompare(y, 'pt-BR'));
@@ -237,7 +354,7 @@ function renderDesafio() {
             <div class="bento-card-head"><h3 class="chart-title">${ic('users')} Semana de cada vendedor</h3>
                 <span class="badge badge-neutral">ordem alfabética</span></div>
             <div class="jogo-grade-vendedores">${nomes.map(v => `<div class="jogo-mini-card">
-                ${jogoCartaoSemana(v, b.vendedores[v], b.regras, typeof shortName === 'function' ? shortName(v) : v)}
+                ${jogoCartaoSemana(v, b.vendedores[v], b, avalNomeCurto(v))}
                 <p class="jogo-rotulo">${ic('flame')} ${(b.vendedores[v].sequencia || {}).dias || 0} dias limpos
                     · ${(b.risco_por_vendedor || {})[v] || 0} em risco hoje</p></div>`).join('') || '<p class="chart-help">Ninguém jogando ainda.</p>'}</div>
         </div>`;
@@ -245,7 +362,7 @@ function renderDesafio() {
         individual = `<div class="chart-card bento-span-8 jogo-card">
                 <div class="bento-card-head"><h3 class="chart-title">${ic('star')} Sua semana</h3>
                     <span class="badge badge-neutral">comparada com faixas fixas e com você</span></div>
-                ${jogoCartaoSemana(eu, minha, b.regras, '')}
+                ${jogoCartaoSemana(eu, minha, b, '', true)}
             </div>
             <div class="chart-card bento-span-4 jogo-card">
                 <div class="bento-card-head"><h3 class="chart-title">${ic('flame')} Sequência</h3></div>
@@ -254,18 +371,22 @@ function renderDesafio() {
     } else {
         individual = '';
     }
+    const etapas = ((b.etapas || {}).calendario || []);
     el.innerHTML = `
         <p class="jogo-faixa bento-span-12">${esc(faixa)}</p>
         <div class="chart-card bento-span-12 jogo-card">
             <div class="bento-card-head"><h3 class="chart-title">${ic('target')} Meta do time</h3>
                 <span class="badge badge-neutral">${meta.dias_restantes != null ? `${meta.dias_restantes} ${meta.dias_restantes === 1 ? 'dia' : 'dias'} de loja até sábado` : ''}</span></div>
             <p class="jogo-meta-texto">No prazo <strong>${jogoPct(t.no_prazo && t.no_prazo.taxa)}</strong> de ${jogoPct(meta.alvo)}
-                ${meta.batida ? `<span class="badge badge-success">${ic('check-circle')} meta batida</span>` : ''}</p>
+                ${meta.batida ? `<span class="badge badge-success">${ic('check-circle')} meta batida</span>` : ''}
+                ${meta.atipica ? '<span class="badge badge-neutral">semana atípica: a meta não sobe</span>' : ''}</p>
             ${t.no_prazo && t.no_prazo.taxa != null ? jogoBarra(t.no_prazo.taxa, meta.alvo, 'No prazo do time') : ''}
             ${t.vendas ? `<p class="jogo-meta-texto">Vendas da semana: <strong>${t.vendas.feitas != null ? `${t.vendas.feitas} de ${t.vendas.meta}` : jogoPct(t.vendas.taxa)}</strong></p>
                 ${jogoBarra(t.vendas.feitas != null ? t.vendas.feitas / t.vendas.meta : t.vendas.taxa, 1, 'Vendas da semana')}` : ''}
             <p class="chart-help">Lead novo respondido com conteúdo em 15 min úteis (loja aberta) ou até as 9h (loja fechada).
-                ${meta.premio ? `Prêmio: <strong>${esc(meta.premio)}</strong>, para quem trabalhou 3 dias ou mais.` : ''}</p>
+                A venda conta para quem fechou e entra aqui, na meta do time, sem estrela individual.
+                ${metaLiga ? `A meta liga em ${esc(metaLiga)}; até lá, só o número.` : 'A meta só sobe depois de batida.'}
+                ${premio ? `<strong>${esc(premio)}</strong>.` : ''}</p>
         </div>
         ${individual}
         ${dz ? `<div class="chart-card bento-span-6 jogo-card">
@@ -277,11 +398,11 @@ function renderDesafio() {
             ${contrib ? `<p class="jogo-rotulo">Você: ${contrib.feitos} de ${contrib.total}</p>` : ''}
         </div>` : ''}
         ${gerente ? `<div class="chart-card bento-span-12 jogo-card">
-            <div class="bento-card-head"><h3 class="chart-title">${ic('table')} Análise dos vendedores (4 semanas)</h3>
-                <span class="badge badge-neutral">cores pelas faixas, não pela média do time</span></div>
-            <p class="chart-help">Resposta e retomada valem estrela; ritmo, roteiro e o resto são informativos. "Só registro": retomada sem
-                mensagem (pode ter sido ligação). "Dias sem mensagem": dia de escala sem nenhuma mensagem; se foi folga, registre em folgas.</p>
-            ${jogoTabelaAnalise(b)}
+            <div class="bento-card-head"><h3 class="chart-title">${ic('clipboard')} Avaliação de cada vendedor</h3>
+                <span class="badge badge-neutral">um lugar só</span></div>
+            <p class="chart-help">Resposta, retomada, checklist, vendas e assistências de cada um, com o "por que contou" e as
+                contestações para decidir, ficam na Avaliação do atendimento.</p>
+            <button type="button" class="btn-tool btn-tool-destaque" data-jogo="avaliacao">${ic('clipboard')} Abrir a Avaliação do atendimento</button>
         </div>
         <div class="chart-card bento-span-12 jogo-card">
             <div class="bento-card-head"><h3 class="chart-title">${ic('search')} Revisão do dono</h3>
@@ -294,6 +415,8 @@ function renderDesafio() {
             <ul>${Object.entries(b.regras.faixas || {}).map(([n, f]) => `<li><strong>${esc((JOGO_ITENS[n] || { nome: n }).nome)}</strong>:
                 ${esc((b.regras.textos || {})[n] || '')} Bronze ${jogoPct(f[0])}, prata ${jogoPct(f[1])}, ouro ${jogoPct(f[2])};
                 mínimo de ${(b.regras.minimos || {})[n]} casos.</li>`).join('')}</ul>
+            ${etapas.length ? `<p class="chart-help"><strong>Etapas do piloto</strong></p>
+                <ul>${etapas.map(x => `<li>${jogoDia(x.semana)}: ${esc((x.liga || []).map(p => JOGO_PECAS[p] || p).join(', '))}</li>`).join('')}</ul>` : ''}
             <p class="chart-help">Regras versão ${b.regras.versao}.</p>
             <label class="gerenciar-opcao"><input type="checkbox" id="jogoOcultar" ${jogoOculto() ? 'checked' : ''}> Ocultar o jogo para mim
                 (esconde o mini-cartão e os avisos neste navegador; a conta continua)</label>
@@ -318,7 +441,7 @@ function renderMinhaSemana() {
     el.hidden = false;
     el.innerHTML = `<button type="button" class="jogo-mini-abrir" data-jogo="abrir">
             <span class="jogo-mini-linha">${ic('star')} <strong>${s.estrelas || 0}/${s.possiveis || 0}</strong>
-            · ${ic('flame')} ${seq.dias || 0} ${seq.dias === 1 ? 'dia limpo' : 'dias limpos'}
+            · ${ic('flame')} ${seq.dias || 0} ${seq.dias === 1 ? 'dia limpo' : 'dias limpos'}${seq.voltou ? ' (de volta!)' : ''}
             ${b.time && b.time.no_prazo && b.time.no_prazo.taxa != null ? `· time ${jogoPct(b.time.no_prazo.taxa)} de ${jogoPct(b.time.meta.alvo)}` : ''}</span>
             <span class="jogo-rotulo">Sua semana no jogo do atendimento</span></button>
         ${risco.length ? `<p class="jogo-risco">${ic('alert')} ${esc(jogoTextoRisco(risco.length, fecha, seq.dias || 0, b.base_ate && b.base_ate.whatsapp))}
@@ -353,18 +476,510 @@ function jogoVerClientes() {
     abrirAtender();
 }
 
+// ══ Avaliação do atendimento (Atendimento › Time) ══════════════════════════════════════════════════════════════
+
+function avalLinha(entrada, semana) { return ((entrada && entrada.semanas) || []).find(s => s.inicio === semana) || null; }
+function avalLinhaTime(b, semana) { return (((b.time || {}).semanas) || []).find(s => s.inicio === semana) || null; }
+function avalSemana(b) {
+    const lista = b.semanas || [];
+    if (!lista.includes(avalEstado.semana)) avalEstado.semana = lista[0] || null;
+    return avalEstado.semana;
+}
+function avalMinimos() {
+    const m = ((jogoBloco() || {}).regras || {}).minimos || {};
+    return { resposta: m.resposta || AVAL_MINIMOS.resposta, retomada: m.retomada || AVAL_MINIMOS.retomada,
+        atendimento: m.roteiro || AVAL_MINIMOS.atendimento };
+}
+function avalQuando(q) { return q ? (q.length > 10 ? `${jogoDia(q)} ${q.slice(11, 16)}` : jogoDia(q)) : ''; }
+function avalConversaExiste(id) { return !!id && typeof D !== 'undefined' && (D.conversas || []).some(c => c.id === id); }
+
+// Número com a cor da faixa fixa (nunca vermelho: abaixo do bronze fica neutro) e o nome da faixa para quem não vê cor
+function avalChip(par, faixas, minimo) {
+    const { taxa, nivel, pouca } = avalNivel(par, faixas, minimo);
+    if (taxa == null) return '<span class="aval-chip aval-sem">—</span>';
+    const nome = nivel == null ? (pouca ? 'pouca amostra, sem faixa' : '') : AVAL_FAIXAS_NOMES[nivel];
+    return `<span class="aval-chip${nivel == null ? '' : ' aval-faixa-' + nivel}"${nome ? ` title="${esc(nome)}"` : ''}>${jogoPct(taxa)}`
+        + `${nome ? `<span class="sr-only">, ${esc(nome)}</span>` : ''}</span>`;
+}
+
+function avalCelula(par, faixas, minimo, sub) {
+    if (avalTaxa(par) == null) return '<td class="num aval-vazia">—</td>';
+    return `<td class="num">${avalChip(par, faixas, minimo)} <small>${sub || `${jogoNum(par[0])} de ${jogoNum(par[1])}`}</small></td>`;
+}
+
+function avalVendasCelula(v) {
+    const f = (v && v.fechadas) || 0, a = (v && v.assistencias) || 0;
+    return `${f}${a ? ` <small>+${a} ${a === 1 ? 'assistência' : 'assistências'}</small>` : ''}`;
+}
+
+function avalSeletorSemana(b, semana) {
+    return `<label class="aval-semana">Semana
+        <select id="avaliacaoSemana">${(b.semanas || []).map(s => {
+            const t = avalLinhaTime(b, s);
+            const fim = new Date(s + 'T12:00');
+            fim.setDate(fim.getDate() + 5);
+            return `<option value="${esc(s)}"${s === semana ? ' selected' : ''}>${jogoDia(s)} a ${jogoDia(jogoIsoLocal(fim))}${t && t.fechada ? ' · fechada' : ' · parcial'}</option>`;
+        }).join('')}</select></label>`;
+}
+
+function avalLegenda(b) {
+    const f = (b.regras || {}).faixas || {};
+    const min = avalMinimos();
+    const linha = (nome, chave) => (f[chave] ? `<li><strong>${nome}</strong>: bronze ${jogoPct(f[chave][0])}, prata ${jogoPct(f[chave][1])}, ouro ${jogoPct(f[chave][2])}
+        (cor a partir de ${min[chave]} casos)</li>` : '');
+    return `<p class="aval-legenda" aria-label="Faixas">${AVAL_FAIXAS_NOMES.map((n, i) => `<span class="aval-chip aval-faixa-${i}">${esc(n)}</span>`).join(' ')}</p>
+        <details class="aval-como"><summary>${ic('help')} Como é contado</summary>
+            <ul>${linha('Resposta no prazo', 'resposta')}${linha('Retomada', 'retomada')}${linha('Atendimento', 'atendimento')}</ul>
+            <ul>${Object.entries((b.regras || {}).textos || {}).map(([k, t]) => `<li><strong>${esc({ resposta: 'Resposta no prazo', retomada: 'Retomada',
+                atendimento: 'Atendimento (checklist)', vendas: 'Vendas e assistências' }[k] || k)}</strong>: ${esc(t)}</li>`).join('')}
+                <li><strong>Esquecidos</strong>: cliente de prioridade média ou alta esperando mais de 4 h úteis, para quem era responsável na hora.</li>
+                <li><strong>Sem resposta (abandonados)</strong>: vez do cliente que ficou mais de 1 dia útil sem resposta com conteúdo.</li>
+                <li><strong>Contestação</strong>: cada um pode contestar um evento seu até ${(b.regras || {}).contestacao_dias || 7} dias depois de a semana fechar;
+                    o gerente decide e a semana corrigida fica marcada.</li></ul>
+            <p class="chart-help">Semana fechada fica congelada: só uma contestação aceita a corrige. Ninguém é posto em lista de melhor e
+                pior: a ordem é alfabética e as cores são das faixas fixas, iguais para todos.</p>
+        </details>`;
+}
+
+// Itens da semana de uma pessoa (o mesmo para o gerente e para o próprio vendedor)
+function avalItens(b, s, { time = null, estrelas = null } = {}) {
+    const f = (b.regras || {}).faixas || {};
+    const min = avalMinimos();
+    const at = s.atendimento || {};
+    const doTime = k => (time && time[k] != null ? ` · time ${jogoPct(time[k])}` : '');
+    const estrela = k => (estrelas && estrelas[k] ? ` ${jogoEstrelas(estrelas[k].estrelas || 0, estrelas[k].amostra === 'pouca')}` : '');
+    const passos = Object.keys(AVAL_PASSOS).filter(i => ((at.itens || {})[i] || [0, 0])[1] > 0);
+    const item = (nome, valor, det) => `<li class="aval-item"><span class="aval-item-nome">${nome}</span>
+        <span class="aval-item-valor">${valor}</span>${det ? `<span class="aval-item-det">${det}</span>` : ''}</li>`;
+    const par = p => (p && p[1] ? `${jogoNum(p[0])} de ${jogoNum(p[1])}` : 'sem casos');
+    return `<ul class="aval-itens">
+        ${item('Resposta no prazo', avalChip(s.resposta, f.resposta, min.resposta) + estrela('resposta'), `${par(s.resposta)} leads${doTime('resposta')}`)}
+        ${item('1ª resposta', s.t1_p50 == null ? '—' : `${jogoNum(s.t1_p50)} min`, s.t1_p50 == null ? '' : `mediana em minutos úteis${s.t1_p90 != null ? ` · 10% mais lentos: ${jogoNum(s.t1_p90)} min` : ''}`)}
+        ${item('Retomada', avalChip(s.retomada, f.retomada, min.retomada) + estrela('retomada'), `${par(s.retomada)} clientes${doTime('retomada')}`)}
+        ${item('Atendimento', avalChip([at.feitos, at.aplicaveis], f.atendimento, min.atendimento), `${esc(avalTextoPassos(at))}${doTime('atendimento')}`)}
+        ${passos.length ? `<li class="aval-item aval-item-passos"><details><summary>Passos do checklist</summary><ul class="aval-passos">${passos.map(i => {
+            const [sim, aplic] = at.itens[i];
+            return `<li><span>${esc(AVAL_PASSOS[i])}</span><span>${sim} de ${aplic}</span></li>`;
+        }).join('')}</ul></details></li>` : ''}
+        ${item('Vendas', esc(avalTextoVendas(s.vendas)), 'quem fechou ganha a venda; quem atendeu antes, a assistência')}
+        ${item('Esquecidos', String(s.esquecidos || 0), 'passaram de 4 h úteis esperando')}
+        ${item('Sem resposta', String(s.abandonados || 0), 'mais de 1 dia útil sem resposta com conteúdo')}
+    </ul>`;
+}
+
+function avalInformativos(s, gerente) {
+    const linhas = [
+        ['Ritmo na conversa', s.ritmo && s.ritmo[1] ? `${jogoPct(avalTaxa(s.ritmo))} (${jogoNum(s.ritmo[0])} de ${jogoNum(s.ritmo[1])} vezes do cliente em 15 min)` : null],
+        ['1ª resposta até 5 / 15 / 60 min', s.ate5 != null || s.ate15 != null ? `${jogoPct(s.ate5)} / ${jogoPct(s.ate15)} / ${jogoPct(s.ate60)}` : null],
+        ['Começou com mensagem pronta vazia', s.comecou_vazia != null ? jogoPct(s.comecou_vazia) : null],
+        ['Pegou lead já atrasado', s.pegou_atrasado != null ? String(s.pegou_atrasado) : null],
+        ['Retomada só por registro', s.so_registro != null ? String(s.so_registro) : null],
+        ['Objeções contornadas', s.objecoes && s.objecoes[1] ? `${s.objecoes[0]} de ${s.objecoes[1]}` : null],
+        ['Dias trabalhados', s.dias_trabalhados != null ? `${s.dias_trabalhados}${s.dias_limpos != null ? ` · ${s.dias_limpos} limpos` : ''}${s.dias_coringa ? ` · ${s.dias_coringa} com coringa` : ''}` : null],
+        ['Dias de escala sem mensagem', s.dias_sem_mensagem != null ? String(s.dias_sem_mensagem) : null],
+    ];
+    if (gerente) {
+        linhas.push(['Cordialidade (IA, só informação)', s.cordialidade != null ? `${jogoNum(s.cordialidade)} de 10` : 'sem conversas avaliadas']);
+        linhas.push(['Clareza (IA, só informação)', s.clareza != null ? `${jogoNum(s.clareza)} de 10` : 'sem conversas avaliadas']);
+    }
+    const visiveis = linhas.filter(([, v]) => v != null);
+    return `<dl class="aval-info">${visiveis.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join('') || '<div><dt>Sem informativos nesta semana</dt><dd>—</dd></div>'}</dl>
+        ${gerente ? `<details class="aval-regua"><summary>Régua da cordialidade e da clareza</summary>
+            ${Object.entries(AVAL_REGUA).map(([nome, r]) => `<p><strong>${nome === 'cordialidade' ? 'Cordialidade' : 'Clareza'}</strong></p>
+                <ul>${r.map(([n, t]) => `<li><strong>${n}</strong>: ${esc(t)}</li>`).join('')}</ul>`).join('')}
+            <p class="chart-help">Notas da IA da conversa inteira: não entram na avaliação nem no jogo.</p></details>` : ''}`;
+}
+
+function avalStatusDe(e) {
+    const c = e.contestacao || (avalEstado.enviadas.has(e.id) ? { status: avalEstado.enviadas.get(e.id) } : null);
+    return c ? c.status : null;
+}
+
+function avalFormContestar(id) {
+    return `<form class="aval-form-contestar" data-aval-form="${esc(id)}" novalidate>
+        <label for="avalMotivo">O que aconteceu? <small>(até 300 caracteres)</small></label>
+        <textarea id="avalMotivo" maxlength="300" rows="3"></textarea>
+        <p class="aval-aviso-lgpd">${ic('shield')} Não escreva nome, telefone ou CPF do cliente: conte só o que aconteceu
+            (ex.: "estava de folga", "respondi por ligação").</p>
+        <p class="form-erro" role="alert" hidden></p>
+        <div class="aval-form-acoes">
+            <button type="submit" class="btn-tool btn-tool-destaque" data-aval-enviar>${ic('send')} Enviar ao gerente</button>
+            <button type="button" class="btn-tool" data-aval-cancelar>Cancelar</button>
+        </div>
+    </form>`;
+}
+
+// "Por que contou": os eventos da pessoa na semana, do mais novo para o mais velho, com o motivo gerado pelo sistema
+function avalEventos(entrada, semana, b, { contestar = false, gerente = false } = {}) {
+    const eventos = (entrada.eventos || []).filter(e => e.semana === semana)
+        .sort((x, y) => String(y.quando).localeCompare(String(x.quando)));
+    const recentes = new Set((b.semanas || []).slice(0, 2));
+    if (!eventos.length) {
+        return `<div class="aval-eventos"><p class="chart-help">${recentes.has(semana)
+            ? 'Nenhum evento nesta semana.'
+            : 'Os eventos de cada ponto ficam no painel por 2 semanas; os números desta semana estão congelados acima.'}</p></div>`;
+    }
+    const dias = (b.regras || {}).contestacao_dias || 7;
+    const agora = new Date();
+    const pode = contestar && (typeof modoServidor === 'undefined' || modoServidor);
+    return `<ul class="aval-eventos">${eventos.map(e => {
+        const status = avalStatusDe(e);
+        const icone = e.resultado === 'ok' ? 'check-circle' : e.resultado === 'time' ? 'users' : 'alert-circle';
+        const itens = e.tipo === 'roteiro' ? Object.entries(e.itens || {}).map(([i, v]) => `<span class="aval-passo aval-passo-${v === 'sim' ? 'sim' : 'nao'}">${v === 'sim' ? ic('check-circle') : ''}${esc(AVAL_PASSOS[i] || i)}${v === 'sim' ? '' : '<span class="sr-only"> (faltou)</span>'}</span>`).join('') : '';
+        return `<li class="aval-evento aval-ev-${esc(e.resultado || 'ok')}">
+            <div class="aval-ev-topo">${ic(icone)}<strong>${esc(AVAL_TIPOS[e.tipo] || e.tipo)}</strong>
+                <span class="aval-ev-quando">${esc(avalQuando(e.quando))}</span>
+                <span class="aval-ev-res">${esc(avalResultado(e))}</span></div>
+            <p class="aval-ev-motivo">${esc(e.motivo || '')}</p>
+            ${itens ? `<p class="aval-passos-ev">${itens}</p>` : ''}
+            ${gerente && e.conferir ? '<p class="aval-ev-conferir">RevendaMais e painel trazem vendedores diferentes: conferir.</p>' : ''}
+            <div class="aval-ev-acoes">
+                ${avalConversaExiste(e.chat_id) ? `<button type="button" class="btn-link" data-ficha="${esc(e.chat_id)}">Ver conversa</button>` : ''}
+                ${status ? `<span class="aval-ev-status">${ic('hourglass')} Contestação ${esc(AVAL_STATUS[status] || status)}</span>` : ''}
+                ${pode && avalPodeContestar(e, agora, dias, new Set(avalEstado.enviadas.keys()))
+                    ? `<button type="button" class="btn-tool" data-aval-contestar="${esc(e.id)}">${ic('pen')} Contestar</button>` : ''}
+            </div>
+            ${avalEstado.contestando === e.id ? avalFormContestar(e.id) : ''}
+        </li>`;
+    }).join('')}</ul>`;
+}
+
+function avalVendas(entrada, gerente) {
+    const evs = (entrada.eventos || []).filter(e => e.tipo === 'venda' || e.tipo === 'assistencia')
+        .sort((x, y) => String(y.quando).localeCompare(String(x.quando)));
+    const tot = (entrada.semanas || []).reduce((a, s) => ({ fechadas: a.fechadas + ((s.vendas || {}).fechadas || 0),
+        assistencias: a.assistencias + ((s.vendas || {}).assistencias || 0) }), { fechadas: 0, assistencias: 0 });
+    return `<p class="chart-help">Nas 12 semanas: ${esc(avalTextoVendas(tot))}.</p>
+        ${evs.length ? `<ul class="aval-vendas">${evs.map(e => `<li><strong>${e.tipo === 'venda' ? 'Venda' : 'Assistência'}</strong>
+            <span class="aval-ev-quando">${esc(avalQuando(e.quando))}</span> ${esc(e.motivo || '')}
+            ${gerente && e.conferir ? ' <span class="tag-mini">conferir</span>' : ''}
+            ${avalConversaExiste(e.chat_id) ? ` <button type="button" class="btn-link" data-ficha="${esc(e.chat_id)}">Ver conversa</button>` : ''}</li>`).join('')}</ul>`
+            : '<p class="chart-help">Nenhuma venda ou assistência nas 2 últimas semanas.</p>'}`;
+}
+
+function avalSemanas(b, entrada) {
+    const f = (b.regras || {}).faixas || {};
+    const min = avalMinimos();
+    return `<div class="table-wrapper"><table class="leads-table data-table aval-semanas">
+        <thead><tr><th>Semana</th><th>Resposta no prazo</th><th>Retomada</th><th>Atendimento</th><th>Vendas</th><th>Esquecidos</th></tr></thead>
+        <tbody>${(b.semanas || []).map(sem => {
+            const s = avalLinha(entrada, sem);
+            if (!s) return `<tr><td>${jogoDia(sem)}</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>`;
+            const at = s.atendimento || {};
+            return `<tr><td>${jogoDia(sem)} ${s.fechada ? `<span class="aval-congelada" title="Semana fechada: não muda mais">${ic('shield')} fechada</span>` : '<small>parcial</small>'}
+                ${s.corrigida ? ' <span class="tag-mini">corrigida por contestação</span>' : ''}</td>
+                ${avalCelula(s.resposta, f.resposta, min.resposta)}${avalCelula(s.retomada, f.retomada, min.retomada)}
+                ${avalCelula([at.feitos, at.aplicaveis], f.atendimento, min.atendimento, esc(avalTextoPassos(at)))}
+                <td class="num">${avalVendasCelula(s.vendas)}</td><td class="num">${s.esquecidos || 0}</td></tr>`;
+        }).join('')}</tbody></table></div>`;
+}
+
+// Contestações da pessoa (gerente): as pendentes com aceitar/recusar e nota; as decididas com a situação
+function avalFila(b, nome) {
+    const todas = Object.entries(avalEstado.contestacoes || {}).filter(([, c]) => c.vendedor === nome)
+        .sort(([, x], [, y]) => (x.status === 'pendente' ? 0 : 1) - (y.status === 'pendente' ? 0 : 1) || String(y.criado_em).localeCompare(String(x.criado_em)));
+    if (!todas.length) return avalEstado.contestacoes == null ? '' : '<div class="aval-fila"><p class="chart-help">Nenhuma contestação desta pessoa.</p></div>';
+    const eventos = new Map(((b.vendedores[nome] || {}).eventos || []).map(e => [e.id, e]));
+    return `<div class="aval-fila"><ul>${todas.map(([id, c]) => {
+        const e = eventos.get(c.evento);
+        const oQue = e ? `${esc(AVAL_TIPOS[e.tipo] || e.tipo)} · ${esc(avalQuando(e.quando))}: ${esc(e.motivo || '')}` : 'Evento de uma semana anterior às 2 que ficam no painel';
+        return `<li class="aval-contestacao" data-contestacao="${esc(id)}">
+            <p class="aval-ct-evento">${oQue}</p>
+            <p class="aval-ct-motivo">${ic('message')} "${esc(c.motivo)}" <small>${esc(avalQuando(c.criado_em))}</small></p>
+            ${c.status === 'pendente' ? `<label class="aval-ct-nota">Nota para o vendedor <small>(opcional, até 300 caracteres)</small>
+                    <textarea maxlength="300" rows="2" data-aval-nota="${esc(id)}"></textarea></label>
+                <p class="aval-aviso-lgpd">${ic('shield')} Não escreva nome, telefone ou CPF do cliente.</p>
+                <p class="form-erro" role="alert" hidden></p>
+                <div class="aval-form-acoes">
+                    <button type="button" class="btn-tool btn-tool-destaque" data-aval-decidir="aceita" data-id="${esc(id)}">${ic('check-circle')} Aceitar</button>
+                    <button type="button" class="btn-tool" data-aval-decidir="recusada" data-id="${esc(id)}">Recusar</button>
+                </div>`
+                : `<p class="aval-ct-decisao"><span class="badge badge-neutral">${esc(AVAL_STATUS[c.status] || c.status)}</span>
+                    ${c.decidido_em ? `<small>em ${esc(avalQuando(c.decidido_em))}</small>` : ''}${c.nota ? ` · ${esc(c.nota)}` : ''}</p>`}
+        </li>`;
+    }).join('')}</ul></div>`;
+}
+
+function avalResumoFila() {
+    const pend = {};
+    Object.values(avalEstado.contestacoes || {}).forEach(c => { if (c.status === 'pendente') pend[c.vendedor] = (pend[c.vendedor] || 0) + 1; });
+    const nomes = Object.keys(pend).sort((x, y) => x.localeCompare(y, 'pt-BR'));
+    if (!nomes.length) return '';
+    const total = nomes.reduce((s, v) => s + pend[v], 0);
+    return `<p class="aval-fila-resumo">${ic('hourglass')} <strong>${total} ${total === 1 ? 'contestação' : 'contestações'} para decidir</strong>
+        ${nomes.map(v => `<button type="button" class="btn-tool" data-aval-abrir="${esc(v)}">${esc(avalNomeCurto(v))} (${pend[v]})</button>`).join('')}</p>`;
+}
+
+function avalPendentesDe(v) {
+    return Object.values(avalEstado.contestacoes || {}).filter(c => c.vendedor === v && c.status === 'pendente').length;
+}
+
+function avalTabelaTime(b, semana) {
+    const f = (b.regras || {}).faixas || {};
+    const min = avalMinimos();
+    const nomes = avalNomes(b).filter(v => typeof naEquipe !== 'function' || naEquipe(v));
+    if (!nomes.length) return '<p class="chart-help">A tabela de cada pessoa é do gerente. Ninguém com atendimento nas 12 semanas.</p>';
+    const t = avalLinhaTime(b, semana) || {};
+    const linhas = nomes.map(v => {
+        const s = avalLinha(b.vendedores[v], semana) || {};
+        const at = s.atendimento || {};
+        const pend = avalPendentesDe(v);
+        return `<tr class="clickable${avalEstado.pessoa === v ? ' aval-aberta' : ''}" data-aval-pessoa="${esc(v)}" tabindex="0"
+                aria-label="Abrir a avaliação de ${esc(avalNomeCurto(v))}">
+            <td><strong>${esc(avalNomeCurto(v))}</strong>${s.corrigida ? ' <span class="tag-mini">corrigida</span>' : ''}
+                ${pend ? ` <span class="badge badge-warning">${pend} para decidir</span>` : ''}</td>
+            ${avalCelula(s.resposta, f.resposta, min.resposta)}
+            <td class="num">${s.t1_p50 == null ? '—' : `${jogoNum(s.t1_p50)} min`}</td>
+            ${avalCelula(s.retomada, f.retomada, min.retomada)}
+            ${avalCelula([at.feitos, at.aplicaveis], f.atendimento, min.atendimento, esc(avalTextoPassos(at)))}
+            <td class="num">${avalVendasCelula(s.vendas)}</td>
+            <td class="num">${s.esquecidos || 0}</td>
+            <td class="num">${s.abandonados || 0}</td>
+        </tr>`;
+    }).join('');
+    const ta = t.atendimento || {};
+    // Linha do time: sem cor (as faixas são de cada pessoa); data-label para o cartão do celular
+    const neutra = (par, rotulo) => (avalTaxa(par) == null ? `<td class="num" data-label="${rotulo}">—</td>`
+        : `<td class="num" data-label="${rotulo}">${jogoPct(avalTaxa(par))} <small>${jogoNum(par[0])} de ${jogoNum(par[1])}</small></td>`);
+    return `<div class="table-wrapper"><table class="leads-table data-table aval-tabela" id="tblAvaliacao">
+        <thead><tr><th>Vendedor</th><th class="num">Resposta no prazo</th><th class="num">1ª resposta</th><th class="num">Retomada</th>
+            <th class="num">Atendimento</th><th class="num">Vendas</th><th class="num">Esquecidos</th><th class="num">Abandonados</th></tr></thead>
+        <tbody>${linhas}</tbody>
+        <tfoot><tr><td>Time</td>${neutra(t.resposta, 'Resposta no prazo')}
+            <td class="num" data-label="1ª resposta">${t.t1_p50 == null ? '—' : `${jogoNum(t.t1_p50)} min`}</td>${neutra(t.retomada, 'Retomada')}
+            ${neutra([ta.feitos, ta.aplicaveis], 'Atendimento')}
+            <td class="num" data-label="Vendas">${t.vendas || 0}${t.sem_dono ? ` <small>${t.sem_dono} sem dono</small>` : ''}</td>
+            <td class="num" data-label="Esquecidos">${t.esquecidos || 0}</td><td class="num" data-label="Abandonados">${t.abandonados || 0}</td></tr></tfoot>
+    </table></div>`;
+}
+
+function avalDetalheHtml(b, nome, semana) {
+    const e = (b.vendedores || {})[nome];
+    if (!e) return '';
+    const s = avalLinha(e, semana) || {};
+    return `<div class="aval-detalhe-topo">
+            <h4>${ic('user')} ${esc(avalNomeCurto(nome))} <small>semana de ${jogoDia(semana)}${s.fechada ? ' · fechada' : ' · parcial'}${s.corrigida ? ' · corrigida por contestação' : ''}</small></h4>
+            <span class="aval-detalhe-acoes">
+                <button type="button" class="btn-tool" data-aval-conversas="${esc(nome)}">${ic('list')} Ver os atendimentos</button>
+                <button type="button" class="btn-tool" data-aval-fechar>${ic('x')} Fechar</button>
+            </span>
+        </div>
+        ${avalFila(b, nome)}
+        <div class="aval-detalhe-grade">
+            <section class="aval-secao"><h5>Itens da semana</h5>${avalItens(b, s)}</section>
+            <section class="aval-secao"><h5>Informativos</h5>${avalInformativos(s, true)}</section>
+        </div>
+        <section class="aval-secao"><h5>Por que contou</h5>${avalEventos(e, semana, b, { gerente: true })}</section>
+        <section class="aval-secao"><h5>Vendas e assistências</h5>${avalVendas(e, true)}</section>
+        <section class="aval-secao"><h5>12 semanas</h5>${avalSemanas(b, e)}</section>`;
+}
+
+// Abre (ou atualiza) o detalhe da pessoa no mesmo lugar, sem refazer a vista inteira
+function avalAbrirPessoa(nome, { rolar = false } = {}) {
+    const b = avalBloco();
+    const el = document.getElementById('avaliacaoPessoa');
+    if (!b || !el || !(b.vendedores || {})[nome]) return;
+    avalEstado.pessoa = nome;
+    el.innerHTML = avalDetalheHtml(b, nome, avalSemana(b));
+    el.hidden = false;
+    document.querySelectorAll('#tblAvaliacao tr[data-aval-pessoa]').forEach(tr => tr.classList.toggle('aval-aberta', tr.dataset.avalPessoa === nome));
+    if (rolar) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+}
+
+function avalFecharPessoa() {
+    const el = document.getElementById('avaliacaoPessoa');
+    avalEstado.pessoa = null;
+    if (el) { el.hidden = true; el.innerHTML = ''; }
+    document.querySelectorAll('#tblAvaliacao tr.aval-aberta').forEach(tr => tr.classList.remove('aval-aberta'));
+}
+
+function avalAtualizarGerente() {
+    const b = avalBloco();
+    const resumo = document.getElementById('avaliacaoFilaResumo');
+    if (resumo) resumo.innerHTML = avalResumoFila();
+    const tabela = document.getElementById('avaliacaoTabela');
+    if (b && tabela) tabela.innerHTML = avalTabelaTime(b, avalSemana(b));
+    if (avalEstado.pessoa) avalAbrirPessoa(avalEstado.pessoa);
+}
+
+// Contestações (gerente vê todas): pedidas ao servidor uma vez por abertura e depois de cada decisão
+async function avalCarregarContestacoes(forcar = false) {
+    if (avalEstado.carregando || (avalEstado.contestacoes && !forcar) || typeof modoServidor === 'undefined' || !modoServidor) return;
+    avalEstado.carregando = true;
+    try {
+        const r = await pedirAPI('/api/avaliacao/contestacoes');
+        if (r.ok) {
+            const dados = await r.json();
+            avalEstado.contestacoes = dados && typeof dados === 'object' && !Array.isArray(dados) ? dados : {};
+            avalAtualizarGerente();
+        }
+    } catch (e) { /* sem conexão: a fila aparece na próxima abertura */ } finally {
+        avalEstado.carregando = false;
+    }
+}
+
+function avalVistaGerente(b, semana) {
+    const sem = (b.nomes_sem_dono || []).length
+        ? `<p class="aval-aviso">${ic('alert-circle')} Venda sem dono: o nome do vendedor no RevendaMais (${esc(b.nomes_sem_dono.join(', '))})
+            não casa com ninguém do painel. Acerte o mapa de nomes para a venda contar para quem fechou.</p>` : '';
+    return `<p class="chart-help aval-intro">Cada um responde pelos próprios atos: o ponto vai para quem mandou a mensagem; a falta, para quem
+            era o responsável na hora (de folga, fica com o time). A venda é de quem fechou; quem atendeu antes ganha assistência.
+            Ordem alfabética e cores pelas faixas fixas. Clique na pessoa para ver o porquê.</p>
+        <div id="avaliacaoFilaResumo">${avalResumoFila()}</div>
+        ${sem}
+        <div class="aval-topo">${avalSeletorSemana(b, semana)}${avalLegenda(b)}</div>
+        <div id="avaliacaoTabela">${avalTabelaTime(b, semana)}</div>
+        <div class="aval-detalhe" id="avaliacaoPessoa" role="region" aria-label="Avaliação da pessoa" hidden></div>`;
+}
+
+function avalVistaCarteira(b, eu, semana) {
+    if (!eu) {
+        return `<p class="chart-help aval-vazio">${ic('clipboard')} A avaliação de cada pessoa aparece para o gerente e, para cada vendedor,
+            só o próprio cartão. Este login não está ligado a um vendedor.</p>`;
+    }
+    const e = b.vendedores[eu];
+    const s = avalLinha(e, semana) || {};
+    const t = avalLinhaTime(b, semana);
+    const jogo = jogoBloco();
+    const estrelas = jogo && jogoVisivel() && jogo.modo !== 'sombra' && (jogo.semana || {}).inicio === semana
+        ? (((jogo.vendedores || {})[eu] || {}).semana || {}).itens : null;
+    const minhas = [...(e.contestacoes || [])];
+    avalEstado.enviadas.forEach((status, evento) => { if (!minhas.some(c => c.evento === evento)) minhas.push({ evento, status }); });
+    const eventos = new Map((e.eventos || []).map(x => [x.id, x]));
+    return `<div class="aval-topo">${avalSeletorSemana(b, semana)}</div>
+        <div class="aval-cartao">
+            <h4>${ic('user')} Sua semana <small>${s.fechada ? 'fechada: não muda mais' : 'parcial: muda a cada atualização'}${s.corrigida ? ' · corrigida por contestação' : ''}</small></h4>
+            <p class="chart-help">Comparada com as faixas fixas, iguais para todos${t && t.percentual ? ', e com o time' : ''}.
+                O ponto é de quem fez; a falta, de quem era o responsável na hora.</p>
+            ${avalItens(b, s, { time: t && t.percentual, estrelas })}
+            <details class="aval-mais"><summary>Mais sobre a semana</summary>${avalInformativos(s, false)}</details>
+        </div>
+        <section class="aval-secao"><h5>Por que contou</h5>
+            <p class="chart-help">Discorda de uma falta? Conteste até ${(b.regras || {}).contestacao_dias || 7} dias depois de a semana fechar: o gerente decide.</p>
+            ${avalEventos(e, semana, b, { contestar: true })}</section>
+        ${minhas.length ? `<section class="aval-secao"><h5>Suas contestações</h5><ul class="aval-vendas">${minhas.map(c => {
+            const ev = eventos.get(c.evento);
+            return `<li>${ev ? `<strong>${esc(AVAL_TIPOS[ev.tipo] || ev.tipo)}</strong> ${esc(avalQuando(ev.quando))}` : 'Evento de semana anterior'}:
+                ${esc(AVAL_STATUS[c.status] || c.status)}</li>`;
+        }).join('')}</ul></section>` : ''}
+        ${avalLegenda(b)}`;
+}
+
+function renderAvaliacao() {
+    const el = document.getElementById('avaliacaoConteudo');
+    if (!el) return;
+    const b = avalBloco();
+    if (!b || !b.vendedores) {
+        el.innerHTML = `<p class="chart-help aval-vazio">${ic('clipboard')} A avaliação do atendimento aparece depois da próxima atualização dos dados.</p>`;
+        return;
+    }
+    const semana = avalSemana(b);
+    if (jogoGerente()) {
+        el.innerHTML = avalVistaGerente(b, semana);
+        if (avalEstado.pessoa && (b.vendedores || {})[avalEstado.pessoa]) avalAbrirPessoa(avalEstado.pessoa);
+        else avalEstado.pessoa = null;
+        avalCarregarContestacoes();
+    } else {
+        el.innerHTML = avalVistaCarteira(b, avalMeuVendedor(), semana);
+        const area = el.querySelector('.aval-form-contestar textarea');
+        if (area) area.focus();
+    }
+}
+
+async function avalEnviarContestacao(form) {
+    const id = form.dataset.avalForm;
+    const area = form.querySelector('textarea');
+    const erro = form.querySelector('.form-erro');
+    const botao = form.querySelector('[data-aval-enviar]');
+    const motivo = (area.value || '').trim();
+    const falhar = texto => { erro.hidden = false; erro.textContent = texto; botao.disabled = false; };
+    if (!motivo) return falhar('Escreva o que aconteceu.');
+    if (motivo.length > 300) return falhar('Use até 300 caracteres.');
+    botao.disabled = true;
+    try {
+        const r = await postJSON('/api/avaliacao/contestar', { evento: id, motivo });
+        avalEstado.enviadas.set(id, (r.contestacao && r.contestacao.status) || 'pendente');
+        avalEstado.contestando = null;
+        renderAvaliacao();
+        if (typeof mostrarAviso === 'function') mostrarAviso('Contestação enviada. O gerente decide; a correção vale na próxima atualização.');
+    } catch (e) {
+        falhar(e.message || 'Não foi possível enviar. Tente de novo.');
+    }
+}
+
+async function avalDecidir(botao) {
+    const id = botao.dataset.id;
+    const item = botao.closest('.aval-contestacao');
+    const nota = item ? (item.querySelector('[data-aval-nota]') || {}).value || '' : '';
+    const erro = item && item.querySelector('.form-erro');
+    item && item.querySelectorAll('[data-aval-decidir]').forEach(x => { x.disabled = true; });
+    try {
+        const r = await postJSON('/api/avaliacao/decidir', { id, decisao: botao.dataset.avalDecidir, nota: nota.trim() });
+        if (avalEstado.contestacoes && r.contestacao) avalEstado.contestacoes[id] = r.contestacao;
+        avalAtualizarGerente();
+        if (typeof mostrarAviso === 'function') mostrarAviso(r.aviso ? `Decisão gravada: ${r.aviso}.` : 'Decisão gravada.');
+    } catch (e) {
+        if (erro) { erro.hidden = false; erro.textContent = e.message || 'Não foi possível gravar a decisão.'; }
+        item && item.querySelectorAll('[data-aval-decidir]').forEach(x => { x.disabled = false; });
+    }
+}
+
+// "Ver os atendimentos": o vendedor vira o filtro do topo (troca o que estava, mantém período e canal) e a lista abre
+function avalVerAtendimentos(v) {
+    if (typeof G === 'undefined' || typeof drillTo !== 'function') return;
+    G.vendedor = v;
+    if (typeof onGlobalChange === 'function') onGlobalChange();
+    drillTo(`atendimentos de ${avalNomeCurto(v)}`, c => c.vendedor_principal === v);
+}
+
+function avalAbrirVista() {
+    if (typeof showTab === 'function') showTab('sellers');
+    if (typeof mostrarVisao === 'function') mostrarVisao('sellers', 'time');
+    if (typeof mostrarVistaTime === 'function') mostrarVistaTime('avaliacao', { rolar: true });
+}
+
 document.addEventListener('click', e => {
     const alvo = e.target.closest('[data-jogo]');
-    if (!alvo) return;
-    if (alvo.dataset.jogo === 'ver-clientes') return jogoVerClientes();
-    if (alvo.dataset.jogo === 'abrir') {
-        showTab('sellers');
-        if (typeof mostrarVisao === 'function') mostrarVisao('sellers', 'desafio');
+    if (alvo) {
+        if (alvo.dataset.jogo === 'ver-clientes') return jogoVerClientes();
+        if (alvo.dataset.jogo === 'avaliacao') return avalAbrirVista();
+        if (alvo.dataset.jogo === 'abrir') {
+            showTab('sellers');
+            if (typeof mostrarVisao === 'function') mostrarVisao('sellers', 'desafio');
+        }
+        return;
     }
+    if (!e.target.closest('#avaliacaoConteudo')) return;
+    const decidir = e.target.closest('[data-aval-decidir]');
+    if (decidir) return avalDecidir(decidir);
+    const abrir = e.target.closest('[data-aval-abrir]');
+    if (abrir) return avalAbrirPessoa(abrir.dataset.avalAbrir, { rolar: true });
+    if (e.target.closest('[data-aval-fechar]')) return avalFecharPessoa();
+    const conversas = e.target.closest('[data-aval-conversas]');
+    if (conversas) return avalVerAtendimentos(conversas.dataset.avalConversas);
+    const contestar = e.target.closest('[data-aval-contestar]');
+    if (contestar) { avalEstado.contestando = contestar.dataset.avalContestar; return renderAvaliacao(); }
+    if (e.target.closest('[data-aval-cancelar]')) { avalEstado.contestando = null; return renderAvaliacao(); }
+    const linha = e.target.closest('tr[data-aval-pessoa]');
+    if (linha && !e.target.closest('a, button, input, select, textarea')) {
+        if (avalEstado.pessoa === linha.dataset.avalPessoa) return avalFecharPessoa();
+        avalAbrirPessoa(linha.dataset.avalPessoa, { rolar: true });
+    }
+});
+document.addEventListener('submit', e => {
+    const form = e.target.closest && e.target.closest('.aval-form-contestar');
+    if (!form) return;
+    e.preventDefault();
+    avalEnviarContestacao(form);
 });
 // Depois de todos os DOMContentLoaded (o interface.js cria os botões das vistas): sem o bloco, a vista some
 document.addEventListener('DOMContentLoaded', () => setTimeout(jogoAtualizarVisibilidade, 0));
 document.addEventListener('change', e => {
+    if (e.target.id === 'avaliacaoSemana') {
+        avalEstado.semana = e.target.value;
+        avalEstado.contestando = null;
+        return renderAvaliacao();
+    }
     if (e.target.id !== 'jogoOcultar') return;
     try { localStorage.setItem(JOGO_OCULTO_KEY, e.target.checked ? '1' : '0'); } catch (err) {}
     renderMinhaSemana();
