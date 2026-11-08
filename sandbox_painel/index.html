@@ -266,11 +266,21 @@
                     <!-- LINHA 3: 7 COLUNAS (Evolução Semanal + Vendas RM) + 5 COLUNAS (Funil Visual & Desfecho das Conversas) -->
                     <div class="chart-card bento-span-7">
                         <div class="bento-card-head">
-                            <h3 class="chart-title">Evolução semanal — leads, propostas e vendas reais (RevendaMais)</h3>
+                            <h3 class="chart-title">Evolução semanal: volume e resultado</h3>
                             <div id="weeklySummaryPills" class="bento-rm-badges"></div>
                         </div>
-                        <p class="chart-help" id="chartWeeklyHelp">Semana do 1º contato e vendas reais lançadas no RevendaMais.</p>
-                        <div class="chart-container chart-container-bento-lg"><canvas id="chartWeekly"></canvas></div>
+                        <p class="chart-help" id="chartWeeklyHelp">Volume pela semana do 1º contato; resultado pela semana da venda.</p>
+                        <!-- Dois gráficos (spec 019 C): leads (dezenas) achatavam as vendas (unidades) num gráfico só -->
+                        <div class="semanal-duplo">
+                            <section class="semanal-bloco" aria-label="Volume por semana">
+                                <h4 class="semanal-titulo">Volume <span>leads e propostas</span></h4>
+                                <div class="chart-container chart-container-semanal"><canvas id="chartWeekly"></canvas></div>
+                            </section>
+                            <section class="semanal-bloco" aria-label="Resultado por semana">
+                                <h4 class="semanal-titulo">Resultado <span>vendas do time e do RevendaMais, pela data da venda</span></h4>
+                                <div class="chart-container chart-container-semanal"><canvas id="chartWeeklyResultado"></canvas></div>
+                            </section>
+                        </div>
                     </div>
 
                     <div class="chart-card bento-span-5">

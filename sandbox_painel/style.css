@@ -6987,3 +6987,10 @@ details > summary::-webkit-details-marker { display: none; }
 @media (max-width: 768px) {
     .toasts { bottom: calc(var(--tabbar-h) + 14px + env(safe-area-inset-bottom)); }
 }
+
+/* Evolução semanal em dois gráficos (volume × resultado), um embaixo do outro, com o mesmo eixo de semanas */
+.semanal-duplo { display: grid; gap: var(--sp-3); }
+.semanal-bloco { min-width: 0; }
+.semanal-titulo { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); font-weight: 700; color: var(--text-primary); }
+.semanal-titulo span { font-weight: 500; color: var(--text-muted); }
+.chart-container-semanal { position: relative; width: 100%; height: 190px; min-height: 190px; }

@@ -1281,10 +1281,10 @@ function initOverviewDelegates() {
             const pSafras = document.getElementById('ovPaneSafras');
             if (pSemanal) pSemanal.hidden = (modo !== 'semanal');
             if (pSafras) pSafras.hidden = (modo !== 'safras');
-            if (modo === 'semanal') {
-                const g = Chart.getChart('chartWeekly');
+            if (modo === 'semanal') ['chartWeekly', 'chartWeeklyResultado'].forEach(id => {
+                const g = Chart.getChart(id);
                 if (g) { g.stop(); g.resize(); }
-            }
+            });
             return;
         }
 
@@ -2461,16 +2461,22 @@ function renderInsights(R) {
     grid.querySelectorAll('.insight-action').forEach(b => b.addEventListener('click', () => out[b.dataset.i].action[1]()));
 }
 
+// Evolução semanal em dois gráficos (spec 019 C): o VOLUME (leads e propostas, pela semana do 1º contato) e o RESULTADO
+// (vendas do time pela data da venda e o que o RevendaMais lançou, pela semana da operação). Juntos num gráfico só, as
+// barras de leads (dezenas) achatavam as vendas (unidades) e cada série contava por uma data diferente.
 function renderWeekly(R) {
     const contagem = {};
     R.forEach(c => { if (c._semana) contagem[c._semana] = (contagem[c._semana] || 0) + 1; });
+    // Vendas do time no período pela data da venda (vendasPelaData, operacao.js): a conversa pode ser de antes
+    const vendasTime = vendasPelaData(baseRows('', ''), G.de, G.ate, dataDaVenda);
+    const semanaDaVenda = c => inicioSemana(String(dataDaVenda(c)).slice(0, 10));
     const todas = Object.keys(contagem).sort();
     // Conversas antigas isoladas (uma ou outra semana perdida meses antes) esticam o eixo sem informar nada
-    const inicio = todas.find(s => contagem[s] >= 5) || todas[0];
+    const inicio = todas.find(s => contagem[s] >= 5) || todas[0] || vendasTime.map(semanaDaVenda).sort()[0];
     const semanas = [];
     if (inicio) {
         const d = new Date(inicio + 'T12:00:00');
-        const ultima = todas[todas.length - 1];
+        const ultima = [todas[todas.length - 1] || inicio, ...vendasTime.map(semanaDaVenda)].sort().at(-1);
         while (isoLocal(d) <= ultima) {
             semanas.push(isoLocal(d));
             d.setDate(d.getDate() + 7);
@@ -2479,6 +2485,9 @@ function renderWeekly(R) {
     const ultimaDia = D.conversas.reduce((m, c) => (c._dia > m ? c._dia : m), '');
     const emAndamento = s => new Date(s + 'T12:00:00').getTime() + 6 * 86400000 > new Date(ultimaDia + 'T12:00:00').getTime();
     const por = s => R.filter(c => c._semana === s);
+    const vendasDaSemana = s => vendasTime.filter(c => semanaDaVenda(c) === s);
+    // Venda antiga (de conversa de meses antes) não estica o eixo: conta no selo e é dita na ajuda
+    const antesDoEixo = semanas.length ? vendasTime.filter(c => semanaDaVenda(c) < semanas[0]).length : 0;
     const cor = (base, s) => emAndamento(s) ? base.replace(/[\d.]+\)$/, '0.25)') : base;
     const tracejado = { borderDash: ctx => emAndamento(semanas[ctx.p1DataIndex]) ? [6, 4] : undefined };
     // RevendaMais: o que a loja de fato lançou, pela semana da operação (não do 1º contato). Não depende da
@@ -2494,116 +2503,97 @@ function renderWeekly(R) {
     const vendasRMSem = porSemanaRM(listaVendasRM);
     const devsRMSem = porSemanaRM(listaDevsRM);
 
-    // Preenche badges resumidos em #weeklySummaryPills com 2 pílulas executivas e hover rico
+    // Selos do período: volume e resultado, com a regra de cada número no balão
     const elPills = document.getElementById('weeklySummaryPills');
     if (elPills) {
         const totalLeads = R.length;
         const totalProp = R.filter(c => c._proposta).length;
-        const totalConf = R.filter(c => c._vendaStatus === 'confirmada').length;
+        const totalConf = vendasTime.length;
         // Totais do selo no período do filtro do topo (antes somavam a lista inteira do RevendaMais)
         const noPeriodoRM = x => (!G.de || (x.data || '') >= G.de) && (!G.ate || (x.data || '') <= G.ate);
         const totalRM = comRM ? listaVendasRM.filter(noPeriodoRM).length : 0;
         const totalDevRM = comRM ? listaDevsRM.filter(noPeriodoRM).length : 0;
 
         let pillsHtml = `<span class="badge badge-primary badge-interactive"
-            data-tip-title="Síntese Comercial do Período"
-            data-tip-hero="${fmt(totalLeads)} leads analisados"
+            data-tip-title="Volume do período"
+            data-tip-hero="${fmt(totalLeads)} leads"
             data-tip-badge="${pct(totalProp, totalLeads || 1)} proposta"
-            data-tip-rows="Total de leads: ${fmt(totalLeads)} | Chegaram a proposta: ${fmt(totalProp)} (${pct(totalProp, totalLeads || 1)}) | Vendas confirmadas (time): ${fmt(totalConf)} (${pct(totalConf, totalLeads || 1)})"
-            data-tip-foot="Clique nas semanas do gráfico para filtrar">${ic('message')} <strong>${fmt(totalLeads)}</strong> leads · <strong>${fmt(totalConf)}</strong> confirmadas (time)</span>`;
-
-        if (!escopoCarteira && totalRM > 0) {
-            pillsHtml += ` <span class="badge badge-success badge-interactive"
-                data-tip-title="Movimentação RevendaMais"
-                data-tip-hero="${fmt(totalRM)} vendas RevendaMais"
-                data-tip-badge="Saldo líq: ${fmt(totalRM - totalDevRM)}"
-                data-tip-rows="Vendas RevendaMais: ${fmt(totalRM)} | Devoluções: ${fmt(totalDevRM)} | Saldo líquido no período: ${fmt(totalRM - totalDevRM)} motos"
-                data-tip-foot="Fonte: estoque RevendaMais">${ic('cart')} <strong>${fmt(totalRM)}</strong> RevendaMais${totalDevRM > 0 ? ` · <span class="text-tone-rose">${fmt(totalDevRM)} dev.</span>` : ''}</span>`;
-        } else {
-            pillsHtml += ` <span class="badge badge-warning badge-interactive"
-                data-tip-title="Propostas Comerciais"
-                data-tip-hero="${fmt(totalProp)} propostas"
-                data-tip-badge="${pct(totalProp, totalLeads || 1)}"
-                data-tip-rows="Clientes que receberam condições comerciais e valores no período">${ic('file-text')} <strong>${fmt(totalProp)}</strong> propostas (${pct(totalProp, totalLeads || 1)})</span>`;
-        }
+            data-tip-rows="Leads (pela data do 1º contato): ${fmt(totalLeads)} | Chegaram a proposta: ${fmt(totalProp)} (${pct(totalProp, totalLeads || 1)})"
+            data-tip-foot="Clique numa semana do gráfico de volume para ver os leads">${ic('message')} <strong>${fmt(totalLeads)}</strong> leads · <strong>${fmt(totalProp)}</strong> propostas</span>`;
+        pillsHtml += ` <span class="badge badge-success badge-interactive"
+            data-tip-title="Resultado do período"
+            data-tip-hero="${fmt(totalConf)} vendas do time"
+            data-tip-badge="${ROTULO_DATA_DA_VENDA}"
+            data-tip-rows="Vendas confirmadas pelo time: ${fmt(totalConf)}${comRM ? ` | Vendas RevendaMais: ${fmt(totalRM)} | Devoluções: ${fmt(totalDevRM)}` : ''}"
+            data-tip-foot="Clique numa semana do gráfico de resultado para ver as vendas">${ic('cart')} <strong>${fmt(totalConf)}</strong> vendas do time${comRM && totalRM > 0 ? ` · <strong>${fmt(totalRM)}</strong> RevendaMais` : ''}${comRM && totalDevRM > 0 ? ` · <span class="text-tone-rose">${fmt(totalDevRM)} dev.</span>` : ''}</span>`;
         elPills.innerHTML = pillsHtml;
     }
 
-    const datasets = [
-        { type: 'bar', label: 'Leads', data: semanas.map(s => por(s).length), backgroundColor: semanas.map(s => cor('rgba(10,132,255,0.55)', s)), borderRadius: 4, order: 3 },
-        { type: 'bar', label: 'Chegaram a proposta', data: semanas.map(s => por(s).filter(c => c._proposta).length), backgroundColor: semanas.map(s => cor('rgba(255,204,0,0.75)', s)), borderRadius: 4, order: 2 },
-        { type: 'line', label: 'Vendas confirmadas', data: semanas.map(s => por(s).filter(c => c._vendaStatus === 'confirmada').length), borderColor: '#30d158', backgroundColor: '#30d158', yAxisID: 'y2', tension: 0.15, order: 1,
-          segment: tracejado },
-    ];
-    if (comRM) datasets.push(
-        { type: 'line', label: 'Vendas reais (RevendaMais)', _rm: true, data: vendasRMSem, borderColor: '#70d7ff', backgroundColor: '#70d7ff',
-          yAxisID: 'y2', tension: 0.15, order: 0, borderWidth: 2.5, pointStyle: 'rectRot', pointRadius: 5, segment: tracejado },
-        { type: 'line', label: 'Devoluções (RevendaMais)', _rm: true, data: devsRMSem, borderColor: '#ff2d55', backgroundColor: '#ff2d55',
-          yAxisID: 'y2', tension: 0.15, order: 0, borderWidth: 2, pointStyle: 'triangle', pointRadius: 5, segment: tracejado },
-    );
     const ajuda = document.getElementById('chartWeeklyHelp');
-    if (ajuda) ajuda.textContent = 'Barras e "Vendas confirmadas": semana do 1º contato (semanas com menos de 5 leads no início foram omitidas). '
-        + (comRM ? 'Linhas do RevendaMais: vendas e devoluções realmente lançadas pela loja, pela semana da operação, da loja toda e sem depender da IA nem dos filtros. ' : '')
-        + 'Semana marcada com * ainda está em andamento. Clique numa barra para ver os leads daquela semana.';
+    if (ajuda) ajuda.textContent = 'Volume: leads e propostas pela semana do 1º contato (semanas com menos de 5 leads no início ficam de fora). '
+        + 'Resultado: vendas do time pela semana da venda'
+        + (comRM ? ' e o que o RevendaMais lançou (vendas e devoluções da loja toda, sem depender da IA nem dos filtros)' : '')
+        + '. Semana com * ainda está em andamento. Clique numa barra para ver a lista daquela semana.'
+        + (antesDoEixo ? ` ${fmt(antesDoEixo)} venda(s) do time de antes de ${formatDia(semanas[0])} contam no selo, mas ficam fora do gráfico.` : '');
+    const rotulos = semanas.map(s => formatDia(s).slice(0, 5) + (emAndamento(s) ? '*' : ''));
+    const legenda = { position: 'top', labels: { usePointStyle: true, boxWidth: 7, boxHeight: 7, padding: 10, font: { size: 12 } } };
+    const tituloSemana = items => 'Semana de ' + formatDia(semanas[items[0].dataIndex]) + (emAndamento(semanas[items[0].dataIndex]) ? ' (em andamento)' : '');
+
+    // 1. Volume: leads e propostas (barras), pela semana do 1º contato
     mkChart('chartWeekly', {
         data: {
-            labels: semanas.map(s => formatDia(s).slice(0, 5) + (emAndamento(s) ? '*' : '')),
-            datasets,
+            labels: rotulos,
+            datasets: [
+                { type: 'bar', label: 'Leads', data: semanas.map(s => por(s).length), backgroundColor: semanas.map(s => cor('rgba(10,132,255,0.55)', s)), borderRadius: 4 },
+                { type: 'bar', label: 'Chegaram a proposta', data: semanas.map(s => por(s).filter(c => c._proposta).length), backgroundColor: semanas.map(s => cor('rgba(255,204,0,0.75)', s)), borderRadius: 4 },
+            ],
         },
         options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            interaction: { mode: 'index', intersect: false },
+            responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
             plugins: {
-                legend: {
-                    position: 'top',
-                    labels: {
-                        usePointStyle: true,
-                        boxWidth: 7,
-                        boxHeight: 7,
-                        padding: 10,
-                        font: { size: 11 }
-                    }
-                },
-                tooltip: {
-                    callbacks: {
-                        title: items => 'Semana de ' + formatDia(semanas[items[0].dataIndex]) + (emAndamento(semanas[items[0].dataIndex]) ? ' (em andamento)' : ''),
-                        afterBody: items => {
-                            const idx = items[0].dataIndex;
-                            const s = semanas[idx];
-                            const leadsSem = por(s).length;
-                            const propSem = por(s).filter(c => c._proposta).length;
-                            const confSem = por(s).filter(c => c._vendaStatus === 'confirmada').length;
-                            const vRMSem = comRM ? (vendasRMSem[idx] || 0) : 0;
-                            const dRMSem = comRM ? (devsRMSem[idx] || 0) : 0;
-                            const out = [];
-                            if (leadsSem > 0) {
-                                out.push(`Taxa de proposta: ${pct(propSem, leadsSem)} (${propSem} leads)`);
-                                out.push(`Conversão confirmada: ${pct(confSem, leadsSem)}`);
-                            }
-                            if (comRM) {
-                                const saldo = vRMSem - dRMSem;
-                                out.push(`Saldo líquido RM: ${saldo >= 0 ? '+' : ''}${saldo} motos`);
-                            }
-                            return out;
-                        }
-                    }
-                }
+                legend: legenda,
+                tooltip: { callbacks: { title: tituloSemana, afterBody: items => {
+                    const s = semanas[items[0].dataIndex], leads = por(s).length, prop = por(s).filter(c => c._proposta).length;
+                    return leads ? [`Taxa de proposta: ${pct(prop, leads)}`] : [];
+                } } },
             },
-            scales: {
-                y: { beginAtZero: true, title: { display: true, text: 'Leads' } },
-                y2: { beginAtZero: true, position: 'right', grid: { display: false }, title: { display: true, text: comRM ? 'Vendas / devoluções' : 'Vendas' }, ticks: { precision: 0 } },
+            scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
+            ...onChartClick(i => drillTo(`leads da semana de ${formatDia(semanas[i])}`, c => c._semana === semanas[i])),
+        },
+    });
+
+    // 2. Resultado: vendas do time (pela data da venda) e do RevendaMais (pela data da operação)
+    const resultado = [
+        { type: 'bar', label: 'Vendas confirmadas', data: semanas.map(s => vendasDaSemana(s).length), backgroundColor: semanas.map(s => cor('rgba(48,209,88,0.8)', s)), borderRadius: 4 },
+    ];
+    if (comRM) resultado.push(
+        { type: 'bar', label: 'Vendas (RevendaMais)', _rm: true, data: vendasRMSem, backgroundColor: semanas.map(s => cor('rgba(112,215,255,0.8)', s)), borderRadius: 4 },
+        { type: 'line', label: 'Devoluções (RevendaMais)', _rm: true, data: devsRMSem, borderColor: '#ff2d55', backgroundColor: '#ff2d55',
+          tension: 0.15, borderWidth: 2, pointStyle: 'triangle', pointRadius: 4, segment: tracejado },
+    );
+    mkChart('chartWeeklyResultado', {
+        data: { labels: rotulos, datasets: resultado },
+        options: {
+            responsive: true, maintainAspectRatio: false, interaction: { mode: 'index', intersect: false },
+            plugins: {
+                legend: legenda,
+                tooltip: { callbacks: { title: tituloSemana, afterBody: items => {
+                    if (!comRM) return [];
+                    const i = items[0].dataIndex, saldo = (vendasRMSem[i] || 0) - (devsRMSem[i] || 0);
+                    return [`Saldo do RevendaMais: ${saldo >= 0 ? '+' : ''}${saldo} moto(s)`];
+                } } },
             },
+            scales: { y: { beginAtZero: true, ticks: { precision: 0 } } },
             ...onChartClick((i, ds) => {
                 // Linha do RevendaMais não tem leads por trás: leva à lista de vendas da loja logo abaixo
                 const loja = document.getElementById('cardVendasLoja');
-                if (datasets[ds]?._rm && loja && !loja.hidden) return loja.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                drillTo(`semana de ${formatDia(semanas[i])}`, c => c._semana === semanas[i]);
+                if (resultado[ds]?._rm && loja && !loja.hidden) return loja.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                const ids = new Set(vendasDaSemana(semanas[i]).map(c => c.id));
+                drillTo(`vendas da semana de ${formatDia(semanas[i])} (${ROTULO_DATA_DA_VENDA})`, c => ids.has(c.id), {}, { semPeriodo: true });
             }),
         },
     });
 }
-
 // Data da venda: a registrada na confirmação pelo time, ou a do RevendaMais quando o telefone do comprador é o da conversa.
 function dataDaVenda(c) {
     return vendaConfirmada(c)?.data || null;
