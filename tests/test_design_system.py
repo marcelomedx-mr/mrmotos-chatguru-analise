@@ -133,6 +133,20 @@ def test_painel_carrega_uma_folha_de_estilo_so():
 RAIOS = {"--radius-sm", "--radius-md", "--radius-lg", "--radius-xl"}
 
 
+def test_cores_semanticas_definidas_uma_vez(regras):
+    """Cada cor semântica é definida uma vez por tema (escuro no :root, claro no :root[data-theme="light"])."""
+    vistos = {}
+    for sel, ctx, p, v, imp in _decls(regras):
+        if p.startswith("--accent") or p.startswith("--text-") or p.startswith("--bg-"):
+            chave = (sel, ctx, p)
+            vistos[chave] = vistos.get(chave, 0) + 1
+    repetidas = [k for k, n in vistos.items() if n > 1]
+    assert not repetidas, repetidas
+    fora = [(sel, ctx, p) for sel, ctx, p, v, imp in _decls(regras)
+            if p.startswith("--accent") and sel not in (":root", ':root[data-theme="light"]')]
+    assert not fora, fora
+
+
 # ── Movimento ─────────────────────────────────────────────────────────────────────────────────────────────────────
 def _tokens(regras, seletor=":root"):
     return {p: v for sel, ds in _blocos_de_tokens(regras) if sel == seletor for p, v, imp in ds}
