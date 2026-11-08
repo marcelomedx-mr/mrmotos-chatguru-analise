@@ -409,7 +409,7 @@ def normalizar_financeira(texto):
         return VARIOS_BANCOS
     if limpo in BANCOS:
         return BANCOS[limpo]
-    chave = re.sub(r"\b(BANCO|FINANCEIRA|FINANCIAMENTOS?|S\.?A\.?|S/A)\b", " ", limpo)
+    chave = re.sub(r"\b(BANCO|BANK|FINANCEIRA|FINANCIAMENTOS?|S\.?A\.?|S/A)\b", " ", limpo)
     chave = re.sub(r"\s+", " ", chave).strip()
     if chave in BANCOS:
         return BANCOS[chave]

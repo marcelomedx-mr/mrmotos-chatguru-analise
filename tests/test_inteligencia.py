@@ -140,6 +140,7 @@ def test_normalizar_financeira():
     assert intel.normalizar_financeira("Banco PAN") == intel.normalizar_financeira("pan") == "PAN"
     assert intel.normalizar_financeira("BV Financeira") == "BV"
     assert intel.normalizar_financeira("Itaú") == "Itaú"
+    assert intel.normalizar_financeira("C6 Bank") == "C6" and intel.normalizar_financeira("Banco do Brasil") == "Banco do Brasil"
     assert intel.normalizar_financeira("BV, PAN e C6") == "Mais de um banco"
     assert intel.normalizar_financeira("") is None and intel.normalizar_financeira(None) is None
 

@@ -134,7 +134,7 @@ R$ 100; `0` ou `null`, sem orçamento. Aviso `vai_passar` pela projeção (gasto
 
 ## Medido nos dados reais (cópia, 08/11/2026)
 
-- 03: 15,2–15,3 s antes e 15,3 s depois (a parte nova leva ~0,1 s); data.js de 17.988.365 para 18.015.777 bytes
+- 03: 15,2–15,3 s antes e 15,3 s depois (a parte nova leva ~0,1 s); data.js de 17.988.365 para 18.015.890 bytes
   (+27 KB, +0,15%).
 - Curva (2.080 leads de 14/08 a 18/10, 52 vendas): até 5 min 3,7%; 5–15 min 2,7%; 15 min–1 h 3,0%; 1–4 h 1,9%; mais
   de 4 h 1,7%; sem resposta 0% (86 leads). Cai com a demora, mas as faixas ainda se encostam (diferença não confiável).
