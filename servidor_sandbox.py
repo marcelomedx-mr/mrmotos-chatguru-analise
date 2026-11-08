@@ -203,6 +203,8 @@ def configurar(sintetico=None, sellflux=None):
     servidor.AJUSTES_PATH = os.path.join(SANDBOX_DADOS_DIR, "ajustes_leads.json")
     servidor.USUARIOS_PATH = os.path.join(SANDBOX_DADOS_DIR, ARQUIVO_USUARIOS)   # logins de teste, nunca os reais
     servidor.REGISTROS_LOG_PATH = os.path.join(SANDBOX_DADOS_DIR, "registros_log.jsonl")
+    # contestações da avaliação (spec 018): contestar ou decidir no sandbox não pode gravar no dados/ de produção
+    servidor.AVALIACAO_CONTESTACOES_PATH = os.path.join(SANDBOX_DADOS_DIR, "avaliacao_contestacoes.json")
     servidor.dados_painel = _dados_painel_real
     servidor.conversa = _conversa_real
 

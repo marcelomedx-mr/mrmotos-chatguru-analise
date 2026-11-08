@@ -252,6 +252,25 @@ def test_configurar_aponta_os_logins_do_servidor_para_os_usuarios_de_teste(pasta
     assert not os.path.exists(sandbox / "_dados_teste")
 
 
+def test_configurar_desvia_toda_gravacao_do_servidor_para_o_sandbox(pastas_sandbox, monkeypatch, tmp_path):
+    """Todo *_PATH do servidor que aponta para o dados/ do projeto tem de ir para a pasta do sandbox: em 08/11 as
+    contestações da avaliação (AVALIACAO_CONTESTACOES_PATH) ficaram de fora e, no sandbox com dados reais, contestar
+    ou decidir pela tela gravaria no dados/ de produção."""
+    sandbox, _ = pastas_sandbox
+    nomes = [n for n in dir(servidor) if n.endswith("_PATH") and isinstance(getattr(servidor, n), str)]
+    for nome in nomes + ["DASHBOARD_DIR", "dados_painel", "conversa"]:
+        monkeypatch.setattr(servidor, nome, getattr(servidor, nome))   # o configurar mexe neles: voltam no fim
+    monkeypatch.setattr(servidor, "_usuarios", {"assinatura": None, "dados": {}})
+    monkeypatch.setattr(servidor_sandbox, "BASE", str(tmp_path))
+    servidor_sandbox.configurar()
+    # (a guarda dos testes já desvia os caminhos do servidor para uma pasta temporária: comparar com o dados/ real
+    # não pegaria nada; o certo é exigir que todos estejam na pasta do sandbox)
+    pasta = os.path.normcase(os.path.abspath(servidor_sandbox.SANDBOX_DADOS_DIR))
+    fora = [n for n in nomes if not os.path.normcase(os.path.abspath(getattr(servidor, n))).startswith(pasta + os.sep)]
+    assert not fora, f"gravação do servidor fora da pasta do sandbox: {fora}"
+    servidor_sandbox.apagar_copias_reais()
+
+
 def _juncao(destino, link):
     if sys.platform == "win32":
         import _winapi
