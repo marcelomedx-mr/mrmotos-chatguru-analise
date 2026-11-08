@@ -38,7 +38,8 @@ async function escolherAba(page, aba) {
     const base = path.resolve(process.argv[2] || '.');
     const prints = process.argv[3] ? path.resolve(process.argv[3]) : null;
     if (prints) fs.mkdirSync(prints, { recursive: true });
-    const porta = 8700 + Math.floor(Math.random() * 90);
+    // Fora das portas da loja e dos previews (a 8700-8789 tinha o Dossiê e o ig-intel): test_portas_dos_testes.py
+    const porta = 9100 + Math.floor(Math.random() * 90);
     const srv = spawn(process.env.PYTHON || 'python3', [path.join(base, 'servidor.py'), '--so-local', '--sem-senha', '--sem-vigia', '--porta', String(porta)],
         { cwd: base, stdio: 'ignore' });
     const url = `http://127.0.0.1:${porta}/`;

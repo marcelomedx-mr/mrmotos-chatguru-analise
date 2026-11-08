@@ -6,6 +6,12 @@ csv_processados/
 # Conversas processadas, classificações da IA, áudios, transcrições,
 # usuários/senhas do painel e marcações de retomada
 dados/
+# Diários e bancos com dados de clientes também fora de dados/ (sandbox, testes, cópias à mão)
+*.jsonl
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
 
 # Painel: arquivos gerados pelo atualizar.py a partir das conversas
 dashboard/data.js
@@ -14,20 +20,29 @@ dashboard/mensagens.js
 # ── Segredos ──────────────────────────────────────────────────────────
 .env
 *.key
+# Chave do HMAC dos telefones (dados/chave_telefones.bin) e qualquer cópia dela
+*.bin
 
 # ── Gerados / temporários ─────────────────────────────────────────────
 __pycache__/
 *.pyc
 *.tmp
 *.part
+*.log
+# Cópia ".novo" que o scripts/publicar_painel.py grava antes de trocar (sobra se ele cair no meio)
+*.novo
+# Backup criptografado (backup.py): vai para o disco de backup, nunca para o git
+*.7z
 
-# Scripts de inspeção antigos do início do projeto (não fazem parte do pipeline)
+# Pasta do teste de restauração do backup.py (scratch/restauracao-*, cópia em claro, apagada no fim)
 scratch/
 # Tudo que saiu da pasta por não ser usado (contém cópias de dados pessoais)
 _obsoletos/
 
 # Configuração local do Claude Code (a launch.json do preview é versionada)
 .claude/settings.local.json
+# Worktrees dos agentes (cópias inteiras do projeto, com junções para node_modules)
+.claude/worktrees/
 
 # Dependências dos testes (npm install playwright)
 node_modules/
@@ -42,8 +57,7 @@ sandbox_painel/mensagens.js
 sandbox_painel/cadencia_retomada.js
 dashboard/cadencia_retomada.js
 
-
-# Teste do visual Apple (skill apple-hig-designer), cópia local do sandbox
+# Teste do visual Apple (cópia local do sandbox, superada em 2026-10-21; a arquivar em _obsoletos/; a linha fica para cópias antigas)
 sandbox_hig/
 
 # Configuração local do MCP (o token fica em variável; o arquivo não vai ao git) — auditoria T-03, 01/11/2026
