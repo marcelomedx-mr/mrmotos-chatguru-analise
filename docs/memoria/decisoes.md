@@ -90,6 +90,9 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
 - **2026-11-07 · Telefone vale nas variações dos dois lados** (contato, número digitado pelo cliente, número do
   e-mail): com e sem DDD (sem DDD, completa com o da conversa e com o 62) e com e sem o 9. Número digitado em mais de 3
   conversas é da loja ou da equipe e não conta.
+- **2026-11-08 · Piso de R$ 1.000 para registrar venda, mantido pelo dono** (`VALOR_MINIMO_VENDA` em
+  `sandbox_painel/app.js`, só no formulário; regra 7 de `tests/gravacao_e_valor.js`). Por quê: nenhuma moto sai por menos,
+  e abaixo disso quase sempre é "47.9" querendo dizer R$ 47.900.
 - **2026-11-08 · Venda de salão conferida (revisado sem conversa) só quando quem conferiu viu todas as candidatas.**
   Na rodada de 08/11, 11 vereditos assim saíram do `dados/vendas_ligadas.json` (o conferente viu 6 de até 43
   candidatas) e voltam como ambíguas na próxima rodada do `scripts/ligar_vendas_rm.py`.

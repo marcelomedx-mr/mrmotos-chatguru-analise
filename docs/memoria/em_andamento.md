@@ -36,14 +36,17 @@ celular e etapa 5 do Gestor) já está na `redesign/painel-saas`. O que elas dei
 
 ## Pendências para decidir (dono)
 
-- Branches que só saem com `git branch -D` (decisão do dono): `codex/analise-incremental` (já toda dentro da
-  `redesign/painel-saas`; o `-d` recusa por causa do upstream) e `claude/hopeful-cerf-a9f4b2` (conserto já no 8cea289).
-  A `time/bugs-python` (o ec5ea33 entrou como d1cddea) também só sai com `-D`. Limpeza de 08/11: worktrees da rodada e os 6 antigos de `_trabalho/`
-  removidos (patches em `_obsoletos/2026-11-08/worktrees/`), `sandbox_hig/` em `_obsoletos/2026-11-08/`.
-- Piso de R$ 1.000 para registrar venda (`VALOR_MINIMO_VENDA` em `sandbox_painel/app.js`), no ar desde a publicação de 04/11: confirmar ou mudar.
-- Prazo de guarda das conversas de clientes (LGPD): quanto tempo manter antes de apagar ou anonimizar.
-- Banco do Painel em modo duplo: a semana de comparação termina em 10/11; decidir se o banco vira a fonte.
+- Conferido em 08/11: `MRMOTOS_SAUDE_TOKEN` (avisos HTTP 200 desde 03/11), `MRMOTOS_METRICAS_TOKEN` (leitura real de
+  08/11), ig-intel com a rota e `MRMOTOS_ZERNIO_RESPOSTAS=1`, gerentes marcados e `--adotar-destino` (01/11). Branches antigas
+  apagadas em 08/11 (patches e bundle em `_obsoletos/2026-11-08/branches/`); a remota `codex/analise-incremental` fica.
+  Mapa do SellFlux (`dados/vendedores_alias.json`) corrigido em 08/11 (Mateus Vendedor e Supervisão de Vendas - Diogo Henrique).
+- Trocar o `METRICAS_TOKEN` (dono, com o login da Cloudflare): o valor da produção também está em texto puro no
+  `.dev.vars` do site e passou pela leitura de um agente em 08/11. Passo a passo no roteiro das pendências.
+- Prazo de guarda das conversas (LGPD): o dono aplicou a sugestão de 08/11, anonimizar o que tiver mais de 24 meses. Falta
+  a simulação (quantas conversas) e ligar a rotina; nada é apagado antes de mostrar o número.
+- Banco do Painel: o dono aplicou a sugestão de 08/11, virar `banco` em 10/11 depois das 18h se as comparações seguirem com
+  0 diferenças (`MRMOTOS_PAINEL_BANCO` e `MRMOTOS_PAINEL_RODADA` = `banco`, exige reinício; volta com `duplo`).
 - Prompt v3.1: o dono (08/11) prefere não pagar para medir; acompanhar nas próximas classificações (campo `revisao_prompt`).
-- Pedidos antigos que o git não mostra se foram feitos: criar `MRMOTOS_SAUDE_TOKEN` (spec 016) e `MRMOTOS_METRICAS_TOKEN` (procura no site com dados reais); reiniciar o ig-intel com a rota de respostas e `setx MRMOTOS_ZERNIO_RESPOSTAS 1`; marcar os gerentes com `--gerente`; `python backup.py --adotar-destino` uma vez (E: e secundário).
-- SellFlux: revisar os [VALIDAR] de `sellflux_alimentacao/` e criar a chave "Painel" limitada antes da carga da fase A; preencher `dados/vendedores_alias.json`.
+- SellFlux (dono): revisar os [VALIDAR] de `sellflux_alimentacao/` e criar a chave "Painel" só de leitura antes da carga da fase A
+  (hoje a leitura usa a chave do Claude, que tem escrita).
 - token de máquina para o Gestor ler `/api/vendas/confirmadas` (16-14); Estoque no celular (item 7).
