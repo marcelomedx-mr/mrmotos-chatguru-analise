@@ -76,7 +76,7 @@ _monitoramento = {"estado": "parado", "em": None, "monotonic": None}
 # "Atualizar agora" da tela do gerente (spec 019): o servidor põe o pedido nesta fila (a vigia roda dentro dele) e a
 # vigia atende quando está livre, com uma rodada leve (atualizar.py --so-conversas). Sem confirmação do lote, a IA só
 # roda com até LIMITE_IA_SEM_CONFIRMAR conversas pendentes (acima disso o 02 manda um lote pago sem perguntar); o
-# gerente confirma com o número que viu, e o limite vira esse número com uma folga (FOLGA_CONFIRMADA).
+# gerente confirma com o número que viu, e o limite vira esse número com uma folga (folga_confirmada).
 LIMITE_IA_SEM_CONFIRMAR = 500
 _pedido_lock = threading.Lock()
 _pedido = {"aguardando": None, "rodando": None, "ultimo": None}
@@ -130,10 +130,14 @@ def concluir_pedido(pedido, resultado):
 
 
 def _rodar_pedido(pedido, arquivos, avisar, avisos_entrada=None, so_conversas=True):
-    resultado = None
+    """A rodada de um pedido. Só a trava ocupada (None) devolve o pedido à fila; erro inesperado conta como falha,
+    para o pedido não voltar sem fim."""
+    resultado = False
     try:
         resultado = rodar_atualizacao(arquivos, avisar, avisos_entrada, so_conversas=so_conversas,
                                       limite_ia=pedido.get("limite_ia"))
+    except Exception as e:   # a vigia não pode morrer por um erro pontual
+        avisar(f"[vigia] erro na atualização pedida pelo painel: {e}")
     finally:
         concluir_pedido(pedido, resultado)
     return resultado

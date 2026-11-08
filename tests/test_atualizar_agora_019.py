@@ -163,6 +163,16 @@ def test_trava_ocupada_devolve_o_pedido_para_a_fila(vigia, monkeypatch):
     assert estado["aguardando"]["por"] == "ana" and estado["rodando"] is None and estado["ultimo"] is None
 
 
+def test_erro_na_rodada_conta_como_falha_e_nao_volta_sem_fim(vigia, monkeypatch):
+    def quebra(*a, **kw):
+        raise OSError("disco cheio")
+    monkeypatch.setattr(vigia, "rodar_atualizacao", quebra)
+    vigia.pedir_rodada("ana")
+    vigia.atender_pedido(lambda _: None).join(5)
+    estado = vigia.estado_pedido()
+    assert estado["aguardando"] is None and estado["ultimo"]["ok"] is False
+
+
 def test_com_sellflux_le_antes_e_espera_o_arquivo_novo(vigia, monkeypatch):
     lidas = []
     monkeypatch.setattr(vigia, "sellflux_ligado", lambda: True)
