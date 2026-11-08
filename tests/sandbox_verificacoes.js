@@ -682,19 +682,19 @@ window.__verificarSandbox = async function ({ celular = false } = {}) {
         if (periodos.bottom > titulo.bottom) problemas.push('período e Filtros continuam presos no topo ao rolar');
         scrollTo(0, 0);
         await espera(200);
-        // d. Atender: botão fixo até o registro, observação antes dos botões e o erro da gravação à vista
+        // d. Atender: no celular em passos (spec 019, frente D: 1 ler, 2 responder, 3 registrar). O botão fixo leva ao
+        //    próximo passo até o registro e some nele; observação antes dos botões e o erro da gravação à vista
         document.getElementById('btnAtenderFila').click();
         await espera(800);
         const ir = document.getElementById('atIrRegistro');
-        if (ir.hidden || !ir.getClientRects().length) problemas.push('Atender no celular sem o botão "O que aconteceu?"');
+        if (ir.hidden || !ir.getClientRects().length) problemas.push('Atender no celular sem o botão fixo do próximo passo');
+        for (let i = 0; i < 3 && !ir.hidden; i++) { ir.click(); await espera(500); }
+        const registro = document.querySelector('#atCorpo .at-registro').getBoundingClientRect();
+        if (registro.top < 0 || registro.top > innerHeight - 100) problemas.push(`o botão fixo não levou ao registro (topo em ${Math.round(registro.top)})`);
+        if (!ir.hidden) problemas.push('botão fixo continua na tela com o registro à vista');
         if (document.getElementById('atObs').getBoundingClientRect().top > document.querySelector('.at-resultado').getBoundingClientRect().top) {
             problemas.push('Atender no celular com a observação depois dos botões, que gravam no toque');
         }
-        ir.click();
-        await espera(900);
-        const registro = document.querySelector('#atCorpo .at-registro').getBoundingClientRect();
-        if (registro.top < 0 || registro.top > innerHeight - 100) problemas.push(`"O que aconteceu?" não levou ao registro (topo em ${Math.round(registro.top)})`);
-        if (!ir.hidden) problemas.push('botão "O que aconteceu?" continua na tela com o registro à vista');
         // Gravação que falha (só nesta página: o POST não sai): antes o aviso ficava abaixo da borda da tela
         const fetchOriginal = window.fetch;
         window.fetch = (url, op = {}) => (op.method === 'POST' ? Promise.reject(new TypeError('Failed to fetch')) : fetchOriginal(url, op));

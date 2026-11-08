@@ -1223,6 +1223,16 @@ document.addEventListener('DOMContentLoaded', () => {
         filtrarEstoque('todas');
     });
     document.getElementById('estArquivoPeriodo').addEventListener('change', e => { estArquivoDias = +e.target.value; renderArquivoEstoque(); });
+    // Celular: chips do "Mostrar" e o "Ajustar" (marca e ordem)
+    document.getElementById('estChips')?.addEventListener('click', e => {
+        const chip = e.target.closest('[data-situacao]');
+        if (chip) filtrarEstoque(chip.dataset.situacao);
+    });
+    document.getElementById('estAjustar')?.addEventListener('click', e => {
+        const caixa = document.querySelector('#content-stock .est-ferramentas');
+        const aberto = caixa.classList.toggle('ajustes-abertos');
+        e.currentTarget.setAttribute('aria-expanded', String(aberto));
+    });
 });
 
 
@@ -1329,6 +1339,24 @@ function renderKpisEstoque() {
             }),
     ].join('');
     bindKpiActions('estKpis');
+    renderChipsEstoque();
+}
+
+// Celular (spec 019, frente D): o "Mostrar" em chips que rolam de lado, cada um com a sua contagem (a conta à vista);
+// marca e ordem ficam atrás do "Ajustar". No computador os chips não aparecem (CSS) e o "Mostrar" continua igual
+const CHIPS_ESTOQUE = [['todas', 'Todas'], ['interessados', 'Com interessados'], ['chegaram', 'Chegaram'], ['reduzidas', 'Baixou o preço'],
+    ['dossie', 'Com dossiê'], ['paradas', 'Paradas'], ['vistasemcontato', 'Vistas, sem contato'], ['sempost', 'Sem post']];
+function renderChipsEstoque() {
+    const el = document.getElementById('estChips');
+    if (!el) return;
+    const atual = document.getElementById('estSituacao').value;
+    el.innerHTML = CHIPS_ESTOQUE.map(([k, nome]) => {
+        const n = k === 'todas' ? ESTOQUE.length : ESTOQUE.filter(SITUACOES_ESTOQUE[k]).length;
+        if (!n && k !== atual && k !== 'todas') return '';   // chip que daria lista vazia não aparece
+        return `<button type="button" class="est-chip" data-situacao="${k}" aria-pressed="${k === atual}">${esc(nome)} <span class="est-chip-n">${fmt(n)}</span></button>`;
+    }).join('');
+    const marcaOuOrdem = document.getElementById('estMarca').value !== '' || document.getElementById('estOrdem').value !== 'interessados';
+    document.getElementById('estAjustar')?.classList.toggle('com-ajuste', marcaOuOrdem);
 }
 
 // Nome da marca para mostrar: sigla em maiúsculas e as outras palavras com a 1ª letra maiúscula, também depois de

@@ -31,3 +31,17 @@ def test_gestos_carregam_depois_do_shell_e_entram_na_lista_do_servidor():
     scripts = re.findall(r'<script src="([^"]+)"', html)
     assert scripts[-1] == "gestos.js", scripts
     assert "gestos.js" in servidor.ARQUIVOS_DO_PAINEL
+
+
+def test_regras_das_telas_do_celular():
+    """Faixa dos próximos 7 dias e fila por dia, iniciais no lugar de foto e o "por que" das motos da ficha
+    (sandbox_painel/app.js), testados em Node por tests/celular_regras.js."""
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node não instalado")
+    resultado = subprocess.run(
+        [node, os.path.join(RAIZ, "tests", "celular_regras.js"), os.path.join(RAIZ, "sandbox_painel", "app.js")],
+        cwd=RAIZ, capture_output=True, text=True, encoding="utf-8", timeout=60,
+    )
+    assert resultado.returncode == 0, resultado.stdout + resultado.stderr
+    assert "Regras das telas do celular ok" in resultado.stdout

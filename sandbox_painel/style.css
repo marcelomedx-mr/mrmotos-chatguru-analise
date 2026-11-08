@@ -184,6 +184,14 @@
     --dur-modal: 250ms;                                /* janela no meio da tela, com scale(.96) */
     --dur-folha: 500ms;                                /* folha que sobe de baixo e gaveta lateral */
     --dur-barra: 250ms;                                /* barra de valor (por transform: scaleX) */
+    /* Celular premium (spec 019, frente D; camada 4, seção 19). Uma cor só de atenção, a laranja da marca MR (a do
+       logotipo), e só para "precisa de ação"; seleção e botão principal em "forte": preto no claro, branco no escuro */
+    --cel-acao: #ff8a3d;               /* anel e ponto de "precisa de ação" (3:1 no cartão) */
+    --cel-acao-texto: #ffa463;         /* texto na cor de atenção (4,5:1 no cartão) */
+    --cel-acao-selo: #c2410c;          /* selo preenchido com número branco (5:1) */
+    --cel-acao-fundo: rgba(255, 138, 61, 0.14);
+    --cel-forte: #f5f5f7;
+    --cel-forte-texto: #000000;
     /* Medidas da moldura */
     --sidebar-w: 248px;
     --sidebar-w-recolhido: 64px;
@@ -334,6 +342,12 @@
     --wa-selo: rgba(255, 255, 255, 0.94);
     --wa-selo-texto: #54656f;
     --wa-desenho: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160' viewBox='0 0 160 160' fill='none' stroke='%233b2f1e' stroke-opacity='.09' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='22' cy='24' r='7'/%3E%3Cpath d='M54 14h20a6 6 0 0 1 6 6v9a6 6 0 0 1-6 6H63l-6 5v-5h-3a6 6 0 0 1-6-6v-9a6 6 0 0 1 6-6z'/%3E%3Cpath d='M120 12l3 6 6.5 1-4.7 4.6 1.1 6.4-5.9-3.1-5.9 3.1 1.1-6.4-4.7-4.6 6.5-1z'/%3E%3Ccircle cx='30' cy='100' r='9'/%3E%3Ccircle cx='62' cy='100' r='9'/%3E%3Cpath d='M30 100l11-15h11l10 15M44 85h-7'/%3E%3Cpath d='M108 76c0-7 9-7 9 0 0-7 9-7 9 0 0 7-9 12-9 15 0-3-9-8-9-15z'/%3E%3Cpath d='M92 136l10-10M102 136l-10-10'/%3E%3Cpath d='M14 146c7-9 16-9 23 0'/%3E%3Crect x='128' y='118' width='15' height='20' rx='3'/%3E%3Cpath d='M133 133h5'/%3E%3Cpath d='M72 60l6 6 10-12'/%3E%3C/svg%3E");
+    /* Celular premium (frente D): atenção laranja da marca e "forte" preto */
+    --cel-acao: #f25c05;
+    --cel-acao-texto: #b54300;
+    --cel-acao-fundo: rgba(242, 92, 5, 0.1);
+    --cel-forte: #1d1d1f;
+    --cel-forte-texto: #ffffff;
     /* Componentes: o que muda entre o escuro e o claro */
     --row-hover: var(--accent-primary-glow);
     --overlay-modal: rgba(0, 0, 0, 0.3);
@@ -459,6 +473,20 @@ body {
     min-height: 100vh;
     line-height: 1.5;
 }
+
+/* Toque (spec 019 frente D, skill mobile-native): sem o clarão cinza ao tocar, sem a espera de 300 ms do toque duplo
+   e sem selecionar o nome do botão segurando o dedo. Texto de conteúdo continua selecionável (nunca no body).
+   :where() não pesa: componente que precisar de outra coisa ganha sem !important. */
+html { -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+:where(button, a, [role="button"], [role="tab"], summary, label, select, .tabbar-item, .gf-preset, .opp-pill) { touch-action: manipulation; }
+:where(button, [role="button"], [role="tab"], summary, .btn-action, .btn-icon, .tabbar-item, .opp-pill) {
+    -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+/* Rolagem que chega ao fim numa folha ou lista interna não passa para a página de trás (nunca "none" no html:
+   puxar para atualizar do navegador continua na página) */
+:where(.modal-container, .modal-body, .atender, .stock-drawer, .stock-drawer-body, .global-filters, .app-sidebar,
+    .busca-resultados, .conversation) { overscroll-behavior: contain; }
+:where(.opp-pills-bar) { overscroll-behavior-x: contain; }
 
 small { font-size: var(--fs-xs); }   /* o padrão do navegador (0,83em) cairia abaixo de 12 px */
 
@@ -6438,14 +6466,16 @@ details > summary::-webkit-details-marker { display: none; }
         min-height: 44px; font-size: 1rem;  /* 16 px: o iPhone não dá zoom ao tocar no campo */
     }
 
-    /* Folhas sobem de baixo, com a alça de arrastar */
+    /* Folhas sobem de baixo, com a alça de arrastar. Entram por transição (@starting-style), não por keyframe: o
+       keyframe vencia o transform do dedo e a folha não podia ser pega no meio (gestos.js puxa pela alça) */
     .modal-overlay { align-items: flex-end; padding: 0; }
     .modal-container, #leadModal > .modal-container {
         width: 100%; max-width: none;
         height: auto; max-height: calc(100dvh - 12px - env(safe-area-inset-top));
         border-radius: var(--radius-xl) var(--radius-xl) 0 0;
         padding-bottom: env(safe-area-inset-bottom);
-        animation: apple-sheet-up var(--dur-folha) var(--ease-drawer);
+        animation: none;
+        transition: transform var(--dur-folha) var(--ease-drawer);
         position: relative;
     }
     .modal-container::before {
@@ -6453,7 +6483,11 @@ details > summary::-webkit-details-marker { display: none; }
         width: 36px; height: 5px; margin-left: -18px; border-radius: var(--radius-full); background: var(--sheet-handle);
     }
     .modal-header { padding: var(--sheet-header-padding); border-radius: var(--radius-xl) var(--radius-xl) 0 0; }
+    /* O cabeçalho é a alça: o dedo nele arrasta a folha (touch-action: none) e não seleciona texto */
+    .modal-header { touch-action: none; flex-shrink: 0; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
     .modal-body, #leadModal .modal-body { padding: 14px 16px 20px; }
+    /* Deslizar para o lado no Atender e na ficha (anterior/próximo): o navegador fica com a rolagem e o zoom */
+    #atCorpo, #leadModal .modal-body { touch-action: pan-y pinch-zoom; }
     .stock-drawer {
         top: auto; max-width: none; height: min(86dvh, 720px);
         border-radius: var(--radius-xl) var(--radius-xl) 0 0;
@@ -6464,6 +6498,14 @@ details > summary::-webkit-details-marker { display: none; }
     .aviso-flutuante { bottom: calc(var(--tabbar-h) + 14px + env(safe-area-inset-bottom)); }
     .atender-topo { padding: calc(8px + env(safe-area-inset-top)) 16px 8px; }
     .atender-titulo { font-size: var(--fs-lg); }
+}
+/* A folha que acabou de aparecer (display: none → flex) começa abaixo da tela e sobe pela transição de transform.
+   Com movimento reduzido o transform não anima (fim da folha): ela só aparece por opacidade */
+@media (max-width: 768px) {
+    @starting-style { .modal-container, #leadModal > .modal-container { transform: translateY(100%); } }
+}
+@media (max-width: 768px) and (prefers-reduced-motion: reduce) {
+    @starting-style { .modal-container, #leadModal > .modal-container { opacity: 0; } }
 }
 
 @media (pointer: coarse) {
@@ -6946,4 +6988,254 @@ details > summary::-webkit-details-marker { display: none; }
     .jogo-item-topo .jogo-estrelas { width: 100%; justify-content: space-between; }
     .jogo-estrela .ic { width: 28px; height: 28px; }
     .jogo-mini { margin-bottom: 12px; }
+}
+
+/* ── 19. Celular premium (spec 019, frente D, 2026-11-08) ─────────────────────────────────────────────────────────
+   Referência do dono: fundo neutro, cartões brancos de canto grande, UMA cor de atenção (--cel-acao, a laranja da
+   marca) só para "precisa de ação", seleção e botão principal em "forte" (preto no claro, branco no escuro), número
+   herói, rótulo curto em caixa alta e a conta à vista ("por que"). Tudo só até 768 px; no computador estas partes
+   ficam escondidas e o resto não muda. Telas montadas no app.js (seção CELULAR) e gestos em gestos.js. */
+.cel-hoje, .cel-fila-modo, .cel-agenda, .at-passos, .est-chips, .est-ajustar { display: none; }
+.cel-rotulo {
+    margin: 0; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--text-muted);
+}
+.cel-porque { margin: 6px 0 0; font-size: var(--fs-sm); line-height: 1.4; color: var(--text-muted); }
+.cel-selo-acao {
+    display: inline-flex; align-items: center; flex-shrink: 0; padding: 1px 8px; border-radius: var(--radius-full);
+    box-shadow: inset 0 0 0 1px var(--cel-acao); color: var(--cel-acao-texto);
+    font-size: var(--fs-xs); font-weight: 600; white-space: nowrap;
+}
+.dica-gesto {
+    display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding: 8px 8px 8px 14px;
+    border-radius: var(--radius-lg); background: var(--bg-card); box-shadow: var(--shadow-1);
+    font-size: var(--fs-sm); line-height: 1.35; color: var(--text-secondary);
+}
+.dica-gesto > span { flex: 1; min-width: 0; }
+.dica-gesto [data-dica-ok] {
+    flex-shrink: 0; min-height: 44px; padding: 0 16px; border: 0; border-radius: var(--radius-full);
+    background: var(--cel-forte); color: var(--cel-forte-texto); font: inherit; font-weight: 600; cursor: pointer;
+}
+
+@media (max-width: 768px) {
+    /* Seleção em "forte" (preto no claro, branco no escuro), não azul: período, vistas, grupo da fila e chips */
+    :root :is(.gf-preset.active, .visao-switch .bento-tab-btn.active, .opp-pill.active, .cel-fila-modo [aria-pressed="true"], .est-chip[aria-pressed="true"]) {
+        background: var(--cel-forte); color: var(--cel-forte-texto); box-shadow: none;
+    }
+    :root .opp-pill.active .ic { color: var(--cel-forte-texto); }
+    :root .opp-pill.active .opp-pill-count { background: color-mix(in srgb, var(--cel-forte-texto) 22%, transparent); color: var(--cel-forte-texto); }
+    .tabbar-item.active { color: var(--text-primary); }
+    /* Botão principal: "forte", largo e em cápsula; o número em cima dele é o selo de atenção */
+    :root :is(#btnAtenderFila, .alerta-quentes [data-alerta="atender"], #atIrRegistro, .cel-botao, #rSalvar, #btnAtender) {
+        background: var(--cel-forte); color: var(--cel-forte-texto); border: 0;
+    }
+    :root :is(#btnAtenderFila, .alerta-quentes [data-alerta="atender"], #rSalvar) { border-radius: var(--radius-full); min-height: 48px; font-weight: 600; }
+    #btnAtender .btn-contagem:not(:empty), .tabbar-badge { background: var(--cel-acao-selo); color: #fff; }
+    /* Aviso de quente esperando: cartão branco com o anel de atenção (o vermelho chapado gritava mais que o resto) */
+    .alerta-quentes { background: var(--bg-card); box-shadow: inset 0 0 0 1.5px var(--cel-acao), var(--shadow-1); border-radius: var(--radius-xl); }
+    .alerta-quentes-icone { background: var(--cel-acao-selo); color: #fff; }
+    /* Cartões com canto grande */
+    :is(.chart-card, .cmd-card, .kpi-card, .estoque-card, .insights-lista, .jogo-mini) { border-radius: var(--radius-xl); }
+    /* Toque: o botão afunda um pouco ao ser tocado (resposta no dedo, 120 ms) */
+    :is(.cel-botao, .cel-dia, .cel-atencao, .agenda-item, .est-chip, .at-passos button, .at-problemas button, .at-travei button, #atIrRegistro) {
+        transition: transform var(--dur-toque) var(--ease-out), background-color var(--dur-toque) var(--ease);
+    }
+    :is(.cel-botao, .cel-dia, .cel-atencao, .agenda-item, .est-chip, .at-passos button, .at-problemas button, .at-travei button, #atIrRegistro):active { transform: scale(0.97); }
+
+    /* Hoje: "Fila de hoje" herói, a semana das retomadas e o que precisa de você. O cartão Tarefas (a mesma conta)
+       fica só no computador */
+    .cel-hoje { display: block; margin: 0 0 20px; }
+    #bentoTarefasHoje { display: none; }
+    .cel-hoje-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .cel-pilula {
+        display: inline-flex; align-items: center; gap: 4px; padding: 3px 10px; border-radius: var(--radius-full);
+        background: var(--cel-forte); color: var(--cel-forte-texto); font-size: var(--fs-xs); font-weight: 600; white-space: nowrap;
+    }
+    .cel-pilula .ic { width: 13px; height: 13px; }
+    .cel-heroi { display: flex; align-items: baseline; gap: 8px; margin: 2px 0 0; }
+    .cel-heroi-num {
+        font-family: var(--font-display); font-size: 3.5rem; font-weight: 700; line-height: 1; letter-spacing: -0.04em;
+        font-variant-numeric: tabular-nums; color: var(--text-primary);
+    }
+    .cel-heroi-unid { font-size: var(--fs-lg); color: var(--text-muted); }
+    .cel-botao {
+        display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 52px; margin: 14px 0 0;
+        border: 0; border-radius: var(--radius-full); font: inherit; font-size: 1rem; font-weight: 600; cursor: pointer;
+    }
+    .cel-semana {
+        display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; margin: 16px 0 0; padding: 6px;
+        border-radius: var(--radius-xl); background: var(--bg-card); box-shadow: var(--shadow-1);
+    }
+    .cel-dia {
+        display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 0; min-height: 64px;
+        padding: 6px 0; border: 0; border-radius: var(--radius-lg); background: transparent; color: var(--text-secondary);
+        font: inherit; cursor: pointer;
+    }
+    .cel-dia-sem { font-size: var(--fs-xs); font-weight: 500; color: var(--text-muted); }
+    .cel-dia-num { font-size: var(--fs-lg); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-primary); }
+    .cel-dia-pontos { display: flex; gap: 3px; height: 5px; }
+    .cel-dia-pontos i { width: 5px; height: 5px; border-radius: var(--radius-full); background: var(--cel-acao); }
+    .cel-dia.tem { box-shadow: inset 0 0 0 1.5px var(--cel-acao); }
+    .cel-dia[aria-current="date"] .cel-dia-sem { color: var(--text-primary); font-weight: 700; }
+    .cel-dia[aria-current="date"] .cel-dia-num { text-decoration: underline 2px; text-underline-offset: 4px; }
+    .cel-rotulo-secao { margin-top: 22px; margin-bottom: 8px; }
+    .cel-atencoes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    .cel-atencao {
+        display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; min-height: 128px; padding: 14px;
+        border: 0; border-radius: var(--radius-xl); background: var(--bg-card); box-shadow: var(--shadow-1);
+        color: var(--text-primary); font: inherit; text-align: left; cursor: pointer;
+    }
+    .cel-atencao.precisa { box-shadow: inset 0 0 0 1.5px var(--cel-acao), var(--shadow-1); }
+    .cel-atencao-topo { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; margin-bottom: 6px; }
+    .cel-atencao-icone { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-full); background: var(--fill-3); color: var(--text-secondary); }
+    .cel-atencao-icone .ic { width: 16px; height: 16px; }
+    .cel-atencao-num { font-family: var(--font-display); font-size: var(--fs-2xl); font-weight: 700; line-height: 1.05; font-variant-numeric: tabular-nums; }
+    .cel-atencao-nome { font-size: var(--fs-md); font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+    .cel-atencao-porque { font-size: var(--fs-xs); line-height: 1.3; color: var(--text-muted); overflow-wrap: anywhere; }
+    .cel-atencao:not(.precisa) .cel-atencao-num { color: var(--text-muted); }
+
+    /* Fila: "Lista | Por dia" e a semana das retomadas como agenda (densidade de lista, um dia por linha) */
+    .cel-fila-modo {
+        display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px; margin: 0 0 12px; padding: 2px;
+        border-radius: var(--radius-full); background: var(--fill-control);
+    }
+    .cel-fila-modo button {
+        display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 40px; border: 0;
+        border-radius: var(--radius-full); background: transparent; color: var(--text-secondary); font: inherit;
+        font-size: var(--fs-sm); font-weight: 600; cursor: pointer;
+    }
+    .cel-fila-modo .ic { width: 15px; height: 15px; }
+    .cel-contagem:not(:empty) {
+        min-width: 20px; padding: 0 6px; border-radius: var(--radius-full); background: var(--cel-acao-selo); color: #fff;
+        font-size: var(--fs-xs); line-height: 20px; font-variant-numeric: tabular-nums;
+    }
+    #visaoFila.modo-agenda .cel-agenda { display: block; }
+    #visaoFila.modo-agenda > :is(.table-wrapper, .pagination, .opp-pills-bar, .results-bar, .opp-view-bar, .opp-nota, .opp-kanban-board) { display: none; }
+    .agenda-topo { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 0 0 10px; }
+    .agenda-titulo { margin: 2px 0 0; font-family: var(--font-display); font-size: var(--fs-2xl); font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+    .agenda-nav { display: flex; gap: 8px; }
+    .agenda-nav .btn-icone { width: 44px; min-width: 44px; min-height: 44px; border-radius: var(--radius-full); background: var(--bg-card); box-shadow: var(--shadow-1); }
+    .agenda-nav .btn-icone:disabled { opacity: 0.4; }
+    .agenda-lista { list-style: none; margin: 0; padding: 0 14px; border-radius: var(--radius-xl); background: var(--bg-card); box-shadow: var(--shadow-1); }
+    .agenda-dia { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: start; gap: 12px; padding: 12px 0; }
+    .agenda-dia + .agenda-dia { border-top: 0.5px solid var(--separator); }
+    .agenda-dia.foco { background: var(--fill-3); }
+    .agenda-data {
+        display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 56px;
+        border-radius: var(--radius-lg); color: var(--text-primary);
+    }
+    .agenda-dia.tem .agenda-data { box-shadow: inset 0 0 0 1.5px var(--cel-acao); }
+    .agenda-sem { font-size: var(--fs-xs); font-weight: 500; color: var(--text-muted); }
+    .agenda-num { font-size: var(--fs-xl); font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
+    .agenda-data[aria-current="date"] .agenda-sem { color: var(--text-primary); font-weight: 700; }
+    .agenda-itens { display: grid; gap: 2px; min-width: 0; }
+    .agenda-item {
+        display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 52px; padding: 4px 0;
+        border: 0; background: transparent; color: var(--text-primary); font: inherit; text-align: left; cursor: pointer;
+    }
+    .agenda-avatar {
+        display: inline-grid; place-items: center; flex-shrink: 0; width: 34px; height: 34px; border-radius: var(--radius-full);
+        background: var(--fill-2); color: var(--text-primary); font-size: var(--fs-xs); font-weight: 700;
+    }
+    .agenda-texto { display: grid; min-width: 0; flex: 1; }
+    .agenda-nome { font-size: var(--fs-md); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .agenda-sub { font-size: var(--fs-xs); color: var(--text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .agenda-vazio { margin: 0; min-height: 56px; display: flex; align-items: center; font-size: var(--fs-sm); color: var(--text-muted); }
+    .agenda-resumo { margin: 10px 4px 0; }
+
+    /* Atender em passos: 1 ler o resumo, 2 responder, 3 registrar. Só a parte do passo aparece; o cliente fica sempre
+       em cima. Botão "forte" leva ao próximo passo e "Travei" abre as saídas (nada grava fora do passo 3) */
+    .at-passos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; grid-column: 1 / -1; }
+    .at-passos button {
+        display: grid; gap: 6px; min-height: 44px; padding: 6px 0 2px; border: 0; background: transparent;
+        color: var(--text-muted); font: inherit; font-size: var(--fs-xs); font-weight: 600; text-align: left; cursor: pointer;
+    }
+    .at-passo-barra { display: block; height: 4px; border-radius: var(--radius-full); background: var(--fill-1); }
+    .at-passos button.feito .at-passo-barra, .at-passos button[aria-current="step"] .at-passo-barra { background: var(--cel-forte); }
+    .at-passos button[aria-current="step"] { color: var(--text-primary); }
+    #atender[data-passo="1"] [data-at-passo]:not([data-at-passo~="1"]),
+    #atender[data-passo="2"] [data-at-passo]:not([data-at-passo~="2"]),
+    #atender[data-passo="3"] [data-at-passo]:not([data-at-passo~="3"]) { display: none; }
+    .at-problemas { display: grid; gap: 8px; }
+    .at-problemas-lista { display: flex; flex-wrap: wrap; gap: 8px; }
+    .at-problemas button {
+        min-height: 44px; padding: 0 14px; border: 0; border-radius: var(--radius-full); background: var(--fill-3);
+        color: var(--text-primary); font: inherit; font-size: var(--fs-sm); font-weight: 500; cursor: pointer;
+    }
+    .atender .at-resultado.sugerido { box-shadow: inset 0 0 0 2px var(--cel-forte); }
+    .atender-painel { padding-bottom: 156px; }
+    /* Fundo atrás do botão do passo e do "Travei": o conteúdo some embaixo deles em vez de passar por trás do texto */
+    .atender:has(#atTravei:not([hidden]))::after {
+        content: ''; position: fixed; left: 0; right: 0; bottom: 0; z-index: 955; pointer-events: none;
+        height: calc(136px + env(safe-area-inset-bottom));
+        background: linear-gradient(to bottom, transparent, var(--canvas) 28px);
+    }
+    /* No passo 3 o cartão do cliente fica só com nome e moto: o registro sobe para a primeira tela */
+    #atender[data-passo="3"] .at-cliente :is(.at-acoes, .at-situacao) { display: none; }
+    .at-ir-registro { bottom: calc(68px + env(safe-area-inset-bottom)); min-height: 52px; border-radius: var(--radius-full); box-shadow: none; }
+    .at-travei-botao {
+        position: fixed; left: 16px; right: 16px; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 960;
+        min-height: 44px; border: 0; background: transparent; color: var(--text-primary);
+        font: inherit; font-size: var(--fs-md); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
+    }
+    .at-travei {
+        position: fixed; left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 970;
+        display: grid; gap: 8px; padding: 16px; border-radius: var(--radius-xl); background: var(--bg-elevated); box-shadow: var(--shadow-2);
+    }
+    .at-travei button {
+        min-height: 48px; padding: 0 14px; border: 0; border-radius: var(--radius-md); background: var(--fill-3);
+        color: var(--text-primary); font: inherit; font-size: var(--fs-md); font-weight: 500; text-align: left; cursor: pointer;
+    }
+    .at-travei .at-travei-fechar { background: transparent; text-align: center; font-weight: 600; }
+    .at-travei-nota { margin: 0; font-size: var(--fs-xs); color: var(--text-muted); }
+
+    /* Ficha: motos lado a lado (rola de lado com encaixe; o deslizar da ficha não começa aqui: data-sem-arrasto) */
+    #mEstoque.estoque-lista {
+        display: grid; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: calc(50% - 5px); gap: 10px; align-items: stretch;
+        overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; padding: 2px 2px 4px;
+    }
+    #mEstoque.estoque-lista::-webkit-scrollbar { display: none; }
+    #mEstoque .estoque-item {
+        display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; padding: 10px; scroll-snap-align: start;
+        border: 0; border-radius: var(--radius-lg); background: var(--bg-card); box-shadow: var(--shadow-1);
+    }
+    #mEstoque .estoque-item.pedida { box-shadow: inset 0 0 0 1.5px var(--cel-acao), var(--shadow-1); }
+    #mEstoque .estoque-link { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+    #mEstoque .estoque-link img { width: 100%; aspect-ratio: 4 / 3; height: auto; object-fit: cover; border-radius: var(--radius-md); }
+    #mEstoque .estoque-nome { overflow-wrap: anywhere; }
+    .estoque-porque { margin: 0; font-size: var(--fs-xs); line-height: 1.35; color: var(--text-muted); overflow-wrap: anywhere; }
+    #leadModal .modal-avatar { font-size: var(--fs-md); font-weight: 700; letter-spacing: 0.02em; }
+
+    /* Estoque: chips de "o que mostrar", marca e ordem atrás do "Ajustar", uma moto por linha e a ficha em tela cheia */
+    .est-chips {
+        display: flex; gap: 8px; margin: 0 -16px 12px; padding: 2px 16px 4px; overflow-x: auto;
+        overscroll-behavior-x: contain; scrollbar-width: none;
+    }
+    .est-chips::-webkit-scrollbar { display: none; }
+    .est-chip {
+        display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; min-height: 40px; padding: 0 14px;
+        border: 0; border-radius: var(--radius-full); background: var(--bg-card); box-shadow: var(--shadow-1);
+        color: var(--text-primary); font: inherit; font-size: var(--fs-sm); font-weight: 500; white-space: nowrap; cursor: pointer;
+    }
+    .est-chip-n { font-size: var(--fs-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+    .est-chip[aria-pressed="true"] .est-chip-n { color: inherit; opacity: 0.8; }
+    .est-ajustar { display: inline-flex; align-items: center; gap: 6px; position: relative; }
+    .est-ajustar.com-ajuste::after {
+        content: ''; position: absolute; top: 7px; right: 7px; width: 8px; height: 8px; border-radius: 50%; background: var(--cel-acao);
+    }
+    /* Os 5 números do estoque numa faixa só, que rola de lado: antes ocupavam a primeira tela inteira */
+    #estKpis {
+        display: grid; grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(150px, 44%); gap: 10px;
+        margin: 0 -16px 12px; padding: 2px 16px 6px; overflow-x: auto; scroll-snap-type: x proximity; overscroll-behavior-x: contain; scrollbar-width: none;
+    }
+    #estKpis::-webkit-scrollbar { display: none; }
+    #estKpis > * { scroll-snap-align: start; min-width: 0; }
+    #content-stock .est-ferramentas .leads-barra { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+    #content-stock .est-ferramentas:not(.ajustes-abertos) .est-campo { display: none; }
+    #content-stock .est-ferramentas.ajustes-abertos .est-campo { grid-column: 1 / -1; }
+    .estoque-grade { grid-template-columns: minmax(0, 1fr); }
+    .stock-drawer {
+        top: 0; height: 100dvh; max-height: none; border-radius: 0;
+        padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom);
+    }
 }
