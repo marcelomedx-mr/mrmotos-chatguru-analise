@@ -44,6 +44,8 @@
    Movimento ... --ease-out (entra e sai) · --ease-in-out (muda de lugar na tela) · --ease-drawer (folha e gaveta,
                  a curva do Vaul) · --ease (cor no hover) · --dur-toque 120 · --dur-hover 150 · --dur-menu 200 ·
                  --dur-modal 250 (com scale(.96)) · --dur-folha 500 · --dur-barra 250 (ms)
+   Celular ..... --cel-acao (anel e ponto de "precisa de ação") · --cel-acao-texto · --cel-acao-selo (selo com número branco) ·
+                 --cel-acao-fundo · --cel-forte e --cel-forte-texto (seleção e botão principal: preto no claro, branco no escuro)
    Moldura ..... --sidebar-w · --sidebar-w-recolhido · --topbar-h · --tabbar-h
    Componentes . o que muda entre os temas e não é cor semântica (véus, folha, gaveta, aviso, dica, Kanban,
                  selos...), no fim de cada bloco.
