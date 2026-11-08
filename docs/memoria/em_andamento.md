@@ -32,7 +32,7 @@ celular e etapa 5 do Gestor) já está na `redesign/painel-saas`. O que elas dei
 
 ### Rodada 018: avaliação do atendimento unificada ao jogo: publicada e no ar em 08/11 16:20
 
-Spec `D:\@MR Motos\specs8-avaliacao-unificada\spec.md`. Entrou na `redesign/painel-saas` (a567f96, tela em ec53154):
+Spec `D:\@MR Motos\specs\018-avaliacao-unificada\spec.md`. Entrou na `redesign/painel-saas` (a567f96, tela em ec53154):
 atribuição, backend, tela, prompt v3.2 (`roteiro_por_vendedor`), documentos e as 12 correções da revisão adversarial.
 Servidor parado antes do merge e reiniciado junto (sem janela de vazamento); `dados/vendedores_nomes.json`,
 `dados/gamificacao_config.json` (calibração + sugestões do dono: meta 30%, prêmio "almoço ou churrasco do time",
