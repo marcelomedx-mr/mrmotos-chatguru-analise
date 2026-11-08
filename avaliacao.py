@@ -12,20 +12,48 @@ API (na ordem em que o 03 usa):
      vende no salão ganha a venda normalmente), "sem_pessoa" (o app do Instagram) ou "vazio".
    - `propor_mapa(...)`: a primeira versão do mapa (scripts/gerar_nomes_vendedores.py).
 2. `participacao(conv, ...)` → {vendedor: {mensagens, com_conteudo, primeira, ultima, dias_responsavel, substancial}}.
-   Substancial (R5.4): 2+ mensagens humanas com conteúdo, ou responsável (R2) por um dia trabalhado inteiro.
+   Substancial (R5.4): 2+ mensagens humanas com conteúdo, ou responsável (R2) por um dia trabalhado inteiro com o
+   cliente esperando resposta.
 3. `roteiro_por_vendedor(conv, classificacao, ...)` → {vendedor: {item: sim|nao|nao_se_aplica}, "_fonte", "_time"}:
-   a IA por vendedor (`roteiro_por_vendedor` da classificação) → conversa de um vendedor só → regra de evidência (R5.3).
-   Passo sem evidência em ninguém vai para "_time" (não conta para pessoa nenhuma). Só quem teve atendimento substancial
-   leva "nao".
+   a IA por vendedor (`roteiro_por_vendedor` da classificação) → conversa de um vendedor só → regra de evidência (R5.3,
+   calibrada; veja ITENS_REGRA). Passo sem evidência em ninguém vai para "_time" (não conta para pessoa nenhuma). Só
+   quem teve atendimento substancial leva "nao". É o `roteiro_por_vendedor` da conversa no data.js (spec 10).
 4. `credito_vendas(resultados, vendas, conversas, indice)` → {chat_id: {data, fechou, fonte, assistencias, conferir,
-   sem_dono}} (R6) e `nomes_sem_dono(credito)`.
+   sem_dono}} (R6; o `venda_credito` da conversa no data.js) e `nomes_sem_dono(credito)`.
 5. Eventos (spec 4): `eventos_do_jogo(ocorrencias, fora)` converte o que o `gamificacao.calcular(..., anotar=...)` anota
    (resposta, resposta_fora, retomada, retomada_fora, esquecido, abandonado), aplicando R2 (folga → time) e R4 (fora do
    jogo, inativo e app → time); `eventos_roteiro(...)` e `eventos_vendas(...)` completam. Todo evento tem id estável
    (`id_evento`) e motivo sem dado do cliente.
-6. `aplicar_contestacoes(eventos, contestacoes)` (dados/avaliacao_contestacoes.json, `validar_contestacoes`),
-   `congelar(estado, eventos, fechar, agora, ...)` (dados/avaliacao_estado.json: 12 semanas congeladas; contestação
-   aceita recalcula aquela pessoa e marca "corrigida") e `montar_bloco(...)` (o bloco `avaliacao` do data.js, spec 10).
+6. `aplicar_contestacoes(eventos, contestacoes)` (dados/avaliacao_contestacoes.json, `validar_contestacoes`,
+   `contestavel`, `prazo_contestacao`), `congelar(estado, eventos, fechar, agora, ...)` (dados/avaliacao_estado.json:
+   12 semanas congeladas; contestação aceita recalcula aquela pessoa e marca "corrigida") e `montar_bloco(...)` (o bloco
+   `avaliacao` do data.js, spec 10).
+
+Receita para o 03 (próxima frente; os nomes à esquerda são os do gerar_gamificacao):
+
+    indice = avaliacao.indice_de_nomes(autores_do_chatguru | vendedores_dos_logins, ler("vendedores_nomes.json"))
+    prontas = gamificacao.mensagens_prontas(conversas)
+    ocorrencias = []
+    bloco_jogo, estado_jogo, em_risco = gamificacao.calcular(..., anotar=ocorrencias.append)   # sempre, com ou sem chave
+    fora = set(config.get("fora_do_jogo") or gamificacao.PADROES["fora_do_jogo"]) | set(inativos)
+    escala = gamificacao.Escala(...)  # a mesma do calcular: trabalhou=escala.trabalhou (folga = dia não trabalhado)
+    eventos = avaliacao.eventos_do_jogo(ocorrencias, fora)
+    for conv in conversas (com resposta humana):
+        part = avaliacao.participacao(conv, prontas, ajustes.get(cid), escala.trabalhou, indice, ate=base, feriados=...)
+        rpv = avaliacao.roteiro_por_vendedor(conv, conversa_do_painel, part, prontas, ajustes.get(cid), escala.trabalhou,
+                                             indice, base, feriados, transcricao=ia.TRANSCRICOES via chave_audio)
+        eventos += avaliacao.eventos_roteiro(cid, rpv, part, fora, roteiro_conversa=campo_revisado(..., "roteiro"))
+    credito = avaliacao.credito_vendas({cid: conversa_do_painel}, ler("vendas.json"), {cid: conv}, indice, prontas)
+    eventos += avaliacao.eventos_vendas(credito, fora)
+    contestacoes = avaliacao.validar_contestacoes(ler("avaliacao_contestacoes.json"))
+    fechar = [s for s in 12 semanas if gamificacao.semana_fechavel(s, base, agora)]
+    estado = avaliacao.congelar(ler("avaliacao_estado.json"), eventos, fechar, agora, contestacoes)  # gravar sempre
+    bloco = avaliacao.montar_bloco(estado, eventos, 12 semanas, agora, contestacoes, pessoas=membros sem `fora`,
+                                   extras={(v, semana): linha de bloco_jogo["analise"][v]["semanas"]},
+                                   nomes_sem_dono=avaliacao.nomes_sem_dono(credito), faixas=config["faixas"])
+
+A carteira (servidor.py) recebe só a própria entrada em `vendedores` e o time em percentual, como
+gamificacao.bloco_da_carteira.
 """
 
 import hashlib
@@ -344,7 +372,7 @@ def evidencias(conv, prontas=frozenset(), indice=None, transcricao=None, feriado
         for item, padrao in EVIDENCIAS.items():
             if padrao.search(texto):
                 achados[item].append((t, v))
-        # Follow-up: o time falou por último e o cliente ficou 1 dia útil calado
+        # Follow-up: o time falou por último e o cliente ficou FOLLOW_UP_MIN úteis calado
         if ultimo_cliente is not None and ultimo_time is not None and \
                 g.minutos_uteis(ultimo_time, t, feriados, limite=FOLLOW_UP_MIN) >= FOLLOW_UP_MIN:
             achados["fez_follow_up"].append((t, v))
@@ -853,12 +881,17 @@ def descontar_roteiro_congelado(eventos, estado):
     semana aberta saem os passos com o mesmo valor já contado (para a mesma pessoa e conversa) numa semana fechada."""
     est = _estado_valido(estado)
     contados = {}
+
+    def contar(chave, itens):
+        par = contados.setdefault(chave, {})
+        for i, x in (itens or {}).items():
+            par.setdefault(i, set()).add(x)
     for reg in est["semanas"].values():
         for e in reg.get("eventos") or []:
             if e.get("tipo") == "roteiro":
-                par = contados.setdefault((e.get("chat_id"), e.get("vendedor")), {})
-                for i, x in (e.get("itens") or {}).items():
-                    par.setdefault(i, set()).add(x)
+                contar((e.get("chat_id"), e.get("vendedor")), e.get("itens"))
+        for cid, itens in (reg.get("roteiro_time") or {}).items():
+            contar((cid, None), itens)
     saida = []
     for e in eventos or ():
         par = contados.get((e.get("chat_id"), e.get("vendedor"))) if e.get("tipo") == "roteiro" else None
@@ -887,8 +920,13 @@ def congelar(estado, eventos, fechar, agora, contestacoes=None, semanas=SEMANAS)
             continue
         evs = por_semana.get(s, [])
         ag = agregar(evs)
+        # Guarda só o que a pessoa pode ver e contestar (eventos dela) e, do time, o checklist de cada conversa (para não
+        # contar duas vezes): os números do time já ficam congelados em "time"
         est["semanas"][s] = {"fechada_em": g._iso_min(agora), "vendedores": {v: sem[s] for v, sem in sorted(ag["vendedores"].items())},
-                             "time": ag["time"].get(s) or _time_vazio(), "eventos": evs}
+                             "time": ag["time"].get(s) or _time_vazio(),
+                             "eventos": [e for e in evs if e.get("vendedor") and e.get("individual")],
+                             "roteiro_time": {e["chat_id"]: e.get("itens") or {} for e in evs
+                                              if e.get("tipo") == "roteiro" and not e.get("vendedor")}}
     for s, reg in est["semanas"].items():
         evs = reg.get("eventos") or []
         novos = aplicar_contestacoes(evs, aceitas)

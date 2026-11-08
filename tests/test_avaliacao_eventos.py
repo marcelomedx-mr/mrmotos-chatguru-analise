@@ -336,15 +336,21 @@ def test_bloco_no_formato_da_spec_10():
 
 
 def test_checklist_de_conversa_que_continua_nao_conta_duas_vezes():
-    antes = [_ev("roteiro", A, "fora", chat="c10", itens={"se_apresentou": "sim", "pediu_fechamento": "nao"})]
+    antes = [_ev("roteiro", A, "fora", chat="c10", itens={"se_apresentou": "sim", "pediu_fechamento": "nao"}),
+             _ev("roteiro", None, "time", chat="c10", itens={"se_apresentou": "sim", "pediu_fechamento": "nao"})]
     estado = av.congelar({}, antes, fechar=[SEMANA], agora=h(SEG + timedelta(days=7), 12, 5))
-    depois = [_ev("roteiro", A, "ok", chat="c10", semana="2026-11-16", quando="2026-11-17T10:00",
-                  itens={"se_apresentou": "sim", "pediu_fechamento": "sim", "convidou_visita": "sim"})]
+    assert estado["semanas"][SEMANA]["roteiro_time"] == {"c10": {"se_apresentou": "sim", "pediu_fechamento": "nao"}}
+    assert all(e["vendedor"] for e in estado["semanas"][SEMANA]["eventos"])   # do time, só o resumo por conversa
+    itens = {"se_apresentou": "sim", "pediu_fechamento": "sim", "convidou_visita": "sim"}
+    depois = [_ev("roteiro", A, "ok", chat="c10", semana="2026-11-16", quando="2026-11-17T10:00", itens=itens),
+              _ev("roteiro", None, "time", chat="c10", semana="2026-11-16", quando="2026-11-17T10:00", itens=itens)]
     semanas = [date(2026, 11, 16) - timedelta(days=7 * k) for k in range(12)]
     bloco = av.montar_bloco(estado, depois, semanas, h(SEG + timedelta(days=8), 12), pessoas=[A])
     atual = bloco["vendedores"][A]["semanas"][0]["atendimento"]
     # se_apresentou já contou na semana fechada; o pedido de fechamento que virou "sim" e o convite contam agora
     assert atual["feitos"] == 2 and atual["aplicaveis"] == 2 and atual["itens"]["se_apresentou"] == [0, 0]
+    time_ = bloco["time"]["semanas"][0]["atendimento"]
+    assert time_["feitos"] == 2 and time_["aplicaveis"] == 2
 
 
 # ── 4. nenhum dado do cliente ───────────────────────────────────────────────────────────────────────────────────
