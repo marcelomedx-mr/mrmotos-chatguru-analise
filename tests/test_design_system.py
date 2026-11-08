@@ -217,3 +217,9 @@ def test_hover_so_com_mouse(regras):
     soltos = [sel for sel, ctx, ds in regras if ":hover" in sel
               and not any(re.search(r"\(hover:\s*hover\)\s*and\s*\(pointer:\s*fine\)", c) for c in ctx)]
     assert not soltos, soltos
+
+
+# ── Números e acessibilidade ──────────────────────────────────────────────────────────────────────────────────────
+def test_contraste_alto_e_transparencia_reduzida(css):
+    assert re.search(r"@media\s*\(prefers-contrast:\s*more\)", css)
+    assert re.search(r"@media\s*\(prefers-reduced-transparency:\s*reduce\)", css)

@@ -357,6 +357,53 @@
     --gf-toggle-open-bg: var(--accent-primary-glow);
 }
 
+/* Contraste alto (Aumentar contraste no iPhone/Mac, Contraste no Windows): texto secundário e rótulos mais escuros,
+   linhas e preenchimentos mais fortes, contorno de foco mais grosso. Só troca tokens. */
+@media (prefers-contrast: more) {
+    :root {
+        --text-secondary: rgba(235, 235, 245, 0.92);
+        --text-muted: #d1d1d6;
+        --separator: rgba(142, 142, 147, 0.9);
+        --border-color: rgba(142, 142, 147, 0.9);
+        --border-subtle: rgba(142, 142, 147, 0.6);
+        --fill-1: rgba(118, 118, 128, 0.42);
+        --fill-2: rgba(118, 118, 128, 0.34);
+        --fill-3: rgba(118, 118, 128, 0.26);
+    }
+    :root[data-theme="light"] {
+        --text-secondary: #1d1d1f;
+        --text-muted: #3a3a3c;
+        --separator: rgba(60, 60, 67, 0.55);
+        --border-color: rgba(60, 60, 67, 0.55);
+        --border-subtle: rgba(60, 60, 67, 0.35);
+        --fill-1: rgba(118, 118, 128, 0.32);
+        --fill-2: rgba(118, 118, 128, 0.26);
+        --fill-3: rgba(118, 118, 128, 0.2);
+    }
+    :focus-visible { outline-width: 3px; }
+}
+
+/* Transparência reduzida: véus, avisos e dicas ficam sólidos e nada desfoca o que está atrás. */
+@media (prefers-reduced-transparency: reduce) {
+    :root {
+        --overlay-modal: rgba(0, 0, 0, 0.7);
+        --overlay-busca: rgba(0, 0, 0, 0.7);
+        --overlay-gaveta: rgba(0, 0, 0, 0.7);
+        --toast-bg: #1c1c1e;
+        --tooltip-bg: #000000;
+        --tabbar-bg: #121214;
+    }
+    :root[data-theme="light"] {
+        --overlay-modal: rgba(0, 0, 0, 0.5);
+        --overlay-busca: rgba(0, 0, 0, 0.5);
+        --overlay-gaveta: rgba(0, 0, 0, 0.5);
+        --toast-bg: #ffffff;
+        --tooltip-bg: #ffffff;
+        --tabbar-bg: var(--bg-card);
+    }
+    :root :is(.saas-hover-tooltip, .estoque-tags-foto .tag-mini, .modal-overlay, .busca-overlay, .stock-drawer-backdrop) { backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+
 * {
     margin: 0;
     padding: 0;
