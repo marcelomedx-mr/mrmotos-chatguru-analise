@@ -9,6 +9,8 @@ import os
 import shutil
 from datetime import date, timedelta
 
+import pytest
+
 import sintetico
 
 VENDEDOR_SALAO = "VENDEDOR SINTETICO"   # nome do RevendaMais sem par no painel: ganha a venda com o próprio nome
@@ -123,6 +125,37 @@ def test_contestacao_aceita_vale_na_rodada_seguinte_e_marca_a_semana(base_pronta
     assert bloco["vendedores"][vendedor]["contestacoes"] == [{"id": "c0001", "evento": evento["id"], "status": "aceita"}]
     estado = _ler(base, "avaliacao_estado.json")
     assert estado["semanas"][fechada]["correcoes"][0]["vendedores"] == [vendedor]
+
+
+def _modulo_03(base, monkeypatch):
+    """O 03 da base de teste carregado como módulo (para trocar uma função por uma que falha) e as conversas dela."""
+    monkeypatch.setenv("MRMOTOS_GAMIFICACAO_AGORA", (sintetico.REF + timedelta(minutes=18)).isoformat())
+    m = sintetico._modulo(base, "03_analisar_conversas.py")
+    with open(os.path.join(base, "dados", "conversas_processadas.json"), encoding="utf-8") as f:
+        return m, json.load(f)["conversas"]
+
+
+@pytest.mark.parametrize("quebra", ["jogo", "eventos do jogo"])
+def test_falha_do_jogo_nao_congela_semana_sem_os_eventos_do_jogo(base_pronta, tmp_path, monkeypatch, capsys, quebra):
+    """Semana fechada não muda mais: congelada numa rodada em que o jogo falhou, ficaria para sempre sem as respostas,
+    retomadas e esquecidos. Nessa rodada nada congela e o estado não é regravado; a tela sai com o que der."""
+    base = _copia(base_pronta, str(tmp_path / "jogo_falhou"))
+    estado = os.path.join(base, "dados", "avaliacao_estado.json")
+    os.remove(estado)   # sem semana congelada: uma rodada boa fecharia as semanas passadas
+    m, conversas = _modulo_03(base, monkeypatch)
+
+    def falha(*args, **kwargs):
+        raise RuntimeError("falha de teste")
+    if quebra == "jogo":
+        monkeypatch.setattr(m.gamificacao, "calcular", falha)
+    else:
+        monkeypatch.setattr(m.avaliacao, "eventos_do_jogo", falha)
+    dados = _data_js(base)
+    calculo = m.gerar_avaliacao(dados, conversas, m.carregar_classificacao_ia())
+    assert calculo and calculo["erro_jogo"] and calculo["estado"]["semanas"] == {}
+    assert not os.path.exists(estado)
+    assert dados["avaliacao"]["vendedores"] and not any(s["fechada"] for s in dados["avaliacao"]["time"]["semanas"])
+    assert "nenhuma semana fechada nesta rodada" in capsys.readouterr().out
 
 
 def test_falha_na_avaliacao_nao_derruba_o_painel(base_pronta, tmp_path, monkeypatch):

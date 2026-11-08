@@ -1337,7 +1337,9 @@ def calcular_avaliacao(conversas, painel, classificacao_ia, ctx, transcricao=Non
     de contexto_do_jogo. O jogo lê os itens da avaliação (gamificacao.calcular(..., itens=...)): uma regra só.
 
     Devolve {"jogo": (bloco, estado, em_risco) ou None se o jogo falhou, "erro_jogo", "bloco", "estado",
-    "por_conversa": {chat_id: {"roteiro_por_vendedor", "venda_credito"}}, "eventos", "fontes", "vendas", "falhas"}."""
+    "gravar_estado", "por_conversa": {chat_id: {"roteiro_por_vendedor", "venda_credito"}}, "eventos", "fontes",
+    "vendas", "falhas"}. Jogo que falhou ou sem os eventos do jogo: nenhuma semana congela nesta rodada e
+    "gravar_estado" vem False (semana fechada não muda mais: ficaria para sempre sem respostas, retomadas e esquecidos)."""
     registros, agora = ctx["registros"], ctx["agora"]
     cfg = gamificacao._config(ctx["config"])
     feriados = cfg["feriados"]
@@ -1351,6 +1353,7 @@ def calcular_avaliacao(conversas, painel, classificacao_ia, ctx, transcricao=Non
         """Eventos do jogo (R2 e R4) para a avaliação e, com as contestações aceitas, os itens com estrela do jogo."""
         try:
             captura["eventos"] = avaliacao.eventos_do_jogo(ocorrencias, fora)
+            captura["completos"] = True
             return avaliacao.itens_do_jogo(avaliacao.aplicar_contestacoes(captura["eventos"], aceitas))
         except Exception as e:   # o jogo segue com os próprios contadores (mesmas regras)
             captura["erro_itens"] = f"{type(e).__name__}: {e}"
@@ -1426,7 +1429,9 @@ def calcular_avaliacao(conversas, painel, classificacao_ia, ctx, transcricao=Non
         for linha in bloco_jogo.get("analise_time") or []:
             extras_time[linha["inicio"]] = {"no_prazo": linha["no_prazo"], "sem_resposta_1dia": linha["sem_resposta_1dia"],
                                             "fila_noite": linha["fila_noite"], "t1_p50": linha["t1_p50"]}
-    fechar = [s for s in semanas if gamificacao.semana_fechavel(s, ref, agora)]
+    # Sem o jogo ou sem os eventos dele, nada congela (a semana seria guardada sem respostas, retomadas e esquecidos)
+    jogo_completo = jogo is not None and not erro_jogo and captura.get("completos", False)
+    fechar = [s for s in semanas if gamificacao.semana_fechavel(s, ref, agora)] if jogo_completo else []
     # LGPD: conversa excluída a pedido do titular sai também da memória congelada
     congelado = avaliacao.esquecer_conversas(ctx.get("estado_avaliacao") or {}, conversas_por_id)
     estado = avaliacao.congelar(congelado, eventos, fechar, agora, contestacoes,
@@ -1443,8 +1448,9 @@ def calcular_avaliacao(conversas, painel, classificacao_ia, ctx, transcricao=Non
         vendas["fechou" if c["fechou"] else "sem_dono"] += 1
         vendas["assistencias"] += len(c["assistencias"])
         vendas["conferir"] += bool(c["conferir"])
-    return {"jogo": jogo, "erro_jogo": erro_jogo or captura.get("erro_itens"), "bloco": bloco, "estado": estado,
-            "por_conversa": por_conversa, "eventos": len(eventos), "fontes": dict(fontes), "vendas": dict(vendas),
+    return {"jogo": jogo, "erro_jogo": erro_jogo or captura.get("erro_itens") or (None if jogo_completo else
+                                                                                   "o jogo não devolveu os eventos"),
+            "bloco": bloco, "estado": estado, "gravar_estado": jogo_completo, "por_conversa": por_conversa, "eventos": len(eventos), "fontes": dict(fontes), "vendas": dict(vendas),
             "falhas": falhas}
 
 
@@ -1461,7 +1467,8 @@ def gerar_avaliacao(dashboard_data, conversas, classificacao_ia=None):
         def transcricao(link):
             return ia.TRANSCRICOES.get(ia.chave_audio(link))
         calculo = calcular_avaliacao(conversas, dashboard_data["conversas"], classificacao_ia, ctx, transcricao)
-        armazem.gravar_arquivo(os.path.join(BASE_DIR, "dados", AVALIACAO_ESTADO), calculo["estado"])
+        if calculo["gravar_estado"]:
+            armazem.gravar_arquivo(os.path.join(BASE_DIR, "dados", AVALIACAO_ESTADO), calculo["estado"])
         dashboard_data["avaliacao"] = calculo["bloco"]
         for c in dashboard_data["conversas"]:
             c.update(calculo["por_conversa"].get(c["id"]) or {})
@@ -1475,6 +1482,9 @@ def gerar_avaliacao(dashboard_data, conversas, classificacao_ia=None):
             print(f"   ⚠️  Avaliação: {calculo['falhas']} conversa(s) puladas por erro.")
         if calculo["erro_jogo"]:
             print(f"   ⚠️  Avaliação sem os itens do jogo ({calculo['erro_jogo']}).")
+        if not calculo["gravar_estado"]:
+            print("   ⚠️  Avaliação: nenhuma semana fechada nesta rodada e o estado não foi regravado (sem os eventos do"
+                  " jogo); fecha na próxima rodada boa.")
         return calculo
     except Exception as e:
         print(f"   ⚠️  Avaliação do atendimento não calculada ({type(e).__name__}: {e}).")
