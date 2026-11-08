@@ -845,7 +845,7 @@ function detalhesV3(c, { comMotivo = true } = {}) {
                         <button type="button" class="btn-action battlecard-copy-btn" data-usar-script="${esc(x.resposta_objecao)}">${ic('clipboard')} Copiar este argumento</button>
                     </div>
                 `).join('')}
-            ` : `<p class="battlecard-quote">Nenhum script registrado para esta objeção ainda.</p>`}
+            ` : vazioHTML('Ainda não há resposta da equipe que fez o cliente seguir nesta objeção.', { id: 'objecoes', rotulo: 'Ver as respostas de outras objeções' }, { classe: 'battlecard-quote' })}
         </div>`;
     }
 
@@ -1477,6 +1477,31 @@ function onChartClick(fn) {
 // ═══════════════════════════════════════════════
 // DRILL-DOWN: de qualquer número para as conversas
 // ═══════════════════════════════════════════════
+
+// ── Estado vazio com ação (spec 019 C): a lista vazia diz por quê e oferece o próximo passo num botão. Um ouvinte só
+// (initFerramentas) atende todos os botões [data-vazio] pelo mapa ACOES_VAZIO ──
+const ACOES_VAZIO = {
+    'periodo-tudo': () => document.querySelector('.gf-preset[data-dias=""]')?.click(),
+    'limpar-filtros': () => document.getElementById('gfLimpar').click(),
+    'atualizacoes': () => document.getElementById('btnOperacao').click(),
+    'fila': () => showTab('opportunities'),
+    'fila-ampliar': () => { if (currentTab !== 'opportunities') showTab('opportunities'); ampliarFila(); },
+    'estoque': () => showTab('stock'),
+    'registrar': b => abrirRetomada(b.dataset.id),
+    'objecoes': () => { if (fichaAberta()) closeLeadModal(); showTab('sellers'); mostrarVisao('sellers', 'qualidade'); },
+    'conversa-de-novo': b => { const c = D.conversas.find(x => x.id === b.dataset.id); if (c) renderConversa(c); },
+};
+// O que destrava uma lista vazia pelo filtro do topo: tirar o período, depois os outros filtros; sem filtro nenhum, a
+// base ainda não tem o dado (a ação mostra quando foi a última atualização)
+function acaoDoFiltro() {
+    if (G.de || G.ate) return { id: 'periodo-tudo', rotulo: 'Ver todo o período' };
+    if (G.vendedor || G.canal || G.negocio) return { id: 'limpar-filtros', rotulo: 'Limpar filtros' };
+    return { id: 'atualizacoes', rotulo: 'Ver atualizações' };
+}
+function vazioHTML(texto, acao = acaoDoFiltro(), { tag = 'p', classe = 'empty' } = {}) {
+    const botao = acao ? ` <button type="button" class="btn-secondary vazio-acao" data-vazio="${esc(acao.id)}"${acao.dado ? ` data-id="${esc(acao.dado)}"` : ''}>${esc(acao.rotulo)}</button>` : '';
+    return `<${tag} class="${classe}">${esc(texto)}${botao}</${tag}>`;
+}
 
 // semPeriodo: a lista não se limita ao período do topo pelo 1º contato (ex.: vendas, que vão pela data da venda)
 function drillTo(label, fn, localFilters = {}, { semPeriodo = false } = {}) {
@@ -2277,7 +2302,7 @@ function renderInsights(R) {
     const btnToggle = document.getElementById('btnToggleInsights');
     const out = [];
     if (!R.length) {
-        grid.innerHTML = '<p class="empty">Nenhum lead no filtro atual.</p>';
+        grid.innerHTML = vazioHTML('Nenhum lead no filtro atual.');
         if (btnToggle) btnToggle.hidden = true;
         return;
     }
@@ -2639,7 +2664,7 @@ function renderOverviewFunnelBento(R) {
     const el = document.getElementById('overviewFunnelBento');
     if (!el) return;
     if (!R.length) {
-        el.innerHTML = '<p class="empty bento-empty-msg">Nenhum lead no filtro atual.</p>';
+        el.innerHTML = vazioHTML('Nenhum lead no filtro atual.', acaoDoFiltro(), { classe: 'empty bento-empty-msg' });
         return;
     }
 
@@ -2763,7 +2788,7 @@ function renderOverviewTopMotosBento(R) {
     if (!el) return;
     const top = agruparModelos(R).sort((a, b) => b.leads - a.leads).slice(0, 6);
     if (!top.length) {
-        el.innerHTML = '<p class="empty bento-empty-msg">Nenhum lead com modelo identificado no período.</p>';
+        el.innerHTML = vazioHTML('Nenhum lead com modelo identificado no período.', acaoDoFiltro(), { classe: 'empty bento-empty-msg' });
         return;
     }
     const maxLeads = top[0].leads || 1;
@@ -2822,7 +2847,7 @@ function renderOverviewGargalosFinBento(R) {
     const el = document.getElementById('overviewGargalosFinBento');
     if (!el) return;
     if (!R.length) {
-        el.innerHTML = '<p class="empty bento-empty-msg">Nenhum lead no filtro atual.</p>';
+        el.innerHTML = vazioHTML('Nenhum lead no filtro atual.', acaoDoFiltro(), { classe: 'empty bento-empty-msg' });
         return;
     }
 
@@ -2863,7 +2888,7 @@ function renderOverviewGargalosFinBento(R) {
         });
         html += '</div>';
     } else {
-        html += '<div class="bento-empty-msg">Nenhum gargalo identificado no período.</div>';
+        html += vazioHTML('Nenhum gargalo identificado no período.', acaoDoFiltro(), { tag: 'div', classe: 'bento-empty-msg' });
     }
     html += '</div>';
 
@@ -3674,7 +3699,9 @@ function lerCamposVenda(box) {
 
 function historicoHTML(c, limite = 0) {
     const lista = [...(retomadas[c.id] || [])].reverse();
-    if (!lista.length) return '<p class="empty-inline">Nenhuma retomada registrada ainda.</p>';
+    // Na ficha, o vazio leva a registrar; na própria janela de registrar, só o texto
+    if (!lista.length) return limite ? '<p class="empty-inline">Nenhuma retomada registrada ainda.</p>'
+        : vazioHTML('Nenhuma retomada registrada ainda.', { id: 'registrar', rotulo: 'Registrar o que aconteceu', dado: c.id }, { classe: 'empty-inline' });
     const ativa = retomadaAtiva(c);
     const itens = (limite ? lista.slice(0, limite) : lista).map((r, i) => {
         const o = RESULTADOS[r.resultado] || { icone: 'check-circle', label: r.resultado };
@@ -4480,7 +4507,7 @@ function renderOpportunities(R) {
                                     </div>
                                 </div>
                             </div>`;
-                        }).join('') + (col.truncado ? `<div class="opp-kanban-truncado-foot text-tone-muted">${esc(col.avisoTruncado)}</div>` : '') : `<p class="empty">Nenhum lead nesta etapa</p>`}
+                        }).join('') + (col.truncado ? `<div class="opp-kanban-truncado-foot text-tone-muted">${esc(col.avisoTruncado)}</div>` : '') : vazioHTML('Nenhum lead nesta etapa.', { id: 'fila-ampliar', rotulo: 'Ver todas as abertas' })}
                     </div>
                 </div>`;
             }).join('');
@@ -4595,7 +4622,8 @@ function renderResultadoRetomadas(R) {
         { key: 'vendas', label: 'Vendas depois', num: true, fmt: fmt, title: 'Clientes com venda confirmada com data igual ou posterior à retomada' },
     // Sem ranking (spec 019 C): ordem alfabética; quem não é gerente vê a própria linha e o time
     ], Object.values(por).filter(l => gerenteDoChecklist() || l.quem === usuarioAtual).map(linha),
-        { sort: 'quem', dir: 'asc', footer: time.registros ? linha(time) : null });
+        { sort: 'quem', dir: 'asc', footer: time.registros ? linha(time) : null,
+          vazio: { texto: 'Nenhuma retomada registrada no período.', acao: { id: 'fila', rotulo: 'Abrir a fila para registrar' } } });
 }
 
 
@@ -5328,7 +5356,7 @@ function renderVendedoresAtencao(R) {
             <div class="attention-lead">${esc(c.nome)} — ${esc(motoTxt)}</div>
             <div class="attention-text">${esc(c.comentario_atendimento)}</div>
         </button>`;
-    }).join('') : '<p class="empty">Nenhum ponto de atenção no filtro atual.</p>';
+    }).join('') : vazioHTML('Nenhum ponto de atenção no filtro atual.');
 }
 
 
@@ -5877,7 +5905,7 @@ function renderProductsCommandDeck(resumo, R, modelos) {
                 <span class="badge badge-primary">${d.totalModelos} modelos pedidos</span>
             </div>
             <div class="task-prog-list">
-                ${top3Rows || '<p class="empty-inline">Sem demanda no período</p>'}
+                ${top3Rows || vazioHTML('Sem demanda no período.', acaoDoFiltro(), { classe: 'empty-inline' })}
             </div>
             <div class="cmd-card-foot">
                 <span>Líder: <strong>${esc(liderNome)}</strong> (${fmt(liderLeads)})</span>
@@ -5919,7 +5947,7 @@ function renderProductsCommandDeck(resumo, R, modelos) {
                 <span class="badge ${totPerdidos > 0 ? 'badge-danger' : 'badge-success'}">${s.modelosFaltaCount} modelos com falta</span>
             </div>
             <div class="task-prog-list">
-                ${topFaltaRows || '<p class="empty-inline">Nenhuma perda por estoque registrada</p>'}
+                ${topFaltaRows || vazioHTML('Nenhuma perda por falta de moto no período.', { id: 'estoque', rotulo: 'Ver o estoque' }, { classe: 'empty-inline' })}
             </div>
             <div class="cmd-card-foot">
                 <span>Principal: <strong>${s.principalFalta ? esc(s.principalFalta.nome || s.principalFalta.modelo) : 'Nenhum'}</strong></span>
@@ -6623,7 +6651,7 @@ function renderDataTable(id, cols, rows, opts = {}) {
     let html = '<thead><tr>' + cols.map(c => `<th class="sortable ${c.num ? 'num' : ''} ${st.sort === c.key ? 'sort-' + st.dir : ''}"
         data-key="${c.key}" ${c.title ? `title="${esc(c.title)}"` : ''}>${esc(c.label)}</th>`).join('') + '</tr></thead><tbody>';
     html += visiveis.length ? visiveis.map((r, i) => `<tr data-i="${i}" class="${opts.onRow ? 'clickable' : ''}">${cols.map(c => cell(c, r)).join('')}</tr>`).join('')
-        : `<tr><td colspan="${cols.length}" class="empty">Sem dados no filtro atual.</td></tr>`;
+        : `<tr><td colspan="${cols.length}" class="empty">${opts.vazio ? vazioHTML(opts.vazio.texto, opts.vazio.acao, { tag: 'span', classe: 'vazio-texto' }) : vazioHTML('Sem dados no filtro atual.', acaoDoFiltro(), { tag: 'span', classe: 'vazio-texto' })}</td></tr>`;
     html += '</tbody>';
     if (opts.footer) html += '<tfoot><tr>' + cols.map(c => cell({ ...c, bad: null, good: null }, opts.footer)).join('') + '</tr></tfoot>';
     tbl.innerHTML = html;
@@ -7097,10 +7125,11 @@ function renderConversa(c) {
         cobertura.textContent = faltam ? `Conteúdo incompleto: ${faltam} de ${totalAudios} áudios não têm transcrição. A análise pode não considerar o que foi dito neles. Confira os áudios no ChatGuru; recuperação pode exigir uma nova exportação.`
             : `${totalAudios} áudio(s) com transcrição disponível. A validade da análise aparece acima.`;
         info.textContent = `${msgs.length} mensagens${audios ? ` • ${audios} áudio(s) transcrito(s)` : ''}`;
-        box.innerHTML = msgs.length ? conversaWhatsApp(msgs, c) : '<p class="empty">Sem mensagens para esta conversa.</p>';
+        box.innerHTML = msgs.length ? conversaWhatsApp(msgs, c)
+            : `<p class="empty">Sem mensagens guardadas para esta conversa. <a class="btn-secondary vazio-acao" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener">Abrir no ${esc(sistemaDaConversa(c.id))}</a></p>`;
         box.scrollTop = box.scrollHeight;  // abre no fim: o que aconteceu por último
     }).catch(() => {
-        if (modalLeadId === c.id && vez === aberturaConversa) box.innerHTML = '<p class="empty">Não foi possível carregar as mensagens. Confira a conexão e reabra a ficha. Se o problema continuar, consulte Atualizações e pendências.</p>';
+        if (modalLeadId === c.id && vez === aberturaConversa) box.innerHTML = vazioHTML('Não foi possível carregar as mensagens. Confira a internet e tente de novo.', { id: 'conversa-de-novo', rotulo: 'Tentar de novo', dado: c.id });
     });
 }
 
@@ -7273,7 +7302,7 @@ window.fecharDrawerCampanha = function() {
 };
 
 window.atenderListaEspecifica = function(ids, rotulo) {
-    if (!ids || !ids.length) return mostrarAviso('Nenhum cliente para atender nesta lista.');
+    if (!ids || !ids.length) return mostrarAviso('Nenhum cliente para atender nesta lista.', { acao: { rotulo: 'Ver todas as abertas', fazer: ACOES_VAZIO['fila-ampliar'] } });
     if (atSalvando.size) return mostrarAviso('Aguarde a confirmação do registro em andamento.');
     if (atenderAberto()) guardarRascunhoAtender();
     if (drawerCampanhaAberta()) window.fecharDrawerCampanha();
@@ -7500,6 +7529,10 @@ function initFerramentas() {
         e.currentTarget.setAttribute('aria-expanded', String(aberto));
     });
     document.getElementById('btnBusca').addEventListener('click', abrirBusca);
+    document.addEventListener('click', e => {
+        const b = e.target.closest('[data-vazio]');
+        if (b && ACOES_VAZIO[b.dataset.vazio]) { e.stopPropagation(); ACOES_VAZIO[b.dataset.vazio](b); }
+    });
     const busca = document.getElementById('busca');
     busca.addEventListener('click', e => {
         if (e.target === busca) return fecharBusca();

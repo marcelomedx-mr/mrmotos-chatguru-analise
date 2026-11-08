@@ -7038,3 +7038,7 @@ body:has(#carregandoDados:not(.carregando-falhou)) .main-content > .tab-content.
 .esqueleto-balao { height: 38px; width: 62%; border-radius: var(--radius-md); }
 .esqueleto-balao-sai { justify-self: end; width: 48%; }
 .esqueleto-balao-curto { width: 34%; }
+
+/* Estado vazio com ação (spec 019 C): o texto diz por quê e o botão dá o próximo passo */
+.empty .vazio-acao, .empty-inline .vazio-acao, .bento-empty-msg .vazio-acao, .battlecard-quote .vazio-acao { margin: 8px 0 0 8px; }
+td.empty .vazio-texto { display: inline; }
