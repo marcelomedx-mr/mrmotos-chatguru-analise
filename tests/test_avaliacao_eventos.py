@@ -318,6 +318,27 @@ def test_contestacao_aceita_corrige_so_aquela_pessoa():
     assert av.congelar(novo, eventos, fechar=[SEMANA], agora=h(SEG + timedelta(days=9), 12), contestacoes=cont) == novo
 
 
+def test_contestacao_aceita_do_checklist_vale_nas_semanas_seguintes():
+    """O passo "não" tirado por contestação aceita não volta a pesar quando a conversa continua na semana seguinte."""
+    antes = [_ev("roteiro", A, "fora", chat="c10", itens={"se_apresentou": "sim", "pediu_fechamento": "nao"})]
+    estado = av.congelar({}, antes, fechar=[SEMANA], agora=h(SEG + timedelta(days=7), 12, 5))
+    cont = {"k1": {"evento": antes[0]["id"], "vendedor": A, "motivo": "pedi o fechamento por telefone",
+                   "criado_em": "2026-11-17T09:00", "status": "aceita"}}
+    estado = av.congelar(estado, antes, fechar=[SEMANA], agora=h(SEG + timedelta(days=8), 12), contestacoes=cont)
+    assert estado["semanas"][SEMANA]["vendedores"][A]["atendimento"]["aplicaveis"] == 1
+    semanas = [date(2026, 11, 16) - timedelta(days=7 * k) for k in range(12)]
+
+    def semana_atual(itens):
+        depois = [_ev("roteiro", A, "fora", chat="c10", semana="2026-11-16", quando="2026-11-17T10:00", itens=itens)]
+        bloco = av.montar_bloco(estado, depois, semanas, h(SEG + timedelta(days=8), 13), cont, pessoas=[A])
+        return bloco["vendedores"][A]["semanas"][0]["atendimento"]
+    atual = semana_atual({"se_apresentou": "sim", "pediu_fechamento": "nao", "convidou_visita": "sim"})
+    assert atual["itens"]["pediu_fechamento"] == [0, 0]       # a correção aceita não é desfeita
+    assert atual["feitos"] == 1 and atual["aplicaveis"] == 1   # só o convite, que é novo
+    # o passo que passou a "sim" conta normalmente
+    assert semana_atual({"se_apresentou": "sim", "pediu_fechamento": "sim"})["itens"]["pediu_fechamento"] == [1, 1]
+
+
 def test_contestacao_pendente_recusada_e_prazo():
     eventos = _semana_base()
     falta = de(eventos, "c2", "resposta_fora", A)[0]

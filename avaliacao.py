@@ -890,7 +890,9 @@ def esquecer_conversas(estado, chats_atuais):
 
 def descontar_roteiro_congelado(eventos, estado):
     """Conversa que continua depois de uma semana fechada não conta o mesmo passo duas vezes: no evento "roteiro" de
-    semana aberta saem os passos com o mesmo valor já contado (para a mesma pessoa e conversa) numa semana fechada."""
+    semana aberta saem os passos com o mesmo valor já contado (para a mesma pessoa e conversa) numa semana fechada.
+    O "não" que uma contestação aceita tirou (itens_original) vale como já contado: a correção não se desfaz na semana
+    seguinte."""
     est = _estado_valido(estado)
     contados = {}
 
@@ -902,6 +904,7 @@ def descontar_roteiro_congelado(eventos, estado):
         for e in reg.get("eventos") or []:
             if e.get("tipo") == "roteiro":
                 contar((e.get("chat_id"), e.get("vendedor")), e.get("itens"))
+                contar((e.get("chat_id"), e.get("vendedor")), e.get("itens_original"))
         for cid, itens in (reg.get("roteiro_time") or {}).items():
             contar((cid, None), itens)
     saida = []
