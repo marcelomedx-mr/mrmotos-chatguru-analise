@@ -7008,3 +7008,33 @@ details > summary::-webkit-details-marker { display: none; }
 .opp-table tbody tr.fila-atual > td { background: var(--accent-primary-glow); }
 .opp-table tbody tr.fila-atual > td:first-child { box-shadow: inset 3px 0 0 var(--accent-primary); }
 @media (pointer: coarse) { .fila-atalhos { display: none; } }
+
+/* Esqueleto de carregamento (spec 019 C). Só aparece depois de ~300 ms (carga rápida não pisca) e ocupa o lugar da
+   tela Hoje com as mesmas classes da grade (cartões do mesmo tamanho). Enquanto ele está na página, a tela fica
+   escondida; app.js tira o esqueleto e desenha no mesmo passo. Falha ao carregar (tema.js): volta a cápsula de aviso. */
+.carregando-dados:not(.carregando-falhou) {
+    display: block; width: auto; margin: 0; padding: 0; border-radius: 0; background: none; box-shadow: none;
+    animation: esqueleto-aparece var(--dur-menu) var(--ease-out) 300ms both;
+}
+body:has(#carregandoDados:not(.carregando-falhou)) .main-content > .tab-content.active { display: none; }
+@keyframes esqueleto-aparece { from { opacity: 0; } to { opacity: 1; } }
+.esqueleto-pagina { display: grid; gap: 16px; }
+.esqueleto { display: block; border-radius: var(--radius-sm); background: var(--fill-2); animation: esqueleto-pulsa 1.4s ease-in-out infinite; }
+.esqueleto-seletor { width: 163px; height: 32px; border-radius: var(--radius-sm); }
+.esqueleto-cartao { min-height: 310px; justify-content: flex-start; gap: 14px; }
+@media (min-width: 1025px) { .esqueleto-cartao { min-height: 350px; } }   /* medido nos cartões da tela Hoje */
+.esqueleto-linha { height: 14px; width: 100%; }
+.esqueleto-curta { width: 45%; }
+.esqueleto-media { width: 35%; height: 22px; border-radius: var(--radius-full); }
+.esqueleto-heroi { width: 55%; height: 36px; }
+.esqueleto-faixa { height: 10px; margin: 12px 0; }
+.esqueleto-painel { height: 300px; border-radius: var(--radius-lg); }
+@keyframes esqueleto-pulsa { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+@media (max-width: 768px) { .esqueleto-seletor { width: 100%; height: 48px; } }
+@media (prefers-reduced-motion: reduce) { .esqueleto { animation: none; } }
+/* Conversa carregando: balões dos dois lados, depois de ~300 ms */
+.esqueleto-conversa { padding: 8px 4px; animation: esqueleto-aparece var(--dur-menu) var(--ease-out) 300ms both; }
+.esqueleto-conversa > div { display: grid; gap: 8px; }
+.esqueleto-balao { height: 38px; width: 62%; border-radius: var(--radius-md); }
+.esqueleto-balao-sai { justify-self: end; width: 48%; }
+.esqueleto-balao-curto { width: 34%; }

@@ -164,6 +164,14 @@ function arrastarParaFechar(t) {
     el.addEventListener('pointercancel', soltar);
 }
 
+// Esqueleto da conversa (spec 019 C): balões no lugar das mensagens enquanto elas chegam. Só aparece depois de ~300 ms
+// (o CSS espera): conversa que já estava guardada não pisca. O leitor de tela ouve o texto escondido.
+function esqueletoConversa(titulo = 'Carregando a conversa…') {
+    const baloes = ['entra', 'sai', 'entra', 'sai', 'entra'].map((lado, i) =>
+        `<span class="esqueleto esqueleto-balao esqueleto-balao-${lado}${i === 3 ? ' esqueleto-balao-curto' : ''}"></span>`).join('');
+    return `<div class="esqueleto-conversa" role="status"><span class="sr-only">${esc(titulo)}</span><div aria-hidden="true">${baloes}</div></div>`;
+}
+
 const dialogosAtivos = [], origemDialogos = new Map();
 let estadoConexao = location.protocol.startsWith('http') ? 'conectando' : 'local';
 function definirConexao(estado) {

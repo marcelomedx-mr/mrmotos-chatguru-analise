@@ -1347,8 +1347,10 @@ document.addEventListener('DOMContentLoaded', () => {
     renderHeader();
     let aba = 'overview';
     try { aba = localStorage.getItem(ABA_STORAGE_KEY) || 'overview'; } catch (e) {}
+    // Some o esqueleto antes de desenhar (no mesmo passo, sem pintar a tela no meio): a tela desenha já visível e os
+    // gráficos e medidas pegam o tamanho de verdade. Se um init acima quebrar, o esqueleto fica (sinal de falha)
+    document.getElementById('carregandoDados')?.remove();
     showTab(document.getElementById('tab-' + aba) ? aba : 'overview');
-    document.getElementById('carregandoDados')?.remove();   // painel desenhado: some o "Carregando os dados"
     sincronizar();
     // Aba deixada aberta de um dia para o outro: confere a cada minuto e ao voltar para a aba
     setInterval(virouODia, 60000);
@@ -7080,7 +7082,7 @@ function renderConversa(c) {
     const vez = ++aberturaConversa;
     const box = document.getElementById('mConversa');
     const info = document.getElementById('mConvInfo');
-    box.innerHTML = '<p class="empty">Carregando conversa…</p>';
+    box.innerHTML = esqueletoConversa();
     info.textContent = '';
     const cobertura = document.getElementById('mAudioCoverage');
     cobertura.hidden = true;
@@ -7845,7 +7847,7 @@ function renderAtender() {
                 <p class="at-bloco">${esc(c.resumo || '—')}</p>
                 <p class="at-bloco"><strong>Próximo passo:</strong> ${esc(c.proximo_passo || '—')}</p>
             </section>
-            <section class="at-cartao at-ultimas" id="atUltimas"><p class="empty-inline">Carregando as últimas mensagens…</p></section>
+            <section class="at-cartao at-ultimas" id="atUltimas">${esqueletoConversa('Carregando as últimas mensagens…')}</section>
             ${msg ? `<section class="at-cartao mensagem-box">
                 <div class="mensagem-head"><h3 class="at-secao-titulo">${ic('message')} Mensagem sugerida</h3>
                     <button type="button" class="btn-action" data-at="copiar">${ic('clipboard')} Copiar <kbd>C</kbd></button></div>

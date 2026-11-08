@@ -232,8 +232,22 @@
     <!-- MAIN CONTENT -->
     <main class="main-content">
         <!-- Aparece já com a página e some quando o painel termina de desenhar (app.js): sem ele, a tela parecia
-             travada enquanto os dados (~2 MB) baixavam e a pessoa recarregava, começando tudo de novo (2026-10-23) -->
-        <p class="carregando-dados" id="carregandoDados" role="status" aria-live="polite"><span class="carregando-roda" aria-hidden="true"></span> Carregando os dados do painel…</p>
+             travada enquanto os dados (~2 MB) baixavam e a pessoa recarregava, começando tudo de novo (2026-10-23).
+             Esqueleto da tela Hoje (spec 019 C): só aparece depois de 300 ms (carga rápida não pisca) e tem o tamanho
+             dos cartões de verdade (mesmas classes da grade). O leitor de tela ouve o texto escondido. -->
+        <div class="carregando-dados" id="carregandoDados" role="status" aria-live="polite">
+            <span class="sr-only">Carregando os dados do painel…</span>
+            <div class="esqueleto-pagina" aria-hidden="true">
+                <span class="esqueleto esqueleto-seletor"></span>
+                <div class="overview-command-deck">
+                    <div class="cmd-card esqueleto-cartao"><span class="esqueleto esqueleto-linha esqueleto-curta"></span><span class="esqueleto esqueleto-heroi"></span><span class="esqueleto esqueleto-linha esqueleto-media"></span><span class="esqueleto esqueleto-faixa"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span></div>
+                    <div class="cmd-card esqueleto-cartao"><span class="esqueleto esqueleto-linha esqueleto-curta"></span><span class="esqueleto esqueleto-heroi"></span><span class="esqueleto esqueleto-linha esqueleto-media"></span><span class="esqueleto esqueleto-faixa"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span></div>
+                    <div class="cmd-card esqueleto-cartao"><span class="esqueleto esqueleto-linha esqueleto-curta"></span><span class="esqueleto esqueleto-heroi"></span><span class="esqueleto esqueleto-linha esqueleto-media"></span><span class="esqueleto esqueleto-faixa"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span></div>
+                    <div class="cmd-card esqueleto-cartao"><span class="esqueleto esqueleto-linha esqueleto-curta"></span><span class="esqueleto esqueleto-heroi"></span><span class="esqueleto esqueleto-linha esqueleto-media"></span><span class="esqueleto esqueleto-faixa"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span></div>
+                </div>
+                <span class="esqueleto esqueleto-painel"></span>
+            </div>
+        </div>
 
         <!-- TAB: VISÃO GERAL (BENTO GRID EXECUTIVO V2) -->
         <section class="tab-content active" id="content-overview">
