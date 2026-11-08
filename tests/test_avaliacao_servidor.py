@@ -229,3 +229,22 @@ def test_so_o_gerente_decide_e_cada_um_ve_as_suas(servidor):
     # a aceita vale para o 03 na rodada seguinte (avaliacao.congelar / montar_bloco): o evento passa a "time"
     corrigido = m.avaliacao.aplicar_contestacoes(eventos[BETO], gravado)[0]
     assert corrigido["resultado"] == "time" and corrigido["contestacao"]["status"] == "aceita"
+
+
+def test_gerente_ligado_a_vendedor_nao_decide_a_propria_contestacao(servidor):
+    """Revisão humana (LGPD art. 20) é de outra pessoa: o gerente que também atende não decide o pedido dele."""
+    m, porta, dados_dir, dash = servidor
+    eventos = _montar(m, dash)
+    usuarios = m.carregar(m.USUARIOS_PATH, {})
+    usuarios["caio"]["gerente"] = True   # gerente ligado ao vendedor Caio
+    m.salvar(m.USUARIOS_PATH, usuarios)
+    status, r = pedir(porta, "POST", "/api/avaliacao/contestar", "caio", {"evento": eventos[CAIO][0]["id"], "motivo": "estava de folga"})
+    assert status == 200
+    decisao = {"id": r["id"], "decisao": "aceita", "nota": "confere"}
+    assert pedir(porta, "POST", "/api/avaliacao/decidir", "caio", decisao)[0] == 403
+    gravado = json.loads((dados_dir / "avaliacao_contestacoes.json").read_text(encoding="utf-8"))
+    assert gravado[r["id"]]["status"] == "pendente"
+    # outro gerente decide; e o gerente ligado decide o pedido de um colega
+    _, r2 = pedir(porta, "POST", "/api/avaliacao/contestar", "beto", {"evento": eventos[BETO][0]["id"], "motivo": "cobri o colega"})
+    assert pedir(porta, "POST", "/api/avaliacao/decidir", "ana", decisao)[0] == 200
+    assert pedir(porta, "POST", "/api/avaliacao/decidir", "caio", {**decisao, "id": r2["id"]})[0] == 200

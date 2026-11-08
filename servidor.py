@@ -1794,6 +1794,7 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         if nota is not None and (not isinstance(nota, str) or len(nota) > avaliacao.TEXTO_MAX):
             return self._json(400, {"erro": f"a nota tem no máximo {avaliacao.TEXTO_MAX} caracteres"})
         agora = datetime.now().strftime("%Y-%m-%dT%H:%M")
+        meu_vendedor = usuarios_atuais().get(self.usuario, {}).get("vendedor")   # fora da trava: usuarios_atuais usa a _lock
         with _lock:
             dados = avaliacao.validar_contestacoes(carregar(AVALIACAO_CONTESTACOES_PATH, {}))
             antes = dados.get(cid)
@@ -1801,6 +1802,9 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
                 return self._json(404, {"erro": "contestação não encontrada"})
             if antes["status"] != "pendente":
                 return self._json(409, {"erro": "esta contestação já foi decidida"})
+            # Revisão humana é de outra pessoa (LGPD art. 20): o gerente que também atende não decide o próprio pedido
+            if meu_vendedor and antes["vendedor"] == meu_vendedor:
+                return self._json(403, {"erro": "a contestação é sua: outro gerente decide"})
             depois = dict(antes, status=decisao, decidido_por=self.usuario, decidido_em=agora, nota=(nota or "").strip())
             dados[cid] = depois
             auditar("avaliacao_decisao", antes["evento"], self.usuario, {"id": cid, **antes}, {"id": cid, **depois})
