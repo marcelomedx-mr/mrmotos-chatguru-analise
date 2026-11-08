@@ -1,5 +1,7 @@
-"""Motor de gestos do celular (sandbox_painel/gestos.js, spec 019 frente D), testado em Node por
-tests/gestos_regras.js: limiares, cancelamento, borda elástica, folha com rascunho e movimento reduzido."""
+"""Regras do celular premium (spec 019, frente D), testadas em Node, sem navegador:
+- motor de gestos (sandbox_painel/gestos.js) por tests/gestos_regras.js: limiares, cancelamento, borda elástica,
+  folha com rascunho, hora do evento e movimento reduzido;
+- telas (sandbox_painel/app.js) por tests/celular_regras.js: agenda das retomadas, iniciais e o "por que" das motos."""
 
 import os
 import shutil

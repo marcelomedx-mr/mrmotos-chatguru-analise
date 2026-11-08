@@ -93,6 +93,10 @@
     --contorno-horario-util: inset 0 -3px 0 rgba(48, 209, 88, 0.7);
     --contorno-ponto: 0 0 0 2px var(--sidebar-bg);
     --contorno-ponto-ativo: 0 0 0 2px var(--accent-fill);
+    --contorno-acao: inset 0 0 0 1.5px var(--cel-acao);            /* celular: anel de "precisa de ação" */
+    --contorno-acao-fino: inset 0 0 0 1px var(--cel-acao);
+    --contorno-acao-cartao: inset 0 0 0 1.5px var(--cel-acao), var(--shadow-1);
+    --contorno-forte: inset 0 0 0 2px var(--cel-forte);             /* celular: resposta sugerida no Atender */
     /* Superfícies (fundos agrupados do iOS) */
     --bg-primary: #000000;
     --bg-secondary: #1c1c1e;
@@ -6998,7 +7002,7 @@ details > summary::-webkit-details-marker { display: none; }
    marca) só para "precisa de ação", seleção e botão principal em "forte" (preto no claro, branco no escuro), número
    herói, rótulo curto em caixa alta e a conta à vista ("por que"). Tudo só até 768 px; no computador estas partes
    ficam escondidas e o resto não muda. Telas montadas no app.js (seção CELULAR) e gestos em gestos.js. */
-.cel-hoje, .cel-fila-modo, .cel-agenda, .at-passos, .est-chips, .est-ajustar { display: none; }
+.cel-hoje, .cel-fila-modo, .cel-agenda, .at-passos, .at-problemas, .est-chips, .est-ajustar { display: none; }
 .cel-rotulo {
     margin: 0; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
     color: var(--text-muted);
@@ -7006,7 +7010,7 @@ details > summary::-webkit-details-marker { display: none; }
 .cel-porque { margin: 6px 0 0; font-size: var(--fs-sm); line-height: 1.4; color: var(--text-muted); }
 .cel-selo-acao {
     display: inline-flex; align-items: center; flex-shrink: 0; padding: 1px 8px; border-radius: var(--radius-full);
-    box-shadow: inset 0 0 0 1px var(--cel-acao); color: var(--cel-acao-texto);
+    box-shadow: var(--contorno-acao-fino); color: var(--cel-acao-texto);
     font-size: var(--fs-xs); font-weight: 600; white-space: nowrap;
 }
 .dica-gesto {
@@ -7035,7 +7039,7 @@ details > summary::-webkit-details-marker { display: none; }
     :root :is(#btnAtenderFila, .alerta-quentes [data-alerta="atender"], #rSalvar) { border-radius: var(--radius-full); min-height: 48px; font-weight: 600; }
     #btnAtender .btn-contagem:not(:empty), .tabbar-badge { background: var(--cel-acao-selo); color: #fff; }
     /* Aviso de quente esperando: cartão branco com o anel de atenção (o vermelho chapado gritava mais que o resto) */
-    .alerta-quentes { background: var(--bg-card); box-shadow: inset 0 0 0 1.5px var(--cel-acao), var(--shadow-1); border-radius: var(--radius-xl); }
+    .alerta-quentes { background: var(--bg-card); box-shadow: var(--contorno-acao-cartao); border-radius: var(--radius-xl); }
     .alerta-quentes-icone { background: var(--cel-acao-selo); color: #fff; }
     /* Cartões com canto grande */
     :is(.chart-card, .cmd-card, .kpi-card, .estoque-card, .insights-lista, .jogo-mini) { border-radius: var(--radius-xl); }
@@ -7079,7 +7083,7 @@ details > summary::-webkit-details-marker { display: none; }
     .cel-dia-num { font-size: var(--fs-lg); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-primary); }
     .cel-dia-pontos { display: flex; gap: 3px; height: 5px; }
     .cel-dia-pontos i { width: 5px; height: 5px; border-radius: var(--radius-full); background: var(--cel-acao); }
-    .cel-dia.tem { box-shadow: inset 0 0 0 1.5px var(--cel-acao); }
+    .cel-dia.tem { box-shadow: var(--contorno-acao); }
     .cel-dia[aria-current="date"] .cel-dia-sem { color: var(--text-primary); font-weight: 700; }
     .cel-dia[aria-current="date"] .cel-dia-num { text-decoration: underline 2px; text-underline-offset: 4px; }
     .cel-rotulo-secao { margin-top: 22px; margin-bottom: 8px; }
@@ -7089,7 +7093,7 @@ details > summary::-webkit-details-marker { display: none; }
         border: 0; border-radius: var(--radius-xl); background: var(--bg-card); box-shadow: var(--shadow-1);
         color: var(--text-primary); font: inherit; text-align: left; cursor: pointer;
     }
-    .cel-atencao.precisa { box-shadow: inset 0 0 0 1.5px var(--cel-acao), var(--shadow-1); }
+    .cel-atencao.precisa { box-shadow: var(--contorno-acao-cartao); }
     .cel-atencao-topo { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; margin-bottom: 6px; }
     .cel-atencao-icone { display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-full); background: var(--fill-3); color: var(--text-secondary); }
     .cel-atencao-icone .ic { width: 16px; height: 16px; }
@@ -7129,7 +7133,7 @@ details > summary::-webkit-details-marker { display: none; }
         display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 56px;
         border-radius: var(--radius-lg); color: var(--text-primary);
     }
-    .agenda-dia.tem .agenda-data { box-shadow: inset 0 0 0 1.5px var(--cel-acao); }
+    .agenda-dia.tem .agenda-data { box-shadow: var(--contorno-acao); }
     .agenda-sem { font-size: var(--fs-xs); font-weight: 500; color: var(--text-muted); }
     .agenda-num { font-size: var(--fs-xl); font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
     .agenda-data[aria-current="date"] .agenda-sem { color: var(--text-primary); font-weight: 700; }
@@ -7168,7 +7172,7 @@ details > summary::-webkit-details-marker { display: none; }
         min-height: 44px; padding: 0 14px; border: 0; border-radius: var(--radius-full); background: var(--fill-3);
         color: var(--text-primary); font: inherit; font-size: var(--fs-sm); font-weight: 500; cursor: pointer;
     }
-    .atender .at-resultado.sugerido { box-shadow: inset 0 0 0 2px var(--cel-forte); }
+    .atender .at-resultado.sugerido { box-shadow: var(--contorno-forte); }
     .atender-painel { padding-bottom: 156px; }
     /* Fundo atrás do botão do passo e do "Travei": o conteúdo some embaixo deles em vez de passar por trás do texto */
     .atender:has(#atTravei:not([hidden]))::after {
@@ -7205,7 +7209,7 @@ details > summary::-webkit-details-marker { display: none; }
         display: flex; flex-direction: column; gap: 6px; min-width: 0; margin: 0; padding: 10px; scroll-snap-align: start;
         border: 0; border-radius: var(--radius-lg); background: var(--bg-card); box-shadow: var(--shadow-1);
     }
-    #mEstoque .estoque-item.pedida { box-shadow: inset 0 0 0 1.5px var(--cel-acao), var(--shadow-1); }
+    #mEstoque .estoque-item.pedida { box-shadow: var(--contorno-acao-cartao); }
     #mEstoque .estoque-link { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
     #mEstoque .estoque-link img { width: 100%; aspect-ratio: 4 / 3; height: auto; object-fit: cover; border-radius: var(--radius-md); }
     #mEstoque :is(.estoque-nome, .estoque-preco, .estoque-km) { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
@@ -7242,6 +7246,9 @@ details > summary::-webkit-details-marker { display: none; }
     .estoque-grade { grid-template-columns: minmax(0, 1fr); }
     /* Card da fila que revela ações (gestos.js, só com a chave ligada): o navegador fica com a rolagem, o lado é do gesto */
     .gesto-card-fila #oppBody tr { touch-action: pan-y pinch-zoom; }
+    /* Gesto "armado" (passou do ponto: soltar confirma): a alça da folha fica forte e o cliente arrastado esmaece */
+    .modal-container.armado::before { background: var(--cel-forte); }
+    :is(#atCorpo, #leadModal .modal-body, #oppBody tr).armado { opacity: 0.72; }
     .stock-drawer {
         top: 0; height: 100dvh; max-height: none; border-radius: 0;
         padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom);

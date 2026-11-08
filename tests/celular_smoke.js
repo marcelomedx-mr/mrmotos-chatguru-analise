@@ -422,7 +422,7 @@ function verificarTelas({ largura, tema }) {
                 if (vis(document.getElementById('celFilaModo'))) p.push('"Lista | Por dia" aparece no computador');
                 document.getElementById('btnAtenderFila').click();
                 await new Promise(r => setTimeout(r, 800));
-                if (vis(document.querySelector('.at-passos'))) p.push('passos do Atender aparecem no computador');
+                if (vis(document.querySelector('.at-passos')) || vis(document.querySelector('.at-problemas'))) p.push('passos ou problemas comuns do Atender aparecem no computador');
                 if (!vis(document.querySelector('.at-registro')) || !vis(document.querySelector('.at-resumo'))) p.push('Atender do computador escondeu partes');
                 if (document.querySelector('#atender .dica-gesto')) p.push('dica de gesto no computador');
                 document.getElementById('atFechar').click();
