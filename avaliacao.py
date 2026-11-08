@@ -531,8 +531,13 @@ def _iso_quando(quando):
 
 
 def id_evento(semana, tipo, chat_id, quando, vendedor):
-    """sha1(semana|tipo|chat_id|quando|vendedor)[:12]: o mesmo ato dá o mesmo id em toda rodada."""
-    chave = f"{_iso_semana(semana)}|{tipo}|{chat_id}|{_iso_quando(quando)}|{vendedor or ''}"
+    """sha1(semana|tipo|chat_id|quando|vendedor)[:12]: o mesmo ato dá o mesmo id em toda rodada. O checklist ("roteiro")
+    é um evento só por pessoa e conversa na semana e o `quando` dele é a última mensagem da pessoa: o id fica sem ele
+    (semana|roteiro|chat_id|vendedor), senão a contestação da semana aberta ficava órfã quando a pessoa escrevia de novo."""
+    if tipo == "roteiro":
+        chave = f"{_iso_semana(semana)}|roteiro|{chat_id}|{vendedor or ''}"
+    else:
+        chave = f"{_iso_semana(semana)}|{tipo}|{chat_id}|{_iso_quando(quando)}|{vendedor or ''}"
     return hashlib.sha1(chave.encode("utf-8")).hexdigest()[:12]
 
 

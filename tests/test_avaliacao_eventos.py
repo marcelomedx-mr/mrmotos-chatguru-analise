@@ -207,6 +207,29 @@ def test_id_do_evento_estavel():
     segunda, _, _ = ocorrencias([troca()])
     assert [e["id"] for e in primeira] == [e["id"] for e in segunda]
     assert len({e["id"] for e in primeira}) == len(primeira)
+    for tipo in ("resposta_fora", "retomada", "esquecido", "abandonado", "venda", "assistencia"):   # com o `quando`
+        assert av.id_evento(SEMANA, tipo, "c1", "2026-11-11", A) == \
+            hashlib.sha1(f"{SEMANA}|{tipo}|c1|2026-11-11|{A}".encode("utf-8")).hexdigest()[:12]
+
+
+def test_id_do_checklist_nao_muda_quando_a_pessoa_escreve_de_novo():
+    """O checklist é um evento só por pessoa e conversa na semana: o id não leva o `quando` (a última mensagem da
+    pessoa), senão a contestação feita na semana aberta ficava órfã quando ela escrevia de novo."""
+    rot = {k: "nao_se_aplica" for k in av.ITENS_ROTEIRO} | {"se_apresentou": "sim", "pediu_fechamento": "nao"}
+
+    def evento_de_a(c, ate):
+        part = av.participacao(c, ate=ate)
+        rpv = av.roteiro_por_vendedor(c, {"roteiro": rot}, part, ate=ate)
+        return de(av.eventos_roteiro("rt", rpv, part, roteiro_conversa=rot), vendedor=A)[0]
+    c = _troca_roteiro()
+    antes = evento_de_a(c, h(TER, 12))
+    assert antes["id"] == hashlib.sha1(f"{SEMANA}|roteiro|rt|{A}".encode("utf-8")).hexdigest()[:12]
+    cont = {"k1": {"evento": antes["id"], "vendedor": A, "motivo": "pedi o fechamento por telefone",
+                   "criado_em": "2026-11-10T13:00", "status": "pendente"}}
+    c["mensagens"].append(V(h(QUA, 10), "Conseguiu ver as fotos que mandei?"))   # A escreve de novo na mesma semana
+    depois = evento_de_a(c, h(QUA, 12))
+    assert depois["quando"] != antes["quando"] and depois["id"] == antes["id"]
+    assert av.aplicar_contestacoes([depois], cont)[0]["contestacao"] == {"id": "k1", "status": "pendente"}
 
 
 # ── 3. agregação, congelamento e contestação ────────────────────────────────────────────────────────────────────
