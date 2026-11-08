@@ -320,7 +320,7 @@ function gerErroCard(texto, acao = 'data-ger-recarregar') {
 // Erro de uma ação no próprio cartão, perto de onde ela foi feita (nada de alert)
 function gerMostrarErro(perto, texto) {
     const card = (perto && perto.closest('.ger-card, .ger-faixa, .ger-atualizar, .intel-card')) || null;
-    if (!card) { mostrarAviso(texto); return; }
+    if (!card) { mostrarAviso(texto, { tipo: 'erro' }); return; }   // longe de um cartão: aviso de erro (6 s, marcado)
     let p = card.querySelector(':scope > .ger-erro');
     if (!p) {
         p = document.createElement('p');

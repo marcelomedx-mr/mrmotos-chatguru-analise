@@ -218,6 +218,12 @@ async function acoesDoGerente(page, tag) {
     await page.click('#rMotivo input[value="outra_loja"]');
     await page.click('#rSalvar');
     await esperar(page, i => !retomadaAberta() && (retomadas[i] || []).at(-1)?.motivo === 'outra_loja', id, t, 'a perda com motivo não foi gravada');
+    // Junção com o acabamento: o aviso do registro diz o motivo e oferece Desfazer
+    const avisoJanela = await avisoDoRegistro(page, id);
+    if (!avisoJanela.motivo || !avisoJanela.desfazer) problemas.push(`${t} aviso da perda pela janela sem o motivo ou sem Desfazer: ${JSON.stringify(avisoJanela)}`);
+    // Erro de uma ação longe de um cartão do gerente: aviso de erro (nada de alert)
+    const erroSolto = await page.evaluate(() => { gerMostrarErro(null, 'Erro de teste solto'); return !!document.querySelector('#aviso .toast.toast-erro'); });
+    if (!erroSolto) problemas.push(`${t} erro fora do cartão não saiu como aviso de erro`);
 
     // "Copiou a mensagem sugerida": a ficha manda a origem e a tela, nunca o texto
     const comMsg = await page.evaluate(() => (D.conversas.find(c => c.mensagem && c.nome) || {}).id);
@@ -234,6 +240,18 @@ async function acoesDoGerente(page, tag) {
         await page.waitForTimeout(300);
         await page.evaluate(() => closeLeadModal());
     } else problemas.push(`${t} nenhuma conversa com mensagem sugerida na base`);
+}
+
+// Aviso (toast) do último registro de um cliente: o texto traz o motivo da perda e há o botão Desfazer
+function avisoDoRegistro(page, id) {
+    return page.evaluate(i => {
+        const el = document.querySelector(`#aviso .toast[data-toast-id="retomada-${CSS.escape(i)}"]`);
+        const r = (retomadas[i] || []).at(-1);
+        const motivo = r && gerMotivoTexto(r.motivo);
+        return { texto: el ? el.querySelector('.toast-texto').textContent : null,
+            motivo: !!(el && motivo && el.textContent.toLowerCase().includes(motivo.toLowerCase())),
+            desfazer: !!(el && [...el.querySelectorAll('.toast-acao')].some(b => b.textContent === 'Desfazer')) };
+    }, id);
 }
 
 async function acoesDoVendedor(page, tag) {
@@ -265,6 +283,8 @@ async function acoesDoVendedor(page, tag) {
     await esperar(page, () => !document.getElementById('atMotivoBox').hidden, null, t, 'o Atender não perguntou o motivo');
     await page.keyboard.press('1');
     await esperar(page, i => (retomadas[i] || []).at(-1)?.motivo === 'preco', cid, t, 'a perda do Atender não gravou o motivo');
+    const avisoAtender = await avisoDoRegistro(page, cid);
+    if (!avisoAtender.motivo || !avisoAtender.desfazer) problemas.push(`${t} aviso da perda no Atender sem o motivo ou sem Desfazer: ${JSON.stringify(avisoAtender)}`);
     await page.evaluate(() => fecharAtender());
 }
 
