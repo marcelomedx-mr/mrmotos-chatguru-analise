@@ -136,6 +136,18 @@ def test_conversa_negada_e_id_desconhecido_vao_so_com_hash(loja):
     assert "5562999990000" not in json.dumps(linhas)
 
 
+def test_id_desconhecido_com_a_chave_vai_como_hmac(loja, tmp_path, monkeypatch):
+    import hashlib
+    import hmac
+    m, porta, dados = loja
+    chave = tmp_path / "chave_telefones.bin"
+    chave.write_bytes(b"k" * 32)
+    monkeypatch.setattr(m.vendas_rm, "CHAVE_PATH", str(chave))
+    assert pedir(porta, "GET", "/api/conversa/5562999990000", "ana")[0] == 200
+    [linha] = [r for r in _registros(dados) if r["tipo"] == "conversa_aberta"]
+    assert linha["depois"]["id_hash"] == hmac.new(b"k" * 32, b"5562999990000", hashlib.sha256).hexdigest()[:16]
+
+
 # ── exportar a fila ──────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_exportar_a_fila_fica_registrado(loja):

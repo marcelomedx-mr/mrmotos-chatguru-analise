@@ -500,8 +500,17 @@ def auditar_leitura(tipo, chat_id, usuario, conhecida, depois):
                 _leituras.pop(k, None)
         _leituras[chave] = agora
         auditar(tipo, chat_id if conhecida else None, usuario, None,
-                dict(depois, **({} if conhecida else {"id_hash": hash_curto(chat_id)})))
+                dict(depois, **({} if conhecida else {"id_hash": impressao_do_id(chat_id)})))
     return True
+
+
+def impressao_do_id(valor):
+    """Hash curto de um id que não é do painel (pode ser um telefone digitado no endereço): com a chave das impressões
+    de telefone (dados/chave_telefones.bin), um HMAC, que não se desfaz testando todos os números; sem ela, SHA-256."""
+    chave = chave_telefones()
+    if not chave:
+        return hash_curto(valor)
+    return hmac.new(chave, str(valor).encode("utf-8"), hashlib.sha256).hexdigest()[:16]
 
 
 TELAS_EXPORTACAO = ("fila", "analise", "retomadas", "estoque", "vendas")   # POST /api/registro/exportou

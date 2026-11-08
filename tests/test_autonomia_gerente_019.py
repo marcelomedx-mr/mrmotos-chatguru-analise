@@ -278,6 +278,7 @@ def test_todo_login_le_o_horario_e_sem_login_nao(com_horario):
 
 def test_gerente_muda_o_horario_e_vale_da_proxima_segunda(com_horario):
     m, porta, dados = com_horario
+    assert pedir(porta, "POST", "/api/horario-loja", None, {"dias": NOVO})[0] == 401
     for quem in ("beto", "carla", "duda"):
         assert pedir(porta, "POST", "/api/horario-loja", quem, {"dias": NOVO})[0] == 403
     status, _, corpo = pedir(porta, "POST", "/api/horario-loja", "ana", {"dias": NOVO})
