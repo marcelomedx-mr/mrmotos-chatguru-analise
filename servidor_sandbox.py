@@ -1,18 +1,20 @@
 # -*- coding: utf-8 -*-
-# ATENÇÃO (LGPD): A pasta `sandbox_painel/_dados_teste/` guarda dados pessoais e credenciais
-# (incluindo logins/usuários e ajustes copiados de `dados/`) e DEVE SER APAGADA ao fim dos testes.
 """
 servidor_sandbox.py — Ambiente controlado de homologação (porta 8767 por padrão).
 
 - Serve os arquivos de interface (HTML/CSS/JS) a partir de `sandbox_painel/` (sem tocar em `dashboard/` da produção 8080).
 - Lê os dados reais do servidor em modo somente-leitura (`dashboard/data.js`, `dashboard/mensagens.js`,
   `estoque_central`, `historico_ia`, `operacao_local`, `vigiar`).
-- Clona o estado inicial de `retomadas.json`, `retomados.json`, `vendas.json`, `metas.json`,
-  `vendedores_inativos.json`, `ajustes_leads.json` e `usuarios.json` para `sandbox_painel/_dados_teste/`,
-  garantindo que qualquer clique ou teste de gravação no ambiente de homologação NUNCA altere os
-  arquivos reais de produção em `dados/`.
-- AVISO IMPORTANTE: `sandbox_painel/_dados_teste/` armazena dados pessoais (incluindo logins/ajustes copiados)
-  e deve ser integralmente apagado ao término da homologação.
+- Copia os registros da equipe (ARQUIVOS_COPIADOS: retomadas, retomados, vendas, metas, vendedores desligados e
+  ajustes) para `sandbox_painel/_dados_teste/`, para que nenhum clique no sandbox altere `dados/` da produção.
+
+LGPD (2026-11-08): login, senha, convite, chave e token nunca são copiados. Os logins do sandbox são de teste
+(USUARIOS_TESTE), gravados a cada início em `usuarios_teste.json`, sem senha (o sandbox roda sem senha, só em
+localhost). Com dados reais, a cópia não fica parada no disco: `_dados_teste/` (e o `juntado/` do SellFlux) é apagada
+ao iniciar e ao sair (Ctrl+C, Ctrl+Break, SIGTERM). Processo derrubado à força (Gerenciador de Tarefas, parada do
+preview) não roda nada ao sair: a cópia sai no próximo início ou com
+
+    python servidor_sandbox.py --limpar          # apaga as cópias de dados reais e sai, sem subir o servidor
 
 Dados sintéticos (sem nenhum dado pessoal, para desenvolver, revisar e tirar prints):
 
@@ -20,8 +22,8 @@ Dados sintéticos (sem nenhum dado pessoal, para desenvolver, revisar e tirar pr
     python servidor_sandbox.py --sintetico sandbox_painel/_base_sintetica
 
 Nesse modo o painel lê `data.js`, `mensagens.js` e `dados/` da base sintética, as gravações vão para
-`sandbox_painel/_dados_sintetico/` e o estoque não consulta o Dossiê. Pastas que começam com `_` nunca
-são servidas por HTTP.
+`sandbox_painel/_dados_sintetico/` (ficam entre um uso e outro: não há dado real) e o estoque não consulta o Dossiê.
+Pastas que começam com `_` nunca são servidas por HTTP.
 
 Conversas do SellFlux (spec 010, só leitura), junto das da produção:
 
@@ -32,17 +34,19 @@ conversas dessa base às da produção em `_base_sellflux/juntado/`. A produçã
 """
 
 import argparse
+import atexit
 import http.server
 import json
 import os
 import hashlib
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import threading
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 from urllib.parse import unquote
 
 import instagram_estoque
@@ -64,6 +68,8 @@ _lock_juntado = threading.Lock()
 _juntado = {"assinatura": None}
 _sellflux_status = {"rodada_em": None, "codigo": None, "avisos": []}
 
+# Registros da equipe que o sandbox copia de dados/ para gravar sem tocar na produção. Lista fechada (LGPD,
+# 2026-11-08): login, senha, convite, chave e token nunca entram (tests/test_servidor_sandbox.py confere os nomes).
 ARQUIVOS_COPIADOS = (
     "retomadas.json",
     "retomados.json",
@@ -71,18 +77,89 @@ ARQUIVOS_COPIADOS = (
     "metas.json",
     "vendedores_inativos.json",
     "ajustes_leads.json",
-    "painel_usuarios.json",
-    "usuarios.json",
 )
+# Logins do sandbox: só de teste, gravados a cada início, sem senha (o sandbox roda sem senha e só em localhost)
+ARQUIVO_USUARIOS = "usuarios_teste.json"
+USUARIOS_TESTE = {
+    "teste-gerente": {"gerente": True},
+    "teste-equipe": {},
+}
+# Cópias de logins que versões antigas do sandbox deixavam na pasta de gravação: saem também da base sintética
+LOGINS_ANTIGOS = ("painel_usuarios.json", "usuarios.json")
+# Pastas com cópia de dados reais feitas por este processo: saem ao fechar (apagar_copias_reais)
+_copias_reais = []
+
+
+def _eh_link(caminho):
+    return os.path.islink(caminho) or bool(getattr(os.path, "isjunction", lambda _: False)(caminho))
+
+
+def apagar_pasta(pasta, tentativas=10, espera=0.3):
+    """Apaga inteira uma pasta de cópia do sandbox (nome começando com `_`, ou o `juntado/` do SellFlux); qualquer
+    outra é recusada. Link ou junção (a pasta ou algo dentro dela) sai sem levar o destino junto: shutil.rmtree não
+    entra neles. No Windows um arquivo ainda aberto recusa por um instante: tenta de novo. True quando a pasta sumiu."""
+    nome = os.path.basename(os.path.normpath(pasta))
+    if not (nome.startswith("_") or nome == "juntado"):
+        print(f"[sandbox] não apago {pasta}: não é uma pasta de cópia do sandbox.", flush=True)
+        return False
+    for tentativa in range(tentativas):
+        if not os.path.lexists(pasta):
+            return True
+        try:
+            if _eh_link(pasta):
+                os.unlink(pasta)
+            else:
+                shutil.rmtree(pasta)
+        except FileNotFoundError:
+            return True
+        except OSError:
+            if tentativa + 1 < tentativas:
+                time.sleep(espera)
+    return not os.path.lexists(pasta)
+
+
+def apagar_copias_reais(avisar=print):
+    """Apaga as cópias de dados reais feitas por este processo (ao sair: finally do main e atexit). Pode repetir."""
+    for pasta in list(_copias_reais):
+        if apagar_pasta(pasta):
+            _copias_reais.remove(pasta)
+        else:
+            avisar(f"[sandbox] ATENÇÃO: não consegui apagar a cópia de dados reais em {pasta}. "
+                   "Apague com: python servidor_sandbox.py --limpar")
+
+
+def _anotar_copia_real(pasta):
+    """Começa do zero (a cópia de antes sai inteira) e anota a pasta para sair ao fechar."""
+    if not apagar_pasta(pasta):
+        sys.exit(f"Não consegui apagar a cópia anterior em {pasta} (outro sandbox aberto?). Feche-o e tente de novo.")
+    if pasta not in _copias_reais:
+        _copias_reais.append(pasta)
+
+
+def gravar_usuarios_teste(caminho):
+    criado = datetime.now().strftime("%Y-%m-%d %H:%M")
+    tmp = caminho + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump({nome: dict(u, criado_em=criado) for nome, u in USUARIOS_TESTE.items()}, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, caminho)
 
 
 def preparar_dados_sandbox(origem_dados):
+    """Pasta de gravação do sandbox: os ARQUIVOS_COPIADOS de `origem_dados` e os usuários de teste. Com dados reais,
+    começa sempre do zero (inclusive os logins que versões antigas copiavam) e sai ao fechar. Na base sintética, as
+    gravações de antes ficam."""
+    if not SINTETICO:
+        _anotar_copia_real(SANDBOX_DADOS_DIR)
     os.makedirs(SANDBOX_DADOS_DIR, exist_ok=True)
+    for nome in LOGINS_ANTIGOS:
+        if os.path.isfile(os.path.join(SANDBOX_DADOS_DIR, nome)):
+            os.remove(os.path.join(SANDBOX_DADOS_DIR, nome))
     for nome in ARQUIVOS_COPIADOS:
         origem = os.path.join(origem_dados, nome)
         destino = os.path.join(SANDBOX_DADOS_DIR, nome)
         if os.path.exists(origem) and not os.path.exists(destino):
             shutil.copy2(origem, destino)
+    gravar_usuarios_teste(os.path.join(SANDBOX_DADOS_DIR, ARQUIVO_USUARIOS))
 
 
 def configurar(sintetico=None, sellflux=None):
@@ -113,6 +190,7 @@ def configurar(sintetico=None, sellflux=None):
         SELLFLUX_BASE = os.path.abspath(sellflux)
         ORIGEM_DASHBOARD_DIR = REAL_DASHBOARD_DIR
         REAL_DASHBOARD_DIR = os.path.join(SELLFLUX_BASE, "juntado")
+        _anotar_copia_real(REAL_DASHBOARD_DIR)    # a junção leva as conversas reais da produção: refeita e apagada
         garantir_juntado()
 
     # Redireciona a pasta de estáticos do painel para o sandbox, mantendo leitura real de data.js e mensagens.js
@@ -123,7 +201,7 @@ def configurar(sintetico=None, sellflux=None):
     servidor.METAS_PATH = os.path.join(SANDBOX_DADOS_DIR, "metas.json")
     servidor.VENDEDORES_INATIVOS_PATH = os.path.join(SANDBOX_DADOS_DIR, "vendedores_inativos.json")
     servidor.AJUSTES_PATH = os.path.join(SANDBOX_DADOS_DIR, "ajustes_leads.json")
-    servidor.USUARIOS_PATH = os.path.join(SANDBOX_DADOS_DIR, "painel_usuarios.json")
+    servidor.USUARIOS_PATH = os.path.join(SANDBOX_DADOS_DIR, ARQUIVO_USUARIOS)   # logins de teste, nunca os reais
     servidor.REGISTROS_LOG_PATH = os.path.join(SANDBOX_DADOS_DIR, "registros_log.jsonl")
     servidor.dados_painel = _dados_painel_real
     servidor.conversa = _conversa_real
@@ -502,6 +580,11 @@ class SandboxHandler(servidor.PainelHandler):
         return super().translate_path(path)
 
 
+def _encerrar_por_sinal(numero, _quadro):
+    """Ctrl+Break (Windows) ou SIGTERM: sai pelo caminho normal, que apaga a cópia dos dados reais."""
+    raise SystemExit(0)
+
+
 def main():
     try:
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -512,19 +595,37 @@ def main():
     ap.add_argument("--sintetico", metavar="PASTA", help="base gerada por tests/sintetico.py (sem dados pessoais)")
     ap.add_argument("--sellflux", nargs="?", const=os.path.join(SANDBOX_DIR, "_base_sellflux"), metavar="PASTA",
                     help="junta as conversas do SellFlux (lidas a cada 10 min, spec 010) às da produção")
+    ap.add_argument("--limpar", action="store_true",
+                    help="apaga as cópias de dados reais (_dados_teste/ e o juntado/ do SellFlux) e sai, sem subir o servidor")
     args = ap.parse_args()
+    if args.limpar:
+        pastas = (SANDBOX_DADOS_DIR, os.path.join(args.sellflux or os.path.join(SANDBOX_DIR, "_base_sellflux"), "juntado"))
+        sobrou = [p for p in pastas if not apagar_pasta(p)]
+        print("Cópias de dados reais do sandbox apagadas." if not sobrou else f"Não consegui apagar: {', '.join(sobrou)}")
+        if sobrou:
+            sys.exit(1)
+        return
     if args.sellflux and args.sintetico:
         sys.exit("--sellflux é só com os dados reais (sem --sintetico).")
     configurar(args.sintetico, args.sellflux)
+    if _copias_reais:
+        atexit.register(apagar_copias_reais)
+        for nome in ("SIGTERM", "SIGBREAK"):
+            if hasattr(signal, nome):
+                signal.signal(getattr(signal, nome), _encerrar_por_sinal)
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", args.porta), SandboxHandler)
     if args.sellflux:
         threading.Thread(target=laco_sellflux, args=(threading.Event(),), daemon=True).start()
     origem = "dados sintéticos" if args.sintetico else "dados reais em leitura" + (" + SellFlux" if args.sellflux else "")
-    print(f"🧪 Sandbox MR Motos no ar em http://localhost:{args.porta} ({origem}, gravações isoladas em {SANDBOX_DADOS_DIR})", flush=True)
+    destino = SANDBOX_DADOS_DIR + ("" if args.sintetico else ", apagada ao sair")
+    print(f"🧪 Sandbox MR Motos no ar em http://localhost:{args.porta} ({origem}, gravações isoladas em {destino})", flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
         print("\nSandbox encerrado.")
+    finally:
+        srv.server_close()
+        apagar_copias_reais()
 
 
 if __name__ == "__main__":
