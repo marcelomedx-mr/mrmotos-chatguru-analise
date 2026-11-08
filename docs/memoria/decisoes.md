@@ -72,6 +72,10 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
 - **2026-11-08 · Regras de texto do 03 (conversas sem IA):** "nota fiscal" sozinha não é fechamento; "fica" só é
   proposta seguido de valor; "cartão de crédito" é Cartão, não financiamento; só "aprovado/aprovada/aprovou" contam
   como crédito aprovado. Por quê: frases comuns tiravam leads ativos da fila ou inflavam proposta e aprovação.
+- **2026-11-08 · O nome da moto de interesse é só a moto.** Etiquetas do nome do chat (status, intenção, canal,
+  pagamento) saem das pontas do `interesse_tag` (`limpar_interesse_do_chat`, 01); "MT-07" é moto, não Mato Grosso; marca
+  e ano não se repetem dentro do modelo (`sem_marca_e_ano_repetidos`, 03, também no modelo da IA). Por quê: a tela
+  mostrava "COMPROU XRE", "WHATSAPP" e "Yamaha YAMAHA XJ6 2013 2013" (usabilidade 04/11). Nome do chat e hash intactos.
 
 ## Vendas e indicadores
 
