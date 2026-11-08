@@ -191,6 +191,24 @@ ficam só o dia, o vendedor, o veículo, o ano e uma impressão digital do telef
 
 Toda mudança em venda, retomada ou meta também fica em `dados/registros_log.jsonl` (quem, quando, antes e depois).
 
+## Jogo do atendimento (Atendimento → Desafio)
+
+Meta do time, estrelas de "Resposta no prazo" e "Retomada em dia", sequência de dias limpos e desafio da semana
+(`gamificacao.py`). Desligado por padrão. A chave vale na próxima atualização, sem reiniciar:
+
+- `setx MRMOTOS_GAMIFICACAO sombra` — calcula e grava só em `dados/gamificacao_sombra.json` (fora do painel), para a
+  semana zero. Números da semana zero, só em agregados: `python -P scripts/calibrar_gamificacao.py`.
+- `setx MRMOTOS_GAMIFICACAO 1` — liga a vista Desafio e o mini-cartão. **Só depois de reiniciar o `servidor.py` com a
+  versão que filtra o jogo por carteira**: sem isso, um login de carteira receberia os números dos colegas.
+- `setx MRMOTOS_GAMIFICACAO 0` — desliga (o estado fica guardado).
+
+Ajustes em `dados/gamificacao_config.json` (todos opcionais; valem na próxima atualização):
+`{"inicio_piloto": "2026-11-23", "premio_meta_time": "Almoço do time", "feriados": ["2026-11-20"],
+"faixas": {"resposta": [0.35, 0.5, 0.65], "retomada": [0.3, 0.45, 0.6]}, "meta_time_base": 0.37,
+"desafios": [{"id": "fila_manha", "alvo": 0.39}, {"id": "foto_video", "alvo": 0.48}], "dia_limpo_tolerancia": 0}`.
+Regra nova só na segunda-feira. Folgas e férias (sem registro, o dia de loja aberta conta como trabalhado):
+`dados/folgas.json` = `{"Nome do vendedor como no painel": ["2026-11-18", "2026-11-19"]}`.
+
 ## Estoque × leads
 
 A cada atualização o estoque de **mrmotos.com.br/produtos** é lido (nome, ano, preço, foto), cruzado com os leads e

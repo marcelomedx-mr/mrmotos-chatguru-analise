@@ -2116,6 +2116,7 @@ function renderCommandDeckOverview(R) {
 }
 
 function renderOverview(R) {
+    if (typeof renderMinhaSemana === 'function') renderMinhaSemana();   // jogo do atendimento (gamificacao.js)
     renderVendasLoja();
     renderCommandDeckOverview(R);
     const vendidos = R.filter(c => c._vendaStatus === 'confirmada');
@@ -3398,6 +3399,7 @@ function aoMudarRegistros() {
     const c = aberto && D.conversas.find(x => x.id === modalLeadId);
     if (c && !document.getElementById('mVendaForm')) renderRegistrosFicha(c);
     if (atenderAberto()) atSincronizar();
+    if (typeof avisosDoJogo === 'function') avisosDoJogo();   // conquista, semana fechada e clientes em risco
 }
 
 // Com o servidor, a vigia processa sozinha cada exportação que cai em raw/. O painel pergunta a cada
@@ -5178,6 +5180,7 @@ function renderAtividadeTime(ativ) {
 }
 
 function renderSellers(R) {
+    if (typeof renderDesafio === 'function') renderDesafio();   // vista Desafio (gamificacao.js)
     if (MOSTRAR_METAS && !editandoMetas) renderMetas();
     const infoRank = renderRankingNotas() || { ranqueados: [], notaTime: null, atuais: [] };
     // Quem saiu da loja fica de fora (a menos que a pessoa peça para ver): placar, boas práticas, roteiro e gráficos

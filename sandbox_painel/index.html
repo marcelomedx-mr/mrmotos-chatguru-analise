@@ -247,6 +247,7 @@
                     <div class="cmd-card" id="bentoEstoquePulso"></div>
                 </div>
 
+                <div class="jogo-mini" id="cardMinhaSemana" hidden></div>   <!-- "Sua semana" no jogo (gamificacao.js) -->
                 <div class="overview-signals-strip">
                     <div class="signals-strip-head">
                         <h3 class="section-title"><svg class="ic" aria-hidden="true"><use href="#i-zap"/></svg> O que os dados estão dizendo <span class="section-nota">sinais prioritários</span></h3>
@@ -681,6 +682,10 @@
                         <div class="pagination pagination-card" id="atencaoPager"></div>
                     </div>
                 </div>
+            </div>
+            <!-- Jogo do atendimento (gamificacao.js): só aparece com o bloco "gamificacao" no data.js -->
+            <div class="visao-grupo" id="visaoDesafio" data-visao-grupo="desafio" data-visao-nome="Desafio" data-visao-icone="trophy" role="tabpanel" hidden>
+                <div class="overview-bento-grid jogo-grade" id="desafioConteudo"></div>
             </div>
         </section>
 
@@ -1421,6 +1426,7 @@
     <script src="interface.js"></script>
     <script src="estoque.js"></script>
     <script src="cadencia_retomada.js"></script>
+    <script src="gamificacao.js"></script>
     <script src="app.js"></script>
     <script src="apple-shell.js"></script>
 </body>

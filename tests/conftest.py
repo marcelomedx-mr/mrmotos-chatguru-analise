@@ -57,6 +57,8 @@ CHAVES_DA_MAQUINA = (
     "MRMOTOS_SAUDE_TOKEN",
     # banco do Painel (spec 016, etapa 7a): quem testa o banco liga a chave no próprio teste
     "MRMOTOS_PAINEL_BANCO", "MRMOTOS_PAINEL_RODADA",
+    # jogo do atendimento (gamificacao.py): quem testa o jogo liga a chave no próprio teste
+    "MRMOTOS_GAMIFICACAO",
 )
 
 
