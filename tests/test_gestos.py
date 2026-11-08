@@ -1,0 +1,33 @@
+"""Motor de gestos do celular (sandbox_painel/gestos.js, spec 019 frente D), testado em Node por
+tests/gestos_regras.js: limiares, cancelamento, borda elástica, folha com rascunho e movimento reduzido."""
+
+import os
+import shutil
+import subprocess
+
+import pytest
+
+RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def test_regras_dos_gestos():
+    node = shutil.which("node")
+    if not node:
+        pytest.skip("node não instalado")
+    resultado = subprocess.run(
+        [node, os.path.join(RAIZ, "tests", "gestos_regras.js"), os.path.join(RAIZ, "sandbox_painel", "gestos.js")],
+        cwd=RAIZ, capture_output=True, text=True, encoding="utf-8", timeout=60,
+    )
+    assert resultado.returncode == 0, resultado.stdout + resultado.stderr
+    assert "Regras dos gestos ok" in resultado.stdout
+
+
+def test_gestos_carregam_depois_do_shell_e_entram_na_lista_do_servidor():
+    """O motor clica nos botões que o app.js e o apple-shell.js montam: carrega por último. Arquivo novo do painel
+    entra em ARQUIVOS_DO_PAINEL (login de carteira só baixa o que está na lista)."""
+    import re
+    import servidor
+    html = open(os.path.join(RAIZ, "sandbox_painel", "index.html"), encoding="utf-8").read()
+    scripts = re.findall(r'<script src="([^"]+)"', html)
+    assert scripts[-1] == "gestos.js", scripts
+    assert "gestos.js" in servidor.ARQUIVOS_DO_PAINEL
