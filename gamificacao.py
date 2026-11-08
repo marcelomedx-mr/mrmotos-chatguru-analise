@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
-"""Jogo do atendimento (piloto v1.1) e análise dos vendedores v2. Funções puras, como o operacao_local.py: não lê nem
-grava arquivo e não chama a IA. Quem lê os registros e grava o estado é o scripts/03_analisar_conversas.py.
+"""Jogo do atendimento (piloto v1.1) e análise dos vendedores v2. Funções puras, como o operacao_local.py: não grava
+arquivo e não chama a IA; a única leitura é a do horário da loja (dados/horario_loja.json, spec 019, horarios()). Quem
+lê os registros e grava o estado é o scripts/03_analisar_conversas.py.
 
 Escopo do v1 (crítica de 08/11/2026 sobre a spec): dois itens com estrela (`resposta` e `retomada`), `ritmo` e
 `roteiro` só como informativos do gerente, dias limpos, desafio da semana, aviso de clientes em risco, revisão do dono e
@@ -26,6 +27,7 @@ dados/gamificacao_config.json):
 - Aviso de cliente em risco só com a loja aberta e para quem trabalha no dia."""
 
 import hashlib
+import json
 import math
 import os
 import re
@@ -39,8 +41,15 @@ VERSAO = 1
 VERSAO_REGRAS = 2   # regra nova só vale na segunda seguinte: suba aqui e avise no "Como funciona" (v1.1: 2)
 CHAVE = "MRMOTOS_GAMIFICACAO"
 
-# Horário da loja (0 = segunda), o mesmo HORARIO_COMERCIAL do 01 e do painel
-HORARIO = {0: (8, 18), 1: (8, 18), 2: (8, 18), 3: (8, 18), 4: (8, 18), 5: (8, 12)}
+# Horário da loja (0 = segunda). O de fábrica é o mesmo HORARIO_COMERCIAL do 01; o gerente muda pela tela
+# (dados/horario_loja.json, spec 019) e a mudança vale da segunda seguinte em diante (regra nova só na segunda): cada
+# dia usa a versão que valia nele, então as semanas passadas não mudam. Domingo fica fechado (a semana do jogo é de
+# segunda a sábado). Único arquivo que este módulo lê, só para isso (horarios(), lido uma vez por processo).
+HORARIO_PADRAO = {0: (8, 18), 1: (8, 18), 2: (8, 18), 3: (8, 18), 4: (8, 18), 5: (8, 12)}
+HORARIO = HORARIO_PADRAO
+HORARIO_LOJA_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "dados", "horario_loja.json")
+_horarios = None   # [(vale_desde, {dia: (abre, fecha)})] do mais novo ao mais antigo; None = ainda não lido
+NOMES_DIAS = ("seg", "ter", "qua", "qui", "sex", "sáb", "dom")
 PRAZO_ABERTA = 15        # min úteis para a 1ª resposta (lead com a loja aberta) e para cada vez do cliente
 PRAZO_FECHADA = 60       # lead com a loja fechada: até as 9h da abertura
 ESQUECIDO_MIN = 240      # meio dia útil esperando: cliente esquecido
@@ -116,8 +125,9 @@ TEXTOS = {
 }
 
 
-def como_funciona(cfg):
-    """Regras escritas para a tela "Como funciona", com os números da configuração."""
+def como_funciona(cfg, horario=None):
+    """Regras escritas para a tela "Como funciona", com os números da configuração e o horário da loja da semana
+    (`horario`; sem ele, o de fábrica)."""
     tol = int(cfg.get("dia_limpo_tolerancia") or 0)
     coringa = int(cfg.get("coringa_semana") or 0)
     pp = cfg.get("evolucao_pp") or {}
@@ -130,7 +140,8 @@ def como_funciona(cfg):
         f"Evolução: quem ficar {pp.get('resposta', 0.05) * 100:.0f} pontos (retomada: {pp.get('retomada', 0.03) * 100:.0f}) acima da "
         "própria mediana das 4 semanas antes do ciclo ganha 1 estrela, mesmo abaixo do bronze; quem está no ouro ganha por se manter.",
         "A meta do time só sobe depois de batida em 2 das últimas 3 semanas e nunca desce. Semanas atípicas não mexem nela.",
-        "O relógio só corre com a loja aberta (seg a sex 8h–18h, sáb 8h–12h). Trabalhar fora do horário não dá ponto.",
+        f"O relógio só corre com a loja aberta ({texto_horario(horario or HORARIO_PADRAO)}). Trabalhar fora do "
+        "horário não dá ponto.",
         "Mensagem de modelo, mensagem vazia (\"oi, já te respondo\") e texto colado igual para 5 ou mais clientes não param o relógio.",
         "Lead que passou de 15 min conta como fora para quem estava atendendo na hora (mandou mensagem até 1 h antes ou depois). Cobrir o colega conta a seu favor.",
         f"Dia limpo: até {tol} cliente{'s' if tol != 1 else ''} esquecido{'s' if tol != 1 else ''} (cada um conta uma vez, no dia em que passa de 4 h úteis)"
@@ -142,8 +153,6 @@ def como_funciona(cfg):
         "Os números servem para o time melhorar: no piloto não servem para punir ninguém. Avisos só aqui no painel e só no horário da loja.",
     ]
 
-
-COMO_FUNCIONA = como_funciona(PADROES)
 
 # ── frases vazias ────────────────────────────────────────────────────────────────────────────────────────────────
 # Texto já em minúsculas e sem acento. O que sobra depois de tirar estas frases (e emoji e pontuação) é o que conta.
@@ -283,10 +292,110 @@ def _iso_min(t):
     return t.strftime("%Y-%m-%dT%H:%M") if t else None
 
 
+def validar_dias(dias):
+    """{"0": [8, 18], ..., "6": None} (os 7 dias, 0 = segunda; horas inteiras; None = fechado) → {0: (8, 18), ...}.
+    ValueError com o motivo em português simples (a tela mostra)."""
+    if not isinstance(dias, dict) or len(dias) != 7 or {str(k) for k in dias} != {str(i) for i in range(7)}:
+        raise ValueError("informe os 7 dias da semana (0 = segunda ... 6 = domingo)")
+    saida = {}
+    for k, v in dias.items():
+        if v is None:
+            continue
+        if (not isinstance(v, (list, tuple)) or len(v) != 2 or any(isinstance(x, bool) or not isinstance(x, int) for x in v)
+                or not 0 <= v[0] < v[1] <= 24):
+            raise ValueError(f"{NOMES_DIAS[int(k)]}: a loja abre e fecha em horas inteiras, de 0 a 24, e abre antes de fechar")
+        saida[int(k)] = (v[0], v[1])
+    if 6 in saida:
+        raise ValueError("domingo fica fechado: a semana do jogo vai de segunda a sábado")
+    if not saida:
+        raise ValueError("a loja precisa abrir em pelo menos um dia")
+    return dict(sorted(saida.items()))
+
+
+def dias_para_json(horario):
+    """{0: (8, 18), ...} → {"0": [8, 18], ..., "6": None} (o formato do arquivo e da tela)."""
+    return {str(i): (list(horario[i]) if i in horario else None) for i in range(7)}
+
+
+def segunda_de_vigencia(d):
+    """A segunda-feira em que uma versão começa a valer: a própria data, se já for segunda; senão a seguinte."""
+    return d + timedelta(days=(7 - d.weekday()) % 7)
+
+
+def ler_horario_loja(caminho=None):
+    """As versões do horário gravadas pela tela, da mais nova para a mais antiga, sempre terminando no horário de
+    fábrica (vale desde sempre). Versão estragada fica de fora; arquivo ausente ou ilegível: só o de fábrica."""
+    try:
+        with open(caminho or HORARIO_LOJA_PATH, encoding="utf-8") as f:
+            bruto = json.load(f)
+    except (OSError, ValueError):
+        bruto = None
+    versoes = []
+    for v in (bruto.get("versoes") if isinstance(bruto, dict) else None) or []:
+        try:
+            versoes.append((segunda_de_vigencia(date.fromisoformat(v["vale_desde"])), validar_dias(v["dias"])))
+        except (KeyError, TypeError, ValueError, AttributeError):
+            continue
+    versoes.sort(key=lambda x: x[0], reverse=True)
+    return versoes + [(date.min, dict(HORARIO_PADRAO))]
+
+
+def definir_horarios(versoes):
+    """Troca as versões em uso neste processo (testes e quem acabou de ler o arquivo)."""
+    global _horarios
+    _horarios = list(versoes)
+
+
+def horarios():
+    """As versões em uso, lidas do arquivo na primeira vez (o 03 roda num processo novo a cada rodada)."""
+    global _horarios
+    if _horarios is None:
+        _horarios = ler_horario_loja()
+    return _horarios
+
+
+def horario_em(d):
+    """O horário da loja que valia no dia d."""
+    versoes = horarios()
+    if len(versoes) == 1:
+        return versoes[0][1]
+    for vale_desde, horario in versoes:
+        if d >= vale_desde:
+            return horario
+    return HORARIO_PADRAO
+
+
+def horario_curto(horario):
+    """{"semana": [abre, fecha] de segunda, "sabado": [...] ou None, "dias": os 7 dias} (o formato que a tela já lia
+    em {semana, sabado}; com dias diferentes na semana, vale "dias")."""
+    return {"semana": list(horario[0]) if 0 in horario else None, "sabado": list(horario[5]) if 5 in horario else None,
+            "dias": dias_para_json(horario)}
+
+
+def texto_horario(horario):
+    """"seg a sex 8h–18h, sáb 8h–12h": dias seguidos com o mesmo horário juntos; dia fechado fica de fora."""
+    grupos = []
+    for i in range(7):
+        faixa = horario.get(i)
+        if faixa and grupos and grupos[-1][1] == faixa and grupos[-1][0][-1] == i - 1:
+            grupos[-1][0].append(i)
+        elif faixa:
+            grupos.append(([i], faixa))
+    partes = []
+    for dias, (abre, fecha) in grupos:
+        nomes = (NOMES_DIAS[dias[0]] if len(dias) == 1 else f"{NOMES_DIAS[dias[0]]} e {NOMES_DIAS[dias[1]]}"
+                 if len(dias) == 2 else f"{NOMES_DIAS[dias[0]]} a {NOMES_DIAS[dias[-1]]}")
+        partes.append(f"{nomes} {abre}h–{fecha}h")
+    return ", ".join(partes)
+
+
 def faixa_do_dia(d, feriados=()):
     if d.isoformat() in feriados:
         return None
-    return HORARIO.get(d.weekday())
+    return horario_em(d).get(d.weekday())
+
+
+COMO_FUNCIONA = como_funciona(PADROES)   # com o horário de fábrica (o da semana vai no bloco de cada rodada)
 
 
 def loja_aberta(t, feriados=()):
@@ -1383,12 +1492,12 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
         "regras": {"versao": VERSAO_REGRAS, "itens": list(ITENS_ESTRELA), "prazo_aberta_min": PRAZO_ABERTA,
                    "prazo_fechada_min": PRAZO_FECHADA, "esquecido_min": ESQUECIDO_MIN,
                    "faixas": {n: cfg["faixas"][n] for n in ITENS_ESTRELA}, "minimos": dict(MINIMOS),
-                   "textos": dict(TEXTOS), "como_funciona": como_funciona(cfg),
+                   "textos": dict(TEXTOS), "como_funciona": como_funciona(cfg, horario_em(semana_atual)),
                    "conquistas": [{"id": k, "nome": n, "regra": r} for k, (n, r, _, _) in CONQUISTAS.items()],
                    "dia_limpo": {"tolerancia": tolerancia, "coringa_semana": coringa_semana, "uma_vez": uma_vez},
                    "evolucao_pp": dict(cfg.get("evolucao_pp") or {}), "premio_proporcional": proporcional,
                    "semanas_atipicas": sorted(cfg["semanas_atipicas"]), "avisos_no_horario": True,
-                   "horario": {"semana": [8, 18], "sabado": [8, 12]}, "feriados": sorted(feriados)},
+                   "horario": horario_curto(horario_em(semana_atual)), "feriados": sorted(feriados)},
         "time": {
             "no_prazo": {"feitos": tm["no_prazo"][0], "total": tm["no_prazo"][1], "taxa": taxa_time},
             "meta": {"alvo": alvo, "batida": taxa_time is not None and taxa_time >= alvo - 1e-9,

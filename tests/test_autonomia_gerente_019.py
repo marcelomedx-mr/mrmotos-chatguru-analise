@@ -245,3 +245,90 @@ def test_copiou_equipe_e_gerente_em_qualquer_conversa(loja):
     assert pedir(porta, "POST", "/api/mensagem-copiada", "duda", {"id": "meu", "origem": "objecao"})[0] == 200
     assert pedir(porta, "POST", "/api/mensagem-copiada", "ana", {"id": "dela", "origem": "modelo"})[0] == 200
     assert [(l["por"], l["vendedor"]) for l in _copiadas(dados)] == [("duda", DUDA), ("ana", None)]
+
+
+# ── 3. horário da loja configurável ──────────────────────────────────────────────────────────────────────────────
+
+PADRAO = {"0": [8, 18], "1": [8, 18], "2": [8, 18], "3": [8, 18], "4": [8, 18], "5": [8, 12], "6": None}
+NOVO = {"0": [9, 19], "1": [9, 19], "2": [9, 19], "3": [9, 19], "4": [9, 19], "5": None, "6": None}
+
+
+def _proxima_segunda():
+    hoje = date.today()
+    return (hoje + timedelta(days=7 - hoje.weekday())).isoformat()
+
+
+@pytest.fixture
+def com_horario(loja, monkeypatch):
+    m, porta, dados = loja
+    monkeypatch.setattr(m, "HORARIO_LOJA_PATH", str(dados / "horario_loja.json"))
+    return m, porta, dados
+
+
+def test_todo_login_le_o_horario_e_sem_login_nao(com_horario):
+    _, porta, _ = com_horario
+    assert pedir(porta, "GET", "/api/horario-loja", None)[0] == 401
+    for quem in ("ana", "beto", "carla", "duda"):
+        status, _, corpo = pedir(porta, "GET", "/api/horario-loja", quem)
+        assert status == 200
+        assert corpo["vigente"] == {"vale_desde": None, "dias": PADRAO, "semana": [8, 18], "sabado": [8, 12],
+                                    "texto": "seg a sex 8h–18h, sáb 8h–12h"}
+        assert corpo["proxima"] is None
+
+
+def test_gerente_muda_o_horario_e_vale_da_proxima_segunda(com_horario):
+    m, porta, dados = com_horario
+    for quem in ("beto", "carla", "duda"):
+        assert pedir(porta, "POST", "/api/horario-loja", quem, {"dias": NOVO})[0] == 403
+    status, _, corpo = pedir(porta, "POST", "/api/horario-loja", "ana", {"dias": NOVO})
+    assert status == 200 and corpo["vigente"]["dias"] == PADRAO
+    assert corpo["proxima"]["vale_desde"] == _proxima_segunda() and corpo["proxima"]["dias"] == NOVO
+    assert corpo["proxima"]["texto"] == "seg a sex 9h–19h"
+    arquivo = json.loads((dados / "horario_loja.json").read_text(encoding="utf-8"))
+    assert arquivo["versoes"] == [{"vale_desde": _proxima_segunda(), "dias": NOVO, "por": "ana",
+                                   "em": arquivo["versoes"][0]["em"]}]
+    # mudou de ideia antes da segunda: a versão pendente é trocada, não somada
+    outro = dict(NOVO, **{"5": [8, 13]})
+    pedir(porta, "POST", "/api/horario-loja", "ana", {"dias": outro})
+    assert [v["dias"] for v in json.loads((dados / "horario_loja.json").read_text(encoding="utf-8"))["versoes"]] == [outro]
+    # voltar para o horário que vale hoje cancela a mudança
+    status, _, corpo = pedir(porta, "POST", "/api/horario-loja", "ana", {"dias": PADRAO})
+    assert status == 200 and corpo["proxima"] is None
+    assert json.loads((dados / "horario_loja.json").read_text(encoding="utf-8"))["versoes"] == []
+    linhas = _registros(dados, "horario_loja")
+    assert [(l["antes"]["proxima"], l["depois"]["proxima"]) for l in linhas] == [(None, NOVO), (NOVO, outro), (outro, None)]
+    _sem_temporario(dados)
+
+
+def test_versao_que_ja_vale_fica_no_arquivo(com_horario):
+    """Semana passada não muda: a versão que já começou fica guardada (o jogo recalcula as semanas abertas com ela)."""
+    m, porta, dados = com_horario
+    antiga = {"vale_desde": "2026-01-05", "dias": NOVO, "por": "ana", "em": "2026-01-01T10:00"}
+    (dados / "horario_loja.json").write_text(json.dumps({"versoes": [antiga]}), encoding="utf-8")
+    corpo = pedir(porta, "GET", "/api/horario-loja", "beto")[2]
+    assert corpo["vigente"]["dias"] == NOVO and corpo["vigente"]["vale_desde"] == "2026-01-05"
+    pedir(porta, "POST", "/api/horario-loja", "ana", {"dias": PADRAO})
+    versoes = json.loads((dados / "horario_loja.json").read_text(encoding="utf-8"))["versoes"]
+    assert versoes[0] == antiga and versoes[1]["dias"] == PADRAO and versoes[1]["vale_desde"] == _proxima_segunda()
+
+
+@pytest.mark.parametrize("corpo", [{"dias": {**PADRAO, "6": [8, 12]}}, {"dias": {**PADRAO, "0": [18, 8]}},
+                                   {"dias": "seg a sex"}, {}, {"dias": {k: None for k in PADRAO}}])
+def test_horario_valida_o_pedido(com_horario, corpo):
+    _, porta, dados = com_horario
+    status, _, resposta = pedir(porta, "POST", "/api/horario-loja", "ana", corpo)
+    assert status == 400 and resposta["erro"]
+    assert not (dados / "horario_loja.json").exists()
+
+
+def test_data_js_leva_o_horario_para_a_tela(com_horario):
+    _, porta, dados = com_horario
+
+    def horario_no_data_js(quem):
+        texto = pedir(porta, "GET", "/data.js", quem)[2].decode("utf-8")
+        return json.loads(texto[texto.index("{"):texto.rstrip().rstrip(";").rindex("}") + 1])["horario_loja"]
+    for quem in ("ana", "beto", "carla", "duda"):
+        assert horario_no_data_js(quem)["vigente"]["dias"] == PADRAO
+    pedir(porta, "POST", "/api/horario-loja", "ana", {"dias": NOVO})
+    for quem in ("ana", "beto", "carla", "duda"):         # sem esperar o atualizar: a montagem guardada é refeita
+        assert horario_no_data_js(quem)["proxima"]["dias"] == NOVO

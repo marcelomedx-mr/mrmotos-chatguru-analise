@@ -88,7 +88,7 @@ import sys
 import threading
 import time
 import unicodedata
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 import vigiar   # vigia da pasta raw/ (mesmo diretório)
@@ -124,6 +124,9 @@ AJUSTES_PATH = os.path.join(BASE, 'dados', 'ajustes_leads.json')
 # sugerida" (só id da conversa e origem, nunca o texto; a frente de inteligência cruza com a resposta do cliente)
 FOLGAS_PATH = os.path.join(BASE, "dados", "folgas.json")
 MENSAGENS_COPIADAS_PATH = os.path.join(BASE, "dados", "mensagens_copiadas.jsonl")
+# Horário da loja editável (spec 019): versões com a segunda em que começam a valer; o jogo lê o mesmo arquivo
+# (gamificacao.ler_horario_loja) e a tela recebe o de hoje e o próximo no data.js (horario_loja) e em /api/horario-loja
+HORARIO_LOJA_PATH = os.path.join(BASE, "dados", "horario_loja.json")
 DADOS_DIR = os.path.join(BASE, "dados")   # leitura do site e histórico do estoque (a central junta com o Dossiê)
 ESTOQUE_SEGUNDOS = 45                     # por quanto tempo uma leitura do Dossiê serve a todos os painéis abertos
 _cookies = {}
@@ -487,6 +490,17 @@ def auditar_leitura(tipo, chat_id, usuario, conhecida, depois):
 
 TELAS_EXPORTACAO = ("fila", "analise", "retomadas", "estoque", "vendas")   # POST /api/registro/exportou
 FORMATOS_EXPORTACAO = ("csv", "xlsx", "copiar", "imprimir")
+
+
+def horario_da_tela(versoes, hoje):
+    """{"vigente": o horário que vale hoje, "proxima": o que começa numa segunda à frente ou None}, cada um com
+    vale_desde (None = o de fábrica), os 7 dias, semana/sabado (o formato que a tela já usava) e o texto."""
+    def bloco(vale_desde, horario):
+        return {"vale_desde": None if vale_desde == date.min else vale_desde.isoformat(),
+                **gamificacao.horario_curto(horario), "texto": gamificacao.texto_horario(horario)}
+    vigente = next(((d, h) for d, h in versoes if d <= hoje), (date.min, gamificacao.HORARIO_PADRAO))
+    futuras = sorted(((d, h) for d, h in versoes if d > hoje), key=lambda x: x[0])
+    return {"vigente": bloco(*vigente), "proxima": bloco(*futuras[0]) if futuras else None}
 
 
 def resumo_da_loja(conversas):
@@ -1023,10 +1037,12 @@ ROTAS_POST_019 = {
     "/api/usuarios/acesso": "_post_acesso",
     "/api/folgas": "_post_folgas",
     "/api/mensagem-copiada": "_post_mensagem_copiada",
+    "/api/horario-loja": "_post_horario",
 }
 ROTAS_GET_019 = {
     "/api/usuarios": "_get_usuarios",
     "/api/folgas": "_get_folgas",
+    "/api/horario-loja": "_get_horario",
 }
 FOLGA_DIAS_ANTES, FOLGA_DIAS_DEPOIS, FOLGAS_MAX = 60, 366, 400   # janela das folgas e teto por pessoa
 # "copiou a mensagem sugerida": de onde veio a mensagem (sem o texto) e em que tela foi copiada
@@ -1416,6 +1432,10 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         dados = self._dados_painel()
         # Só guarda a montagem quando os dados lidos são os da versão marcada: o arquivo pode ter mudado no meio
         assinatura = antes if antes == _cache_painel["assinatura"] else None
+        # Horário da loja (spec 019): vai para todo papel; a montagem guardada vale só para o mesmo horário
+        dados['horario_loja'] = self._horario_hoje()
+        if assinatura is not None:
+            assinatura = (assinatura, json.dumps(dados['horario_loja'], sort_keys=True))
         permitidos = self._ids_carteira(dados)
         vendedor = usuarios_atuais().get(self.usuario, {}).get('vendedor')
         if self._so_time():
@@ -1917,6 +1937,50 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
                 salvar(FOLGAS_PATH, folgas)
                 auditar("folgas", vendedor, self.usuario, antes, depois)
         self._json(200, {"ok": True, "folgas": folgas})
+
+    def _horario_hoje(self):
+        return horario_da_tela(gamificacao.ler_horario_loja(HORARIO_LOJA_PATH), datetime.now().date())
+
+    def _get_horario(self):
+        """Horário da loja para a tela: todo login lê (a fila e o jogo usam)."""
+        self._json(200, self._horario_hoje())
+
+    def _post_horario(self, req):
+        """O gerente muda o horário da loja: vale da próxima segunda em diante (regra nova só na segunda). A versão que
+        já vale fica no arquivo (as semanas passadas não mudam); uma mudança ainda pendente é trocada pela nova, e voltar
+        ao horário de hoje a cancela."""
+        if not self._so_gerente("Somente o gerente muda o horário da loja."):
+            return
+        try:
+            novo = gamificacao.validar_dias(req.get("dias"))
+        except ValueError as e:
+            return self._json(400, {"erro": str(e)})
+        hoje = datetime.now().date()
+        segunda = hoje + timedelta(days=7 - hoje.weekday())        # a próxima, nunca hoje
+        agora = datetime.now().strftime("%Y-%m-%dT%H:%M")
+
+        def inicio(v):
+            try:
+                gamificacao.validar_dias(v["dias"])
+                return gamificacao.segunda_de_vigencia(date.fromisoformat(v["vale_desde"]))
+            except (KeyError, TypeError, ValueError, AttributeError):
+                return None
+        with _lock:
+            bruto = carregar(HORARIO_LOJA_PATH, {})
+            lista = [v for v in ((bruto.get("versoes") if isinstance(bruto, dict) else None) or []) if isinstance(v, dict)]
+            ja_valem = [v for v in lista if inicio(v) is not None and inicio(v) <= hoje]
+            pendentes = sorted((v for v in lista if inicio(v) is not None and inicio(v) > hoje), key=inicio)
+            vigente = max(ja_valem, key=inicio, default=None)
+            horario_hoje = gamificacao.validar_dias(vigente["dias"]) if vigente else gamificacao.HORARIO_PADRAO
+            antes = gamificacao.dias_para_json(gamificacao.validar_dias(pendentes[0]["dias"])) if pendentes else None
+            depois = None if novo == horario_hoje else gamificacao.dias_para_json(novo)
+            if antes != depois or len(pendentes) > 1:
+                versoes = ja_valem + ([{"vale_desde": segunda.isoformat(), "dias": depois, "por": self.usuario, "em": agora}]
+                                      if depois else [])
+                salvar(HORARIO_LOJA_PATH, {"versoes": versoes})
+                auditar("horario_loja", None, self.usuario, {"proxima": antes},
+                        {"proxima": depois, "vale_desde": segunda.isoformat() if depois else None})
+        self._json(200, {"ok": True, **self._horario_hoje()})
 
     def _post_mensagem_copiada(self, req):
         """O vendedor copiou a mensagem sugerida de uma conversa (spec 019): vai para dados/mensagens_copiadas.jsonl

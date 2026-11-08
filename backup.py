@@ -94,6 +94,8 @@ INCLUIR = [
     os.path.join('dados', 'gamificacao_estado.json'),   # jogo do atendimento: semanas fechadas e sequências não se refazem
     os.path.join('dados', 'gamificacao_config.json'),
     os.path.join('dados', 'folgas.json'),               # escala do jogo (folgas registradas pelo gerente)
+    os.path.join('dados', 'horario_loja.json'),         # horário da loja por versão (spec 019): as semanas passadas usam o delas
+    os.path.join('dados', 'mensagens_copiadas.jsonl'),  # "copiou a mensagem sugerida" (spec 019), sem texto: não se refaz
     # avaliação do atendimento (spec 018): 12 semanas congeladas, contestações e o mapa de nomes que o gerente edita
     os.path.join('dados', 'avaliacao_estado.json'),
     os.path.join('dados', 'avaliacao_contestacoes.json'),
