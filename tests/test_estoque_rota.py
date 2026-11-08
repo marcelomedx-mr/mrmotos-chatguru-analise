@@ -118,5 +118,16 @@ def test_aceita_a_versao_2_com_o_codigo_da_moto(central, dossie):
     assert all(f["codigo"] == "MR21002" for f in bloco["faltam_no_site"])
 
 
+def test_saida_leva_o_codigo_para_o_gestor(central, dossie):
+    """O Gestor liga a venda à ficha pelo código: a saída no bloco do painel leva o código da moto vendida."""
+    v2 = central.retrato_banco(str(dossie["pasta"]))
+    v2["versao"] = 2
+    for s in v2["saidas"].values():
+        s["codigo"] = "MR21003"
+    dossie["estado"]["corpo"] = json.dumps(v2).encode("utf-8")
+    bloco = central.montar(central.BASE, central.retrato())
+    assert bloco["saidas"] and all(s["codigo"] == "MR21003" for s in bloco["saidas"])
+
+
 def test_sem_aviso_quando_a_leitura_deu_certo(central, dossie):
     assert central.montar(central.BASE, central.retrato())["fontes"]["aviso"] is None

@@ -569,6 +569,7 @@ def montar(dados_dir, central=None):
             "precos": h.get("precos", []), "km": h.get("km"),
             "motivo": real["motivo"] if real else None, "imagem": (real or {}).get("thumb"),
             "entrada_rm": (real or {}).get("entrada_rm"),
+            "codigo": (real or {}).get("codigo"),   # retrato versão 2: o Gestor liga a venda pelo código
             # Anúncio fantasma: já não existia quando o histórico começou (só estava na listagem em cache do site)
             "artefato": bool(not real and desde and desde == inicio and not h.get("data_publicacao_site")
                              and _dias(desde, saiu_em) <= 2),
