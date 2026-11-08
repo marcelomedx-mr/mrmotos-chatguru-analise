@@ -26,6 +26,7 @@ avisa e sai com o código OCUPADO, sem mexer em nada.
 import glob
 import json
 import os
+import re
 import subprocess
 import sys
 import webbrowser
@@ -121,13 +122,44 @@ def modulo(nome_arquivo):
     return m
 
 
-def gravar_etapas(etapas, avisos):
+def gravar_etapas(etapas, avisos, **extra):
     os.makedirs(os.path.dirname(ETAPAS_PATH), exist_ok=True)
     tmp = ETAPAS_PATH + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"concluido_em": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), "etapas": etapas, "avisos": avisos},
-                  f, ensure_ascii=False, indent=1)
+        json.dump({"concluido_em": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), "etapas": etapas, "avisos": avisos,
+                   **extra}, f, ensure_ascii=False, indent=1)
     os.replace(tmp, ETAPAS_PATH)
+
+
+# "Atualizar agora" da tela do gerente (spec 019): a vigia passa MRMOTOS_IA_LIMITE e, acima dele, a IA não roda (acima
+# de 500 pendentes o 02 manda um lote pago sem perguntar). A conta é a do próprio 02 (--estimar, sem chamar a API),
+# depois do 01, então inclui as conversas que acabaram de chegar
+VAR_LIMITE_IA = "MRMOTOS_IA_LIMITE"
+RE_PENDENTES = re.compile(r"\|\s*([\d.,]+) pendentes \(")
+
+
+def pendentes_do_texto(saida):
+    """Quantas conversas a IA classificaria, lidas da saída do 02 --estimar; None se ela não disse (lote em andamento)."""
+    achado = RE_PENDENTES.search(saida or "")
+    return int(re.sub(r"\D", "", achado[1])) if achado else None
+
+
+def contar_pendentes_ia():
+    """Roda o 02 só para contar (--estimar não chama a API nem grava). None se não deu para contar."""
+    try:
+        proc = subprocess.run([sys.executable, "-P", os.path.join(SCRIPTS, "02_classificar_ia.py"), "--estimar"],
+                              cwd=SCRIPTS, env=dict(os.environ, PYTHONIOENCODING="utf-8"), capture_output=True,
+                              text=True, encoding="utf-8", errors="replace", timeout=15 * 60)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    print(proc.stdout, end="", flush=True)
+    return pendentes_do_texto(proc.stdout) if proc.returncode == 0 else None
+
+
+def limite_da_ia():
+    """O limite da rodada (MRMOTOS_IA_LIMITE, inteiro >= 0) ou None (sem limite: como sempre foi)."""
+    valor = (os.environ.get(VAR_LIMITE_IA) or "").strip()
+    return int(valor) if valor.isdigit() else None
 
 
 def conferir_dossie(etapas, avisos):
@@ -276,7 +308,18 @@ def main(so_conversas=False):
         sys.exit("\n❌ Pré-processamento falhou; nada foi alterado no painel.")
     etapas["preprocessar"] = "ok"
 
-    if tem_chave:
+    limite, extra = limite_da_ia(), {}
+    pendentes = contar_pendentes_ia() if tem_chave and limite is not None else None
+    if tem_chave and limite is not None and (pendentes is None or pendentes > limite):
+        # "Atualizar agora": acima do limite (ou sem conseguir contar) a IA fica para o gerente confirmar o lote
+        etapas["ia"] = "aguardando confirmação"
+        extra["ia_pendentes"] = pendentes
+        avisos.append(f"IA: {pendentes} conversas esperando: confirme o lote no painel para classificar"
+                      if pendentes is not None else
+                      "IA: não deu para contar as conversas pendentes (lote em andamento?): confirme no painel")
+        print(f"\n⏸  IA não rodou: {pendentes if pendentes is not None else 'não sei quantas'} conversas pendentes, "
+              f"acima do limite desta rodada ({limite}). O gerente confirma pelo painel.")
+    elif tem_chave:
         r = rodar(os.path.join(SCRIPTS, "02_classificar_ia.py"))
         etapas["ia"] = {0: "ok", 2: "parcial"}.get(r, "falhou")
         if r == 2:
@@ -292,11 +335,11 @@ def main(so_conversas=False):
 
     if rodar(os.path.join(SCRIPTS, "03_analisar_conversas.py")) != 0:
         etapas["painel"] = "falhou"
-        gravar_etapas(etapas, avisos + ["geração do painel falhou"])
+        gravar_etapas(etapas, avisos + ["geração do painel falhou"], **extra)
         sys.exit("\n❌ Geração do painel falhou.")
     etapas["painel"] = "ok"
     if so_conversas:
-        gravar_etapas(etapas, avisos)
+        gravar_etapas(etapas, avisos, **extra)
         print(f"\n✅ Conversas atualizadas no painel (rodada leve)." + (f"\n   Avisos: {'; '.join(avisos)}" if avisos else ""))
         return
     atualizar_cadencia(etapas, avisos)
@@ -309,7 +352,7 @@ def main(so_conversas=False):
                        3: "backup: disco de backup não conectado"}.get(r, "backup falhou"))
         print("⚠️  Backup não foi feito nesta rodada (veja a mensagem acima).")
 
-    gravar_etapas(etapas, avisos)
+    gravar_etapas(etapas, avisos, **extra)
     painel = os.path.join(BASE, "dashboard", "index.html")
     print(f"\n✅ Painel atualizado: {painel}" + (f"\n   Avisos: {'; '.join(avisos)}" if avisos else ""))
     if "--sem-abrir" not in sys.argv:

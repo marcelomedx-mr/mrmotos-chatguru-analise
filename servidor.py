@@ -1122,6 +1122,7 @@ ROTAS_POST_019 = {
     "/api/horario-loja": "_post_horario",
     "/api/sem-dono/assumir": "_post_assumir",
     "/api/redistribuir": "_post_redistribuir",
+    "/api/atualizar-agora": "_post_atualizar",
 }
 ROTAS_GET_019 = {
     "/api/usuarios": "_get_usuarios",
@@ -1129,6 +1130,7 @@ ROTAS_GET_019 = {
     "/api/horario-loja": "_get_horario",
     "/api/sem-dono": "_get_sem_dono",
     "/api/redistribuir": "_get_redistribuir",
+    "/api/atualizar-agora": "_get_atualizar",
 }
 FOLGA_DIAS_ANTES, FOLGA_DIAS_DEPOIS, FOLGAS_MAX = 60, 366, 400   # janela das folgas e teto por pessoa
 # "copiou a mensagem sugerida": de onde veio a mensagem (sem o texto) e em que tela foi copiada
@@ -2141,6 +2143,67 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
                 salvar(AJUSTES_PATH, ajustes)
         self._json(200, {"ok": True, "transferidas": previa["total"], "ficam_sem_dono": previa["ficam_sem_dono"],
                          "plano": previa["plano"]})
+
+    # ── "Atualizar agora" (spec 019): pede uma rodada leve à vigia que roda dentro deste servidor ──────────────────
+
+    def _estado_atualizar(self):
+        """O que a tela do gerente mostra: a vigia, o pedido (esperando, rodando, o último), a rodada em curso, o que
+        vai rodar e se a IA espera a confirmação de um lote pago (com o número da última rodada)."""
+        etapas = vigiar.ler_json(vigiar.ETAPAS_PATH)
+        status = vigiar.ler_status()
+        monitor = vigiar.monitoramento()
+        pedido = vigiar.estado_pedido()
+        esperando_ia = (etapas.get("etapas") or {}).get("ia") == "aguardando confirmação"
+        pendentes = etapas.get("ia_pendentes") if esperando_ia else None
+        limite = vigiar.LIMITE_IA_SEM_CONFIRMAR
+        ia = {"limite_sem_confirmar": limite, "aguardando_confirmacao": pendentes}
+        if esperando_ia and pendentes is None:
+            ia["sem_contagem"] = True   # um lote ainda na fila do Google: não deu para contar; tente mais tarde
+        vai_rodar = ((["Leitura do SellFlux agora"] if vigiar.sellflux_ligado() else [])
+                     + ["Conversas novas: áudios e organização",
+                        f"IA: só se forem até {limite} conversas; acima disso ela espera você confirmar o lote",
+                        "Painel atualizado (fila, números e jogo)"])
+        com_confirmacao = ([f"IA: lote de {pendentes} conversas (pago; até {vigiar.folga_confirmada(pendentes)} se "
+                            "chegarem mais)"] if pendentes is not None else [])
+        return {"vigia": monitor, "pode_pedir": monitor.get("estado") not in ("parado", "falha")
+                and not pedido["aguardando"] and not pedido["rodando"],
+                "pedido": pedido, "ia": ia, "vai_rodar": vai_rodar, "vai_rodar_com_confirmacao": com_confirmacao,
+                "nao_roda": ["Estoque do site, Dossiê e vendas do Gmail (ficam para a rodada normal)",
+                             "Cartão \"Quando retomar\" e backup (ficam para a rodada normal)"],
+                "rodada": {k: status.get(k) for k in ("em_andamento", "iniciado_em", "concluido_em", "ok", "resumo",
+                                                      "aguardando_outra")}}
+
+    def _get_atualizar(self):
+        if not self._so_gerente("Somente o gerente pede a atualização."):
+            return
+        self._json(200, self._estado_atualizar())
+
+    def _post_atualizar(self, req):
+        """Pede a rodada leve. {"confirmar_lote": true, "pendentes": N} libera a IA para o lote que a última rodada
+        deixou esperando, só com o mesmo N que o gerente viu."""
+        if not self._so_gerente("Somente o gerente pede a atualização."):
+            return
+        confirmar, pendentes = req.get("confirmar_lote", False), req.get("pendentes")
+        if not isinstance(confirmar, bool) or (confirmar and (isinstance(pendentes, bool) or not isinstance(pendentes, int)
+                                                             or pendentes < 0)):
+            return self._json(400, {"erro": "pedido inválido: para confirmar o lote, informe o número de conversas"})
+        estado = self._estado_atualizar()
+        if estado["vigia"].get("estado") in ("parado", "falha"):
+            return self._json(503, {"erro": "A vigia está parada: reinicie o painel para atualizar.", **estado})
+        if confirmar:
+            esperado = estado["ia"]["aguardando_confirmacao"]
+            if esperado is None:
+                return self._json(409, {"erro": "Não há lote da IA esperando confirmação.", **estado})
+            if pendentes != esperado:
+                return self._json(409, {"erro": "O número de conversas mudou: confira de novo.", **estado})
+        ok, pedido = vigiar.pedir_rodada(self.usuario, confirmar, pendentes if confirmar else None)
+        if not ok:
+            return self._json(409, {"erro": "Já tem uma atualização pedida ou rodando: aguarde.", **estado})
+        with _lock:
+            auditar("atualizar_agora", None, self.usuario, None,
+                    {"confirmar_lote": confirmar, "pendentes": pendentes if confirmar else None,
+                     "limite_ia": pedido["aguardando"]["limite_ia"]})
+        self._json(202, {"ok": True, **self._estado_atualizar()})
 
     def _horario_hoje(self):
         return horario_da_tela(gamificacao.ler_horario_loja(HORARIO_LOJA_PATH), datetime.now().date())
