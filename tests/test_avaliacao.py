@@ -82,6 +82,32 @@ def test_mapa_do_gerente_vale_antes_do_token():
     assert av.nome_canonico("Gustavo Pereira Neves", indice) == ("Gustavo Neves", "mapa")
 
 
+def test_apelido_do_mapa_vence_autor_das_conversas_do_sellflux():
+    """O 03 monta o índice com todos os autores, inclusive os das conversas do Instagram (sf_), que vêm com outro nome.
+    Só logins e autores do ChatGuru são certamente nomes do painel (`fortes`): o apelido do mapa vence os outros."""
+    sf = "Rafa Instagram"
+    mapa = {"versao": 1, "pessoas": {B: {"revendamais": [], "sellflux": [sf], "outros": ["Rafinha Vendas"]}}}
+    indice = av.indice_de_nomes(PAINEL + [sf, "Rafinha Vendas"], mapa, fortes=[A, B, C])
+    assert av.nome_canonico(sf, indice) == (B, "mapa")
+    assert av.nome_canonico("Rafinha Vendas", indice) == (B, "mapa")
+    assert sf not in indice["canonicos"] and "Rafinha Vendas" not in indice["canonicos"]
+    c = conv("sf_1", L(h(TER, 10), "Tem a MT-03?"), V(h(TER, 10, 5), "Tem sim, R$ 31.900.", autor=sf),
+             V(h(TER, 10, 30), "Quer ver o vídeo dela?", autor=B))
+    assert set(av.participacao(c, ate=h(TER, 12), indice=indice)) == {B}
+    # login ou autor do ChatGuru com o mesmo nome de um apelido continua sendo quem é
+    indice = av.indice_de_nomes(PAINEL + [sf], mapa, fortes=[A, B, C, sf])
+    assert av.nome_canonico(sf, indice) == (sf, "painel")
+    # sem `fortes` (todos os nomes valem como do painel), como antes
+    assert av.nome_canonico(sf, av.indice_de_nomes(PAINEL + [sf], mapa)) == (sf, "painel")
+
+
+def test_o_03_marca_como_fortes_so_logins_e_autores_do_chatguru():
+    m03 = carregar(os.path.join(RAIZ, "scripts", "03_analisar_conversas.py"), "analise_nomes_fortes")
+    convs = [conv("wa1", L(h(TER, 10), "Oi"), V(h(TER, 10, 5), "Oi!", autor=A), V(h(TER, 10, 6), "", autor="IA SellFlux", tipo="template")),
+             conv("sf_1", L(h(TER, 11), "Oi"), V(h(TER, 11, 5), "Oi!", autor="Rafa Instagram"))]
+    assert m03.nomes_fortes(convs, {B}) == {A, B}
+
+
 def test_validar_mapa_descarta_o_que_nao_e_do_formato():
     assert av.validar_mapa(None) == {"versao": 1, "pessoas": {}}
     bruto = {"versao": 1, "pessoas": {B: {"revendamais": ["Rafael Souza", 3, ""], "sellflux": "Rafa", "x": ["y"]},

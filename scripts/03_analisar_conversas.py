@@ -1331,6 +1331,17 @@ def contexto_do_jogo(dashboard_data, modo=None):
     }
 
 
+def nomes_fortes(conversas, logins=()):
+    """Os nomes que são do painel com certeza: o vendedor dos logins e os autores das conversas do ChatGuru. O autor
+    das conversas do SellFlux (sf_) vem com outro nome: se for apelido no mapa de nomes, vale a pessoa do mapa."""
+    nomes = set(logins or ())
+    for conv in conversas:
+        if not gamificacao._instagram(conv):
+            nomes.update(m["autor"] for m in conv.get("mensagens") or []
+                         if not m.get("is_lead") and m.get("tipo") != "template" and m.get("autor"))
+    return nomes
+
+
 def calcular_avaliacao(conversas, painel, classificacao_ia, ctx, transcricao=None):
     """Avaliação do atendimento (avaliacao.py) e jogo (gamificacao.py) numa conta só, sem ler nem gravar arquivo (o
     scripts/calibrar_gamificacao.py também usa). `painel`: as conversas do data.js (com venda_rm e roteiro); `ctx`: o
@@ -1367,7 +1378,8 @@ def calcular_avaliacao(conversas, painel, classificacao_ia, ctx, transcricao=Non
     # Reaproveita o que o jogo já leu das mensagens (o 03 ficava ~10 s mais lento lendo tudo de novo)
     atividade = aux["atividade"] if "atividade" in aux else gamificacao.dias_trabalhados(conversas)
     prontas = aux["prontas"] if "prontas" in aux else gamificacao.mensagens_prontas(conversas)
-    indice = avaliacao.indice_de_nomes(set(atividade) | set(registros.get("logins") or ()), ctx.get("mapa_nomes"))
+    indice = avaliacao.indice_de_nomes(set(atividade) | set(registros.get("logins") or ()), ctx.get("mapa_nomes"),
+                                       fortes=nomes_fortes(conversas, registros.get("logins")))
 
     meta = ctx["referencia"]
     ref = gamificacao._dt(meta.get("data_referencia_iso")) or agora

@@ -96,16 +96,30 @@ def validar_mapa(mapa):
     return {"versao": VERSAO, "pessoas": pessoas}
 
 
-def indice_de_nomes(nomes_painel, mapa=None):
-    """Índice para `nome_canonico`: os nomes do painel (sem o app do Instagram) e os apelidos do mapa."""
+def indice_de_nomes(nomes_painel, mapa=None, fortes=None):
+    """Índice para `nome_canonico`: os nomes do painel (sem o app do Instagram) e os apelidos do mapa.
+
+    `fortes`: os nomes que são do painel com certeza (logins e autores do ChatGuru). Um apelido do mapa igual a outro
+    nome da lista (ex.: o autor das conversas do SellFlux, que vem com outro nome) vence: o nome passa a ser da pessoa
+    do mapa e sai dos canônicos. Sem `fortes`, todo nome da lista é do painel e vence o apelido."""
     mapa = validar_mapa(mapa)
     canonicos = {n.strip() for n in nomes_painel or () if isinstance(n, str) and n.strip() and n.strip() not in SEM_PESSOA}
     canonicos |= set(mapa["pessoas"])
     por_normal = {normalizar_nome(n): (n, "painel") for n in canonicos}
+    certos = None if fortes is None else {normalizar_nome(n) for n in fortes if isinstance(n, str)} | \
+        {normalizar_nome(n) for n in mapa["pessoas"]}
+    do_mapa = set()
     for nome, fontes in mapa["pessoas"].items():
         for lista in fontes.values():
             for apelido in lista:
-                por_normal.setdefault(normalizar_nome(apelido), (nome, "mapa"))
+                chave = normalizar_nome(apelido)
+                if chave in do_mapa or (chave in por_normal and (certos is None or chave in certos)):
+                    continue   # o primeiro apelido vale; nome certo do painel não vira apelido de outro
+                fraco = por_normal.get(chave)
+                if fraco and fraco[0] != nome:
+                    canonicos.discard(fraco[0])
+                por_normal[chave] = (nome, "mapa")
+                do_mapa.add(chave)
     return {"canonicos": canonicos, "por_normal": por_normal,
             "tokens": sorted((n, tokens_do_nome(n)) for n in canonicos if tokens_do_nome(n))}
 
