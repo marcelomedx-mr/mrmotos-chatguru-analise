@@ -28,7 +28,8 @@ API usada pelo painel (POST só com Content-Type: application/json):
     GET  /api/status      → estado da última atualização automática (vigiar.py)
     GET  /api/historico-ia → histórico local paginado, filtros por data/tipo/resultado/busca (só gerente)
     GET  /api/retomadas   → {chat_id: [{"em", "por", "resultado", "proximo_em", "obs", "ultima_msg_iso"}, ...]}
-    POST /api/retomadas   ← {"id", "resultado", "proximo_em", "obs", "ultima_msg_iso"} ou {"id", "desfazer": true}
+    POST /api/retomadas   ← {"id", "resultado", "proximo_em", "obs", "ultima_msg_iso", "motivo"?} ou {"id", "desfazer": true}
+                            (motivo só com "perdido": preco|outra_loja|credito_negado|sem_resposta|desistiu|outro)
                             (desfazer apaga o último registro de QUEM PEDIU, nunca o de outra pessoa)
     GET  /api/vendas      → {chat_id: {"status": "confirmada"|"negada", "moto", "valor", "data", "vendedor", "obs", "por", "em"}}
     POST /api/vendas      ← {"id", "status": "confirmada"|"negada"|null, "moto", "valor", "data", "vendedor", "obs"}
@@ -78,6 +79,8 @@ Spec 019 (autonomia do gerente e LGPD; contrato completo nos testes test_*_019.p
     POST /api/mensagem-copiada    ← {"id", "origem", "modelo"?, "tela"?} (sem texto) → dados/mensagens_copiadas.jsonl
     POST /api/registro/exportou   ← {"tela", "linhas", "formato"?} → auditoria "exportou N linhas"
     Login sem vendedor e sem ser gerente: /api/eu escopo "time" e data.js sem conversas ("acesso", "resumo_loja").
+    data.js: o bloco "inteligencia" (frente G) vai inteiro só ao gerente; os outros recebem inteligencia.bloco_da_carteira
+    ({versao, gerado_em, resumo_8h: {como, dia, em, itens, total}, voltas}), a carteira cortada pelas conversas dela.
     Auditoria de leitura: abrir a conversa e o login (certo ou errado, com o IP) também vão para o registros_log.jsonl.
 
 Toda mudança em retomadas e vendas também vai para dados/registros_log.jsonl (quem, quando, antes e
@@ -118,6 +121,7 @@ import acesso_cloudflare   # login único pelo veredus.com.br (specs/011)
 import saude_geral   # tela de Saúde (spec 016, item 1)
 import gamificacao   # jogo do atendimento: o login de carteira recebe só a própria entrada (2026-11-08)
 import avaliacao     # avaliação do atendimento: filtro por papel e contestação (spec 018, 2026-11-08)
+import inteligencia  # inteligência comercial: o bloco inteiro só para o gerente (spec 019, frente G)
 import armazem   # dados/painel.db, etapa 7a da spec 016 (chave MRMOTOS_PAINEL_BANCO)
 import venda_unica   # venda confirmada com o código MR (spec 016, item 3)
 
@@ -154,6 +158,9 @@ LOG_MAX_BYTES = 5_000_000
 
 # pos_venda (2026-10-21): contato de pós-venda com quem já comprou; o painel só oferece para quem está na janela
 RESULTADOS = {"tentativa", "respondeu", "retorno", "proposta", "visita", "perdido", "comprou", "fin_negado", "pos_venda"}
+# Motivo de perda com código no registro "perdido" (spec 019, frente G: inteligencia.MOTIVOS_PERDA lê; sem motivo, o 03
+# usa o gargalo da IA). Opcional enquanto a tela não pergunta; nos outros resultados é ignorado
+MOTIVOS_PERDA = ("preco", "outra_loja", "credito_negado", "sem_resposta", "desistiu", "outro")
 MAX_REGISTROS_POR_LEAD = 100
 RE_ID = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 RE_DIA = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -733,16 +740,19 @@ def conversa_da_carteira(c, vendedor):
     return c
 
 
-def dados_sem_avaliacao_alheia(dados, vendedor):
+def dados_sem_avaliacao_alheia(dados, vendedor, permitidos=None):
     """data.js da loja para quem não é gerente (escopo equipe, login sem vendedor ou carteira): as conversas seguem, mas
     a avaliação e o jogo saem só com a própria entrada e o time em percentual, e cada conversa só com o próprio
-    checklist e o próprio crédito de venda (conversa_da_carteira)."""
+    checklist e o próprio crédito de venda (conversa_da_carteira). Da inteligência comercial (spec 019), só a foto das
+    8h e as voltas do próprio vendedor; `permitidos` (ids da carteira) corta o que não é mais dele."""
     dados = dict(dados)
     dados["conversas"] = [conversa_da_carteira(c, vendedor) for c in dados.get("conversas") or []]
     if "avaliacao" in dados:
         dados["avaliacao"] = avaliacao_da_carteira(dados["avaliacao"], vendedor)
     if "gamificacao" in dados:
         dados["gamificacao"] = gamificacao.bloco_da_carteira(dados["gamificacao"], vendedor)
+    if "inteligencia" in dados:
+        dados["inteligencia"] = inteligencia.bloco_da_carteira(dados["inteligencia"], vendedor, permitidos)
     return dados
 
 
@@ -1559,16 +1569,17 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             dados = dados_sem_avaliacao_alheia(dados, None)
             dados.update(acesso={'escopo': 'time', 'conversas': False}, resumo_loja=resumo)
             corpo, gz = corpo_data_js(dados), None
-        elif permitidos is None and (self._eh_gerente() or not ('avaliacao' in dados or 'gamificacao' in dados)):
+        elif permitidos is None and (self._eh_gerente() or not ('avaliacao' in dados or 'gamificacao' in dados
+                                                               or 'inteligencia' in dados)):
             corpo, gz = data_js_da_equipe(dados, assinatura)
         elif permitidos is None:
-            # Vê a loja sem ser gerente: as conversas da loja, mas a avaliação e o jogo só com a própria entrada
+            # Vê a loja sem ser gerente: as conversas da loja, mas a avaliação, o jogo e a inteligência só com a própria parte
             corpo, gz = data_js_filtrado(dados, assinatura, vendedor)
         else:
             dados['conversas'] = [conversa_da_carteira(c, vendedor) for c in dados.get('conversas', []) if c['id'] in permitidos]
             dados['templates_retomada'] = []
             dados['meta'] = meta_da_carteira(dados.get('meta', {}), dados['conversas'])
-            dados = dados_sem_avaliacao_alheia(dados, vendedor)   # avaliação e jogo: própria entrada, time em percentual
+            dados = dados_sem_avaliacao_alheia(dados, vendedor, permitidos)   # avaliação, jogo e inteligência: só a própria parte
             corpo, gz = corpo_data_js(dados), None
         comprimir = "gzip" in self.headers.get("Accept-Encoding", "")
         if comprimir:
@@ -2396,8 +2407,13 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
                 return self._json(400, {"erro": "informe a data"})
             if ultima is not None and not RE_MINUTO.match(str(ultima)):
                 return self._json(400, {"erro": "data da última mensagem inválida"})
+            motivo = req.get("motivo") if resultado == "perdido" else None
+            if motivo is not None and motivo not in MOTIVOS_PERDA:
+                return self._json(400, {"erro": "motivo da perda inválido"})
             registro = {"em": agora, "por": self.usuario, "resultado": resultado, "proximo_em": proximo,
                         "obs": texto(req.get("obs"), 300), "ultima_msg_iso": ultima}
+            if motivo is not None:
+                registro["motivo"] = motivo
             if operacao_id is not None:
                 registro["operacao_id"] = operacao_id
         with _lock:
@@ -2418,7 +2434,7 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
                     anterior = next((r for r in lista if r.get("por") == self.usuario
                                      and r.get("operacao_id") == operacao_id), None)
                     if anterior is not None:
-                        campos = ("resultado", "proximo_em", "obs", "ultima_msg_iso")
+                        campos = ("resultado", "proximo_em", "obs", "ultima_msg_iso", "motivo")
                         if any(anterior.get(c) != registro.get(c) for c in campos):
                             return self._json(409, {"erro": "esta operação já foi usada com outro conteúdo"})
                         return self._json(200, {"ok": True, "registros": lista, "repetida": True})
