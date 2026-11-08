@@ -72,6 +72,9 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
 - **2026-11-08 · Regras de texto do 03 (conversas sem IA):** "nota fiscal" sozinha não é fechamento; "fica" só é
   proposta seguido de valor; "cartão de crédito" é Cartão, não financiamento; só "aprovado/aprovada/aprovou" contam
   como crédito aprovado. Por quê: frases comuns tiravam leads ativos da fila ou inflavam proposta e aprovação.
+- **2026-11-08 · Prazo de guarda das conversas: 24 meses sem contato** (sugestão aplicada pelo dono). Rotina pronta:
+  `scripts/retencao.py` (`MRMOTOS_RETENCAO_DIAS=730`); ela APAGA a conversa inteira das bases do Painel (não anonimiza)
+  e não mexe em vendas nem na auditoria. Sem `--executar` só simula. Em 08/11 nenhuma conversa passava do prazo.
 
 ## Vendas e indicadores
 
@@ -266,6 +269,10 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   O código do sandbox é versionado; as cópias de dados (`sandbox_painel/_*/`) não. Base visual antes
   de telas novas: fonte mínima de 12 px na escala de tokens, ícones só do sprite SVG (`ic()`), nunca
   emoji como ícone, e menu lateral no lugar da fileira de abas.
+- **2026-11-08 · O sandbox não copia login nem segredo, e a cópia de dados reais não fica no disco (LGPD).**
+  `ARQUIVOS_COPIADOS` é lista fechada de registros da equipe; os logins são `usuarios_teste.json`, criado a cada
+  início. Com dados reais, `_dados_teste/` e o `juntado/` do SellFlux saem ao iniciar e ao sair; derrubado à força,
+  `python servidor_sandbox.py --limpar`. A base sintética guarda as gravações (sem dado real).
 - **2026-10-19 · Modo atendimento, nesta ordem: Resumo da conversa (em destaque índigo), Últimas mensagens,
   Mensagem sugerida, Contexto do cliente e "O que aconteceu?".** O dono usa a tela dividida com o ChatGuru
   (uma coluna); em tela cheia o "O que aconteceu?" fica fixo à direita. Texto em 14 px; títulos e detalhes em 12 px.

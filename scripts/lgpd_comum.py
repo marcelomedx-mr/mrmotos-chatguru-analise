@@ -9,6 +9,7 @@ Onde o Painel guarda conversa de cliente, e o que cada script faz com ela:
     dados/transcricoes.json                      transcrições desses áudios
     dados/classificacao_ia.json, retomadas.json, entradas do chat_id
       retomados.json, ajustes_leads.json
+    dados/revisao_classificacao.json             vereditos do chat_id (dentro de "itens"; desde 2026-11-08)
     dados/conversas_processadas.json,            conversa sai (o 01 e o 03 refazem de qualquer jeito)
       analise_completa.json
     dados/painel.db                              sai junto com o arquivo (armazem.py, etapas 7a e 7b)
@@ -40,6 +41,8 @@ import vendas_rm  # noqa: E402  (normalizar_telefone e impressao: a regra única
 import armazem  # noqa: E402  (retomadas, retomados e ajustes também no dados/painel.db, spec 016 etapa 7a)
 
 ARQUIVOS_POR_CHAT = ('classificacao_ia.json', 'retomadas.json', 'retomados.json', 'ajustes_leads.json')
+# revisão da classificação (revisao_classificacao.py, 07/11): {versao, itens: {chat_id: veredito com motivo}}
+REVISAO = 'revisao_classificacao.json'
 SO_CONTAR = ('vendas.json',)
 NOME_SEGURO = re.compile(r'^[A-Za-z0-9_][A-Za-z0-9._-]{0,200}$')
 
@@ -240,6 +243,9 @@ def ids_conhecidos(base):
         d = _ler_json(os.path.join(dados, nome))
         if isinstance(d, dict):
             ids.update(d)
+    rev = _ler_json(os.path.join(dados, REVISAO))
+    if isinstance(rev, dict) and isinstance(rev.get('itens'), dict):
+        ids.update(rev['itens'])
     procs = _ler_json(os.path.join(dados, 'conversas_processadas.json'))
     if isinstance(procs, dict):
         ids.update(c.get('chat_id') for c in procs.get('conversas', []) if isinstance(c, dict) and c.get('chat_id'))
@@ -329,6 +335,16 @@ def aplicar(base, chats, numeros, executar, pular=(), orfaos_antes_de=None):
                         armazem.gravar(p, {k: v for k, v in d.items() if k not in chats}, forcar=True)
                     else:
                         _gravar_json(p, {k: v for k, v in d.items() if k not in chats})
+
+    p = os.path.join(dados, REVISAO)
+    rev = _ler_json(p)
+    if isinstance(rev, dict) and isinstance(rev.get('itens'), dict):
+        sair = [k for k in rev['itens'] if k in chats]
+        achados.update(sair)
+        if sair:
+            c[REVISAO] = len(sair)
+            if executar:
+                _gravar_json(p, {**rev, 'itens': {k: v for k, v in rev['itens'].items() if k not in chats}})
 
     # analise_completa.json: ninguém lê fora da rodada, mas tem a conversa inteira e também vai para o banco (7b)
     for nome in ('conversas_processadas.json', 'analise_completa.json'):
@@ -423,7 +439,7 @@ def alvos_das_impressoes(base, chave, todos, impressoes, hchats):
 def mostrar(titulo, contagens, mantidos, executar):
     print(('' if executar else 'SIMULAÇÃO (nada foi alterado; use --executar para valer)\n') + titulo)
     print(f"  conversas: {contagens.get('conversas', 0)}")
-    for k in ('linhas_csv', 'csv_alterados', 'csv_apagados', 'audios', 'transcricoes', *ARQUIVOS_POR_CHAT,
+    for k in ('linhas_csv', 'csv_alterados', 'csv_apagados', 'audios', 'transcricoes', *ARQUIVOS_POR_CHAT, REVISAO,
               'conversas_processadas.json', 'analise_completa.json', 'cache_ingestao_apagado', 'linhas_banco', 'logs'):
         if contagens.get(k):
             print(f'  {k}: {contagens[k]}')

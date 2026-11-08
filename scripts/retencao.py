@@ -2,15 +2,16 @@
 """
 retencao.py — prazo de guarda das conversas do Painel (LGPD, art. 15 e 16). DESLIGADO por padrão.
 
-    python scripts/retencao.py             # com MRMOTOS_RETENCAO_DIAS definida: apaga o que passou do prazo
-    python scripts/retencao.py --simular   # só mostra as contagens do que seria apagado
+    python scripts/retencao.py             # SIMULAÇÃO (padrão): só mostra as contagens do que sairia
+    python scripts/retencao.py --executar  # com MRMOTOS_RETENCAO_DIAS definida: apaga o que passou do prazo
 
 O prazo é decisão do dono: sem a variável MRMOTOS_RETENCAO_DIAS (ou com 0), o script não faz nada. Para ligar,
-o dono define (ex.: `setx MRMOTOS_RETENCAO_DIAS 365`) e encaixa o script na rotina (ex.: depois do backup no
-atualizar.py ou numa tarefa diária). Mínimo aceito: 30 dias (um valor digitado errado não apaga tudo).
+o dono define (ex.: `setx MRMOTOS_RETENCAO_DIAS 730`, 24 meses) e encaixa `retencao.py --executar` na rotina (ex.:
+depois do backup, numa tarefa diária). Sem --executar só simula, mesmo com a variável (2026-11-08: antes, rodar
+"para ver" já apagava). --simular continua aceito. Mínimo aceito: 30 dias (um valor digitado errado não apaga tudo).
 
 Regra: a conversa (Chat_ID) cujo ÚLTIMO contato é mais antigo que o prazo sai inteira — linhas dos CSV de raw/ e
-csv_processados/, áudios e transcrições ligados, classificação, retomadas, ajustes —, como na exclusão a pedido
+csv_processados/, áudios e transcrições ligados, classificação e revisão dela, retomadas, ajustes —, como na exclusão a pedido
 (lgpd_comum.aplicar). Também saem os áudios sem nenhuma linha que os cite mais velhos que o prazo e os logs de
 dados/ (*.log, *.log.N) sem gravação dentro do prazo. CSV de raw/ com menos de 1 dia (caixa de entrada) não é
 regravado nessa rodada. Vendas (vendas.json) e auditoria (registros_log.jsonl) não são tocadas.
@@ -83,7 +84,9 @@ def main():
     except AttributeError:
         pass
     ap = argparse.ArgumentParser(description='Prazo de guarda das conversas do Painel (desligado sem a variável)')
-    ap.add_argument('--simular', action='store_true', help='só mostra as contagens')
+    modo = ap.add_mutually_exclusive_group()
+    modo.add_argument('--simular', action='store_true', help='só mostra as contagens (o padrão)')
+    modo.add_argument('--executar', action='store_true', help='apaga de verdade (precisa de MRMOTOS_RETENCAO_DIAS)')
     ap.add_argument('--base', default=lg.CODIGO, help='pasta do Painel (padrão: a deste script)')
     ap.add_argument('--referencia', help='data de hoje AAAA-MM-DD (para testes)')
     args = ap.parse_args()
@@ -95,7 +98,7 @@ def main():
         return
     hoje = datetime.strptime(args.referencia, '%Y-%m-%d') if args.referencia else datetime.now()
     corte = hoje - timedelta(days=dias)
-    executar = not args.simular
+    executar = args.executar
     chave = lg.chave_bytes(base)
     if executar and chave is None:
         print('Sem dados/chave_telefones.bin: não dá para registrar o que vai ser apagado. Nada foi apagado.')

@@ -42,8 +42,9 @@ celular e etapa 5 do Gestor) já está na `redesign/painel-saas`. O que elas dei
   Mapa do SellFlux (`dados/vendedores_alias.json`) corrigido em 08/11 (Mateus Vendedor e Supervisão de Vendas - Diogo Henrique).
 - Trocar o `METRICAS_TOKEN` (dono, com o login da Cloudflare): o valor da produção também está em texto puro no
   `.dev.vars` do site e passou pela leitura de um agente em 08/11. Passo a passo no roteiro das pendências.
-- Prazo de guarda das conversas (LGPD): o dono aplicou a sugestão de 08/11, anonimizar o que tiver mais de 24 meses. Falta
-  a simulação (quantas conversas) e ligar a rotina; nada é apagado antes de mostrar o número.
+- Prazo de guarda das conversas (LGPD): 24 meses, sugestão aplicada pelo dono em 08/11. Simulação de 08/11: 0 conversas
+  (a mais antiga é de nov/2025; a primeira saída seria em nov/2027). A rotina `scripts/retencao.py` APAGA em vez de
+  anonimizar: fica desligada até existir o modo de anonimizar (antes de nov/2027).
 - Banco do Painel: o dono aplicou a sugestão de 08/11, virar `banco` em 10/11 depois das 18h se as comparações seguirem com
   0 diferenças (`MRMOTOS_PAINEL_BANCO` e `MRMOTOS_PAINEL_RODADA` = `banco`, exige reinício; volta com `duplo`).
 - Prompt v3.1: o dono (08/11) prefere não pagar para medir; acompanhar nas próximas classificações (campo `revisao_prompt`).

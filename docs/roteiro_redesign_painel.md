@@ -63,7 +63,8 @@ Medido com os dados reais no sandbox (8767), 1280×800, todas as abas abertas.
    servidor no carregamento.
 5. **Ordem para levar à produção.** A branch `redesign/painel-saas` saiu de `codex/analise-incremental`, que tem
    commits ainda fora da `main`. Juntar primeiro essa base, depois o redesign.
-6. **LGPD:** `sandbox_painel/_dados_teste/` guarda cópias de logins e registros reais; apagar ao fim da homologação.
+6. **LGPD (resolvido em 2026-11-08):** o sandbox não copia mais logins nem segredos (usa `usuarios_teste.json`, criado
+   a cada início) e apaga `_dados_teste/` ao iniciar e ao sair; derrubado à força, `python servidor_sandbox.py --limpar`.
 
 **Prioridade média (consistência visual)**
 
@@ -125,8 +126,8 @@ Medido com os dados reais no sandbox (8767), 1280×800, todas as abas abertas.
 - **O redesign não está versionado.** `sandbox_painel/` e `servidor_sandbox.py` estão no `.gitignore`;
   a única cópia de segurança é a manual em `_obsoletos/sandbox_painel_2026-10-17/`. Um erro de agente
   apaga dias de trabalho.
-- **Dados reais no sandbox.** `_dados_teste/` guarda cópias de `painel_usuarios.json` (logins) e de
-  outros arquivos de `dados/`, e o sandbox lê o `data.js` real. Isso também impede tirar prints para
+- **Dados reais no sandbox.** `_dados_teste/` guarda cópias de registros de `dados/` (desde 2026-11-08 sem logins,
+  refeita a cada início e apagada ao sair), e o sandbox lê o `data.js` real. Isso também impede tirar prints para
   revisão de design sem expor clientes.
 - **Divergência crescente com a produção.** A produção continua recebendo correções (vendas do
   RevendaMais, backup, estoque). Quanto mais tempo o sandbox viver separado, mais difícil será
@@ -143,8 +144,8 @@ Medido com os dados reais no sandbox (8767), 1280×800, todas as abas abertas.
   Precisa do aval do dono (commit e push só com pedido dele).
 - Dar ao sandbox uma opção de dados sintéticos gerados por `tests/sintetico.py`, para desenvolver,
   revisar e tirar prints sem dados pessoais. Os dados reais ficam só para a homologação final.
-- Apagar `_dados_teste/` ao fim de cada rodada de homologação, como pede o cabeçalho de
-  `servidor_sandbox.py`.
+- `_dados_teste/` sai sozinha ao fechar o sandbox (desde 2026-11-08); se ele foi derrubado à força,
+  `python servidor_sandbox.py --limpar`.
 
 ### 1. Fundação visual (design system), antes das abas restantes
 
