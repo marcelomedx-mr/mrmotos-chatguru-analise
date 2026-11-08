@@ -1,8 +1,9 @@
 """Jogo do atendimento no sandbox (sandbox_painel/gamificacao.js), no Chromium.
 
 A base sintética é refeita com MRMOTOS_GAMIFICACAO=1 (o 03 põe o bloco gamificacao no data.js) e o relógio do
-navegador fica em 22/09/2026 17:40. Roda tests/gamificacao_verificacoes.js pelo tests/gamificacao_smoke.js no
-computador e no celular (375 px), nos temas escuro e claro. Sem o Playwright, é pulado."""
+navegador fica em 22/09/2026 17:40. Roda tests/gamificacao_verificacoes.js e tests/avaliacao_verificacoes.js pelo
+tests/gamificacao_smoke.js no computador e no celular (375 px), nos temas escuro e claro: o jogo e a Avaliação do
+atendimento (spec 018), com uma contestação pendente decidida pelo gerente na tela. Sem o Playwright, é pulado."""
 
 import json
 import os
@@ -26,7 +27,7 @@ def test_jogo_no_navegador(base_pronta, tmp_path, monkeypatch):
     base = str(tmp_path / "jogo")
     shutil.copytree(base_pronta, base)
     for nome in ("retomadas.json", "retomados.json", "ajustes_leads.json", "metas.json", "vendedores_inativos.json",
-                 "gamificacao_estado.json"):
+                 "gamificacao_estado.json", "avaliacao_estado.json", "avaliacao_contestacoes.json"):
         caminho = os.path.join(base, "dados", nome)
         if os.path.exists(caminho):
             os.remove(caminho)
@@ -37,6 +38,18 @@ def test_jogo_no_navegador(base_pronta, tmp_path, monkeypatch):
     monkeypatch.setenv("MRMOTOS_GAMIFICACAO_AGORA", (sintetico.REF + timedelta(minutes=18)).isoformat())
     r = sintetico.rodar(base, "03_analisar_conversas.py")
     assert r.returncode == 0 and "Jogo do atendimento (ligado)" in r.stdout, r.stdout[-2000:] + r.stderr[-2000:]
+    # Avaliação do atendimento (spec 018): uma contestação pendente de um evento contestável, para o gerente decidir na
+    # tela (o POST /api/avaliacao/decidir vai ao servidor do sandbox, que grava no dados/ desta base)
+    with open(os.path.join(base, "dashboard", "data.js"), encoding="utf-8") as f:
+        texto = f.read()
+    bloco = json.loads(texto[texto.index("{"):texto.rstrip().rstrip(";").rindex("}") + 1])["avaliacao"]
+    vendedor, evento = next((v, e) for v in sorted(bloco["vendedores"]) for e in bloco["vendedores"][v]["eventos"]
+                            if e.get("contestavel"))
+    contestacoes = os.path.join(base, "dados", "avaliacao_contestacoes.json")
+    with open(contestacoes, "w", encoding="utf-8") as f:
+        json.dump({"cteste0000aa": {"evento": evento["id"], "vendedor": vendedor, "motivo": "Estava de folga (teste)",
+                                    "criado_em": "2026-09-22T17:00", "status": "pendente", "decidido_por": None,
+                                    "decidido_em": None, "nota": ""}}, f)
     shutil.copytree(os.path.join(RAIZ, "sandbox_painel"), os.path.join(base, "sandbox_painel"), dirs_exist_ok=True,
                     ignore=shutil.ignore_patterns("_*", "data.js", "mensagens.js", "cadencia_retomada.js", "__pycache__"))
     r = subprocess.run([sys.executable, os.path.join(base, "scripts", "cadencia_retomada.py"), "--sandbox"],
@@ -48,3 +61,6 @@ def test_jogo_no_navegador(base_pronta, tmp_path, monkeypatch):
                        env={**os.environ, "PYTHON": sys.executable})
     assert r.returncode == 0, r.stdout + r.stderr
     assert "Jogo ok" in r.stdout
+    with open(contestacoes, encoding="utf-8") as f:
+        decidida = json.load(f)["cteste0000aa"]
+    assert decidida["status"] == "recusada" and decidida["decidido_por"] and decidida["nota"] == "Conferido na conversa (teste)"

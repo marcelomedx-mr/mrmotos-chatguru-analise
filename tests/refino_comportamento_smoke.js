@@ -179,13 +179,20 @@ const {chromium} = require('playwright');
             assert.deepEqual(await page.evaluate(()=>filteredLeads.map(c=>c.id).sort()),esperado);
         });
         await caso('Ranking substitui vendedor conflitante sem apagar outros filtros',async page=>{
+            // Painel antigo: a linha do ranking pela nota da IA. Painel novo (spec 018): a linha da Avaliação do
+            // atendimento abre a pessoa, e "Ver os atendimentos" troca o filtro do topo
             const esperado=await page.evaluate(()=>{
                 const vendedores=[...new Set(D.conversas.map(c=>c.vendedor_principal))].filter(Boolean);
                 G.vendedor=vendedores[0]; onGlobalChange(); showTab('sellers');
-                const alvo=[...document.querySelectorAll('#tblRanking tr[data-vendedor]')].find(t=>t.dataset.vendedor!==G.vendedor);
+                const antigo=!!document.getElementById('tblRanking');
+                const linhas=antigo?[...document.querySelectorAll('#tblRanking tr[data-vendedor]')].map(t=>[t,t.dataset.vendedor])
+                    :[...document.querySelectorAll('#tblAvaliacao tr[data-aval-pessoa]')].map(t=>[t,t.dataset.avalPessoa]);
+                const [alvo,v]=linhas.find(([,nome])=>nome!==G.vendedor&&D.conversas.some(c=>c.vendedor_principal===nome))||[];
                 if(!alvo) throw new Error('Fixture precisa de outro vendedor no ranking');
-                const v=alvo.dataset.vendedor, ids=baseRows(G.de,G.ate,{semVendedor:true}).filter(c=>c.vendedor_principal===v).map(c=>c.id).sort();
-                alvo.click(); return {v,ids};
+                const ids=baseRows(G.de,G.ate,{semVendedor:true}).filter(c=>c.vendedor_principal===v).map(c=>c.id).sort();
+                alvo.click();
+                if(!antigo) document.querySelector(`#avaliacaoPessoa [data-aval-conversas]`).click();
+                return {v,ids};
             });
             assert.equal(await page.evaluate(()=>G.vendedor),esperado.v);
             assert.deepEqual(await page.evaluate(()=>filteredLeads.map(c=>c.id).sort()),esperado.ids);

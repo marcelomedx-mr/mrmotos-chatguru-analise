@@ -495,11 +495,16 @@ window.__verificarSandbox = async function ({ celular = false } = {}) {
     else {
         abaMetas.click();
         await espera(200);
-        if (document.getElementById('vistaMetas').hidden || !document.getElementById('vistaRanking').hidden) problemas.push('aba Metas não trocou a vista do cartão do time');
+        if (document.getElementById('vistaMetas').hidden || !document.getElementById('vistaAvaliacao')?.hidden) problemas.push('aba Metas não trocou a vista do cartão do time');
         if (!document.querySelector('#tblMetas tfoot tr')) problemas.push('aba Metas sem a tabela de metas');
-        document.querySelector('#cardDesempenhoTime [data-time-vista="ranking"]').click();
+        document.querySelector('#cardDesempenhoTime [data-time-vista="avaliacao"]')?.click();
         await espera(100);
     }
+
+    // 8g. Avaliação do atendimento (spec 018) no lugar do ranking pela nota da IA (tests/avaliacao_verificacoes.js)
+    if (typeof window.__verificarAvaliacao !== 'function') problemas.push('tests/avaliacao_verificacoes.js não foi carregado');
+    else problemas.push(...await window.__verificarAvaliacao({ celular }));
+    await abrirAba('sellers');
 
     // 8e. Filtro de 90 dias (13 semanas): as barras do cartão de vendas cabem no cartão
     const presetAntes = document.querySelector('.gf-preset.active');
