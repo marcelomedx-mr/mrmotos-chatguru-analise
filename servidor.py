@@ -120,6 +120,10 @@ AVALIACAO_CONTESTACOES_PATH = os.path.join(BASE, "dados", "avaliacao_contestacoe
 CONTESTACAO_RETENCAO_DIAS = 7 * 13   # decididas há mais de 13 semanas saem (a avaliação guarda 12): minimização LGPD
 RE_MES = re.compile(r"^\d{4}-\d{2}$")
 AJUSTES_PATH = os.path.join(BASE, 'dados', 'ajustes_leads.json')
+# Spec 019 (autonomia do gerente): folgas registradas pela tela (o jogo lê, gamificacao.Escala) e o "copiou a mensagem
+# sugerida" (só id da conversa e origem, nunca o texto; a frente de inteligência cruza com a resposta do cliente)
+FOLGAS_PATH = os.path.join(BASE, "dados", "folgas.json")
+MENSAGENS_COPIADAS_PATH = os.path.join(BASE, "dados", "mensagens_copiadas.jsonl")
 DADOS_DIR = os.path.join(BASE, "dados")   # leitura do site e histórico do estoque (a central junta com o Dossiê)
 ESTOQUE_SEGUNDOS = 45                     # por quanto tempo uma leitura do Dossiê serve a todos os painéis abertos
 _cookies = {}
@@ -143,7 +147,8 @@ ITERACOES = 600_000
 ITERACOES_LEGADO = 200_000
 SALT_FALSO = "5a" * 16     # usuário que não existe também roda um PBKDF2: o tempo da resposta não entrega quem existe
 DONO = "marcelo"           # o login do dono é gerente pelo nome (decisão de 2026-10-15), mesmo ligado a um vendedor
-CAMPOS_DO_LOGIN = ("vendedor", "escopo", "gerente")   # sobrevivem à troca de senha
+# Sobrevivem à troca de senha. "desligado" (spec 019): o gerente tirou o acesso pela tela; trocar a senha não religa
+CAMPOS_DO_LOGIN = ("vendedor", "escopo", "gerente", "desligado", "desligado_em", "desligado_por")
 MAX_FALHAS = 10            # tentativas erradas por IP...
 JANELA_FALHAS = 10 * 60    # ...dentro de 10 minutos bloqueiam o IP pela janela
 CONVITE_DIAS_PADRAO = 7    # validade do link de "criar minha senha" (--dias-convite muda por convite)
@@ -207,6 +212,33 @@ def so_time(nome, u):
     """Login sem vendedor e sem ser gerente (decisão do dono, spec 019): não recebe as conversas da loja, só os números
     do time, até o gerente ligar o login a um vendedor. Antes ele via a loja toda, como a equipe."""
     return isinstance(u, dict) and not u.get("vendedor") and not eh_gerente(nome, u)
+
+
+def desligado(u):
+    """O gerente tirou o acesso deste login pela tela (spec 019): a senha e o resto ficam, mas ninguém entra com ele."""
+    return isinstance(u, dict) and bool(u.get("desligado"))
+
+
+def escopo_do_login(nome, u):
+    """"equipe" (gerente também), "carteira" ou "time" (sem vendedor: só os números do time)."""
+    if so_time(nome, u):
+        return "time"
+    return "carteira" if so_carteira(nome, u) else "equipe"
+
+
+def login_para_tela(nome, u, usuarios=None):
+    """O login como o gerente vê na tela de acessos: papel e situação, sem senha, sal nem convite."""
+    return {"vendedor": u.get("vendedor"), "gerente": eh_gerente(nome, u), "escopo": escopo_do_login(nome, u),
+            "ativo": not desligado(u), "convite_pendente": convite_no_prazo(u.get("convite")),
+            "desligado_em": u.get("desligado_em"), "desligado_por": u.get("desligado_por")}
+
+
+def convite_no_prazo(convite):
+    """Convite de "criar minha senha" ainda não usado e dentro da validade (sem conferir o token)."""
+    try:
+        return isinstance(convite, dict) and datetime.now() <= datetime.strptime(convite["expira"], "%Y-%m-%dT%H:%M")
+    except (KeyError, TypeError, ValueError):
+        return False
 
 
 def vendedores_conhecidos():
@@ -413,6 +445,17 @@ def auditar(tipo, chat_id, usuario, antes, depois):
 
 def texto(valor, limite):
     return ("" if valor is None else str(valor)).strip()[:limite]
+
+
+def dia_valido(valor):
+    """AAAA-MM-DD que existe no calendário."""
+    if not isinstance(valor, str) or not RE_DIA.match(valor):
+        return False
+    try:
+        datetime.strptime(valor, "%Y-%m-%d")
+    except ValueError:
+        return False
+    return True
 
 
 # Auditoria de leitura (spec 019, F): abrir a conversa vai para o registros_log.jsonl só com o id opaco da conversa do
@@ -977,7 +1020,22 @@ CONSULTAS_ROTINA_PREFIXOS = ("/api/instagram-estoque/",)
 # login, corpo JSON (CSRF) de até 10 kB e passam pela mesma trava e auditoria das outras gravações
 ROTAS_POST_019 = {
     "/api/registro/exportou": "_post_exportou",
+    "/api/usuarios/acesso": "_post_acesso",
+    "/api/folgas": "_post_folgas",
+    "/api/mensagem-copiada": "_post_mensagem_copiada",
 }
+ROTAS_GET_019 = {
+    "/api/usuarios": "_get_usuarios",
+    "/api/folgas": "_get_folgas",
+}
+FOLGA_DIAS_ANTES, FOLGA_DIAS_DEPOIS, FOLGAS_MAX = 60, 366, 400   # janela das folgas e teto por pessoa
+# "copiou a mensagem sugerida": de onde veio a mensagem (sem o texto) e em que tela foi copiada
+ORIGENS_MENSAGEM = ("ia", "pos_venda", "chegou", "dossie", "baixa_preco", "recontato", "sem_anuncio", "objecao",
+                    "modelo", "outra")
+TELAS_MENSAGEM = ("fila", "atender", "ficha", "retomadas", "hoje", "estoque")
+RE_MODELO_MENSAGEM = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")
+COPIA_REPETIDA_SEGUNDOS = 120
+_copias = {}
 
 
 class ServidorPainel(http.server.ThreadingHTTPServer):
@@ -1167,7 +1225,9 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         with _lock:
             sessao = _cookies.get(token or '')
             agora = time.time()
-            self.usuario = sessao[0] if sessao and sessao[1] > agora and usuarios.get(sessao[0], {}).get('hash') == sessao[2] else None
+            # login desligado pelo gerente (spec 019) cai na hora, mesmo com a sessão aberta
+            self.usuario = sessao[0] if (sessao and sessao[1] > agora and usuarios.get(sessao[0], {}).get('hash') == sessao[2]
+                                         and not desligado(usuarios.get(sessao[0]))) else None
             if self.usuario and sessao[1] - agora < COOKIE_SEGUNDOS - RENOVAR_COOKIE_APOS:
                 _cookies[token] = (sessao[0], agora + COOKIE_SEGUNDOS, sessao[2])
                 self._renovar_cookie = token   # end_headers manda o cookie com o prazo novo
@@ -1185,6 +1245,8 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
                 encerrar_tentativa(ip, falhou)
             if falhou:
                 time.sleep(1)
+            elif desligado(usuarios.get(self.usuario)):
+                self.usuario = None   # senha certa, mas o gerente desligou o login (spec 019)
         if self.usuario:
             return True
         self.send_response(401 if self.path.startswith('/api/') else 303)
@@ -1206,7 +1268,11 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             self.send_error(403, "Entre pelo login da MR Motos em veredus.com.br.")
             return False
         usuario = acesso_cloudflare.usuario_do_email(email)
-        if usuario and usuarios_atuais().get(usuario, {}).get("hash"):
+        u = usuarios_atuais().get(usuario, {}) if usuario else {}
+        if usuario and desligado(u):
+            self.send_error(403, "Seu acesso ao painel foi desligado pelo gerente.")
+            return False
+        if usuario and u.get("hash"):
             self.usuario = usuario
             return True
         return None
@@ -1251,6 +1317,8 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             vendedor = usuarios_atuais().get(self.usuario, {}).get("vendedor")
             return self._json(200, {"usuario": self.usuario, "vendedor": vendedor, "gerente": self._eh_gerente(),
                                     "escopo": self._escopo()})
+        if caminho in ROTAS_GET_019:
+            return getattr(self, ROTAS_GET_019[caminho])()
         if caminho == '/api/ajustes':
             return self._json(200, self._filtrar_registros(carregar(AJUSTES_PATH, {})))
         if caminho == '/api/uso-tokens':
@@ -1516,9 +1584,9 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
 
     def _escopo(self):
         """Para a tela (/api/eu): "carteira", "equipe" (gerente também) ou "time" (sem vendedor: só os números)."""
-        if self._so_time():
-            return "time"
-        return "carteira" if so_carteira(self.usuario, usuarios_atuais().get(self.usuario, {})) else "equipe"
+        if self.sem_senha:
+            return "equipe"
+        return escopo_do_login(self.usuario, usuarios_atuais().get(self.usuario, {}))
 
     def _eh_gerente(self, u=None):
         """Gerente: marcado como gerente ou o login do dono, mesmo ligado a um vendedor (eh_gerente)."""
@@ -1704,9 +1772,13 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         # Auditoria do login com o IP (spec 019, F). Nome que não existe pode ser a senha digitada no campo errado:
         # fica de fora do registro
         existe = isinstance(usuarios.get(nome), dict)
+        fora = bool(usuario) and desligado(usuarios.get(usuario))   # senha certa, login desligado pelo gerente
         with _lock:
             auditar("login", None, nome if existe else None, None,
-                    {"ok": bool(usuario), "ip": ip, **({} if existe else {"usuario_existe": False})})
+                    {"ok": bool(usuario) and not fora, "ip": ip, **({} if existe else {"usuario_existe": False}),
+                     **({"motivo": "desligado"} if fora else {})})
+        if fora:
+            return self._json(403, {'erro': 'Seu acesso ao painel foi desligado pelo gerente. Fale com ele.'})
         if not usuario:
             return self._json(401, {'erro': 'Usuário ou senha inválidos.'})
         token = secrets.token_urlsafe(32)
@@ -1731,6 +1803,153 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             return self._json(400, {"erro": "registro de exportação inválido"})
         with _lock:
             auditar("exportou", None, self.usuario, None, {"tela": tela, "linhas": linhas, "formato": formato})
+        self._json(200, {"ok": True})
+
+    # ── autonomia do gerente (spec 019, frente E) ──────────────────────────────────────────────────────────────────
+
+    def _so_gerente(self, mensagem):
+        """True se quem pediu é gerente; senão responde 403 com a mensagem e devolve False."""
+        if self._eh_gerente():
+            return True
+        self._json(403, {"erro": mensagem})
+        return False
+
+    def _vendedores_do_painel(self):
+        """Nomes de vendedor que o painel conhece: os das conversas e os dos logins ligados."""
+        nomes = {v for c in self._dados_painel().get("conversas") or []
+                 for v in [c.get("vendedor_principal"), *(c.get("vendedores") or [])] if v and v != "Sem vendedor"}
+        nomes |= {u.get("vendedor") for u in usuarios_atuais().values() if isinstance(u, dict) and u.get("vendedor")}
+        return nomes
+
+    def _get_usuarios(self):
+        """Logins para a tela de acessos do gerente: papel e situação, sem senha nem convite."""
+        if not self._so_gerente("Somente o gerente vê os acessos."):
+            return
+        usuarios = usuarios_atuais()
+        self._json(200, {n: login_para_tela(n, u) for n, u in sorted(usuarios.items()) if isinstance(u, dict)})
+
+    def _post_acesso(self, req):
+        """Desliga ou religa um login pela tela, sem apagar nada (senha, vendedor, papel ficam). Ninguém desliga o
+        próprio login nem o do dono; o acesso de outro gerente só o dono muda."""
+        if not self._so_gerente("Somente o gerente desliga ou religa um acesso."):
+            return
+        nome, ativo = req.get("usuario"), req.get("ativo")
+        if not isinstance(nome, str) or not 0 < len(nome) <= 100 or not isinstance(ativo, bool):
+            return self._json(400, {"erro": "pedido inválido: informe o login e se fica ligado"})
+        alvo = usuarios_atuais().get(nome)
+        if not isinstance(alvo, dict):
+            return self._json(404, {"erro": "login não encontrado"})
+        if not ativo and nome == self.usuario:
+            return self._json(409, {"erro": "você não pode desligar o seu próprio acesso"})
+        if not ativo and nome == DONO:
+            return self._json(403, {"erro": "o acesso do dono não sai pela tela"})
+        if eh_gerente(nome, alvo) and self.usuario != DONO:
+            return self._json(403, {"erro": "o acesso de outro gerente só o dono muda"})
+        agora = datetime.now().strftime("%Y-%m-%dT%H:%M")
+        with _lock:
+            usuarios = carregar(USUARIOS_PATH, {})
+            u = usuarios.get(nome)
+            if not isinstance(u, dict):
+                return self._json(404, {"erro": "login não encontrado"})
+            antes = not desligado(u)
+            if antes != ativo:
+                if ativo:
+                    for campo in ("desligado", "desligado_em", "desligado_por"):
+                        u.pop(campo, None)
+                else:
+                    u.update(desligado=True, desligado_em=agora, desligado_por=self.usuario)
+                salvar(USUARIOS_PATH, usuarios)
+                auditar("login_acesso", nome, self.usuario, {"ativo": antes}, {"ativo": ativo})
+                if not ativo:   # as sessões abertas dele saem da memória (a conferência por pedido já as recusa)
+                    for tabela in (_cookies, _sessoes):
+                        for chave, sessao in list(tabela.items()):
+                            if sessao[0] == nome:
+                                tabela.pop(chave, None)
+        self._json(200, {"ok": True, "usuario": dict(login_para_tela(nome, u), login=nome)})
+
+    def _folgas_validas(self):
+        """dados/folgas.json limpo: {vendedor: [AAAA-MM-DD] em ordem}, sem o que estiver fora do formato."""
+        bruto = carregar(FOLGAS_PATH, {})
+        saida = {}
+        for vendedor, dias in (bruto.items() if isinstance(bruto, dict) else []):
+            validos = sorted({d for d in (dias if isinstance(dias, list) else []) if isinstance(d, str) and dia_valido(d)})
+            if isinstance(vendedor, str) and validos:
+                saida[vendedor] = validos
+        return saida
+
+    def _get_folgas(self):
+        if not self._so_gerente("Somente o gerente vê as folgas."):
+            return
+        with _lock:
+            folgas = self._folgas_validas()
+        self._json(200, {"folgas": folgas})
+
+    def _post_folgas(self, req):
+        """Folgas pela tela (o jogo e a avaliação contam: de folga, a falta fica com o time). Só o gerente."""
+        if not self._so_gerente("Somente o gerente registra folgas."):
+            return
+        vendedor, adicionar, remover = req.get("vendedor"), req.get("adicionar", []), req.get("remover", [])
+        if not isinstance(vendedor, str) or not 0 < len(vendedor.strip()) <= 80:
+            return self._json(400, {"erro": "informe o vendedor"})
+        vendedor = vendedor.strip()
+        if (not isinstance(adicionar, list) or not isinstance(remover, list) or not (adicionar or remover)
+                or len(adicionar) > FOLGAS_MAX or len(remover) > FOLGAS_MAX
+                or not all(isinstance(d, str) and dia_valido(d) for d in adicionar + remover)):
+            return self._json(400, {"erro": "informe os dias no formato AAAA-MM-DD"})
+        hoje = datetime.now().date()
+        if any(not (hoje - timedelta(days=FOLGA_DIAS_ANTES) <= datetime.strptime(d, "%Y-%m-%d").date()
+                    <= hoje + timedelta(days=FOLGA_DIAS_DEPOIS)) for d in adicionar):
+            return self._json(400, {"erro": f"folga só de {FOLGA_DIAS_ANTES} dias atrás até 1 ano à frente"})
+        conhecidos = self._vendedores_do_painel()
+        with _lock:
+            folgas = self._folgas_validas()
+            if vendedor not in conhecidos and vendedor not in folgas:
+                return self._json(400, {"erro": "vendedor desconhecido"})
+            antes = folgas.get(vendedor, [])
+            depois = sorted((set(antes) | set(adicionar)) - set(remover))
+            if len(depois) > FOLGAS_MAX:
+                return self._json(400, {"erro": f"no máximo {FOLGAS_MAX} folgas por pessoa"})
+            if depois != antes:
+                if depois:
+                    folgas[vendedor] = depois
+                else:
+                    folgas.pop(vendedor, None)
+                salvar(FOLGAS_PATH, folgas)
+                auditar("folgas", vendedor, self.usuario, antes, depois)
+        self._json(200, {"ok": True, "folgas": folgas})
+
+    def _post_mensagem_copiada(self, req):
+        """O vendedor copiou a mensagem sugerida de uma conversa (spec 019): vai para dados/mensagens_copiadas.jsonl
+        quem, quando, a origem da mensagem e como a conversa estava (última mensagem, quantas do cliente), sem o
+        texto, para cruzar depois com a resposta do cliente."""
+        if set(req) - {"id", "origem", "modelo", "tela"}:
+            return self._json(400, {"erro": "envie só o id da conversa, a origem, o modelo e a tela"})
+        cid, origem, modelo, tela = req.get("id"), req.get("origem"), req.get("modelo"), req.get("tela")
+        if (not isinstance(cid, str) or not RE_ID.match(cid) or origem not in ORIGENS_MENSAGEM
+                or (modelo is not None and (not isinstance(modelo, str) or not RE_MODELO_MENSAGEM.match(modelo)))
+                or (tela is not None and tela not in TELAS_MENSAGEM)):
+            return self._json(400, {"erro": "registro inválido"})
+        if not self._pode_lead(cid):
+            return self._json(403, {"erro": "conversa fora da sua carteira"})
+        c = next((c for c in self._dados_painel().get("conversas") or [] if c.get("id") == cid), None)
+        if c is None:
+            return self._json(404, {"erro": "conversa não encontrada no painel"})
+        agora = time.monotonic()
+        chave = (self.usuario, cid, origem, modelo)
+        vendedor = usuarios_atuais().get(self.usuario, {}).get("vendedor")
+        linha = {"em": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), "id": cid, "por": self.usuario,
+                 "vendedor": vendedor, "origem": origem, "modelo": modelo, "tela": tela,
+                 "ultima_msg_iso": c.get("ultima_msg_iso"), "msgs_lead": c.get("msgs_lead"),
+                 "ultimo_autor": c.get("ultimo_autor")}
+        with _lock:
+            if agora - _copias.get(chave, -COPIA_REPETIDA_SEGUNDOS) < COPIA_REPETIDA_SEGUNDOS:
+                return self._json(200, {"ok": True, "repetido": True})
+            if len(_copias) > 5000:
+                _copias.clear()
+            _copias[chave] = agora
+            os.makedirs(os.path.dirname(MENSAGENS_COPIADAS_PATH), exist_ok=True)
+            with open(MENSAGENS_COPIADAS_PATH, "a", encoding="utf-8") as f:
+                f.write(json.dumps(linha, ensure_ascii=False) + "\n")
         self._json(200, {"ok": True})
 
     def _post_ajustes(self, cid, req, agora):
