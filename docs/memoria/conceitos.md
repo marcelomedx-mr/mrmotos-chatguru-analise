@@ -146,6 +146,18 @@ Vocabulário do negócio e onde cada termo aparece no código.
   aceita | recusada, decidido_por, decidido_em, nota}}`. Contestável: ponto da própria pessoa, com falta, sem pedido
   anterior e até 7 dias depois de a semana fechar (`contestavel`, `prazo_contestacao`).
 
+## Inteligência comercial (spec 019)
+
+- **Inteligência comercial** (`inteligencia.py`, bloco `inteligencia` no data.js, só do gerente): curva da 1ª resposta ×
+  venda, objeções que viraram venda, aprovação por banco × entrada, perdas com motivo e volta, mensagem copiada ×
+  resposta, custo da IA por venda e a foto das 8h. Sem IA paga; formato em `docs/inteligencia_comercial.md`.
+- **Foto das 8h** (`resumo_8h`, `dados/inteligencia_estado.json`): os 10 primeiros da Fila de hoje da loja e de cada
+  vendedor, tirada na 1ª rodada do 03 depois das 8h e mantida o dia todo.
+- **Volta por motivo** (`perdas.voltas`): cliente perdido que já pode ser chamado de novo, pela regra do motivo
+  (`VOLTAS`); motivo `preco` só volta com moto mais barata do mesmo modelo no estoque.
+- **Mensagem copiada** (`dados/mensagens_copiadas.json`, gravado pelo servidor sem o texto): cada Copiar de mensagem
+  pronta; o 03 mede se o cliente respondeu em 48 h.
+
 ## Testes
 
 - **Guarda do `dados/` real** (`tests/guarda_dados.py`): desvio dos caminhos por teste + auditoria do Python

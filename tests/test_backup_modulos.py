@@ -30,6 +30,15 @@ def test_backup_leva_a_memoria_da_avaliacao(projeto):
         assert os.path.join('dados', nome) in m.INCLUIR
 
 
+def test_backup_leva_a_foto_das_8h_da_inteligencia(projeto):
+    """Spec 019 (frente G): a foto das 8h da Fila de hoje vale o dia todo e não se refaz depois (a fila muda): entra no
+    backup. O registro de mensagens copiadas (servidor) também, por ser digitado pelo time."""
+    m = carregar(os.path.join(projeto, 'backup.py'))
+    intel = carregar(os.path.join(projeto, 'inteligencia.py'))
+    for nome in (intel.ARQUIVO_ESTADO, intel.ARQUIVO_COPIAS):
+        assert os.path.join('dados', nome) in m.INCLUIR
+
+
 def test_backup_leva_todo_modulo_python_da_raiz(projeto):
     """Em 08/11 o servidor.py importava visitas_site, saude_geral e acesso_cloudflare, e o 00_audios importava
     midia_segura, mas nenhum deles ia no .7z: um servidor restaurado só do backup não abria. Todo .py da raiz

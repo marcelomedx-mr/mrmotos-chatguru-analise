@@ -26,6 +26,9 @@ import estoque_central
 import vendas_rm
 import gamificacao  # jogo do atendimento e análise dos vendedores v2 (chave MRMOTOS_GAMIFICACAO, 2026-11-08)
 import avaliacao  # avaliação do atendimento: cada um pelos próprios atos, sempre calculada (spec 018, 2026-11-08)
+import inteligencia  # inteligência comercial sem IA paga: bloco só do gerente (spec 019, frente G, 2026-11-08)
+import historico_ia  # registro das chamadas da IA (o mesmo do Histórico da IA), para o custo por venda
+import custos_ia
 INPUT_PATH = os.path.join(BASE_DIR, "dados", "conversas_processadas.json")
 OUTPUT_PATH = os.path.join(BASE_DIR, "dados", "analise_completa.json")
 DASHBOARD_DATA_PATH = os.path.join(BASE_DIR, "dashboard", "data.js")
@@ -1536,6 +1539,72 @@ def gerar_gamificacao(dashboard_data, conversas, calculo=None):
         print(f"   ⚠️  Jogo do atendimento não calculado ({type(e).__name__}: {e}).")
 
 
+def contexto_da_inteligencia(dashboard_data):
+    """O que a inteligência comercial lê do dados/ (nada é gravado aqui). Arquivo ilegível vale como vazio, exceto
+    os registros do time, que passam pelo armazém como no resto do 03."""
+    pasta = os.path.join(BASE_DIR, "dados")
+
+    def arquivo(nome, padrao):
+        try:
+            dados = armazem.ler_arquivo(os.path.join(pasta, nome), padrao)
+        except (OSError, ValueError):
+            return padrao
+        return dados if isinstance(dados, type(padrao)) else padrao
+    ler = lambda nome: armazem.ler(os.path.join(pasta, nome), {})
+    config = arquivo("operacao_config.json", {})
+    orcamento = config.get("orcamento_ia_mes_brl", inteligencia.ORCAMENTO_IA_PADRAO_BRL)   # 0 ou null: sem orçamento
+    vendas_loja = [v.get("data") for v in (vendas_rm.ler_arquivo() or {}).get("vendas") or []
+                   if isinstance(v, dict) and v.get("data")]
+    jornal, _ignoradas = historico_ia._jornal(*historico_ia._assinatura(os.path.join(pasta, "uso_tokens.jsonl")))
+    cadencia = arquivo("cadencia_retomada.json", {})
+    return {
+        "registros": {"vendas": ler("vendas.json"), "retomadas": ler("retomadas.json"), "ajustes": ler("ajustes_leads.json"),
+                      "copias": arquivo(inteligencia.ARQUIVO_COPIAS, {}), "estado": arquivo(inteligencia.ARQUIVO_ESTADO, {}),
+                      "orcamento": orcamento, "vendas_loja": vendas_loja,
+                      "inicio_vendas": min(vendas_loja) if vendas_loja else None,
+                      "referencia_resposta": (cadencia.get("total") or {}).get("taxa")},
+        "custos": [(r["em"], custos_ia.estimar(r)) for r in jornal],
+        "feriados": tuple(gamificacao._config(arquivo("gamificacao_config.json", {})).get("feriados") or ()),
+        # MRMOTOS_GAMIFICACAO_AGORA: só nos testes (relógio fixo na base sintética), como no jogo
+        "agora": gamificacao._dt(os.environ.get("MRMOTOS_GAMIFICACAO_AGORA")) or datetime.now(),
+    }
+
+
+def gerar_inteligencia(dashboard_data, conversas):
+    """Inteligência comercial (inteligencia.py, spec 019 frente G), sem IA paga: bloco `inteligencia` no data.js, que
+    o servidor entrega inteiro só ao gerente (inteligencia.bloco_da_carteira para os outros logins). Grava só a foto
+    das 8h (dados/inteligencia_estado.json, uma vez por dia). Chave MRMOTOS_INTELIGENCIA: sombra = o bloco vai só para
+    dados/inteligencia_sombra.json (servidor ainda sem o filtro por papel); 0 = desligada. Falha aqui não derruba o
+    painel."""
+    modo = inteligencia.modo(gamificacao.variavel(inteligencia.CHAVE))
+    if not modo:
+        return
+    inicio = time.time()
+    try:
+        ctx = contexto_da_inteligencia(dashboard_data)
+        bloco, estado = inteligencia.montar_bloco(
+            dashboard_data["conversas"], conversas, ctx["registros"], dashboard_data.get("estoque"), ctx["custos"],
+            ctx["agora"], meta=dashboard_data.get("meta"), feriados=ctx["feriados"],
+            categoria_de=lambda nome: classify_category([{"modelo": nome}]))
+        if estado is not None:
+            armazem.gravar_arquivo(os.path.join(BASE_DIR, "dados", inteligencia.ARQUIVO_ESTADO), estado)
+        if modo == "sombra":
+            armazem.gravar_arquivo(os.path.join(BASE_DIR, "dados", inteligencia.ARQUIVO_SOMBRA), bloco)
+        else:
+            dashboard_data["inteligencia"] = bloco
+        r, c = bloco["resumo_8h"], bloco["custo_ia"]
+        print(f"   [OK] Inteligência comercial{' (sombra)' if modo == 'sombra' else ''}:"
+              f" {bloco['primeira_resposta']['total']['leads']:,} leads na curva da 1ª"
+              f" resposta; {bloco['perdas']['total']} perda(s) registrada(s), {len(bloco['perdas']['voltas'])} volta(s)"
+              f" hoje; {bloco['mensagem_sugerida']['copias']} mensagem(ns) copiada(s); foto das 8h "
+              f"{'de ' + r['em'][11:] if r['em'] else 'ainda não tirada'}"
+              f"{' (nova)' if estado is not None else ''}; IA no mês R$ {c['brl_max']:.2f}"
+              f"{' — ORÇAMENTO ' + ('PASSOU' if c['aviso'] == 'passou' else 'VAI PASSAR') if c['aviso'] else ''}"
+              f" ({time.time() - inicio:.1f} s)")
+    except Exception as e:
+        print(f"   ⚠️  Inteligência comercial não calculada ({type(e).__name__}: {e}).")
+
+
 # ──────────────────────────────────────────────
 # PROCESSAMENTO PRINCIPAL
 # ──────────────────────────────────────────────
@@ -1873,7 +1942,8 @@ def main():
     # Avaliação do atendimento sempre (depois da venda_rm e da revisão); o jogo, só com a chave, reaproveita a conta
     calculo_avaliacao = gerar_avaliacao(dashboard_data, conversas, classificacao_ia)
     gerar_gamificacao(dashboard_data, conversas, calculo_avaliacao)   # só com a chave MRMOTOS_GAMIFICACAO
-    
+    gerar_inteligencia(dashboard_data, conversas)   # depois da venda_rm e da avaliação; o servidor filtra por papel
+
     gravar_js_do_painel(DASHBOARD_DATA_PATH, "// Dados gerados automaticamente - " + datetime.now().strftime("%d/%m/%Y %H:%M:%S") + "\n",
                         "const DASHBOARD_DATA", dashboard_data)
     

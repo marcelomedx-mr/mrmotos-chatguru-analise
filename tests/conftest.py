@@ -87,6 +87,8 @@ CHAVES_DA_MAQUINA = (
     "MRMOTOS_PAINEL_BANCO", "MRMOTOS_PAINEL_RODADA",
     # jogo do atendimento (gamificacao.py): quem testa o jogo liga a chave no próprio teste
     "MRMOTOS_GAMIFICACAO",
+    # inteligência comercial (spec 019): sombra ou 0 no setx do dono tiravam o bloco do data.js dos testes
+    "MRMOTOS_INTELIGENCIA",
 )
 
 
