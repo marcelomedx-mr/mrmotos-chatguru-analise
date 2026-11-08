@@ -159,7 +159,61 @@ def _tokens(regras, seletor=":root"):
     return {p: v for sel, ds in _blocos_de_tokens(regras) if sel == seletor for p, v, imp in ds}
 
 
+def test_tokens_de_movimento(regras):
+    t = _tokens(regras)
+    assert t.get("--ease-out") == "cubic-bezier(0.23, 1, 0.32, 1)"
+    assert t.get("--ease-in-out") == "cubic-bezier(0.77, 0, 0.175, 1)"
+    assert t.get("--ease-drawer") == "cubic-bezier(0.32, 0.72, 0, 1)"
+    ms = {k: float(v[:-2]) for k, v in t.items() if k.startswith("--dur-") and v.endswith("ms")}
+    assert 100 <= ms.get("--dur-toque", 0) <= 160, ms
+    assert 150 <= ms.get("--dur-menu", 0) <= 250, ms
+    assert ms.get("--dur-modal") == 250, ms
+    assert ms.get("--dur-folha") == 500, ms
+
+
 def _movimento(regras):
     return [(sel, ctx, p, v) for sel, ctx, p, v, imp in _decls(regras)
             if p in ("transition", "transition-timing-function", "transition-duration", "transition-property",
                      "animation", "animation-timing-function", "animation-duration")]
+
+
+def test_curvas_e_duracoes_so_dos_tokens(regras):
+    soltas = [f"{sel} {{{p}: {v}}}" for sel, ctx, p, v in _movimento(regras)
+              if re.search(r"cubic-bezier|\bease(-in|-out|-in-out)?\b|\blinear\b|\b\d+(\.\d+)?m?s\b", re.sub(r"var\(--[\w-]+\)", "", v))
+              and not re.search(r"\binfinite\b", v) and not any("prefers-reduced-motion" in c for c in ctx)]
+    assert not soltas, soltas
+
+
+def test_sem_transition_all_nem_quique(regras):
+    ruins = [f"{sel} {{{p}: {v}}}" for sel, ctx, p, v in _movimento(regras)
+             if re.search(r"(^|,)\s*all\b", v) or "--ease-spring" in v]
+    assert not ruins, ruins
+    assert "--ease-spring" not in _tokens(regras)
+
+
+def test_barras_animam_por_transform(regras):
+    """Barras crescem por transform: scaleX (composição na GPU), não por width (recalcula o layout a cada quadro).
+    Exceção: o menu recolhido do computador, que abre por cima do conteúdo e cuja largura é o próprio efeito."""
+    ruins = [f"{sel} {{{p}: {v}}}" for sel, ctx, p, v in _movimento(regras)
+             if re.search(r"\b(width|height|max-height|top|left)\b", v) and sel != "body.menu-recolhido .app-sidebar"]
+    assert not ruins, ruins
+    barras = [(sel, v) for sel, ctx, p, v in _movimento(regras) if re.search(r"(fill|barra)\b", sel) and p == "transition"
+              and not any("prefers-reduced-motion" in c for c in ctx) and not v.startswith("stroke-dashoffset")]
+    assert len(barras) >= 6 and all(v.startswith("transform ") for sel, v in barras), barras
+
+
+def test_movimento_reduzido_suave(regras):
+    """Com movimento reduzido: sem deslocamento (transform, posição), mas opacidade e cor continuam com transição curta.
+    Antes zerava tudo (`* { transition-duration: .01ms }`)."""
+    reduzido = [(sel, p, v) for sel, ctx, p, v, imp in _decls(regras) if any("prefers-reduced-motion: reduce" in c for c in ctx)]
+    assert reduzido
+    assert not [r for r in reduzido if r[1] in ("transition-duration", "transition") and re.match(r"\.?0*1?ms|0s", r[2])], reduzido
+    props = [v for sel, p, v in reduzido if p == "transition-property"]
+    assert props and all("transform" not in v and "opacity" in v and "color" in v for v in props), props
+
+
+def test_hover_so_com_mouse(regras):
+    """:hover só vale com mouse de verdade; no toque o "hover grudado" deixava o botão aceso depois do toque."""
+    soltos = [sel for sel, ctx, ds in regras if ":hover" in sel
+              and not any(re.search(r"\(hover:\s*hover\)\s*and\s*\(pointer:\s*fine\)", c) for c in ctx)]
+    assert not soltos, soltos
