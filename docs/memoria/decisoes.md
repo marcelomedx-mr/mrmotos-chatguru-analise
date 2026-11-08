@@ -396,6 +396,21 @@ mesmo com troca de vendedor. Spec: `D:\@MR Motos\specs\018-avaliacao-unificada\s
 - **2026-11-08 · Transferência do gerente vale de `responsavel_em`** (o servidor grava só quando o responsável muda),
   não do `em` do ajuste, que muda a cada correção.
 
+## Inteligência comercial (spec 019)
+
+- **2026-11-08 · Venda confirmada na inteligência = `vendas.json` confirmada (negada anula) ou `venda_rm` certo, forte
+  ou revisado**; leads medidos desde a 1ª venda lida do RevendaMais até 21 dias atrás. Por quê: antes dessa data a venda
+  não aparece e o lead pareceria não ter comprado. Detalhe e formato do bloco em `docs/inteligencia_comercial.md`.
+- **2026-11-08 · Motivo de perda com código no registro "perdido"** (`preco`, `outra_loja`, `credito_negado`,
+  `sem_resposta`, `desistiu`, `outro`); `fin_negado` = crédito negado; registro sem código usa o gargalo da IA (fonte
+  "ia"). Volta: preço → moto do mesmo modelo mais barata que no dia da perda; outra loja → não chamar; crédito 30–45
+  dias; sem resposta 30–60; desistiu 60–120; outro, sem volta (sugestão aplicada, decisão do dono pendente).
+- **2026-11-08 · Orçamento da IA sugerido R$ 100/mês** (`orcamento_ia_mes_brl` em `dados/operacao_config.json`; outubro
+  custou R$ 67): aviso "vai passar" pela projeção do mês e "passou" pelo gasto.
+- **2026-11-08 · Bloco `inteligencia` só do gerente**; o vendedor recebe só a própria foto das 8h e as próprias voltas
+  (`inteligencia.bloco_da_carteira`). `MRMOTOS_INTELIGENCIA=sombra` enquanto o servidor não filtrar. Por quê: custo da
+  IA e listas dos colegas são de gestão (e o "sem ranking").
+
 ## Testes
 
 - **2026-11-07 · Teste nunca grava no `dados/` real.** `tests/guarda_dados.py` (ligado pelo conftest) desvia para tmp os
