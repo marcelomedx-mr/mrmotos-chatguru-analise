@@ -77,7 +77,7 @@ function verificarReduzido() {
 
 (async () => {
     const base = path.resolve(process.argv[2] || '.');
-    const porta = 8700 + Math.floor(Math.random() * 90);
+    const porta = 9200 + Math.floor(Math.random() * 90);
     const srv = spawn(process.env.PYTHON || 'python3', [path.join(base, 'servidor_sandbox.py'), '--sintetico', base, '--porta', String(porta)],
         { cwd: base, stdio: 'ignore' });
     const url = `http://127.0.0.1:${porta}/`;
