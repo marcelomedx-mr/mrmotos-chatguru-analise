@@ -53,7 +53,8 @@ Regras gerais:
   texto colado igual para 5 ou mais clientes na semana não contam.
 - Cliente esquecido conta uma vez só, no dia em que passa de 4 h esperando.
 - Registro de retomada sem mensagem vale, mas no máximo 1 a cada 3 acertos da semana.
-- Estrela ganha não é tirada. Semana fechada não muda (só por contestação aceita, item 8).
+- Estrela ganha não é tirada. Semana fechada não muda (só por contestação aceita, item 8). Venda lançada depois
+  entra na semana da data da venda, só somando, marcada "chegou depois".
 
 ## 4. Meta do time
 

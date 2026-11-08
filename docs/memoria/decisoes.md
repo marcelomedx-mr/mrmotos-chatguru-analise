@@ -361,7 +361,7 @@ mesmo com troca de vendedor. Spec: `D:\@MR Motos\specs\018-avaliacao-unificada\s
   clareza ganham régua com exemplos e ficam só como informação do gerente (o servidor tira da carteira); proatividade
   sai da tela, mas continua no schema da IA. Por quê: as notas quase não variam (49% das cordialidades são 8).
 - **2026-11-08 · R1–R4 (cada um pelos seus atos):** ato positivo → quem mandou a mensagem; omissão → responsável no
-  momento (transferência do gerente com `em`, senão o último que escreveu), e de folga → time; lead fora do prazo →
+  momento (transferência do gerente desde `responsavel_em`, senão o último que escreveu), e de folga → time; lead fora do prazo →
   falta dividida (regra do v1); login de análise do dono, app do Instagram sem nome e inativos → só no time (na fila e
   no responsável o login do dono segue atendente, decisão de 16/10).
 - **2026-11-08 · R5, checklist:** IA por vendedor (classificação nova) > conversa de um vendedor só > regra de evidência
@@ -385,6 +385,16 @@ mesmo com troca de vendedor. Spec: `D:\@MR Motos\specs\018-avaliacao-unificada\s
 - **2026-11-08 · Nada pago para o passado:** a marcação do checklist por vendedor pela IA só vale nas próximas
   classificações (campo opcional; `VERSAO_PROMPT` e o hash não mudam). O passado usa a regra de evidência, conferida
   contra 150 conversas com troca (todos os passos com 85% ou mais de acerto).
+- **2026-11-08 · Checklist por vendedor: o 02 relê o histórico inteiro uma vez só** (classificação de antes da v3.2);
+  depois vale a lista parcial da IA, e quem ficou fora dela cai na regra de evidência. Por quê: senão a conversa iria
+  inteira para a IA a cada mensagem nova, para sempre (custo).
+- **2026-11-08 · Venda que chega depois do fechamento conta na semana da data da venda**, só acrescentando (marcada
+  "chegou depois"), uma vez por conversa (assistência: uma por pessoa e conversa). Por quê: venda lançada ou ligada
+  depois sumia da semana congelada.
+- **2026-11-08 · Checklist contestável na semana aberta, com id sem o horário** (`semana|roteiro|chat_id|vendedor`).
+  Por quê: o id levava a última mensagem da pessoa e a contestação ficava órfã quando ela escrevia de novo.
+- **2026-11-08 · Transferência do gerente vale de `responsavel_em`** (o servidor grava só quando o responsável muda),
+  não do `em` do ajuste, que muda a cada correção.
 
 ## Testes
 

@@ -254,6 +254,14 @@ foi descoberta.
   Mexeu numa regex de `EVIDENCIAS`? Confira contra a amostra antes (meta: 85% de acerto).
 - **2026-11-08 · Rotas novas e filtro novo do servidor só valem depois de reiniciar** (contestação dá erro e a carteira
   recebe tudo até lá). Reiniciar desloga todos: combine com o dono.
+- **2026-11-08 · Semana congelada não se refaz: rodada em que o jogo falhou não fecha semana** nem regrava
+  `dados/avaliacao_estado.json` (o 03 avisa no log). Antes, a semana ficava para sempre sem respostas e esquecidos.
+- **2026-11-08 · O `em` de `dados/ajustes_leads.json` muda a cada correção** (prioridade, funil). Para saber desde quando
+  vale a transferência, use `responsavel_em` (`gamificacao.inicio_transferencia`).
+- **2026-11-08 · Campo opcional da IA ausente ou parcial não pode forçar envio completo para sempre.** O 02 relê o
+  histórico inteiro só para classificação de antes da v3.2; prove com `02 --estimar` numa cópia (mesmos pendentes).
+- **2026-11-08 · Equipe sem ser gerente recebe as conversas da loja: o que é de cada pessoa sai também de dentro
+  delas** (`roteiro_por_vendedor`, `venda_credito`: `servidor.conversa_da_carteira`), não só dos blocos de avaliação e jogo.
 
 ## Modelos com o gabarito de vendas
 

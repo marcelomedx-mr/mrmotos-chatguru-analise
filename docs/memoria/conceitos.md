@@ -119,11 +119,13 @@ Vocabulário do negócio e onde cada termo aparece no código.
 - **Evento**: cada ponto da avaliação, `{id, semana, vendedor, tipo, chat_id, quando, resultado, motivo, peso,
   individual}`. `tipo`: resposta, resposta_fora, retomada, retomada_fora, esquecido, abandonado, roteiro, venda,
   assistencia. `resultado`: ok, fora ou time. `id` = sha1(semana|tipo|chat_id|quando|vendedor)[:12], igual em toda
-  rodada. `motivo` é gerado pelo sistema, sem dado do cliente. `peso` fracionário = falta dividida.
+  rodada; o do checklist (`roteiro`, um por pessoa e conversa na semana) vai sem o `quando`. `motivo` é gerado pelo
+  sistema, sem dado do cliente. `peso` fracionário = falta dividida. `chegou_depois`: venda ou assistência que entrou
+  numa semana já fechada.
 - **Falta do time** (`resultado: "time"`): omissão que não é de ninguém (responsável de folga, ninguém atendendo,
   contestação aceita, pessoa fora da conta individual). Entra só no total do time.
-- **Responsável no momento** (R2): o transferido pelo gerente (`ajustes_leads.json`, campo `responsavel` com `em`) a
-  partir daquela hora; senão o autor da última mensagem humana antes do momento.
+- **Responsável no momento** (R2): o transferido pelo gerente (`ajustes_leads.json`, campo `responsavel`) a partir de
+  `responsavel_em` (ajuste antigo: `em`); senão o autor da última mensagem humana antes do momento.
 - **Atendimento substancial** (R5.4, `participacao`): 2 ou mais mensagens humanas com conteúdo na conversa, ou um dia
   trabalhado inteiro como responsável com o cliente esperando resposta. Só quem teve atendimento substancial leva "não"
   no checklist.
@@ -138,7 +140,8 @@ Vocabulário do negócio e onde cada termo aparece no código.
 - **Nome sem dono** (`nomes_sem_dono` no bloco): nome do RevendaMais que casa com mais de uma pessoa; a venda fica só com
   o time até o gerente escrever o nome em `dados/vendedores_nomes.json`.
 - **Semana congelada**: semana fechada (segunda seguinte, 12h) guardada em `dados/avaliacao_estado.json` com itens,
-  eventos das pessoas e informativos. Não muda mais, salvo contestação aceita (marca `corrigida`).
+  eventos das pessoas e informativos. Não muda mais, salvo contestação aceita (marca `corrigida`) e venda ou assistência
+  que chega depois (só acrescenta, `chegou_depois`; `vendas_chaves` evita contar duas vezes).
 - **Contestação** (`dados/avaliacao_contestacoes.json`): `{id: {evento, vendedor, motivo, criado_em, status: pendente |
   aceita | recusada, decidido_por, decidido_em, nota}}`. Contestável: ponto da própria pessoa, com falta, sem pedido
   anterior e até 7 dias depois de a semana fechar (`contestavel`, `prazo_contestacao`).
