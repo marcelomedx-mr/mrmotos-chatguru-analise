@@ -1,5 +1,7 @@
 # Painel de atendimento MR Motos — como usar
 
+Quem vai mexer no código começa pelo [mapa do projeto](docs/MAPA.md): pastas, fluxo, portas, dados e testes.
+
 Análise das conversas de WhatsApp (ChatGuru) com IA: funil, motivos de perda, motos mais procuradas,
 desempenho do time, fila de follow-up e inteligência de estoque.
 

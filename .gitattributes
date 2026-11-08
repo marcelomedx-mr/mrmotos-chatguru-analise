@@ -1,2 +1,13 @@
 # Quebras de linha LF em todos os arquivos de texto (evita diffs falsos entre Windows e outros sistemas)
 * text=auto eol=lf
+
+# Binários declarados (o text=auto já os detecta; aqui fica explícito e vale para tipos novos)
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.pdf binary
+*.woff2 binary
+*.7z binary
+*.db binary
+*.bin binary

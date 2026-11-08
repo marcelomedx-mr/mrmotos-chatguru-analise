@@ -1,0 +1,170 @@
+# Mapa do projeto
+
+Para quem chega: onde fica cada coisa no Painel da MR Motos. As regras estão no [AGENTS.md](../AGENTS.md), o uso do dia
+a dia no [COMO_USAR.md](../COMO_USAR.md) e o combinado entre os sistemas da loja no `D:\@MR Motos\DADOS.md` (fora
+deste repositório). Antes de mexer, leia [decisões](memoria/decisoes.md), [armadilhas](memoria/armadilhas.md),
+[conceitos](memoria/conceitos.md) e [em andamento](memoria/em_andamento.md). Proposta para reorganizar as pastas:
+[proposta_reorganizacao.md](proposta_reorganizacao.md).
+
+## 1. O que está no ar e onde se pode mexer
+
+| Onde | O que é | Cuidado |
+|---|---|---|
+| `D:\@MR Motos\AI ChatGuru Analise`, branch `redesign/painel-saas` | **A produção.** A tarefa agendada "MR Motos - Painel" roda `pythonw servidor.py --log` desta pasta, na porta 8080 | Não grave nem rode git aqui sem o dono. Trabalho novo vai num worktree |
+| `dashboard/` | A tela no ar, servida direto do disco | Salvou, a equipe vê. Só muda por `python scripts/publicar_painel.py --confirmar` (cópia anterior em `_obsoletos/painel_publicado/`, `--voltar` devolve) |
+| `atualizar.py` e `scripts/00*`, `01`, `02`, `03` | Abertos de novo a cada rodada da vigia (subprocesso) | Salvar já muda a produção na próxima rodada, sem reiniciar |
+| `servidor.py` e os módulos que ele importa | Carregados uma vez | Só valem depois de reiniciar a tarefa, e reiniciar desloga todos: só com o dono |
+| `sandbox_painel/` | A tela nova, com os previews `sandbox-dados-reais` (8767) e `sandbox-sintetico` (8768) | É aqui que se mexe na interface |
+| `.claude/worktrees/` e `D:\@MR Motos\_trabalho\` | Worktrees de trabalho em paralelo (cada um com a sua branch) | Fora do git da produção; apague só depois de juntar (veja o passo a passo do coordenador) |
+
+## 2. Pastas
+
+| Pasta | No git | O que tem |
+|---|---|---|
+| (raiz) | sim | Pontos de entrada (seção 3) e os módulos que eles importam (seção 5) |
+| `scripts/` | sim | Etapas do pipeline (`00a` … `03`, nomes com número: carregue pelo caminho) e ferramentas de linha de comando |
+| `dashboard/` | sim, menos `data.js`, `mensagens.js`, `cadencia_retomada.js` | A tela no ar (cópia publicada do sandbox) |
+| `sandbox_painel/` | sim, menos `_*/` e os dados | A tela em construção. `_base_sintetica/`, `_dados_sintetico/`, `_dados_teste/`, `_base_sellflux/` são cópias de dados, nunca servidas por HTTP |
+| `tests/` | sim | Bateria (pytest + scripts Node do navegador), base inventada em `tests/sintetico.py`, contratos em `tests/contratos/` |
+| `docs/` | sim | Este mapa, a memória (`memoria/`), contratos publicados (`contratos/`), plano do SellFlux, roteiro do redesign, ideias |
+| `sellflux_alimentacao/` | sim | O que vai para o SellFlux (vocabulário, conhecimento, templates, agente). Leia o `LEIA.md` dela |
+| `.github/workflows/` | sim | CI: a bateria inteira a cada push (Ubuntu, Python 3.11, Chromium do playwright fixo) |
+| `.claude/launch.json`, `.codex/config.toml` | sim | Previews do Claude Code e servidores MCP do Codex (token só por variável) |
+| `raw/`, `csv_processados/` | não | Exportações do ChatGuru e do SellFlux (entrada) e o histórico delas. **Dados pessoais** |
+| `dados/` | não | Tudo o que o pipeline e o time gravam (seção 6). **Dados pessoais** |
+| `_obsoletos/` | não | O que saiu de uso. `painel_publicado/` é a cópia que o `--voltar` usa: não mexa |
+| `scratch/` | não | Pasta do teste de restauração do `backup.py` (`restauracao-*`, apagada no fim) |
+| `node_modules/` | não | `playwright` 1.64.1 e o Chromium dele, para os testes de navegador |
+
+## 3. Pontos de entrada
+
+| Comando | Para quê |
+|---|---|
+| `python servidor.py` | Painel na 8080 com login, a vigia (`vigiar.py`) e o motor do Dossiê (`dossie_motor.py`) junto. Comandos de usuários: `--criar-usuario`, `--convidar-usuario`, `--vincular`, `--escopo`, `--gerente`, `--listar-usuarios` |
+| `python iniciar_com_windows.py` | Cria a tarefa "MR Motos - Painel" (`--status`, `--parar`, `--remover`) |
+| `python atualizar.py` | Rodada completa à mão (`--so-estoque`, `--so-conversas`). Com o servidor no ar, a vigia faz isso sozinha |
+| `python vigiar.py` | A vigia sem o servidor |
+| `python backup.py` | Backup 7-Zip criptografado (`--listar`, `--se-vencido`, `--testar-restauracao`, `--adotar-destino`) |
+| `python servidor_sandbox.py` | Tela do `sandbox_painel/` com os dados reais em leitura (8767; `--sintetico PASTA`, `--sellflux`) |
+| `python scripts/publicar_painel.py` | Leva o sandbox para `dashboard/` (`--confirmar`, `--voltar`) |
+| `python scripts/02_classificar_ia.py` | IA paga: `--estimar`, `--amostra N`, `--retomar`, `--preparar-incremental`. Só com o dono |
+| `python scripts/excluir_titular.py`, `scripts/retencao.py` | LGPD: exclusão a pedido e prazo de guarda (desligados até o dono decidir) |
+| `python scripts/migrar_painel_banco.py` | Migração dos JSON para `dados/painel.db` (`--rodada`) |
+| `python scripts/chance_compra.py`, `scripts/cadencia_retomada.py` | Estudos com o gabarito de vendas (`--backtest`; o 2º também gera o cartão "Quando retomar") |
+| `python -I scripts/conferir_contratos.py`, `pwsh -File scripts/conferir_tarefas.ps1` | Conferem os contratos com o Dossiê e as tarefas do Windows (só leitura) |
+| `python scripts/sellflux_exportar.py`, `scripts/sandbox_sellflux.py` | Carga para o SellFlux (`dados/sellflux/`) e leitura do SellFlux para o sandbox |
+| `python scripts/icones_tela_inicial.py` | Gera os ícones da tela inicial (precisa de Pillow; uso raro) |
+| `python tests/sintetico.py PASTA [--servir]` | Base inventada completa, e o painel dela em http://localhost:8799 |
+
+## 4. Fluxo: do CSV à tela
+
+```
+ChatGuru: Relatórios → Mensagens (enviadas + recebidas) ──► raw/*.csv
+SellFlux (Instagram): scripts/00s_sellflux.py a cada 10 min ─► raw/SellFlux_*.csv   (+ respostas do Zernio pelo ig-intel)
+        │  vigiar.py (dentro do servidor.py) chama atualizar.py; à mão: python atualizar.py
+        ▼
+00a_juntar_exportacoes   junta enviadas + recebidas (originais em csv_processados/originais/)
+00_audios                baixa os áudios (links vencem em 10 min) e transcreve (Gemini)
+00b_estoque              estoque do site (/api/estoque.json) ou o histórico do Dossiê
+00c_dossie               retrato do Dossiê (site + RevendaMais) → dados/estoque_central.json
+00d_vendas_rm            alertas de venda do RevendaMais no Gmail → dados/vendas_rm.json
+01_preprocessar          junta CSVs, tira repetidas → dados/conversas_processadas.json (+ painel.db)
+02_classificar_ia        só conversas novas/alteradas vão ao Gemini → dados/classificacao_ia.json
+03_analisar_conversas    regras e cruzamentos → dashboard/data.js e mensagens.js
+cadencia_retomada        cartão "Quando retomar" → dashboard/cadencia_retomada.js
+backup.py --se-vencido   backup semanal
+        ▼
+servidor.py (8080) monta o data.js por papel (gerente, equipe, carteira) e grava retomadas, vendas e metas
+```
+
+O resultado de cada etapa fica em `dados/atualizacao_etapas.json`, e o painel mostra os avisos. A vigia também roda
+`atualizar.py --so-estoque` uma vez por dia a partir das 7h, mesmo sem exportação nova.
+
+## 5. Quem importa quem (código Python)
+
+| Módulo da raiz | Para quê | Importado por |
+|---|---|---|
+| `operacao_local.py` | Regras locais (responsável, papéis, diário de tokens `uso_tokens.jsonl`, anonimização do envio) | servidor, 00_audios, 02, 03, sellflux_exportar |
+| `armazem.py` | Banco do Painel `dados/painel.db` (chaves `MRMOTOS_PAINEL_BANCO`, `MRMOTOS_PAINEL_RODADA`) | servidor, 00_audios, 01, 02, 03, lgpd_comum, migrar; vigiar e backup pelo caminho |
+| `estoque_central.py` | Única leitura do Dossiê (somente leitura, conexão curta) | servidor, dossie_motor, 00b, 00c, 03, sellflux_exportar; vigiar pelo caminho |
+| `vendas_rm.py` | Vendas do RevendaMais e impressão do telefone (HMAC) | servidor, 00d, 03, lgpd_comum, sellflux_exportar |
+| `dossie_motor.py` | Mantém o Dossiê ligado e pede as conferências | servidor |
+| `vigiar.py` | Vigia de `raw/` e das leituras periódicas | servidor |
+| `acesso_cloudflare.py` | Login assinado pelo `painel.veredus.com.br` | servidor |
+| `saude_geral.py` | Tela "Saúde dos sistemas" | servidor, servidor_sandbox |
+| `venda_unica.py` | Venda confirmada com o código MR | servidor |
+| `historico_ia.py`, `custos_ia.py` | Tela "Histórico da IA" (desligada) e custo estimado | servidor (o `custos_ia` pelo `historico_ia`) |
+| `instagram_estoque.py`, `visitas_site.py` | Instagram de cada moto (ig-intel) e procura no site | servidor, servidor_sandbox |
+| `midia_segura.py` | Confere host, nome e tamanho de mídia baixada | 00_audios, 00s |
+
+Os scripts rodam com `python -P` a partir de `scripts/` e põem a raiz no `sys.path` (ou carregam o vizinho pelo
+caminho, com `importlib`). Módulo novo da raiz importado pelo 01 ou pelo 03 entra em `MODULOS_PIPELINE` (`backup.py`);
+arquivo novo da tela entra em `ARQUIVOS_DO_PAINEL` (`servidor.py`).
+
+## 6. Dados, segredos e chaves
+
+- **`dados/`** (fora do git, dados pessoais): `conversas_processadas.json`, `classificacao_ia.json` e `transcricoes.json`
+  (pagos), `audios/`, `retomadas.json`, `vendas.json`, `metas.json`, `ajustes_leads.json`, `painel_usuarios.json`,
+  `registros_log.jsonl` (auditoria), `uso_tokens.jsonl` (diário da IA), `painel.db`, estoque (`estoque*.json`),
+  `vendas_rm.json`, `chave_telefones.bin` (chave do HMAC), logs (`servidor.log`, `atualizacao.log`). O que entra no
+  backup está em `INCLUIR` (`backup.py`).
+- **Segredos, só em variável do usuário (setx), nunca no código nem no git:** `GEMINI_API_KEY`, `MRMOTOS_BACKUP_SENHA`,
+  `MRMOTOS_GMAIL_USUARIO` e `MRMOTOS_GMAIL_SENHA_APP`, `MRMOTOS_SELLFLUX_TOKEN`, `MRMOTOS_IGINTEL_TOKEN_PAINEL`,
+  `MRMOTOS_METRICAS_TOKEN`, `MRMOTOS_SAUDE_TOKEN`. Quem define é o dono; nunca imprima.
+- **Chaves de comportamento** (setx; várias são relidas do registro e valem sem reiniciar, confira no módulo de cada uma): `MRMOTOS_SELLFLUX_LEITURA`,
+  `MRMOTOS_CHATGURU_CSV`, `MRMOTOS_ZERNIO_RESPOSTAS`, `MRMOTOS_ESTOQUE_HISTORICO_FONTE`, `MRMOTOS_ESTOQUE_FONTE`,
+  `MRMOTOS_VENDAS_RM_FONTE`, `MRMOTOS_PAINEL_BANCO`, `MRMOTOS_PAINEL_RODADA`, `MRMOTOS_ACESSO_EMAILS`,
+  `MRMOTOS_ACESSO_AUD`. Para rodar sem IA: `MRMOTOS_SEM_IA=1` (fora do pytest, que simula a IA).
+
+## 7. Portas
+
+| Porta | Quem | Observação |
+|---|---|---|
+| 8080 | Painel (produção, `servidor.py`) | Nunca suba um segundo servidor aqui: no Windows o Python divide a porta sem erro |
+| 8765 | Dossiê (produção) | Ligado pelo `dossie_motor.py`; publicado no Tailscale em 8443 |
+| 8787 | ig-intel (produção) | Instagram de cada moto e respostas do Zernio |
+| 8766 | preview `painel-servidor-teste` | Dados reais, sem senha, só `localhost` |
+| 8767 | previews `sandbox-dados-reais` e `sandbox-sellflux` | Um de cada vez |
+| 8768 | preview `sandbox-sintetico` | O `DADOS.md` lista 8768 como teste do Dossiê, mas o preview dele usa 8876 |
+| 8799 | `tests/sintetico.py --servir` | |
+| 8800–9189 | servidores dos testes de navegador (porta sorteada) | Longe das portas acima: `tests/test_portas_dos_testes.py` confere |
+
+Os outros sistemas da loja (Gestor 8090, Repassinho 8795, Lote de Peças 4173…) estão na tabela do `DADOS.md`.
+
+## 8. Testes
+
+- `python -m pytest tests -q --capture=no` da raiz, com `$env:PYTHONIOENCODING='utf-8'` (detalhes nas
+  [armadilhas](memoria/armadilhas.md), seção Testes). A bateria leva ~6 minutos; os testes de navegador precisam do
+  `node_modules/` (num worktree, crie uma junção para o da produção).
+- Nada de dado real: a base é inventada (`tests/sintetico.py`), o pipeline roda numa cópia do código (`projeto`,
+  `base_pronta` no `tests/conftest.py`) e a IA é simulada. `tests/guarda_dados.py` impede a bateria de gravar no
+  `dados/` da pasta real, e `tests/test_portas_dos_testes.py` mantém os servidores dos testes longe das portas da seção 7.
+- Antes de publicar o sandbox, `tests/test_sandbox_navegador.py` tem de passar; depois de publicar, rode a bateria de
+  novo (os testes de `dashboard/` só pegam a tela publicada).
+- O CI (`.github/workflows/testes.yml`) roda tudo a cada push, no Linux com Python 3.11.
+
+## 9. Sistemas vizinhos
+
+| Sistema | Pasta | Como o Painel fala com ele |
+|---|---|---|
+| Dossiê (estoque, códigos MR, PDFs) | `D:\@MR Motos\@MR Motos - Dossiê` | Lê o banco em somente leitura (`estoque_central.py`) ou `GET /api/estoque`; nunca `import dossie` |
+| ig-intel (Instagram, Zernio) | `D:\@MR Motos\ig-intel` (dados em `ig-intel-dados`) | Rotas `/api/stock/vehicles` e `/api/inbox/respostas`, com token |
+| SellFlux (atendimento do Instagram) | nuvem; material em `sellflux_alimentacao/` | MCP pelo `curl` (o Cloudflare deles barra o `urllib`), só leitura |
+| ChatGuru (WhatsApp) | nuvem | Só os CSV exportados à mão em `raw/` |
+| RevendaMais | nuvem | Alertas de venda no Gmail (`00d_vendas_rm.py`, só leitura) |
+| Site mrmotos.com.br | `D:\@MR Motos\@MR Motos - Site` | `/api/estoque.json` (00b) e `/api/metricas` (procura) |
+| Gestor Financeiro | `D:\@MR Motos\@MR Motos - Gestor Financeiro` | Vai ler `GET /api/vendas/confirmadas` do Painel |
+| Backup diário no Drive | `D:\@MR Motos\_backup` | Cópia criptografada às 23h (com `dados/painel.db`) e aviso na tela de Saúde |
+| Especificações | `D:\@MR Motos\specs\` | Specs 004 a 017 citadas no código e na memória |
+| Acesso remoto | Tailscale e Cloudflare Tunnel (`painel.veredus.com.br`) | Nunca porta aberta no roteador |
+
+## 10. Onde mexer para…
+
+| Mudar | Arquivo |
+|---|---|
+| Uma regra da fila, da prioridade ou da venda na tela | `sandbox_painel/operacao.js` (regras puras, testadas em Node) ou `sandbox_painel/app.js` |
+| O que a IA lê | `scripts/02_classificar_ia.py` (`SYSTEM_PROMPT`; mudar `VERSAO_PROMPT` reclassifica tudo e é pago) |
+| Uma regra calculada para o painel | `scripts/03_analisar_conversas.py` (gera o `data.js`) |
+| Uma rota da API | `servidor.py` (vale depois de reiniciar) |
+| O que entra no backup | `INCLUIR` e `MODULOS_PIPELINE` em `backup.py` |
+| O que a carteira e a publicação podem levar | `ARQUIVOS_DO_PAINEL` em `servidor.py` |
