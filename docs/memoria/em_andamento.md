@@ -35,6 +35,10 @@ celular e etapa 5 do Gestor) já está na `redesign/painel-saas`. O que elas dei
 
 ## Pendências para decidir (dono)
 
+- Branches que só saem com `git branch -D` (decisão do dono): `codex/analise-incremental` (já toda dentro da
+  `redesign/painel-saas`; o `-d` recusa por causa do upstream) e `claude/hopeful-cerf-a9f4b2` (conserto já no 8cea289).
+  A `time/bugs-python` fica: guarda o ec5ea33. Limpeza de 08/11: worktrees da rodada e os 6 antigos de `_trabalho/`
+  removidos (patches em `_obsoletos/2026-11-08/worktrees/`), `sandbox_hig/` em `_obsoletos/2026-11-08/`.
 - Piso de R$ 1.000 para registrar venda (`VALOR_MINIMO_VENDA` em `sandbox_painel/app.js`), no ar desde a publicação de 04/11: confirmar ou mudar.
 - Prazo de guarda das conversas de clientes (LGPD): quanto tempo manter antes de apagar ou anonimizar.
 - Dúvida 6 da spec 010 (áudio do Instagram, IA paga): a transcrição está pronta no ec5ea33 (`time/bugs-python`), fora da produção. Se a resposta for "sim": `git cherry-pick ec5ea33`. Se for "não": filtrar `ig_` em `links_de_audio_em_raw` e corrigir `specs/010-sellflux-leitura/producao.md` (linha 105).
