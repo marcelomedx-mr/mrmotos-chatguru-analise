@@ -4,6 +4,15 @@
 // gravada por tests/test_gamificacao_navegador.py). O login do sandbox sintético é o gerente; a carteira é simulada
 // com o mesmo recorte que o servidor.py manda a ela (avaliacao_da_carteira).
 window.__avalEsperar = ms => new Promise(r => setTimeout(r, ms));
+// Espera uma condição da tela (resposta do servidor, novo desenho) em vez de um tempo fixo, que falhava com a máquina
+// ocupada (bateria inteira). Conta voltas, não Date.now(): o smoke do jogo fixa o relógio (page.clock.setFixedTime)
+window.__avalAte = async (condicao, ms = 10000) => {
+    for (let i = 0; i < ms / 50; i++) {
+        try { if (condicao()) return true; } catch (e) { /* a tela ainda está desenhando */ }
+        await window.__avalEsperar(50);
+    }
+    try { return !!condicao(); } catch (e) { return false; }
+};
 
 window.__avalComoVendedor = function (nome) {
     const b = D.avaliacao;
@@ -194,7 +203,8 @@ window.__verificarAvaliacao = async function ({ celular = false, jogo = false, d
             try {
                 area.value = 'Estava de folga nesse dia (teste)';
                 form.querySelector('[data-aval-enviar]').click();
-                await espera(900);
+                await window.__avalAte(() => enviado && !vista().querySelector('[data-aval-contestar="f0a0a0a0a0a1"]')
+                    && /aguardando o gerente/i.test(vista().innerText), 5000);
             } finally {
                 window.fetch = fetchOriginal;
             }
@@ -240,14 +250,15 @@ window.__verificarAvaliacao = async function ({ celular = false, jogo = false, d
 
     // 7. Gerente: fila de contestações para decidir (a da base do jogo é de verdade: o POST vai ao servidor)
     if (decidir) {
-        await espera(1200);
+        // As contestações vêm do servidor (GET /api/avaliacao/contestacoes): espera o aviso aparecer
+        await window.__avalAte(() => document.querySelector('#avaliacaoFilaResumo [data-aval-abrir]'));
         const resumo = document.getElementById('avaliacaoFilaResumo');
         const abrir = resumo?.querySelector('[data-aval-abrir]');
         if (!abrir) problemas.push('gerente sem o aviso de contestações para decidir');
         else {
             abrir.click();
-            await espera(250);
             const det = document.getElementById('avaliacaoPessoa');
+            await window.__avalAte(() => det.querySelector('.aval-fila [data-aval-decidir="recusada"]'), 3000);
             const fila = det.querySelector('.aval-fila');
             const recusar = fila?.querySelector('[data-aval-decidir="recusada"]');
             if (!recusar) problemas.push('detalhe da pessoa sem a contestação para decidir');
@@ -257,7 +268,8 @@ window.__verificarAvaliacao = async function ({ celular = false, jogo = false, d
                 if (!nota || nota.maxLength !== 300) problemas.push('decisão sem o campo de nota de até 300 caracteres');
                 else nota.value = 'Conferido na conversa (teste)';
                 recusar.click();
-                await espera(1500);
+                // POST /api/avaliacao/decidir e o novo desenho da fila
+                await window.__avalAte(() => /recusada/i.test(det.querySelector('.aval-fila')?.innerText || ''));
                 if (!/recusada/i.test(det.querySelector('.aval-fila')?.innerText || '')) problemas.push('a decisão não apareceu na fila');
                 semRolagem('fila de contestações');
             }
