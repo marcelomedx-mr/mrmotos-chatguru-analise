@@ -4645,7 +4645,7 @@ function renderGerenciarVendedores() {
     const etiqueta = v => {
         const i = vendedoresInativos[v];
         return i ? ` <span class="tag-mini tag-parada" title="${esc(`Desligado em ${formatDia(i.desde)}${i.por ? ' por ' + i.por : ''}`)}">desligado</span>`
-            + (pode && modoServidor ? ` <button type="button" class="btn-link" data-ger-redistribuir="${esc(v)}">Dividir os clientes</button>` : '') : '';
+            + (pode && modoServidor && ehGerenteAtual ? ` <button type="button" class="btn-link" data-ger-redistribuir="${esc(v)}">Dividir os clientes</button>` : '') : '';
     };
     document.getElementById('tblGerenciar').innerHTML = `<thead><tr><th>Vendedor</th><th class="num">Conversas</th><th>Última conversa</th>
         <th title="Desmarque quando o vendedor sair da loja">Está na loja</th></tr></thead><tbody>${nomes.map(v => `<tr class="${desligado(v) ? 'rank-fora' : ''}">

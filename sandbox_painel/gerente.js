@@ -1020,6 +1020,7 @@ function gerIrPara(alvo) {
 }
 
 function gerIrParaGestao(vendedor) {
+    if (!gerEhGerente()) return;   // a Gestão é só do gerente (o servidor também recusa)
     showTab('sellers');
     if (typeof mostrarVisao === 'function') mostrarVisao('sellers', 'gestao');
     if (vendedor) { gerEstado.redistribuirDe = vendedor; gerEstado.redistribuirPara = null; }
