@@ -380,13 +380,29 @@ function verificarTelas({ largura, tema }) {
             let y = await linhaDaFila();
             await deslizar(page, cdp, 300, y, 60, y + 2);
             if (await page.evaluate(() => !!document.querySelector('.acoes-card') || fichaAberta())) problemas.push('[gestos] card da fila reagiu ao deslize sem a chave');
-            await page.evaluate(() => { if (fichaAberta()) closeLeadModal(); Gestos.chaves.cardDaFila = true; window.toast = () => {}; document.body.classList.add('gesto-card-fila'); });
+            // Com a chave ligada vale o aviso de verdade (toast da frente C, interface.js), sem imitação
+            if (!(await page.evaluate(() => typeof window.toast === 'function'))) problemas.push('[gestos] o painel não tem o aviso com Desfazer (window.toast)');
+            await page.evaluate(() => { if (fichaAberta()) closeLeadModal(); Gestos.chaves.cardDaFila = true; document.body.classList.add('gesto-card-fila'); });
             y = await linhaDaFila();
             await deslizar(page, cdp, 300, y, 60, y + 2);
             const acoes = await page.evaluate(() => [...document.querySelectorAll('.acoes-card button')].map(b => b.textContent));
             if (!acoes.includes('Chamei, sem resposta') || !acoes.includes('O que aconteceu?')) problemas.push(`[gestos] card da fila com a chave não revelou as ações (${acoes.join(', ')})`);
             await page.evaluate(() => [...document.querySelectorAll('.acoes-card button')].pop()?.click());
             if (await page.evaluate(() => !!document.querySelector('.acoes-card'))) problemas.push('[gestos] "Cancelar" não fechou as ações do card');
+            // "Chamei, sem resposta" grava e o aviso oferece Desfazer, que apaga o registro (o mesmo aviso da retomada)
+            y = await linhaDaFila();
+            const idCard = await page.evaluate(() => document.querySelector('#oppBody tr[data-ficha]').dataset.ficha);
+            const registrosDo = () => page.evaluate(id => (retomadas[id] || []).length, idCard);
+            const antes = await registrosDo();
+            await deslizar(page, cdp, 300, y, 60, y + 2);
+            await page.evaluate(() => [...document.querySelectorAll('.acoes-card button')].find(b => b.textContent === 'Chamei, sem resposta')?.click());
+            await page.waitForTimeout(800);
+            if (await registrosDo() !== antes + 1) problemas.push('[gestos] "Chamei, sem resposta" do card não gravou o registro');
+            const desfazer = await page.evaluate(() => [...document.querySelectorAll('#aviso .toast:not(.toast-saindo) .toast-acao')].map(b => b.textContent));
+            if (!desfazer.includes('Desfazer')) problemas.push(`[gestos] o aviso do card não oferece Desfazer (${desfazer.join(', ') || 'sem botão'})`);
+            await page.evaluate(() => [...document.querySelectorAll('#aviso .toast-acao')].find(b => b.textContent === 'Desfazer')?.click());
+            await page.waitForTimeout(800);
+            if (await registrosDo() !== antes) problemas.push('[gestos] Desfazer do card não apagou o registro');
             await contexto.close();
         }
 

@@ -1343,18 +1343,19 @@ function onTraveiClick(e) {
 }
 
 // Card da fila (gesto atrás da chave Gestos.chaves.cardDaFila, gestos.js): "Chamei, sem resposta" grava e mostra o aviso
-// com Desfazer. Sem o aviso com Desfazer (toast, frente C) não faz nada: um toque errado ficaria sem volta
+// com Desfazer, o mesmo do registro pela janela (voltarRetomada). Sem o aviso (toast, frente C) não faz nada: um toque
+// errado ficaria sem volta
 async function registrarSemResposta(id) {
     const c = D.conversas.find(x => x.id === id);
     if (!c || typeof window.toast !== 'function') return;
     try {
         await gravarRetomada(c, { resultado: 'tentativa', proximo_em: somarDias(hojeISO(), RESULTADOS.tentativa.prazo), obs: '' });
         aoMudarRegistros();
-        window.toast(`${c.nome}: chamei, ainda sem resposta`, { id: 'fila-' + id, action: { label: 'Desfazer', onClick: async () => {
-            await gravarRetomada(c, { desfazer: true });
-            aoMudarRegistros();
-        } } });
-    } catch (err) { mostrarAviso(err.message); }
+        mostrarAviso(`${c.nome}: chamei, ainda sem resposta`,
+            { id: `retomada-${c.id}`, acao: { rotulo: 'Desfazer', fazer: () => voltarRetomada(c) } });
+    } catch (err) {
+        mostrarAviso(`Não foi possível registrar: ${String(err.message).replace(/\.$/, '')}.`, { id: `retomada-${c.id}`, tipo: 'erro' });
+    }
 }
 window.registrarSemResposta = registrarSemResposta;
 
