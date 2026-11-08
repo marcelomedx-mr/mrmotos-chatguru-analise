@@ -43,7 +43,7 @@
                  dica). Borda desenhada com box-shadow não é sombra: --anel-foco e --contorno-*.
    Movimento ... --ease-out (entra e sai) · --ease-in-out (muda de lugar na tela) · --ease-drawer (folha e gaveta,
                  a curva do Vaul) · --ease (cor no hover) · --dur-toque 120 · --dur-hover 150 · --dur-menu 200 ·
-                 --dur-modal 250 (com scale(.96)) · --dur-folha 500 · --dur-barra 250 (ms)
+                 --dur-modal 250 (com scale(.96)) · --dur-folha 500 · --dur-barra 250 · --dur-espera 300 (ms)
    Moldura ..... --sidebar-w · --sidebar-w-recolhido · --topbar-h · --tabbar-h
    Componentes . o que muda entre os temas e não é cor semântica (véus, folha, gaveta, aviso, dica, Kanban,
                  selos...), no fim de cada bloco.
@@ -184,6 +184,7 @@
     --dur-modal: 250ms;                                /* janela no meio da tela, com scale(.96) */
     --dur-folha: 500ms;                                /* folha que sobe de baixo e gaveta lateral */
     --dur-barra: 250ms;                                /* barra de valor (por transform: scaleX) */
+    --dur-espera: 300ms;                               /* espera antes do esqueleto: carga rápida não pisca */
     /* Medidas da moldura */
     --sidebar-w: 248px;
     --sidebar-w-recolhido: 64px;
@@ -6947,3 +6948,98 @@ details > summary::-webkit-details-marker { display: none; }
     .jogo-estrela .ic { width: 28px; height: 28px; }
     .jogo-mini { margin-bottom: 12px; }
 }
+
+/* ── 19. Acabamento premium (spec 019 C): avisos, esqueleto, estado vazio, comandos e atalhos ─────────────── */
+/* Avisos (toast, interface.js): até 3 empilhados embaixo, no meio. Entram e saem pela borda de baixo (o arraste sai
+   para o lado do dedo). A lista não pega clique: só os avisos. Sem quique (abre sozinho, não por arraste). */
+.toasts {
+    position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 1200;
+    width: min(440px, calc(100% - 32px)); transform: translateX(-50%);
+    display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; list-style: none;
+    pointer-events: none;
+}
+.toast {
+    --toast-saida: translateY(calc(100% + 24px));
+    display: flex; align-items: center; gap: var(--sp-2); min-height: 48px; padding: 6px 6px 6px 16px;
+    border-radius: var(--radius-md); background: var(--toast-bg); color: var(--toast-text); box-shadow: var(--shadow-2);
+    font-size: var(--fs-md); font-weight: 600; pointer-events: auto; touch-action: pan-y;
+    user-select: none; -webkit-user-select: none;
+    transition: transform var(--dur-modal) var(--ease-out), opacity var(--dur-modal) var(--ease-out);
+}
+@starting-style { .toast { opacity: 0; transform: translateY(calc(100% + 24px)); } }
+.toast.toast-saindo { opacity: 0; transform: var(--toast-saida); transition-duration: var(--dur-menu); pointer-events: none; }
+.toast.toast-arrastando { transition: none; }
+.toast-erro { background: linear-gradient(to right, var(--accent-danger) 0 4px, var(--toast-bg) 4px); }
+.toast-texto { flex: 1 1 auto; min-width: 0; margin: 0; padding: 6px 0; line-height: 1.35; overflow-wrap: anywhere; }
+.toast-acoes { display: contents; }
+.toast-acao, .toast-fechar {
+    flex: 0 0 auto; min-height: 36px; border: 0; border-radius: var(--radius-sm); font: inherit; cursor: pointer;
+    touch-action: manipulation; transition: background-color var(--dur-hover) var(--ease), transform var(--dur-toque) var(--ease-out);
+}
+.toast-acao { padding: 0 12px; background: var(--fill-1); color: var(--accent-primary-light); font-weight: 700; }
+.toast-fechar { width: 36px; display: inline-flex; align-items: center; justify-content: center; padding: 0; background: transparent; color: inherit; opacity: .7; }
+.toast-fechar .ic { width: 16px; height: 16px; }
+.toast :is(.toast-acao, .toast-fechar):active { transform: scale(0.97); }
+.toast :is(.toast-acao, .toast-fechar):focus-visible { outline: none; box-shadow: var(--anel-foco); }
+@media (hover: hover) and (pointer: fine) {
+    .toast-acao:hover { background: var(--fill-2); }
+    .toast-fechar:hover { background: var(--fill-3); opacity: 1; }
+}
+@media (max-width: 768px) {
+    .toasts { bottom: calc(var(--tabbar-h) + 14px + env(safe-area-inset-bottom)); }
+}
+
+/* Evolução semanal em dois gráficos (volume × resultado), um embaixo do outro, com o mesmo eixo de semanas */
+.semanal-duplo { display: grid; gap: var(--sp-3); }
+.semanal-bloco { min-width: 0; }
+.semanal-titulo { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); font-weight: 700; color: var(--text-primary); }
+.semanal-titulo span { font-weight: 500; color: var(--text-muted); }
+.chart-container-semanal { position: relative; width: 100%; height: 190px; min-height: 190px; }
+
+/* Ctrl+K: grupos (Clientes, Comandos) e comando com ícone. Sem animação ao abrir (ação de teclado frequente) */
+.busca-resultados .busca-grupo { padding: 8px 12px 4px; font-size: var(--fs-xs); font-weight: 700; letter-spacing: .02em; text-transform: uppercase; color: var(--text-muted); }
+.busca-resultados li.busca-comando { flex-wrap: nowrap; gap: var(--sp-2); }
+.busca-resultados li.busca-comando .ic { width: 18px; height: 18px; flex: 0 0 auto; color: var(--text-secondary); }
+.busca-resultados li.busca-comando.sel .ic { color: #fff; }
+
+/* Atalhos da fila: dica na barra da fila e a linha atual marcada (troca instantânea, sem animação) */
+.fila-atalhos { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: var(--fs-xs); color: var(--text-muted); }
+.fila-atalhos > span { white-space: nowrap; }
+.fila-atalhos[hidden] { display: none; }
+.opp-table tbody tr.fila-atual > td { background: var(--accent-primary-glow); }
+.opp-table tbody tr.fila-atual > td:first-child { background-image: linear-gradient(to right, var(--accent-primary) 0 3px, transparent 3px); }
+@media (pointer: coarse) { .fila-atalhos { display: none; } }
+
+/* Esqueleto de carregamento (spec 019 C). Só aparece depois de ~300 ms (carga rápida não pisca) e ocupa o lugar da
+   tela Hoje com as mesmas classes da grade (cartões do mesmo tamanho). Enquanto ele está na página, a tela fica
+   escondida; app.js tira o esqueleto e desenha no mesmo passo. Falha ao carregar (tema.js): volta a cápsula de aviso. */
+.carregando-dados:not(.carregando-falhou) {
+    display: block; width: auto; margin: 0; padding: 0; border-radius: 0; background: none; box-shadow: none;
+    animation: esqueleto-aparece var(--dur-menu) var(--ease-out) var(--dur-espera) both;
+}
+body:has(#carregandoDados:not(.carregando-falhou)) .main-content > .tab-content.active { display: none; }
+@keyframes esqueleto-aparece { from { opacity: 0; } to { opacity: 1; } }
+.esqueleto-pagina { display: grid; gap: 16px; }
+.esqueleto { display: block; border-radius: var(--radius-sm); background: var(--fill-2); animation: esqueleto-pulsa 1.4s var(--ease) infinite; }
+.esqueleto-seletor { width: 163px; height: 32px; border-radius: var(--radius-sm); }
+.esqueleto-cartao { min-height: 310px; justify-content: flex-start; gap: 14px; }
+@media (min-width: 1025px) { .esqueleto-cartao { min-height: 350px; } }   /* medido nos cartões da tela Hoje */
+.esqueleto-linha { height: 14px; width: 100%; }
+.esqueleto-curta { width: 45%; }
+.esqueleto-media { width: 35%; height: 22px; border-radius: var(--radius-full); }
+.esqueleto-heroi { width: 55%; height: 36px; }
+.esqueleto-faixa { height: 10px; margin: 12px 0; }
+.esqueleto-painel { height: 300px; border-radius: var(--radius-lg); }
+@keyframes esqueleto-pulsa { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
+@media (max-width: 768px) { .esqueleto-seletor { width: 100%; height: 48px; } }
+@media (prefers-reduced-motion: reduce) { .esqueleto { animation: none; } }
+/* Conversa carregando: balões dos dois lados, depois de ~300 ms */
+.esqueleto-conversa { padding: 8px 4px; animation: esqueleto-aparece var(--dur-menu) var(--ease-out) var(--dur-espera) both; }
+.esqueleto-conversa > div { display: grid; gap: 8px; }
+.esqueleto-balao { height: 38px; width: 62%; border-radius: var(--radius-md); }
+.esqueleto-balao-sai { justify-self: end; width: 48%; }
+.esqueleto-balao-curto { width: 34%; }
+
+/* Estado vazio com ação (spec 019 C): o texto diz por quê e o botão dá o próximo passo */
+.empty .vazio-acao, .empty-inline .vazio-acao, .bento-empty-msg .vazio-acao, .battlecard-quote .vazio-acao { margin: 8px 0 0 8px; }
+td.empty .vazio-texto { display: inline; }

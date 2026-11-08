@@ -47,7 +47,7 @@
             const d = await r.json().catch(() => ({}));
             if (!r.ok) { mostrarMsg(d.erro || 'Não foi possível salvar a senha.', 'erro'); return; }
             form.classList.add('hidden');
-            titulo.textContent = 'Senha criada! ✅';
+            titulo.textContent = 'Senha criada!';
             subtitulo.textContent = '';
             mostrarMsg('Pronto. Agora é só abrir o painel e entrar com seu usuário e a senha que você acabou de criar.', 'ok');
             abrir.classList.remove('hidden');

@@ -45,7 +45,7 @@ const {chromium} = require('playwright');
         // Confirmada = o time confirmou ou o RevendaMais lançou para o telefone; a indicação da IA ("sugerida") não conta
         const vendasConta = await page.evaluate(()=>{
             const rows = baseRows();
-            const serie = charts.chartWeekly.data.datasets.find(d=>d.label === 'Vendas confirmadas');
+            const serie = (charts.chartWeeklyResultado || charts.chartWeekly).data.datasets.find(d=>d.label === 'Vendas confirmadas');
             return { header: document.getElementById('headerVendas').textContent, confirmadas: rows.filter(c=>c._vendaStatus === 'confirmada').length,
                      sugeridas: rows.filter(c=>c._vendaStatus === 'sugerida').length, soma: serie ? serie.data.reduce((a,b)=>a+b,0) : null };
         });
@@ -60,7 +60,7 @@ const {chromium} = require('playwright');
             aplicarVendas(); renderHeader(); renderOverview(baseRows());
         });
         assert.equal(await page.locator('#headerVendas').textContent(),String(vendasConta.confirmadas + 1),'Confirmação do time deve contar nos indicadores');
-        assert.equal(await page.evaluate(()=>charts.chartWeekly.data.datasets.find(d=>d.label === 'Vendas confirmadas').data.reduce((a,b)=>a+b,0)),vendasConta.soma + 1);
+        assert.equal(await page.evaluate(()=>(charts.chartWeeklyResultado || charts.chartWeekly).data.datasets.find(d=>d.label === 'Vendas confirmadas').data.reduce((a,b)=>a+b,0)),vendasConta.soma + 1);
         await page.evaluate(()=>{vendas={}; aplicarVendas(); renderHeader(); renderOverview(baseRows());});
         await page.evaluate(()=>renderEstadoAtualizacao({ok:true,concluido_em:'2026-10-03T13:22:00',avisos:['parte dos áudios não foi baixada (links vencidos)'],monitoramento:{estado:'parado'}}));
         await page.locator('#btnOperacao').click();

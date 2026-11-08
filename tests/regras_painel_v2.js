@@ -224,13 +224,16 @@ vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), contexto);
     assert.equal(vazio.atendimento.faltam.length, 0);
     assert.equal(res.velocidade.t1rUtil, 6);
     assert.equal(res.velocidade.pctRapido15m, 61);
-    assert.equal(res.velocidade.maisRapido.vendedor, 'Carlos Silva', 'Vendedor desligado não deve liderar velocidade');
     assert.equal(res.conversao.pctProposta, 38);
     assert.equal(res.conversao.pctNaoSeguiu, 14);
-    assert.equal(res.conversao.liderProposta.vendedor, 'Carlos Silva', 'Vendedor desligado não deve liderar proposta');
     assert.equal(res.carga.quentesTotal, 10, 'Quentes de desligados não entram na carga ativa do time');
-    assert.equal(res.carga.maiorFila.vendedor, 'Ana Souza');
-    assert.equal(res.carga.maiorFila.quentes, 7);
+    // Sem ranking (decisão do dono de 08/11/2026, spec 019 C): o resumo não escolhe "mais ágil", "maior taxa" nem "mais
+    // carregado"; quem tem cliente quente esperando vem em ordem alfabética, sem o desligado
+    assert.equal(res.velocidade.maisRapido, undefined, 'sem "Mais ágil"');
+    assert.equal(res.conversao.liderProposta, undefined, 'sem "Maior taxa"');
+    assert.equal(res.carga.maiorFila, undefined, 'sem "Mais carregado"');
+    assert.deepEqual(Array.from(res.carga.vendedoresComQuentes, x => x.vendedor), ['Ana Souza', 'Carlos Silva'].filter(v => linhas.some(l => l.vendedor === v && l.quentes > 0)),
+        'ordem alfabética, não pela fila maior');
 }
 
 // 7b. Checklist do atendimento (spec 018, R5): cada passo conta para quem fez, pelo roteiro_por_vendedor da conversa;
@@ -827,6 +830,58 @@ vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), contexto);
     assert.equal(tudo.time.antigas, 0, 'sem data inicial não há "de antes"');
     assert.equal(tudo.time.mensagens, 32);
     assert.equal(contexto.atividadeNoPeriodo([{ id: 'x' }], '', '').temDados, false, 'data.js antigo, sem o campo');
+}
+
+// "% até 15 min" (spec 019 A, decisão do dono de 08/11/2026): em minutos ÚTEIS, sobre as 1ªs respostas humanas. Uma conta
+// só para o velocímetro da Visão Geral, o cartão e o placar do Atendimento; quem ficou sem resposta não entra na base
+{
+    assert.equal(typeof contexto.respostaRapidaUtil, 'function', 'respostaRapidaUtil deve existir em operacao.js');
+    assert.equal(vm.runInContext('RESPOSTA_RAPIDA_MIN', contexto), 15, 'o limite do cartão: 15 min úteis');
+    const conv = (corrido, util) => ({ tempo_1a_resposta: corrido, tempo_1a_resposta_util: util });
+    const base = [
+        conv(600, 5),      // chegou às 22h, respondido 8h05: 10 h corridas, 5 min úteis -> rápido
+        conv(10, 10),      // rápido nos dois
+        conv(12, 40),      // corrido parece rápido, mas foram 40 min úteis (o cálculo antigo contava como rápido)
+        conv(90, 90),
+        conv(null, null),  // sem resposta humana: fica fora da base
+        conv(5, -1),       // tempo negativo (relógio torto) não conta
+    ];
+    const r = contexto.respostaRapidaUtil(base);
+    assert.equal(r.respondidas, 4);
+    assert.equal(r.rapidas, 2, 'conta pelo tempo útil: 5 e 10 min');
+    assert.equal(r.ate1h, 1);
+    assert.equal(r.depois1h, 1);
+    assert.equal(r.taxa, 0.5);
+    assert.equal(contexto.respostaRapidaUtil([conv(null, null)]).taxa, null, 'sem resposta nenhuma não inventa 0%');
+    assert.equal(contexto.respostaRapidaUtil([]).respondidas, 0);
+    // O cartão do Atendimento usa a mesma conta (era o tempo corrido do statsVendedor)
+    const resumo = contexto.resumoAtendimentoTime([], { rapido: r.taxa });
+    assert.equal(resumo.velocidade.pctRapido15m, 50);
+}
+
+// "Vendas do mês" (spec 019 A, decisão do dono de 08/11/2026): uma regra só em todo o painel, pela DATA DA VENDA. Venda
+// confirmada sem data não entra em período nenhum (antes caía no dia do 1º contato: a venda de outubro ia para setembro)
+{
+    assert.equal(typeof contexto.vendasPelaData, 'function', 'vendasPelaData deve existir em operacao.js');
+    assert.equal(typeof contexto.vendasDoMes, 'function', 'vendasDoMes deve existir em operacao.js');
+    assert.equal(vm.runInContext('ROTULO_DATA_DA_VENDA', contexto), 'pela data da venda');
+    const datas = { a: '2026-10-03', b: '2026-10-31T18:00:00', c: '2026-11-01', d: null, e: '2026-10-10' };
+    const conv = (id, status, primeira) => ({ id, _vendaStatus: status, _dia: primeira });
+    const base = [
+        conv('a', 'confirmada', '2026-09-20'),   // contato em setembro, venda em outubro: conta em outubro
+        conv('b', 'confirmada', '2026-10-30'),   // data com hora
+        conv('c', 'confirmada', '2026-10-25'),   // contato em outubro, venda em novembro: fora de outubro
+        conv('d', 'confirmada', '2026-10-05'),   // confirmada sem data: fora de qualquer mês
+        conv('e', 'sugerida', '2026-10-01'),     // sugestão da IA não é venda
+    ];
+    const dataDaVenda = c => datas[c.id];
+    assert.equal(contexto.vendasDoMes(base, '2026-10', dataDaVenda), 2);
+    assert.equal(contexto.vendasDoMes(base, '2026-11', dataDaVenda), 1);
+    assert.equal(contexto.vendasDoMes(base, '2026-09', dataDaVenda), 0, 'o mês do 1º contato não conta');
+    assert.deepEqual(Array.from(contexto.vendasPelaData(base, '2026-10-01', '2026-10-31', dataDaVenda), c => c.id), ['a', 'b']);
+    assert.deepEqual(Array.from(contexto.vendasPelaData(base, '2026-10-31', '', dataDaVenda), c => c.id), ['b', 'c'], 'sem fim: até hoje');
+    assert.equal(contexto.vendasPelaData(base, '', '', dataDaVenda).length, 3, 'sem período: toda venda confirmada com data');
+    assert.equal(contexto.vendasPelaData(null, '', '', dataDaVenda).length, 0);
 }
 
 console.log('Regras do painel v2: meta, carteira s/ RM, tarefas do dia, vendas a conferir, Kanban, setas, atendimento, produtos, navegação do Modo atendimento, baixou o preço, aviso de quentes, pós-venda, recontato, onde investir e estoque em dinheiro verificados.');

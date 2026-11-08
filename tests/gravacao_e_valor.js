@@ -22,7 +22,7 @@ function funcao(nome, texto = fonte) {
 const minimo = /const VALOR_MINIMO_VENDA = \d+;/.exec(fonte);
 assert.ok(minimo, 'VALOR_MINIMO_VENDA deve existir em app.js');
 const conexao = [];
-const contexto = { AbortSignal, definirConexao: e => conexao.push(e), exigirGravacaoDisponivel() {}, fetch: null };
+const contexto = { AbortSignal, definirConexao: e => conexao.push(e), exigirGravacaoDisponivel() {}, fetch: null, hojeISO: () => '2026-11-03' };
 vm.createContext(contexto);
 vm.runInContext([minimo[0], ...['pedirAPI', 'sessaoTerminou', 'postJSON', 'erroGravacaoIncerta', 'fmtReais',
     'parseValor', 'valorLidoTexto', 'lerCamposVenda', 'codigoPeloNome'].map(nome => funcao(nome))].join('\n'), contexto);
@@ -102,6 +102,12 @@ async function enviar(r) {
     assert.match(contexto.lerCamposVenda(caixa({ ...base, valor: '47.9' })).erro, /R\$\s47,90 é baixo para uma moto/);
     assert.match(contexto.lerCamposVenda(caixa({ ...base, valor: '1,2 milhão' })).erro, /baixo para uma moto/);
     assert.match(contexto.lerCamposVenda(caixa({ ...base, valor: '-5000' })).erro, /^Valor inválido/);
+
+    // 8. Data da venda depois de hoje é recusada (spec 019 C): era aceita e a venda contava num mês que ainda não chegou
+    contexto.hojeISO = () => '2026-11-03';
+    assert.match(contexto.lerCamposVenda(caixa({ ...base, data: '2026-11-04' })).erro || '', /^A data da venda não pode ser depois de hoje/);
+    assert.equal(contexto.lerCamposVenda(caixa({ ...base, data: '2026-11-03' })).data, '2026-11-03', 'hoje pode');
+    assert.equal(contexto.lerCamposVenda(caixa({ ...base, data: '2026-10-30' })).erro, undefined);
 
     // 9. Código da moto pelo nome (bateria FS6-002, 2026-11-04): uma moto só do estoque que combine vira o código dela;
     //    mais de uma ou nenhuma, a mensagem do formulário (antes o campo só aceitava 7 letras e parava num balão)

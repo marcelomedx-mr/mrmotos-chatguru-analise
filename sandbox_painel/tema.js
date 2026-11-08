@@ -48,3 +48,16 @@
     // Página inteira carregada sem falha: a próxima falha ganha de novo uma recarga automática
     window.addEventListener('load', function () { if (!falhou) marcar(0); });
 })();
+
+// Menu lateral recolhido desde o primeiro desenho (spec 019 C): o initShell (interface.js) só roda depois dos dados
+// (~2 MB) e, até lá, o menu aparecia aberto e a tela "pulava" ao recolher; o esqueleto de carregamento ficava mais
+// estreito que os cartões de verdade. Mesma regra do initShell: sem escolha salva, recolhido.
+(function () {
+    var recolhido = true;
+    try { recolhido = localStorage.getItem('mrmotos.menuRecolhido') !== '0'; } catch (e) { /* sem armazenamento */ }
+    if (!recolhido) return;
+    var aplicar = function () { if (!document.body) return false; document.body.classList.add('menu-recolhido'); return true; };
+    if (aplicar() || !window.MutationObserver) return;
+    var vigia = new MutationObserver(function () { if (aplicar()) vigia.disconnect(); });
+    vigia.observe(document.documentElement, { childList: true });
+})();

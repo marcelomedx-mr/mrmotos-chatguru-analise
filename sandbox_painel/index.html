@@ -50,6 +50,7 @@
         <symbol id="i-pin" viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></symbol>
         <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8M12 17.5v-11"/></symbol>
         <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></symbol>
+        <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
         <symbol id="i-repeat" viewBox="0 0 24 24"><path d="m17 1 4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></symbol>
         <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></symbol>
         <symbol id="i-send" viewBox="0 0 24 24"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></symbol>
@@ -231,8 +232,22 @@
     <!-- MAIN CONTENT -->
     <main class="main-content">
         <!-- Aparece já com a página e some quando o painel termina de desenhar (app.js): sem ele, a tela parecia
-             travada enquanto os dados (~2 MB) baixavam e a pessoa recarregava, começando tudo de novo (2026-10-23) -->
-        <p class="carregando-dados" id="carregandoDados" role="status" aria-live="polite"><span class="carregando-roda" aria-hidden="true"></span> Carregando os dados do painel…</p>
+             travada enquanto os dados (~2 MB) baixavam e a pessoa recarregava, começando tudo de novo (2026-10-23).
+             Esqueleto da tela Hoje (spec 019 C): só aparece depois de 300 ms (carga rápida não pisca) e tem o tamanho
+             dos cartões de verdade (mesmas classes da grade). O leitor de tela ouve o texto escondido. -->
+        <div class="carregando-dados" id="carregandoDados" role="status" aria-live="polite">
+            <span class="sr-only">Carregando os dados do painel…</span>
+            <div class="esqueleto-pagina" aria-hidden="true">
+                <span class="esqueleto esqueleto-seletor"></span>
+                <div class="overview-command-deck">
+                    <div class="cmd-card esqueleto-cartao"><span class="esqueleto esqueleto-linha esqueleto-curta"></span><span class="esqueleto esqueleto-heroi"></span><span class="esqueleto esqueleto-linha esqueleto-media"></span><span class="esqueleto esqueleto-faixa"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span></div>
+                    <div class="cmd-card esqueleto-cartao"><span class="esqueleto esqueleto-linha esqueleto-curta"></span><span class="esqueleto esqueleto-heroi"></span><span class="esqueleto esqueleto-linha esqueleto-media"></span><span class="esqueleto esqueleto-faixa"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span></div>
+                    <div class="cmd-card esqueleto-cartao"><span class="esqueleto esqueleto-linha esqueleto-curta"></span><span class="esqueleto esqueleto-heroi"></span><span class="esqueleto esqueleto-linha esqueleto-media"></span><span class="esqueleto esqueleto-faixa"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span></div>
+                    <div class="cmd-card esqueleto-cartao"><span class="esqueleto esqueleto-linha esqueleto-curta"></span><span class="esqueleto esqueleto-heroi"></span><span class="esqueleto esqueleto-linha esqueleto-media"></span><span class="esqueleto esqueleto-faixa"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span></div>
+                </div>
+                <span class="esqueleto esqueleto-painel"></span>
+            </div>
+        </div>
 
         <!-- TAB: VISÃO GERAL (BENTO GRID EXECUTIVO V2) -->
         <section class="tab-content active" id="content-overview">
@@ -265,11 +280,21 @@
                     <!-- LINHA 3: 7 COLUNAS (Evolução Semanal + Vendas RM) + 5 COLUNAS (Funil Visual & Desfecho das Conversas) -->
                     <div class="chart-card bento-span-7">
                         <div class="bento-card-head">
-                            <h3 class="chart-title">Evolução semanal — leads, propostas e vendas reais (RevendaMais)</h3>
+                            <h3 class="chart-title">Evolução semanal: volume e resultado</h3>
                             <div id="weeklySummaryPills" class="bento-rm-badges"></div>
                         </div>
-                        <p class="chart-help" id="chartWeeklyHelp">Semana do 1º contato e vendas reais lançadas no RevendaMais.</p>
-                        <div class="chart-container chart-container-bento-lg"><canvas id="chartWeekly"></canvas></div>
+                        <p class="chart-help" id="chartWeeklyHelp">Volume pela semana do 1º contato; resultado pela semana da venda.</p>
+                        <!-- Dois gráficos (spec 019 C): leads (dezenas) achatavam as vendas (unidades) num gráfico só -->
+                        <div class="semanal-duplo">
+                            <section class="semanal-bloco" aria-label="Volume por semana">
+                                <h4 class="semanal-titulo">Volume <span>leads e propostas</span></h4>
+                                <div class="chart-container chart-container-semanal"><canvas id="chartWeekly"></canvas></div>
+                            </section>
+                            <section class="semanal-bloco" aria-label="Resultado por semana">
+                                <h4 class="semanal-titulo">Resultado <span>vendas do time e do RevendaMais, pela data da venda</span></h4>
+                                <div class="chart-container chart-container-semanal"><canvas id="chartWeeklyResultado"></canvas></div>
+                            </section>
+                        </div>
                     </div>
 
                     <div class="chart-card bento-span-5">
@@ -426,6 +451,8 @@
                         <button type="button" class="opp-view-btn active" id="btnViewLista" data-opp-view="lista"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg> Lista</button>
                         <button type="button" class="opp-view-btn" id="btnViewKanban" data-opp-view="kanban"><svg class="ic" aria-hidden="true"><use href="#i-table"/></svg> Kanban (Fluxo)</button>
                     </div>
+                    <!-- Atalhos da fila (spec 019 C): a dica fica à vista; some na tela de toque e no Kanban -->
+                    <span class="fila-atalhos" id="filaAtalhos" aria-label="Atalhos do teclado: J e K andam na lista, Enter abre a ficha, R registra o que aconteceu"><span><kbd>J</kbd> <kbd>K</kbd> anda na lista</span> <span><kbd>Enter</kbd> abre</span> <span><kbd>R</kbd> registra</span></span>
                     <div id="oppOvernightBanner" class="opp-overnight-banner" hidden></div>
                 </div>
                 <div class="table-wrapper">
@@ -930,7 +957,7 @@
                     <button type="button" class="btn-secondary leads-btn-filtros" id="btnLeadsFiltros" aria-expanded="false" aria-controls="leadsFiltros"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg> Filtros da lista <span class="leads-filtros-n" id="leadsFiltrosN"></span></button>
                     <div class="leads-acoes">
                         <button id="btnClearFilters" class="btn-link">Limpar filtros</button>
-                        <button id="btnConfigChatguru" class="btn-secondary" title="Definir o link usado para abrir as conversas no ChatGuru"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg> Link ChatGuru</button>
+                        <button id="btnConfigChatguru" class="btn-secondary" title="Definir o link usado para abrir as conversas no ChatGuru"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg> Ajustar link das conversas</button>
                         <button id="btnExportCSV" class="btn-export"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg> Exportar CSV</button>
                     </div>
                 </div>
@@ -1119,14 +1146,18 @@
 
     <!-- BUSCA (Ctrl+K ou /) -->
     <div class="busca-overlay" id="busca" hidden>
-        <div class="busca-caixa" role="dialog" aria-modal="true" aria-label="Buscar cliente">
-            <input type="search" id="buscaInput" placeholder="Nome, telefone ou moto…" autocomplete="off" aria-controls="buscaResultados">
+        <div class="busca-caixa" role="dialog" aria-modal="true" aria-label="Buscar cliente ou comando">
+            <input type="search" id="buscaInput" placeholder="Cliente (nome, telefone, moto) ou comando…" autocomplete="off" aria-controls="buscaResultados">
             <ul class="busca-resultados" id="buscaResultados" role="listbox"></ul>
-            <p class="busca-dica">↑ ↓ escolhe • Enter abre a ficha • Esc fecha</p>
+            <p class="busca-dica">↑ ↓ escolhe • Enter abre • Esc fecha • escreva "estoque", "mês" ou "tema" para os comandos</p>
         </div>
     </div>
 
-    <div class="aviso-flutuante" id="aviso" role="status" aria-live="polite" hidden></div>
+    <!-- Avisos (toast, interface.js): até 3, com Desfazer quando dá para voltar atrás. A lista aparece e some; o leitor de
+         tela ouve pelas duas regiões abaixo, que ficam sempre na página -->
+    <ol class="toasts" id="aviso" aria-label="Avisos (Alt+T)" hidden></ol>
+    <div class="sr-only" id="avisoLeitor" role="status" aria-live="polite" aria-atomic="true"></div>
+    <div class="sr-only" id="avisoLeitorUrgente" role="alert" aria-live="assertive" aria-atomic="true"></div>
 
     <!-- REGISTRAR RETOMADA (abre por cima da fila ou da ficha) -->
     <div class="modal-overlay modal-top" id="retomadaModal" style="display: none;">
@@ -1176,6 +1207,7 @@
                         <div class="modal-actions">
                             <a class="btn-action btn-chatguru" id="mLinkChatguru" href="#" target="_blank" rel="noopener"><svg class="ic" aria-hidden="true"><use href="#i-message"/></svg> <span id="mLinkChatguruTexto">Abrir no ChatGuru</span></a>
                             <a class="btn-action btn-whatsapp" id="mLinkWhatsapp" href="#" target="_blank" rel="noopener"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg> WhatsApp</a>
+                            <a class="btn-action" id="mLigar" href="#" hidden><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg> Ligar</a>
                             <button class="btn-action" id="mCopyPhone" type="button"><svg class="ic" aria-hidden="true"><use href="#i-clipboard"/></svg> Copiar telefone</button>
                             <button class="btn-action btn-registrar" id="mRegistrar" type="button"><svg class="ic" aria-hidden="true"><use href="#i-pen"/></svg> Registrar retomada</button>
                         </div>
@@ -1397,7 +1429,7 @@
                     <span id="drawerCampanhaTag" class="badge">Radar Comercial</span>
                     <h3 id="drawerCampanhaTitulo">Compradores Compatíveis</h3>
                 </div>
-                <button type="button" id="btnFecharDrawerCampanha" class="modal-close" aria-label="Fechar gaveta">✕</button>
+                <button type="button" id="btnFecharDrawerCampanha" class="modal-close" aria-label="Fechar gaveta"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
             </div>
             <div id="drawerCampanhaSub" class="stock-drawer-sub"></div>
             <div id="drawerCampanhaBody" class="stock-drawer-body"></div>
