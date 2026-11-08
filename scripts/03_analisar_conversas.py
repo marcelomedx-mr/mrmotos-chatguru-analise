@@ -758,6 +758,51 @@ def identify_brand_from_text(text):
                 return brand
     return None
 
+
+# Como a marca aparece escrita dentro do modelo, além do próprio nome (chave: a marca só com letras e números)
+APELIDOS_DE_MARCA = {'HARLEYDAVIDSON': ('HARLEY',), 'ROYALENFIELD': ('ROYAL',), 'CFMOTO': ('CF MOTO',)}
+# Ano solto ("2023"), par fabricação/modelo ("2022/2023", "2022/23") ou par curto ("21/22")
+RE_ANO_NO_MODELO = re.compile(r'(?<!\d)((?:19|20)\d{2})(?:\s*/\s*((?:19|20)?\d{2}))?(?!\d)|(?<!\d)(\d{2})/(\d{2})(?!\d)')
+
+
+def _padrao_da_marca(nome):
+    palavras = re.findall(r'[A-Za-z0-9]+', nome)
+    if not palavras:
+        return None
+    return r'(?<![A-Za-z0-9])' + r'[\s\-]*'.join(map(re.escape, palavras)) + r'(?![A-Za-z0-9])'
+
+
+def sem_marca_e_ano_repetidos(interest):
+    """A tela mostra marca, modelo e ano lado a lado: a marca e o ano não se repetem dentro do modelo ("Yamaha" +
+    "YAMAHA XJ6 2013" + "2013" -> modelo "XJ6"). Vale para o modelo das regras e para o da IA; o que não é repetição
+    fica como veio (outro ano, texto livre). Modelo que era só a marca fica vazio: a tela mostra a marca. Bateria de
+    usabilidade de 2026-11-04 (A·F01-003). Só muda a análise: o texto enviado à IA e o carimbo não mudam."""
+    modelo = interest.get('modelo')
+    if not isinstance(modelo, str) or not modelo.strip():
+        return interest
+    novo = modelo
+    marca = interest.get('marca')
+    if isinstance(marca, str) and marca.strip() and marca.strip().upper() != 'N/I':
+        for nome in (marca, *APELIDOS_DE_MARCA.get(re.sub(r'[^A-Z0-9]', '', marca.upper()), ())):
+            padrao = _padrao_da_marca(nome)
+            if padrao:
+                novo = re.sub(padrao, ' ', novo, flags=re.IGNORECASE)
+    anos = set(re.findall(r'(?:19|20)\d{2}', str(interest.get('ano') or '')))
+    if anos:
+        def sem_o_ano(m):
+            if m.group(1):
+                par = m.group(2)
+                repetido = m.group(1) in anos or (par and (par if len(par) == 4 else '20' + par) in anos)
+            else:
+                repetido = '20' + m.group(3) in anos or '20' + m.group(4) in anos
+            return ' ' if repetido else m.group(0)
+        novo = RE_ANO_NO_MODELO.sub(sem_o_ano, novo)
+    if novo == modelo:
+        return interest
+    novo = re.sub(r'\s+', ' ', re.sub(r'\(\s*\)|\[\s*\]', ' ', novo)).strip(' -/|,.;:')
+    return {**interest, 'modelo': novo or None}
+
+
 def extract_main_interest(conv):
     """Extrai o interesse principal do lead (marca, modelo, ano, categoria)"""
     tags = conv.get('tags', {})
@@ -843,8 +888,8 @@ def extract_main_interest(conv):
                 
     if interest['categoria'] == 'Não identificada' and veiculos:
         interest['categoria'] = classify_category(veiculos)
-        
-    return interest
+
+    return sem_marca_e_ano_repetidos(interest)   # depois da categoria: ela continua lida do nome inteiro
 
 
 # ──────────────────────────────────────────────
@@ -886,9 +931,9 @@ def generate_summary(conv, funnel_stage, bottleneck, interest, financing):
     vendedores = vendedores_reais(conv)
     vendedor = vendedores[0] if vendedores else 'Nenhum'
     
-    modelo = interest.get('modelo', 'não especificado')
-    marca = interest.get('marca', '')
-    
+    # Marca e modelo que existem (o modelo pode faltar: o resumo dizia "Honda None" ou "None None")
+    moto = ' '.join(str(v) for v in (interest.get('marca'), interest.get('modelo')) if v) or 'moto não identificada'
+
     stage_labels = {
         'sem_atendimento': 'não foi atendido',
         'primeiro_contato': 'ficou no primeiro contato',
@@ -901,7 +946,7 @@ def generate_summary(conv, funnel_stage, bottleneck, interest, financing):
     
     stage_text = stage_labels.get(funnel_stage, funnel_stage)
     
-    parts = [f"{nome} demonstrou interesse em {marca} {modelo}".strip()]
+    parts = [f"{nome} demonstrou interesse em {moto}"]
     parts.append(f"e {stage_text}.")
     
     if bottleneck['codigo'] not in ('VENDA_FECHADA', 'NAO_IDENTIFICADO'):
@@ -1031,13 +1076,13 @@ def aplicar_ia(ia, funnel, bottleneck, quality, financing, urgency, sentiment, i
 
     # Interesse: a IA vence, mas campos que ela deixou nulos mantêm o que as regras acharam
     ii = ia['interesse']
-    interest = {
+    interest = sem_marca_e_ano_repetidos({
         'marca': ii.get('marca') or interest.get('marca'),
         'modelo': ii.get('modelo') or interest.get('modelo'),
         'ano': ii.get('ano') or interest.get('ano'),
         'categoria': ii['categoria'] if ii.get('categoria') != 'Não identificada' else interest.get('categoria'),
         'fonte_info': 'ia',
-    }
+    })
     return funnel, bottleneck, quality, financing, ia['urgencia'], ia['sentimento'], interest
 
 

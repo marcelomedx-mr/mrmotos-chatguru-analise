@@ -21,6 +21,7 @@ import re
 import os
 import shutil
 import sys
+import unicodedata
 from datetime import datetime, timedelta
 from collections import Counter, defaultdict
 
@@ -99,6 +100,47 @@ def extract_seller_prefix(text):
     return None, text
 
 
+# Etiquetas que a equipe põe no nome do chat e que não são a moto: status, intenção, canal de origem e pagamento.
+# Saem das pontas do interesse_tag (com as palavras de ligação que sobram entre elas e a moto). Status, tipo de negócio
+# e canal continuam lidos do nome inteiro. Bateria de usabilidade de 2026-11-04 (A·F01-001): a tela mostrava
+# "COMPROU XRE 300", "O TIGER 900" (de "QUERO TIGER 900") e "WHATSAPP" como moto. Só muda o campo derivado: o nome
+# do chat que vai para a IA é o mesmo, e o carimbo (hash) da classificação não muda.
+ETIQUETAS_NAO_MOTO = frozenset((
+    'COMPROU', 'COMPRA', 'COMPRAR', 'COMPRADOR', 'COMPRADORA', 'QUER', 'QUERO', 'VENDER', 'VENDA', 'TROCA', 'TROCAR',
+    'CONSIGNACAO', 'CONSIGNADA', 'CONSIGNADO', 'CONSIGNAR', 'CONSIGNANTE', 'CONSIGNADOR', 'DONO', 'SOMENTE',
+    'REPASSE', 'INTERESSE', 'INTERESSADO', 'INTERESSADA',
+    'AVALIACAO', 'FINANCIAMENTO', 'FINANCIAR', 'PROMISSORIA', 'QUALIFICAR', 'QUALIFICADO', 'QUALIFICADA', 'POS',
+    'OLX', 'MOBIAUTO', 'WEBMOTORS', 'SITE', 'SHOWROOM', 'INSTAGRAM', 'INSTA', 'FACEBOOK', 'FACE', 'WHATSAPP', 'WPP',
+    'ZAP', 'ADS', 'MOTO', 'MOTOS', 'MODELO', 'CLIENTE', 'DAR',
+))
+LIGACOES_NAS_PONTAS = frozenset(('A', 'O', 'AS', 'OS', 'UM', 'UMA', 'DE', 'DA', 'DO', 'NA', 'NO', 'EM', 'E', 'OU',
+                                 'PARA', 'POR', 'COM'))
+UFS = 'AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO'
+# Sigla seguida de número é moto, não estado: "MT-07", "MT 09" (Yamaha) não são Mato Grosso
+RE_UF = re.compile(r'\b(' + UFS + r')\b(?!\s*-?\s*\d)')
+
+
+def _sem_acento(texto):
+    return ''.join(c for c in unicodedata.normalize('NFKD', texto) if not unicodedata.combining(c))
+
+
+def limpar_interesse_do_chat(texto):
+    """Interesse lido do nome do chat sem as etiquetas nas pontas ("COMPROU XRE 300" -> "XRE 300",
+    "TIGER 800 REPASSE" -> "TIGER 800"). Só etiqueta (ex.: "WHATSAPP", "CONSIGNAÇÃO") -> None: não é moto."""
+    palavras = (texto or '').split()
+
+    def descartavel(palavra):
+        # "COMPRAR/TROCAR": cada pedaço entre barras é etiqueta
+        pedacos = [p.strip('.,;:!?\\()[]{}"\'_*|-') for p in _sem_acento(palavra).upper().split('/')]
+        return all(not p or p in ETIQUETAS_NAO_MOTO or p in LIGACOES_NAS_PONTAS for p in pedacos)
+
+    while palavras and descartavel(palavras[0]):
+        palavras.pop(0)
+    while palavras and descartavel(palavras[-1]):
+        palavras.pop()
+    return ' '.join(palavras) or None
+
+
 def extract_chat_tags(chat_name):
     """Extrai tags completas do nome do chat (interesse, canal, status, localização, etc.)"""
     tags = {
@@ -147,30 +189,30 @@ def extract_chat_tags(chat_name):
     # 4. Dividir partes por hífen, asterisco ou pipe
     parts = [p.strip() for p in re.split(r'[-*|]', chat_name) if p.strip()]
     if parts:
-        tags['nome_limpo'] = parts[0]
-        
-        for part in parts[1:]:
+        tags['nome_limpo'] = parts[0]   # o nome do cliente continua cortado como sempre
+        # Para o interesse e a localização, o hífen entre letra e número fica: "MT-07" é a moto inteira
+        partes = [p.strip() for p in re.split(r'[*|]|(?<![A-Za-z])-|-(?!\d)', chat_name) if p.strip()]
+
+        for part in partes[1:]:
             p_up = part.upper()
-            
+
             # Detectar estado/cidade na tag (ex: "ITAUÇU GO" ou "GOIÂNIA" ou "DF")
-            loc_match = re.search(r'\b(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)\b', p_up)
+            loc_match = RE_UF.search(p_up)
             if loc_match and len(part.split()) <= 4:
                 tags['estado_tag'] = loc_match.group(1)
-                city = re.sub(r'\b(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)\b', '', part, flags=re.IGNORECASE).strip()
+                city = re.sub(r'\b(' + UFS + r')\b', '', part, flags=re.IGNORECASE).strip()
                 if city:
                     tags['cidade_tag'] = city
                 continue
-                
-            # Limpar prefixos e extrair interesse
-            clean = re.sub(r'^(QUER\s+VENDER|VENDER|QUER\s+COMPRAR|COMPRAR|QUER|INTERESSE|OLX|MOTO)\s*', '', part, flags=re.IGNORECASE).strip()
-            clean = re.sub(r'\s*-\s*\d{4}/\d{4}.*$', '', clean).strip()
+
+            # Tirar o ano (fabricação/modelo, vai para ano_tag) e as etiquetas que não são a moto
+            clean = re.sub(r'\s*-\s*\d{4}/\d{4}.*$', '', part).strip()
             clean = re.sub(r'\s*\d{4}/\d{4}.*$', '', clean).strip()
-            
-            if clean and clean.upper() not in ('OLX', 'CONSIGNAÇÃO', 'CONSIGNACAO', 'REPASSE', 'VENDER', 'COMPRAR', 'QUER',
-                                               'TROCA', 'TROCAR', 'COMPROU'):
-                if not tags['interesse_tag']:
-                    tags['interesse_tag'] = clean
-                    
+            clean = limpar_interesse_do_chat(clean)
+
+            if clean and not tags['interesse_tag']:
+                tags['interesse_tag'] = clean
+
     # Padrão fallback para interesse
     if not tags['interesse_tag']:
         fallback_patterns = [
@@ -183,9 +225,9 @@ def extract_chat_tags(chat_name):
         for pat in fallback_patterns:
             m = re.search(pat, chat_name, re.IGNORECASE)
             if m:
-                tags['interesse_tag'] = m.group(1).strip()
+                tags['interesse_tag'] = limpar_interesse_do_chat(m.group(1))
                 break
-                
+
     return tags
 
 
