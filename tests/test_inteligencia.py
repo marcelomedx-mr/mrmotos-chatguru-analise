@@ -271,6 +271,28 @@ def test_mensagem_copiada_enviada_e_respondida():
     assert vazio["copias"] == 0 and vazio["taxa"] is None
 
 
+def test_copias_lidas_do_registro_do_servidor():
+    """O servidor grava uma linha por cópia em dados/mensagens_copiadas.jsonl (POST /api/mensagem-copiada, sem o texto);
+    a inteligência agrupa por conversa, guarda as 50 últimas de cada uma e pula linha estranha."""
+    linhas = [{"em": "2026-11-05T10:00:00", "id": "c1", "por": "ana", "vendedor": "Ana", "origem": "ia", "modelo": None,
+               "tela": "fila", "ultima_msg_iso": "2026-11-05T09:50", "msgs_lead": 3, "ultimo_autor": "lead"},
+              {"em": "2026-11-05T11:00:00", "id": "c2", "por": "ana", "origem": "baixa_preco", "modelo": "etapa-1"},
+              "linha que não é objeto", {"em": "2026-11-05T12:00:00", "origem": "ia"}, {"id": "c3", "origem": "ia"}]
+    linhas += [{"em": f"2026-11-06T10:{i:02d}:00", "id": "c9", "por": "ana", "origem": "ia"} for i in range(55)]
+    copias = intel.copias_por_conversa(linhas)
+    assert set(copias) == {"c1", "c2", "c9"}
+    assert copias["c1"] == [{"em": "2026-11-05T10:00:00", "por": "ana", "origem": "ia", "ultima_msg_iso": "2026-11-05T09:50"}]
+    assert len(copias["c9"]) == 50 and copias["c9"][0]["em"] == "2026-11-06T10:05:00"
+    assert intel.copias_por_conversa([]) == {} and intel.copias_por_conversa(None) == {}
+    # as origens do servidor saem com nome de gente na tela
+    t = datetime(2026, 11, 5, 10, 0)
+    msgs = {"c1": [_msg(t - timedelta(days=1), True), _msg(t + timedelta(hours=1), True)], "c2": []}
+    base = {"c1": datetime(2026, 11, 8, 12), "c2": datetime(2026, 11, 8, 12)}
+    r = intel.mensagens_copiadas(copias, msgs.get, base.get, minimo=1)
+    rotulos = {o["origem"]: o["rotulo"] for o in r["por_origem"]}
+    assert rotulos == {"ia": "Mensagem sugerida da IA", "baixa_preco": "Aviso de baixa de preço"}
+
+
 # ── 6. custo da IA por venda confirmada ─────────────────────────────────────────────────────────────────────────
 
 def test_custo_da_ia_por_venda_e_aviso_de_orcamento():

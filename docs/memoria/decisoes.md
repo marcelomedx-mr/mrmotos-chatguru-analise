@@ -430,8 +430,10 @@ mesmo com troca de vendedor. Spec: `D:\@MR Motos\specs\018-avaliacao-unificada\s
 - **2026-11-08 · Orçamento da IA sugerido R$ 100/mês** (`orcamento_ia_mes_brl` em `dados/operacao_config.json`; outubro
   custou R$ 67): aviso "vai passar" pela projeção do mês e "passou" pelo gasto.
 - **2026-11-08 · Bloco `inteligencia` só do gerente**; o vendedor recebe só a própria foto das 8h e as próprias voltas
-  (`inteligencia.bloco_da_carteira`). `MRMOTOS_INTELIGENCIA=sombra` enquanto o servidor não filtrar. Por quê: custo da
-  IA e listas dos colegas são de gestão (e o "sem ranking").
+  (`inteligencia.bloco_da_carteira`, aplicado pelo `servidor.py` desde a junção da fase 1). `MRMOTOS_INTELIGENCIA=sombra`
+  até o servidor ser reiniciado com o filtro. Por quê: custo da IA e listas dos colegas são de gestão (e o "sem ranking").
+- **2026-11-08 · "Copiou a mensagem" tem um registro só: `dados/mensagens_copiadas.jsonl`, do servidor.** As duas frentes
+  tinham feito um cada (a inteligência esperava um `.json` por conversa); a inteligência agrupa as linhas do servidor.
 
 ## Testes
 

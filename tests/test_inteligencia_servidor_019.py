@@ -184,3 +184,10 @@ def test_reenvio_da_mesma_operacao_com_outro_motivo_e_recusado(servidor):
 def test_motivos_do_servidor_sao_os_da_inteligencia(servidor):
     m = servidor[0]
     assert tuple(m.MOTIVOS_PERDA) == tuple(m.inteligencia.MOTIVOS_PERDA)
+
+
+def test_inteligencia_le_o_registro_de_copias_que_o_servidor_grava(servidor):
+    """O servidor grava "copiou a mensagem" e a inteligência lê: mesmo arquivo e toda origem aceita com nome na tela."""
+    m = servidor[0]
+    assert os.path.basename(m.MENSAGENS_COPIADAS_PATH) == m.inteligencia.ARQUIVO_COPIAS
+    assert set(m.ORIGENS_MENSAGEM) <= set(m.inteligencia.ORIGENS_COPIA)

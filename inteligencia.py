@@ -32,7 +32,7 @@ import vendas_rm     # conta_como_venda: só certo, forte e revisado contam como
 
 VERSAO = 1
 ARQUIVO_ESTADO = "inteligencia_estado.json"   # foto das 8h (dados/), única coisa gravada
-ARQUIVO_COPIAS = "mensagens_copiadas.json"    # registro de "copiou" (o servidor grava; aqui só se lê)
+ARQUIVO_COPIAS = "mensagens_copiadas.jsonl"   # "copiou" (servidor.py, POST /api/mensagem-copiada); aqui só se lê
 ARQUIVO_SOMBRA = "inteligencia_sombra.json"   # o bloco fora do painel, com MRMOTOS_INTELIGENCIA=sombra
 CHAVE = "MRMOTOS_INTELIGENCIA"                # '' ou 1: no data.js; sombra: só em dados/; 0: desligada
 
@@ -94,8 +94,14 @@ GARGALO_PARA_MOTIVO = {"PRECO_ALTO": "preco", "SEM_ENTRADA": "preco", "COND_PAGT
                        "FIN_REPROVADO": "credito_negado", "COMPROU_OUTRO_LUGAR": "outra_loja",
                        "SEM_RESPOSTA_LEAD": "sem_resposta", "SEM_INTERESSE": "desistiu", "APENAS_CONSULTA": "desistiu"}
 ENCERRA = frozenset({"perdido", "comprou", "pos_venda"})   # resultados da retomada que tiram da fila
-ORIGENS_COPIA = {"sugerida": "Mensagem sugerida da IA", "retomada": "Mensagem de retomada",
-                 "recontato": "Mensagem de recontato", "pos_venda": "Mensagem de pós-venda", "outra": "Outras"}
+# Origens da mensagem copiada: as que o servidor aceita (servidor.ORIGENS_MENSAGEM; um teste confere) e as duas do
+# contrato antigo desta frente (sugerida, retomada), que ainda têm nome se aparecerem
+ORIGENS_COPIA = {"ia": "Mensagem sugerida da IA", "pos_venda": "Mensagem de pós-venda",
+                 "chegou": "Aviso de moto que chegou", "dossie": "Dossiê da moto", "baixa_preco": "Aviso de baixa de preço",
+                 "recontato": "Mensagem de recontato", "sem_anuncio": "Moto sem anúncio", "objecao": "Resposta a objeção",
+                 "modelo": "Modelo de mensagem", "outra": "Outras",
+                 "sugerida": "Mensagem sugerida da IA", "retomada": "Mensagem de retomada"}
+COPIAS_POR_CONVERSA = 50
 RE_ORIGEM = re.compile(r"^[a-z_]{1,20}$")
 GRUPOS_FILA = ("quentes", "followups", "plantao", "match")
 PRIORIDADE_ORDEM = {"alta": 0, "media": 1}
@@ -600,8 +606,20 @@ def _origem(valor):
     return valor if isinstance(valor, str) and RE_ORIGEM.match(valor) else "outra"
 
 
+def copias_por_conversa(linhas, limite=COPIAS_POR_CONVERSA):
+    """As linhas de dados/mensagens_copiadas.jsonl (uma por cópia, como o servidor grava: {em, id, por, vendedor, origem,
+    modelo, tela, ultima_msg_iso, msgs_lead, ultimo_autor}) agrupadas por conversa: {chat_id: [{em, por, origem,
+    ultima_msg_iso}]}, as `limite` últimas de cada uma. Linha sem id ou sem hora fica de fora."""
+    saida = {}
+    for linha in linhas or []:
+        if not isinstance(linha, dict) or not isinstance(linha.get("id"), str) or not linha.get("em"):
+            continue
+        saida.setdefault(linha["id"], []).append({k: linha.get(k) for k in ("em", "por", "origem", "ultima_msg_iso")})
+    return {cid: lista[-limite:] for cid, lista in saida.items()}
+
+
 def mensagens_copiadas(copias, mensagens_de, base_ate_de, referencia=None, minimo=None):
-    """`copias`: dados/mensagens_copiadas.json ({chat_id: [{em, por, origem, ultima_msg_iso}]}); `mensagens_de(id)`:
+    """`copias`: as cópias por conversa (copias_por_conversa: {chat_id: [{em, por, origem, ultima_msg_iso}]}); `mensagens_de(id)`:
     as mensagens do 01 da conversa (None = fora do painel); `base_ate_de(id)`: até quando a base daquela conversa vai
     (ChatGuru ou SellFlux). Cópia sem 48 h de base depois e sem resposta ainda fica "aguardando", fora da conta."""
     minimo = AMOSTRA_MINIMA["resposta"] if minimo is None else minimo

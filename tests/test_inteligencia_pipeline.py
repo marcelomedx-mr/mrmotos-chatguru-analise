@@ -50,7 +50,11 @@ def test_foto_das_8h_registros_e_reuso_no_mesmo_dia(base_pronta, tmp_path, monke
     _gravar(base, "retomadas.json", {ids[0]: [{"em": "2026-09-01T10:00", "por": "teste", "resultado": "perdido",
                                                 "motivo": "outra_loja", "proximo_em": None, "obs": "",
                                                 "ultima_msg_iso": None}]})
-    _gravar(base, "mensagens_copiadas.json", {ids[1]: [{"em": "2026-09-10T10:00", "por": "teste", "origem": "sugerida"}]})
+    # o registro como o servidor grava (POST /api/mensagem-copiada): uma linha por cópia, sem o texto
+    _gravar(base, "mensagens_copiadas.jsonl", json.dumps({"em": "2026-09-10T10:00:00", "id": ids[1], "por": "teste",
+                                                         "vendedor": None, "origem": "ia", "modelo": None, "tela": "fila",
+                                                         "ultima_msg_iso": None, "msgs_lead": 1,
+                                                         "ultimo_autor": "lead"}) + "\n")
     r = _rodar_03(base, monkeypatch, agora)
     assert "Inteligência comercial" in r.stdout
     bloco = _data_js(base)["inteligencia"]

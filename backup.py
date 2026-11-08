@@ -100,10 +100,9 @@ INCLUIR = [
     os.path.join('dados', 'avaliacao_estado.json'),
     os.path.join('dados', 'avaliacao_contestacoes.json'),
     os.path.join('dados', 'vendedores_nomes.json'),
-    # inteligência comercial (spec 019, frente G): a foto das 8h da fila (não se refaz: a fila muda) e o registro de
-    # mensagens copiadas no painel (gravado pelo servidor)
+    # inteligência comercial (spec 019, frente G): a foto das 8h da fila (não se refaz: a fila muda); o registro de
+    # mensagens copiadas que ela lê é o mensagens_copiadas.jsonl do servidor, acima
     os.path.join('dados', 'inteligencia_estado.json'),
-    os.path.join('dados', 'mensagens_copiadas.json'),
 ]
 
 

@@ -73,33 +73,28 @@ Foto das 8h: tirada na 1ª rodada do 03 depois das 8h e guardada em `dados/intel
 (`{versao, resumo_8h}`), que vale o dia todo. As regras são as da Fila de hoje do painel (`calcularTarefasFilaDia`),
 refeitas em Python; a retomada vale a de qualquer pessoa.
 
-## Quem vê: regra para o servidor (frente do servidor)
+## Quem vê (feito no servidor na junção da fase 1)
 
 O bloco inteiro é só do gerente. Para qualquer outro login, `inteligencia.bloco_da_carteira(bloco, vendedor,
 permitidos=None)` devolve `{versao, gerado_em, resumo_8h: {como, dia, em, itens, total}, voltas}`: a foto das 8h e as
 voltas **do próprio vendedor**; saem a curva, as objeções, os bancos, o custo, as mensagens e as listas dos colegas.
 Login sem vendedor: listas vazias. Aplicar duas vezes dá o mesmo.
 
-No `servidor.py`:
+No `servidor.py`, `dados_sem_avaliacao_alheia(dados, vendedor, permitidos)` aplica o filtro (equipe sem ser gerente:
+`permitidos=None`; carteira: os ids dela, e o `total` da foto acompanha o corte); o caminho sem filtro do `data.js`
+exige também a falta do bloco `inteligencia`. Testes: `tests/test_inteligencia_servidor_019.py`.
 
-1. `import inteligencia`.
-2. Em `dados_sem_avaliacao_alheia(dados, vendedor)`: `if "inteligencia" in dados: dados["inteligencia"] =
-   inteligencia.bloco_da_carteira(dados["inteligencia"], vendedor, permitidos)` (com `permitidos=None` no caminho da
-   equipe e os ids da carteira no caminho da carteira).
-3. Em `_enviar_data_js`, o caminho sem filtro passa a exigir também a falta do bloco:
-   `self._eh_gerente() or not ('avaliacao' in dados or 'gamificacao' in dados or 'inteligencia' in dados)`.
-4. Teste no estilo do `test_avaliacao_servidor.py`: gerente recebe tudo; equipe sem ser gerente e carteira recebem só
-   a própria parte (sem `custo_ia`); login sem vendedor, listas vazias.
+O filtro só vale depois de reiniciar o servidor. Até lá, publicar o 03 com `setx MRMOTOS_INTELIGENCIA sombra`: o bloco
+vai só para `dados/inteligencia_sombra.json`. `MRMOTOS_INTELIGENCIA=0` desliga. Sem a chave (ou `1`), o bloco vai no
+data.js.
 
-Enquanto o servidor não tiver o filtro, publicar o 03 com `setx MRMOTOS_INTELIGENCIA sombra`: o bloco vai só para
-`dados/inteligencia_sombra.json`. `MRMOTOS_INTELIGENCIA=0` desliga. Sem a chave (ou `1`), o bloco vai no data.js.
-
-## Campo novo em `dados/retomadas.json`: `motivo` (frente da tela de registro e do servidor)
+## Campo novo em `dados/retomadas.json`: `motivo` (servidor feito; falta a tela de registro)
 
 - `POST /api/retomadas` aceita `"motivo"`: `preco` | `outra_loja` | `credito_negado` | `sem_resposta` | `desistiu` |
-  `outro`. Outro valor: 400. Sugestão: obrigatório com `resultado: "perdido"` (a tela pergunta "Por que perdeu?" com
-  6 botões: Achou caro, Comprou em outra loja, Crédito negado, Parou de responder, Desistiu de comprar, Outro motivo);
-  nos outros resultados, ignorado. `fin_negado` já conta como `credito_negado`.
+  `outro` (`servidor.MOTIVOS_PERDA`, igual a `inteligencia.MOTIVOS_PERDA`; um teste confere). Outro valor: 400. Só com
+  `resultado: "perdido"`; nos outros resultados, ignorado. Hoje é **opcional** (a tela ainda não pergunta). Sugestão
+  para a tela: perguntar "Por que perdeu?" com 6 botões (Achou caro, Comprou em outra loja, Crédito negado, Parou de
+  responder, Desistiu de comprar, Outro motivo). `fin_negado` já conta como `credito_negado`.
 - Gravado no registro: `{em, por, resultado, proximo_em, obs, ultima_msg_iso, motivo?, operacao_id?}`. A conferência
   do reenvio por `operacao_id` compara também `motivo`.
 - Registro antigo sem `motivo` vale o gargalo da IA (`fonte: "ia"`).
@@ -115,16 +110,21 @@ Volta por motivo (`VOLTAS`, dias contados do registro da perda; cliente que escr
 | `desistiu` | Desistiu de comprar | Perguntar de novo de 60 a 120 dias depois |
 | `outro` | Outro motivo | Sem volta automática |
 
-## Registro novo: `dados/mensagens_copiadas.json` (frente do servidor)
+## Registro: `dados/mensagens_copiadas.jsonl` (gravado pelo servidor)
 
-- `POST /api/copiou` ← `{"id": chat_id, "origem": "sugerida"|"retomada"|"recontato"|"pos_venda"|"outra",
-  "ultima_msg_iso": "AAAA-MM-DDTHH:MM"|null}`, com login, `_pode_lead` e `_lead_existe` como nas retomadas. A tela
-  chama quando a pessoa aperta Copiar numa mensagem pronta.
-- Grava `{chat_id: [{"em": "AAAA-MM-DDTHH:MM" (hora do servidor), "por": login, "origem", "ultima_msg_iso"}]}`, até 50
-  por conversa, **sem o texto da mensagem**; auditoria `mensagem_copiada` no `registros_log.jsonl`, também sem texto.
-- Entra no backup (já está no `backup.py`) e na exclusão por titular.
+- `POST /api/mensagem-copiada` ← `{"id": chat_id, "origem", "modelo"?, "tela"?}`, sem o texto. `origem`: `ia` (a
+  mensagem sugerida da IA), `pos_venda`, `chegou`, `dossie`, `baixa_preco`, `recontato`, `sem_anuncio`, `objecao`,
+  `modelo`, `outra` (`servidor.ORIGENS_MENSAGEM`); `tela`: `fila`, `atender`, `ficha`, `retomadas`, `hoje`, `estoque`;
+  `modelo`: até 40 letras, números, `_.-`. Login, `_pode_lead` e conversa no painel; a mesma cópia (login, conversa,
+  origem, modelo) em 2 min responde `{"ok": true, "repetido": true}` sem gravar. A tela chama quando a pessoa aperta
+  Copiar numa mensagem pronta.
+- Grava uma linha por cópia: `{em: "AAAA-MM-DDTHH:MM:SS" (hora do servidor), id, por, vendedor, origem, modelo, tela,
+  ultima_msg_iso, msgs_lead, ultimo_autor}`. Entra no backup (`backup.py`).
+- O 03 lê as linhas e agrupa por conversa (`inteligencia.copias_por_conversa`: `{chat_id: [{em, por, origem,
+  ultima_msg_iso}]}`, as 50 últimas de cada uma).
 - Medida do 03: respondeu = mensagem do cliente em até 48 h depois da cópia; enviou = mensagem do vendedor de 2 min
   antes a 60 min depois; mesma origem copiada de novo em 30 min conta uma vez; sem 48 h de base, "aguardando".
+- Falta: entrar na exclusão por titular (`scripts/lgpd_comum.py`).
 
 ## Orçamento da IA
 

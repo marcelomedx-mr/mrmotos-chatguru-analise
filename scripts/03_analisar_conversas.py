@@ -1551,6 +1551,20 @@ def contexto_da_inteligencia(dashboard_data):
             return padrao
         return dados if isinstance(dados, type(padrao)) else padrao
     ler = lambda nome: armazem.ler(os.path.join(pasta, nome), {})
+
+    def linhas_jsonl(nome):
+        """Registro de uma linha por evento (o servidor só acrescenta): linha ilegível fica de fora."""
+        linhas = []
+        try:
+            with open(os.path.join(pasta, nome), encoding="utf-8") as f:
+                for texto in f:
+                    try:
+                        linhas.append(json.loads(texto))
+                    except ValueError:
+                        continue
+        except OSError:
+            pass
+        return linhas
     config = arquivo("operacao_config.json", {})
     orcamento = config.get("orcamento_ia_mes_brl", inteligencia.ORCAMENTO_IA_PADRAO_BRL)   # 0 ou null: sem orçamento
     vendas_loja = [v.get("data") for v in (vendas_rm.ler_arquivo() or {}).get("vendas") or []
@@ -1559,7 +1573,8 @@ def contexto_da_inteligencia(dashboard_data):
     cadencia = arquivo("cadencia_retomada.json", {})
     return {
         "registros": {"vendas": ler("vendas.json"), "retomadas": ler("retomadas.json"), "ajustes": ler("ajustes_leads.json"),
-                      "copias": arquivo(inteligencia.ARQUIVO_COPIAS, {}), "estado": arquivo(inteligencia.ARQUIVO_ESTADO, {}),
+                      "copias": inteligencia.copias_por_conversa(linhas_jsonl(inteligencia.ARQUIVO_COPIAS)),
+                      "estado": arquivo(inteligencia.ARQUIVO_ESTADO, {}),
                       "orcamento": orcamento, "vendas_loja": vendas_loja,
                       "inicio_vendas": min(vendas_loja) if vendas_loja else None,
                       "referencia_resposta": (cadencia.get("total") or {}).get("taxa")},
