@@ -160,7 +160,7 @@ def test_retencao_que_caiu_no_meio_e_completada_na_proxima(base, monkeypatch):
     classif = lambda: set(json.loads((base / 'dados' / 'classificacao_ia.json').read_text(encoding='utf-8')))
     assert 'chatAntigo' not in {l['Chat_ID'] for l in todas_as_linhas(base)} and 'chatAntigo' in classif()
 
-    r = rodar(RETENCAO, base, '--referencia', REF.strftime('%Y-%m-%d'), env={'MRMOTOS_RETENCAO_DIAS': '365'})
+    r = rodar(RETENCAO, base, '--executar', '--referencia', REF.strftime('%Y-%m-%d'), env={'MRMOTOS_RETENCAO_DIAS': '365'})
     assert r.returncode == 0, r.stderr
     sem_dado_pessoal(r.stdout + r.stderr)
     assert 'chatAntigo' not in classif() and 'chatOutro' in classif()
@@ -171,13 +171,13 @@ def test_retencao_que_caiu_no_meio_e_completada_na_proxima(base, monkeypatch):
 def test_retencao_sem_chave_de_telefones_nao_apaga(base):
     (base / 'dados' / 'chave_telefones.bin').unlink()
     antes = fotografia(base)
-    r = rodar(RETENCAO, base, '--referencia', REF.strftime('%Y-%m-%d'), env={'MRMOTOS_RETENCAO_DIAS': '365'})
+    r = rodar(RETENCAO, base, '--executar', '--referencia', REF.strftime('%Y-%m-%d'), env={'MRMOTOS_RETENCAO_DIAS': '365'})
     assert r.returncode == 2 and fotografia(base) == antes
 
 
 def test_retencao_tira_do_banco_tambem(base):
     _banco_da_base(base)
-    r = rodar(RETENCAO, base, '--referencia', REF.strftime('%Y-%m-%d'), env={'MRMOTOS_RETENCAO_DIAS': '365'})
+    r = rodar(RETENCAO, base, '--executar', '--referencia', REF.strftime('%Y-%m-%d'), env={'MRMOTOS_RETENCAO_DIAS': '365'})
     assert r.returncode == 0, r.stderr
     itens, rodada = _chaves(base)
     assert not [k for k in itens | rodada if k[1] == 'chatAntigo']

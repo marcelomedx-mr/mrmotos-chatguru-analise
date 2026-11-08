@@ -283,7 +283,7 @@ def test_retencao_apaga_conversa_sem_contato_ha_mais_que_o_prazo(base):
     perto = (REF - timedelta(days=2)).timestamp()
     for p in (novo, orfao_novo):
         os.utime(p, (perto, perto))
-    r = rodar(RETENCAO, base, '--referencia', REF.strftime('%Y-%m-%d'), env={'MRMOTOS_RETENCAO_DIAS': '365'})
+    r = rodar(RETENCAO, base, '--executar', '--referencia', REF.strftime('%Y-%m-%d'), env={'MRMOTOS_RETENCAO_DIAS': '365'})
     assert r.returncode == 0, r.stderr
     sem_dado_pessoal(r.stdout + r.stderr)
     # chatAntigo (400 dias) sai; chatTitular2 (200 dias) fica: o prazo conta do último contato
@@ -309,9 +309,38 @@ def test_retencao_nao_mexe_em_arquivo_novo_da_caixa_de_entrada(base):
     antigo_em_raw = base / 'raw' / 'ChatGuru_messages_velho.csv'
     rng = random.Random(9)
     _escrever(str(antigo_em_raw), _conversa(rng, 9, 'chatVelhoRaw', '5562900001111', 'X', 600).linhas())
-    r = rodar(RETENCAO, base, '--referencia', REF.strftime('%Y-%m-%d'), env={'MRMOTOS_RETENCAO_DIAS': '365'})
+    r = rodar(RETENCAO, base, '--executar', '--referencia', REF.strftime('%Y-%m-%d'), env={'MRMOTOS_RETENCAO_DIAS': '365'})
     assert r.returncode == 0, r.stderr
     assert antigo_em_raw.exists()  # acabou de chegar (mtime de agora)
+
+
+def test_retencao_sem_executar_so_simula_mesmo_ligada(base):
+    """Ligar o prazo (setx) não apaga nada sozinho: sem --executar, quem roda para ver só vê (2026-11-08)."""
+    antes = fotografia(base)
+    r = rodar(RETENCAO, base, '--referencia', REF.strftime('%Y-%m-%d'), env={'MRMOTOS_RETENCAO_DIAS': '365'})
+    assert r.returncode == 0, r.stderr
+    assert fotografia(base) == antes
+    assert 'SIMULAÇÃO' in r.stdout and 'conversas: 1' in r.stdout and '--executar' in r.stdout
+    sem_dado_pessoal(r.stdout + r.stderr)
+
+
+def test_retencao_recusa_simular_e_executar_juntos(base):
+    antes = fotografia(base)
+    r = rodar(RETENCAO, base, '--simular', '--executar', env={'MRMOTOS_RETENCAO_DIAS': '365'})
+    assert r.returncode == 2 and fotografia(base) == antes
+
+
+def test_retencao_tira_a_revisao_da_classificacao_da_conversa_vencida(base):
+    """dados/revisao_classificacao.json (07/11) guarda veredito e motivo por conversa: sai junto com a classificação."""
+    revisao = base / 'dados' / 'revisao_classificacao.json'
+    revisao.write_text(json.dumps({'versao': 1, 'itens': {'chatAntigo': {'motivo': 'inventado'},
+                                                          'chatOutro': {'motivo': 'inventado'}}}), encoding='utf-8')
+    simulado = rodar(RETENCAO, base, '--referencia', REF.strftime('%Y-%m-%d'), env={'MRMOTOS_RETENCAO_DIAS': '365'})
+    assert 'revisao_classificacao.json: 1' in simulado.stdout
+    r = rodar(RETENCAO, base, '--executar', '--referencia', REF.strftime('%Y-%m-%d'), env={'MRMOTOS_RETENCAO_DIAS': '365'})
+    assert r.returncode == 0, r.stderr
+    dados = json.loads(revisao.read_text(encoding='utf-8'))
+    assert dados['versao'] == 1 and set(dados['itens']) == {'chatOutro'}
 
 
 # ---------- de ponta a ponta com o pipeline (01 e 03 sem IA) ----------

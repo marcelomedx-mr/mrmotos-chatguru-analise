@@ -41,7 +41,8 @@ celular e etapa 5 do Gestor) já está na `redesign/painel-saas`. O que elas dei
   A `time/bugs-python` (o ec5ea33 entrou como d1cddea) também só sai com `-D`. Limpeza de 08/11: worktrees da rodada e os 6 antigos de `_trabalho/`
   removidos (patches em `_obsoletos/2026-11-08/worktrees/`), `sandbox_hig/` em `_obsoletos/2026-11-08/`.
 - Piso de R$ 1.000 para registrar venda (`VALOR_MINIMO_VENDA` em `sandbox_painel/app.js`), no ar desde a publicação de 04/11: confirmar ou mudar.
-- Prazo de guarda das conversas de clientes (LGPD): quanto tempo manter antes de apagar ou anonimizar.
+- Prazo de guarda das conversas (LGPD): decidido em 08/11, 24 meses (ver decisões). Falta ligar na produção
+  (`setx MRMOTOS_RETENCAO_DIAS 730` e uma tarefa com `scripts\retencao.py --executar` depois do backup).
 - Banco do Painel em modo duplo: a semana de comparação termina em 10/11; decidir se o banco vira a fonte.
 - Prompt v3.1: o dono (08/11) prefere não pagar para medir; acompanhar nas próximas classificações (campo `revisao_prompt`).
 - Pedidos antigos que o git não mostra se foram feitos: criar `MRMOTOS_SAUDE_TOKEN` (spec 016) e `MRMOTOS_METRICAS_TOKEN` (procura no site com dados reais); reiniciar o ig-intel com a rota de respostas e `setx MRMOTOS_ZERNIO_RESPOSTAS 1`; marcar os gerentes com `--gerente`; `python backup.py --adotar-destino` uma vez (E: e secundário).
