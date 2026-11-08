@@ -175,7 +175,8 @@ class ClienteSellFlux:
                f'data = "{dados}"']
         try:
             p = self._executar(["curl", "-K", "-"], input="\n".join(cfg), capture_output=True, text=True,
-                               encoding="utf-8", errors="replace", timeout=self._tempo + 15)
+                               encoding="utf-8", errors="replace", timeout=self._tempo + 15,
+                               creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
         except (OSError, subprocess.TimeoutExpired) as e:
             raise ErroSellFlux(f"curl não respondeu ({type(e).__name__})")
         saida = (p.stdout or "").replace(self._chave, "<token>")
