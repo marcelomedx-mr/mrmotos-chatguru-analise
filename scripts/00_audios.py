@@ -24,7 +24,6 @@ Uso:
 
 import argparse
 import csv
-import glob
 import importlib.util
 import json
 import os
@@ -172,19 +171,36 @@ def baixar():
 # TRANSCRIÇÃO
 # ──────────────────────────────────────────────
 
+def tipo_do_audio(dados):
+    """Tipo do áudio pelos primeiros bytes. O do WhatsApp é OGG; o do Instagram (SellFlux) chega sem extensão e
+    costuma ser MP3 ou MP4. Desconhecido: OGG, como sempre foi."""
+    if dados[:3] == b"ID3" or dados[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"):
+        return "audio/mpeg"
+    if dados[4:8] == b"ftyp":
+        return "audio/mp4"
+    return "audio/ogg"
+
+
+def eh_audio_baixado(nome):
+    """Áudio do WhatsApp (.ogg) ou do Instagram ('ig_<asset_id>', sem extensão). O ponto deixa de fora o download
+    em andamento ('<nome>.<pid>.part')."""
+    return nome.lower().endswith(".ogg") or (nome.startswith("ig_") and "." not in nome)
+
+
 def transcrever_um(client, chave):
     if os.environ.get('MRMOTOS_SEM_IA') == '1':
         raise RuntimeError('Chamadas à IA bloqueadas por MRMOTOS_SEM_IA=1.')
     from google.genai import errors, types
     with open(os.path.join(AUDIOS_DIR, chave), "rb") as f:
         audio = f.read()
+    tipo = tipo_do_audio(audio)
     config = types.GenerateContentConfig(thinking_config=types.ThinkingConfig(thinking_level="low"), max_output_tokens=4096)
     for tentativa in range(1, TENTATIVAS + 1):
         inicio = time.monotonic()
         try:
             resp = client.models.generate_content(
                 model=MODELO,
-                contents=[types.Part.from_bytes(data=audio, mime_type="audio/ogg"), PROMPT_TRANSCRICAO],
+                contents=[types.Part.from_bytes(data=audio, mime_type=tipo), PROMPT_TRANSCRICAO],
                 config=config,
             )
             texto = (resp.text or "").strip()
@@ -212,7 +228,7 @@ def transcrever_um(client, chave):
 
 def transcrever(estimar=False):
     cache = carregar_json(TRANSCRICOES_PATH)
-    arquivos = [os.path.basename(p) for p in glob.glob(os.path.join(AUDIOS_DIR, "*.ogg"))] if os.path.isdir(AUDIOS_DIR) else []
+    arquivos = sorted(n for n in os.listdir(AUDIOS_DIR) if eh_audio_baixado(n)) if os.path.isdir(AUDIOS_DIR) else []
     pendentes = [a for a in arquivos if a not in cache]
     tamanho = sum(os.path.getsize(os.path.join(AUDIOS_DIR, a)) for a in pendentes)
     # OGG/Opus de WhatsApp ≈ 2 KB por segundo; Gemini cobra 32 tokens por segundo de áudio
