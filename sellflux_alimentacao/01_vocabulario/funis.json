@@ -1,0 +1,35 @@
+{
+  "_sobre": "Funis (kanban de negócios) a criar no CRM do SellFlux. Criar com crmBoardCreate (board_kind=deal) e crmBoardColumnCreate; escritas de CRM com chave de API exigem acting_user_id. A conta não tem nenhum funil (lido em 22/10).",
+  "funis": [
+    {
+      "nome": "Vendas · Compra de moto",
+      "departamento": "Comercial",
+      "colunas": [
+        {"coluna": "Primeiro contato", "ia_etapa": "primeiro_contato"},
+        {"coluna": "Sondagem", "ia_etapa": "sondagem", "significa": "entendendo moto, pagamento, cidade, prazo"},
+        {"coluna": "Simulação", "ia_etapa": "simulacao", "significa": "simulação de financiamento pedida ou enviada"},
+        {"coluna": "Proposta", "ia_etapa": "proposta", "significa": "valor e condição apresentados"},
+        {"coluna": "Negociação", "ia_etapa": "negociacao"},
+        {"coluna": "Fechamento", "ia_etapa": "fechamento", "significa": "venda acertada; ganho/perda pelo status de venda do negócio"}
+      ],
+      "status_de_venda": "ganho = cliente_comprou; perdido = motivo em ia_motivo_perda"
+    },
+    {
+      "nome": "Consignação e compra pela loja",
+      "departamento": "Consignação",
+      "colunas": [
+        {"coluna": "Contato", "significa": "dono quer vender ou consignar"},
+        {"coluna": "Dados da moto", "significa": "modelo, ano, km, fotos, valor pedido"},
+        {"coluna": "Avaliação", "significa": "pré-avaliação interna (nunca pela IA)"},
+        {"coluna": "Proposta", "significa": "consignação 6% ou valor líquido definido pelo dono + R$ 150 lavagem e laudo; ou oferta de compra"},
+        {"coluna": "Moto na loja", "significa": "contrato assinado, moto recebida"},
+        {"coluna": "Vendida", "significa": "moto consignada vendida; dono pago à vista"}
+      ]
+    }
+  ],
+  "regras": [
+    "O painel lê os negócios (dealList por updated_at) para confirmar vendas; não move cartões sozinho.",
+    "A coluna espelha ia_etapa só na importação inicial; depois quem move é a equipe ou a IA do SellFlux.",
+    "Troca usa o funil de Vendas com a tag negocio_troca e o campo ia_moto_do_cliente."
+  ]
+}

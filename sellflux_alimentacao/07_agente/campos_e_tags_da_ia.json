@@ -1,0 +1,434 @@
+{
+  "_sobre": "Campos personalizados e tags que a IA do SellFlux grava durante a conversa (desenho v4, secao 8, adaptado as decisoes de 22/10/2026). O painel grava os campos ia_* de 01_vocabulario/campos_lead.json depois; aqui ficam so os que NAO se repetem la. Nada foi criado na conta: criar so com aprovacao do dono (leadCustomFieldDefCreate). Tags nascem quando sao aplicadas.",
+  "_decisoes_aplicadas": [
+    "A IA nao ve estoque nem preco: saem unidade_id, unidade_status, frete_estimado, tags de ficha e de anuncio.",
+    "Nenhuma mensagem automatica de 'chegou a moto': o campo de aviso so registra o pedido do cliente para o vendedor.",
+    "A IA nao atende repasse: usa a tag negocio_repasse que ja existe em tags.json.",
+    "Prefixo ia_ e do painel: tags e campos da IA do SellFlux nao usam esse prefixo.",
+    "A conta so tem 3 departamentos (Comercial, Consignacao, Administrativo); os 8 destinos da v4 foram reduzidos a esses 3."
+  ],
+  "campos": [
+    {
+      "key": "origem_detalhe",
+      "label": "Origem · detalhe",
+      "type": "text",
+      "valores": null,
+      "escrito_por": "W1 Recepcao (no agente unico atual: o proprio agente, via Extrair Dados)",
+      "observacao": "Link do reel, do anuncio ou texto da mensagem pronta. Para indicacao, escrever so 'indicacao', sem nome de pessoa. A origem em si vai nas tags origem_* de tags.json."
+    },
+    {
+      "key": "preferencia_canal",
+      "label": "Canal preferido para continuar",
+      "type": "text",
+      "valores": [
+        "whatsapp",
+        "instagram"
+      ],
+      "escrito_por": "W7 Transferencia",
+      "observacao": "Perguntado uma vez, no Instagram Direct, sem condicionar o atendimento."
+    },
+    {
+      "key": "cep",
+      "label": "CEP informado",
+      "type": "text",
+      "valores": null,
+      "escrito_por": "W9 Outros estados",
+      "observacao": "So se o cliente passar por conta propria; serve ao consultor para calcular frete."
+    },
+    {
+      "key": "uf",
+      "label": "UF do cliente",
+      "type": "text",
+      "valores": [
+        "GO",
+        "DF",
+        "MG",
+        "SP",
+        "MT",
+        "MS",
+        "TO",
+        "BA",
+        "PA",
+        "outro"
+      ],
+      "escrito_por": "W2 Compra / W9",
+      "observacao": "A cidade fica em ia_cidade (painel). Aqui so a sigla, para saber cedo se e compra de outro estado."
+    },
+    {
+      "key": "venda_nacional",
+      "label": "Compra de outro estado",
+      "type": "boolean",
+      "valores": [
+        true,
+        false
+      ],
+      "escrito_por": "W2 Compra / W9",
+      "observacao": "Verdadeiro quando mora fora da Grande Goiania."
+    },
+    {
+      "key": "uso",
+      "label": "Uso pretendido da moto",
+      "type": "text",
+      "valores": [
+        "cidade",
+        "estrada",
+        "trilha",
+        "custom",
+        "esportiva",
+        "primeira_moto"
+      ],
+      "escrito_por": "W2 Compra",
+      "observacao": "Quando o cliente nao tem moto definida. Nao confundir com ia_categoria (categoria que o painel deduz)."
+    },
+    {
+      "key": "km_maximo",
+      "label": "Km máximo aceito",
+      "type": "number",
+      "valores": null,
+      "escrito_por": "W2 Compra",
+      "observacao": "So quando o cliente trouxe o criterio."
+    },
+    {
+      "key": "prazo_compra",
+      "label": "Prazo para comprar",
+      "type": "text",
+      "valores": [
+        "agora",
+        "este_mes",
+        "pesquisando"
+      ],
+      "escrito_por": "W2 Compra",
+      "observacao": "Entra na prioridade."
+    },
+    {
+      "key": "visita_preferencia",
+      "label": "Visita: melhor dia e turno",
+      "type": "text",
+      "valores": null,
+      "escrito_por": "W2 Compra",
+      "observacao": "Texto livre do cliente (ex.: sabado de manha). O consultor confirma; a IA nao marca horario."
+    },
+    {
+      "key": "pedido_midia",
+      "label": "O que quer ver (foto, vídeo, ligação)",
+      "type": "text",
+      "valores": null,
+      "escrito_por": "W2 Compra / W9",
+      "observacao": "Descricao exata do pedido (ex.: motor funcionando). Uso: o consultor grava ou liga."
+    },
+    {
+      "key": "preferencia_contato",
+      "label": "Preferência de contato",
+      "type": "text",
+      "valores": [
+        "ligacao",
+        "videochamada",
+        "video_gravado",
+        "texto"
+      ],
+      "escrito_por": "W2 Compra / W9",
+      "observacao": "Vale junto com melhor_horario."
+    },
+    {
+      "key": "melhor_horario",
+      "label": "Melhor horário para contato",
+      "type": "text",
+      "valores": null,
+      "escrito_por": "W2 Compra / W9",
+      "observacao": "Texto livre."
+    },
+    {
+      "key": "pediu_aviso_moto",
+      "label": "Pediu para ser avisado de moto parecida",
+      "type": "boolean",
+      "valores": [
+        true,
+        false
+      ],
+      "escrito_por": "W2 Compra",
+      "observacao": "Antigo consentimento_aviso_estoque. So registra o pedido; o aviso ao cliente e do vendedor, nao automatico (decisao de 22/10). A IA nao promete data."
+    },
+    {
+      "key": "moto_cliente_situacao",
+      "label": "Moto do cliente: situação",
+      "type": "text",
+      "valores": [
+        "quitada",
+        "financiada",
+        "agio"
+      ],
+      "escrito_por": "W4 Troca / W5 Consignacao",
+      "observacao": "Modelo, ano e km ficam em ia_moto_do_cliente (painel); aqui so a situacao, que a IA coleta na hora."
+    },
+    {
+      "key": "midia_ok",
+      "label": "Fotos da moto do cliente recebidas",
+      "type": "boolean",
+      "valores": [
+        true,
+        false
+      ],
+      "escrito_por": "W4 Troca / W5 Consignacao",
+      "observacao": "Verdadeiro com pelo menos 3 fotos ou um video."
+    },
+    {
+      "key": "carta_consorcio",
+      "label": "Carta de consórcio (resumo)",
+      "type": "text",
+      "valores": null,
+      "escrito_por": "W3 Fechamento",
+      "observacao": "Administradora, cidade e valor aproximado, como o cliente disse. Sem numero de cota nem documento."
+    },
+    {
+      "key": "score_lead",
+      "label": "Pontuação do lead (0 a 100)",
+      "type": "number",
+      "valores": null,
+      "escrito_por": "Master / W7",
+      "observacao": "Pontuacao do pre-atendimento da v4, sem o item de 'moto disponivel' porque a IA nao ve estoque. Diferente de ia_temperatura (painel, depois da conversa)."
+    },
+    {
+      "key": "prioridade",
+      "label": "Prioridade do pré-atendimento",
+      "type": "text",
+      "valores": [
+        "P1",
+        "P2",
+        "P3"
+      ],
+      "escrito_por": "Master / W7",
+      "observacao": "Define o prazo de retorno da equipe e a vigia. Diferente de ia_prioridade_retomada (painel)."
+    },
+    {
+      "key": "departamento_destino",
+      "label": "Departamento de destino",
+      "type": "text",
+      "valores": [
+        "comercial",
+        "consignacao",
+        "administrativo"
+      ],
+      "escrito_por": "W7 Transferencia",
+      "observacao": "Os 3 departamentos existentes na conta."
+    },
+    {
+      "key": "pendencias",
+      "label": "Perguntas que a IA não pôde responder",
+      "type": "text",
+      "valores": null,
+      "escrito_por": "Todos",
+      "observacao": "Alimenta a lista de politicas que ainda faltam decidir. Sem CPF, telefone ou placa."
+    },
+    {
+      "key": "resumo_handoff",
+      "label": "Resumo da transferência (IA)",
+      "type": "text",
+      "valores": null,
+      "escrito_por": "W7 Transferencia",
+      "observacao": "Texto no formato padrao, escrito na hora da transferencia. Diferente de ia_resumo, que e a leitura do painel depois da conversa. Sem CPF, placa ou telefone."
+    }
+  ],
+  "tags": [
+    {
+      "tag": "nao_contatar",
+      "quem_aplica": "IA (qualquer worker)",
+      "quando": "Cliente pediu para parar. Bloqueia a IA na hora. O painel aplica ia_nao_contatar depois, para as retomadas e campanhas."
+    },
+    {
+      "tag": "handoff_feito",
+      "quem_aplica": "W7 Transferencia",
+      "quando": "Transferencia concluida. Impede retomada de quem ja esta com consultor. (Antiga ia_handoff_feito; renomeada porque ia_ e do painel.)"
+    },
+    {
+      "tag": "fora_horario",
+      "quem_aplica": "Flux (bloco de horario)",
+      "quando": "Contato chegou fora de seg-sex 8h-18h ou sab 8h-12h."
+    },
+    {
+      "tag": "vigia_alerta",
+      "quem_aplica": "Flux (vigia)",
+      "quando": "Consultor nao respondeu no prazo depois da transferencia."
+    },
+    {
+      "tag": "troca_com_gravame",
+      "quem_aplica": "W4 Troca",
+      "quando": "Moto da troca esta financiada ou e agio."
+    },
+    {
+      "tag": "credito_restricao_informada",
+      "quem_aplica": "W3 Fechamento",
+      "quando": "Cliente disse que tem restricao no nome."
+    },
+    {
+      "tag": "simulacao_parente",
+      "quem_aplica": "W3 Fechamento",
+      "quando": "A IA mencionou a simulacao no nome de parente (so depois de reprovacao) ou o cliente perguntou. A tag do painel ia_fin_reprovado e outra coisa: marca o status do credito."
+    },
+    {
+      "tag": "nutricao",
+      "quem_aplica": "W8 Retomada",
+      "quando": "Duas retomadas sem resposta."
+    },
+    {
+      "tag": "consorcio_analise_gestor",
+      "quem_aplica": "W3 Fechamento",
+      "quando": "Cliente tem carta de consorcio contemplada."
+    },
+    {
+      "tag": "lojista",
+      "quem_aplica": "W1 / W5",
+      "quando": "Cliente e lojista ou revenda."
+    },
+    {
+      "tag": "pediu_dono",
+      "quem_aplica": "W7 Transferencia",
+      "quando": "Cliente pediu para falar com o dono. A IA nao promete resposta pessoal."
+    },
+    {
+      "tag": "nao_cliente",
+      "quem_aplica": "W1 Recepcao",
+      "quando": "Propaganda, banco, fornecedor, vaga, curso."
+    },
+    {
+      "tag": "risco_juridico",
+      "quem_aplica": "W7 Transferencia",
+      "quando": "Procon, advogado, processo, exposicao publica."
+    },
+    {
+      "tag": "risco_golpe",
+      "quem_aplica": "W7 Transferencia",
+      "quando": "Suspeita de golpe ou cobranca em nome da loja."
+    },
+    {
+      "tag": "reclamacao",
+      "quem_aplica": "W7 Transferencia",
+      "quando": "Cliente irritado ou reclamando."
+    },
+    {
+      "tag": "pos_venda_problema",
+      "quem_aplica": "W6 Pos-venda",
+      "quando": "Defeito ou problema em moto ja comprada."
+    },
+    {
+      "tag": "dado_sensivel_recebido",
+      "quem_aplica": "Master",
+      "quando": "Cliente mandou CPF, documento ou dado bancario por conta propria."
+    },
+    {
+      "tag": "divergencia_site",
+      "quem_aplica": "W5 Consignacao",
+      "quando": "Cliente citou condicao do site diferente da politica (ex.: comissao de 4%)."
+    }
+  ],
+  "_tags_que_a_ia_tambem_aplica_e_ja_existem": [
+    "negocio_compra",
+    "negocio_troca",
+    "negocio_consignacao",
+    "negocio_venda_para_loja",
+    "negocio_repasse",
+    "origem_instagram",
+    "origem_facebook",
+    "origem_olx",
+    "origem_site",
+    "origem_anuncio",
+    "origem_indicacao"
+  ],
+  "_removidos_por_duplicar": [
+    {
+      "item": "etapa/estagio do funil",
+      "motivo": "ia_etapa (painel)"
+    },
+    {
+      "item": "intencao",
+      "motivo": "ia_negocio (painel) e tags negocio_* ja existem; pos_venda/lojista/nao_cliente viraram tags"
+    },
+    {
+      "item": "origem (campo)",
+      "motivo": "tags origem_* de tags.json; o detalhe ficou em origem_detalhe"
+    },
+    {
+      "item": "canal_entrada",
+      "motivo": "o SellFlux ja sabe o canal da conversa (variavel attendance_channel)"
+    },
+    {
+      "item": "modelo_interesse",
+      "motivo": "ia_moto_interesse (painel)"
+    },
+    {
+      "item": "orcamento_max e faixa_valor",
+      "motivo": "ia_orcamento (painel)"
+    },
+    {
+      "item": "entrada_faixa",
+      "motivo": "ia_entrada (painel)"
+    },
+    {
+      "item": "parcela_desejada",
+      "motivo": "ia_parcela_max (painel)"
+    },
+    {
+      "item": "ano_minimo",
+      "motivo": "ia_ano_minimo (painel)"
+    },
+    {
+      "item": "forma_pagamento",
+      "motivo": "ia_pagamento (painel)"
+    },
+    {
+      "item": "financiamento_status",
+      "motivo": "ia_financiamento (painel)"
+    },
+    {
+      "item": "cidade",
+      "motivo": "ia_cidade (painel)"
+    },
+    {
+      "item": "moto_cliente_modelo, moto_cliente_ano, moto_cliente_km",
+      "motivo": "ia_moto_do_cliente (painel); a IA passa os dados no resumo_handoff"
+    },
+    {
+      "item": "consultor_responsavel",
+      "motivo": "ia_responsavel (painel) e a regra de ultimo atendente da transferencia ja cobrem"
+    },
+    {
+      "item": "tipo_oferta",
+      "motivo": "a IA nao atende repasse; tag negocio_repasse"
+    },
+    {
+      "item": "tag repasse",
+      "motivo": "negocio_repasse (tags.json)"
+    },
+    {
+      "item": "tag cliente_historico",
+      "motivo": "cliente_comprou e origem_chatguru (tags.json)"
+    },
+    {
+      "item": "tag venda_nacional e tag pedido_midia",
+      "motivo": "ja sao campos (venda_nacional, pedido_midia)"
+    },
+    {
+      "item": "tags P1, P2, P3",
+      "motivo": "duplicam o campo prioridade"
+    },
+    {
+      "item": "tag humano_em_atendimento",
+      "motivo": "o SellFlux tem status nativo do atendimento (bloqueio de dispositivo e filtro de status); testar antes de criar tag propria"
+    },
+    {
+      "item": "unidade_id e unidade_status",
+      "motivo": "a IA nao ve estoque (decisao de 22/10)"
+    },
+    {
+      "item": "frete_estimado",
+      "motivo": "a IA nao cota frete; o consultor calcula"
+    },
+    {
+      "item": "tags demanda_reprimida, ficha_incompleta, divergencia_anuncio",
+      "motivo": "dependiam de a IA ver o estoque; o cruzamento pedido x estoque e do painel (ia_chegou_moto)"
+    },
+    {
+      "item": "consentimento_aviso_estoque",
+      "motivo": "substituido por pediu_aviso_moto (sem aviso automatico)"
+    }
+  ]
+}
