@@ -7238,6 +7238,8 @@ details > summary::-webkit-details-marker { display: none; }
     #content-stock .est-ferramentas:not(.ajustes-abertos) .est-campo { display: none; }
     #content-stock .est-ferramentas.ajustes-abertos .est-campo { grid-column: 1 / -1; }
     .estoque-grade { grid-template-columns: minmax(0, 1fr); }
+    /* Card da fila que revela ações (gestos.js, só com a chave ligada): o navegador fica com a rolagem, o lado é do gesto */
+    .gesto-card-fila #oppBody tr { touch-action: pan-y pinch-zoom; }
     .stock-drawer {
         top: 0; height: 100dvh; max-height: none; border-radius: 0;
         padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom);

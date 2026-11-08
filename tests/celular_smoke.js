@@ -369,6 +369,24 @@ function verificarTelas({ largura, tema }) {
             if (await page.evaluate(() => retomadaAberta())) problemas.push('[gestos] folha sem rascunho não fechou ao ser puxada');
             const fundoPreso = await page.evaluate(() => document.getElementById('retomadaModal').style.backgroundColor);
             if (fundoPreso) problemas.push(`[gestos] o véu da folha ficou com a cor do arrasto: ${fundoPreso}`);
+            // Card da fila: desligado sem o aviso com Desfazer; com a chave e o toast, o deslize revela as 2 ações com nome
+            const linhaDaFila = () => page.evaluate(() => {
+                showTab('opportunities'); definirModoFila('lista');
+                const tr = document.querySelector('#oppBody tr[data-ficha]');
+                tr.scrollIntoView({ block: 'center' });
+                const r = tr.getBoundingClientRect();
+                return r.top + r.height / 2;
+            });
+            let y = await linhaDaFila();
+            await deslizar(page, cdp, 300, y, 60, y + 2);
+            if (await page.evaluate(() => !!document.querySelector('.acoes-card') || fichaAberta())) problemas.push('[gestos] card da fila reagiu ao deslize sem a chave');
+            await page.evaluate(() => { if (fichaAberta()) closeLeadModal(); Gestos.chaves.cardDaFila = true; window.toast = () => {}; document.body.classList.add('gesto-card-fila'); });
+            y = await linhaDaFila();
+            await deslizar(page, cdp, 300, y, 60, y + 2);
+            const acoes = await page.evaluate(() => [...document.querySelectorAll('.acoes-card button')].map(b => b.textContent));
+            if (!acoes.includes('Chamei, sem resposta') || !acoes.includes('O que aconteceu?')) problemas.push(`[gestos] card da fila com a chave não revelou as ações (${acoes.join(', ')})`);
+            await page.evaluate(() => [...document.querySelectorAll('.acoes-card button')].pop()?.click());
+            if (await page.evaluate(() => !!document.querySelector('.acoes-card'))) problemas.push('[gestos] "Cancelar" não fechou as ações do card');
             await contexto.close();
         }
 
