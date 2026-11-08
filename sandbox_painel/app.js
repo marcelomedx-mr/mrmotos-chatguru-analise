@@ -22,8 +22,9 @@ const VENDAS_STORAGE_KEY = 'mrmotos.vendas';
 const METAS_STORAGE_KEY = 'mrmotos.metas';
 const ABA_STORAGE_KEY = 'mrmotos.abaAtual';
 
-// Horário comercial usado para separar "dentro" e "fora" do horário (dia_semana: 0 = segunda)
-const HORARIO_COMERCIAL = { semana: [8, 18], sabado: [8, 12] };
+// Horário comercial usado para separar "dentro" e "fora" do horário (dia_semana: 0 = segunda). O de hoje vem do servidor
+// (data.js "horario_loja", que o gerente edita na Gestão; spec 019); sem ele, seg a sex 8h–18h e sáb 8h–12h (gerente.js)
+const HORARIO_COMERCIAL = gerHorarioDaTela(D.horario_loja);
 
 // Dois "hoje" diferentes, de propósito:
 //  • REF = data da última mensagem exportada. Vale para a ANÁLISE por período (7/30/90 dias, safras,
@@ -896,11 +897,7 @@ function nomeModelo(k, comMarca = true) {
 }
 
 function foraDoHorario(c) {
-    if (c.hora_contato == null || c.dia_semana == null) return null;
-    const h = c.hora_contato;
-    if (c.dia_semana <= 4) return h < HORARIO_COMERCIAL.semana[0] || h >= HORARIO_COMERCIAL.semana[1];
-    if (c.dia_semana === 5) return h < HORARIO_COMERCIAL.sabado[0] || h >= HORARIO_COMERCIAL.sabado[1];
-    return true;
+    return gerForaDoHorario(c.dia_semana, c.hora_contato, HORARIO_COMERCIAL);   // o horário de cada dia (gerente.js)
 }
 
 function desfecho(c) {
