@@ -135,7 +135,10 @@ window.__verificarAvaliacao = async function ({ celular = false, jogo = false, d
         };
         const conferirBotoes = onde => {
             const semana = document.getElementById('avaliacaoSemana').value;
-            const devia = meus.filter(e => e.semana === semana && e.contestavel && !e.contestacao && new Date() <= prazo(e.semana)).map(e => e.id).sort();
+            // Sem pedido já feito: nem no data.js, nem no servidor (contestação gravada depois de o painel ser gerado)
+            const pedidos = new Set(Object.values(avalEstado.contestacoes || {}).filter(c => c.vendedor === eu).map(c => c.evento));
+            const devia = meus.filter(e => e.semana === semana && e.contestavel && !e.contestacao && !pedidos.has(e.id)
+                && new Date() <= prazo(e.semana)).map(e => e.id).sort();
             const tem = [...vista().querySelectorAll('[data-aval-contestar]')].map(x => x.dataset.avalContestar).sort();
             if (JSON.stringify(devia) !== JSON.stringify(tem)) problemas.push(`${onde}: botão Contestar em [${tem.join(', ')}], esperado [${devia.join(', ')}]`);
             return tem;
@@ -147,8 +150,22 @@ window.__verificarAvaliacao = async function ({ celular = false, jogo = false, d
             resultado: 'fora', motivo: 'cliente esperando resposta desde 10:00 passou de 4 h úteis', peso: 1, individual: true, contestavel: true, ...extra });
         meus.push(evento('f0a0a0a0a0a1', nova), evento('f0a0a0a0a0a3', nova, { tipo: 'resposta', resultado: 'ok', contestavel: false }));
         if (velha) meus.push(evento('f0a0a0a0a0a2', velha));
+        // Quem atende muito tem muitos eventos: as faltas aparecem todas; o resto, os mais novos, com "Mostrar mais"
+        for (let i = 0; i < 12; i++) {
+            meus.push(evento(`f0a0a0a0b${String(i).padStart(3, '0')}`, nova, { tipo: 'resposta', resultado: 'ok', contestavel: false,
+                quando: `${nova}T08:${String(i).padStart(2, '0')}`, motivo: 'respondeu o lead com conteúdo em 3 min úteis' }));
+        }
         await escolher(nova);
         if (!conferirBotoes('evento forjado no prazo').includes('f0a0a0a0a0a1')) problemas.push('falta no prazo sem o botão Contestar');
+        const mais = vista().querySelector('[data-aval-todos]');
+        const antes = vista().querySelectorAll('.aval-evento').length;
+        const daSemana = meus.filter(e => e.semana === nova).length;
+        if (!mais || antes >= daSemana) problemas.push(`lista longa sem o "Mostrar mais" (${antes} de ${daSemana} eventos)`);
+        else {
+            mais.click();
+            await espera(150);
+            if (vista().querySelectorAll('.aval-evento').length !== daSemana) problemas.push('"Mostrar mais" não trouxe todos os eventos da semana');
+        }
         if (velha) {
             await escolher(velha);
             if (conferirBotoes('semana com o prazo vencido').includes('f0a0a0a0a0a2')) problemas.push('falta com o prazo vencido ganhou o botão Contestar');

@@ -237,7 +237,8 @@ function jogoAtualizarVisibilidade() {
 
 // Avaliação: semana escolhida, pessoa aberta, contestação sendo escrita, contestações do servidor (gerente) e as
 // enviadas nesta sessão (vendedor)
-const avalEstado = { semana: null, pessoa: null, contestando: null, contestacoes: null, carregando: false, enviadas: new Map() };
+const avalEstado = { semana: null, pessoa: null, contestando: null, contestacoes: null, carregando: false, enviadas: new Map(),
+    todos: null };
 
 // ── pedaços do jogo ────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -590,9 +591,14 @@ function avalInformativos(s, gerente) {
             <p class="chart-help">Notas da IA da conversa inteira: não entram na avaliação nem no jogo.</p></details>` : ''}`;
 }
 
+// Situação da contestação de um evento: a do servidor agora (decidida depois de o painel ser gerado), a do data.js
+// ou a enviada nesta sessão
 function avalStatusDe(e) {
-    const c = e.contestacao || (avalEstado.enviadas.has(e.id) ? { status: avalEstado.enviadas.get(e.id) } : null);
-    return c ? c.status : null;
+    const servidor = avalEstado.contestacoes || {};
+    if (e.contestacao) return (servidor[e.contestacao.id] || e.contestacao).status;
+    const pedido = Object.values(servidor).find(c => c.evento === e.id && c.vendedor === e.vendedor);
+    if (pedido) return pedido.status;
+    return avalEstado.enviadas.has(e.id) ? avalEstado.enviadas.get(e.id) : null;
 }
 
 function avalFormContestar(id) {
@@ -610,7 +616,9 @@ function avalFormContestar(id) {
 }
 
 // "Por que contou": os eventos da pessoa na semana, do mais novo para o mais velho, com o motivo gerado pelo sistema
-function avalEventos(entrada, semana, b, { contestar = false, gerente = false } = {}) {
+const AVAL_OUTROS_VISIVEIS = 10;   // eventos sem falta mostrados antes do "Mostrar mais" (as faltas aparecem todas)
+
+function avalEventos(entrada, semana, b, { contestar = false, gerente = false, nome = '' } = {}) {
     const eventos = (entrada.eventos || []).filter(e => e.semana === semana)
         .sort((x, y) => String(y.quando).localeCompare(String(x.quando)));
     const recentes = new Set((b.semanas || []).slice(0, 2));
@@ -622,7 +630,17 @@ function avalEventos(entrada, semana, b, { contestar = false, gerente = false } 
     const dias = (b.regras || {}).contestacao_dias || 7;
     const agora = new Date();
     const pode = contestar && (typeof modoServidor === 'undefined' || modoServidor);
-    return `<ul class="aval-eventos">${eventos.map(e => {
+    // Quem atende muito tem centenas de eventos: as faltas (o que se contesta) aparecem todas; o resto, os mais novos
+    const chave = `${nome}|${semana}`;
+    const falta = e => e.resultado === 'fora' || !!e.contestavel;
+    const outros = eventos.filter(e => !falta(e));
+    const visiveis = avalEstado.todos === chave ? eventos
+        : eventos.filter(e => falta(e) || outros.indexOf(e) < AVAL_OUTROS_VISIVEIS);
+    const escondidos = eventos.length - visiveis.length;
+    const nFaltas = eventos.length - outros.length;
+    const resumo = `<p class="chart-help aval-ev-resumo">${eventos.length} ${eventos.length === 1 ? 'evento' : 'eventos'} na semana:
+        ${nFaltas} com falta, ${outros.length} que contaram ou ficaram com o time.</p>`;
+    return `${resumo}<ul class="aval-eventos">${visiveis.map(e => {
         const status = avalStatusDe(e);
         const icone = e.resultado === 'ok' ? 'check-circle' : e.resultado === 'time' ? 'users' : 'alert-circle';
         const itens = e.tipo === 'roteiro' ? Object.entries(e.itens || {}).map(([i, v]) => `<span class="aval-passo aval-passo-${v === 'sim' ? 'sim' : 'nao'}">${v === 'sim' ? ic('check-circle') : ''}${esc(AVAL_PASSOS[i] || i)}${v === 'sim' ? '' : '<span class="sr-only"> (faltou)</span>'}</span>`).join('') : '';
@@ -636,12 +654,13 @@ function avalEventos(entrada, semana, b, { contestar = false, gerente = false } 
             <div class="aval-ev-acoes">
                 ${avalConversaExiste(e.chat_id) ? `<button type="button" class="btn-link" data-ficha="${esc(e.chat_id)}">Ver conversa</button>` : ''}
                 ${status ? `<span class="aval-ev-status">${ic('hourglass')} Contestação ${esc(AVAL_STATUS[status] || status)}</span>` : ''}
-                ${pode && avalPodeContestar(e, agora, dias, new Set(avalEstado.enviadas.keys()))
+                ${pode && !status && avalPodeContestar(e, agora, dias)
                     ? `<button type="button" class="btn-tool" data-aval-contestar="${esc(e.id)}">${ic('pen')} Contestar</button>` : ''}
             </div>
             ${avalEstado.contestando === e.id ? avalFormContestar(e.id) : ''}
         </li>`;
-    }).join('')}</ul>`;
+    }).join('')}</ul>
+    ${escondidos ? `<button type="button" class="btn-tool aval-mais-eventos" data-aval-todos="${esc(chave)}">Mostrar mais ${escondidos}</button>` : ''}`;
 }
 
 function avalVendas(entrada, gerente) {
@@ -769,7 +788,7 @@ function avalDetalheHtml(b, nome, semana) {
             <section class="aval-secao"><h5>Itens da semana</h5>${avalItens(b, s)}</section>
             <section class="aval-secao"><h5>Informativos</h5>${avalInformativos(s, true)}</section>
         </div>
-        <section class="aval-secao"><h5>Por que contou</h5>${avalEventos(e, semana, b, { gerente: true })}</section>
+        <section class="aval-secao"><h5>Por que contou</h5>${avalEventos(e, semana, b, { gerente: true, nome })}</section>
         <section class="aval-secao"><h5>Vendas e assistências</h5>${avalVendas(e, true)}</section>
         <section class="aval-secao"><h5>12 semanas</h5>${avalSemanas(b, e)}</section>`;
 }
@@ -802,7 +821,7 @@ function avalAtualizarGerente() {
     if (avalEstado.pessoa) avalAbrirPessoa(avalEstado.pessoa);
 }
 
-// Contestações (gerente vê todas): pedidas ao servidor uma vez por abertura e depois de cada decisão
+// Contestações (o gerente recebe todas; o vendedor, as dele): pedidas ao servidor uma vez por abertura do painel
 async function avalCarregarContestacoes(forcar = false) {
     if (avalEstado.carregando || (avalEstado.contestacoes && !forcar) || typeof modoServidor === 'undefined' || !modoServidor) return;
     avalEstado.carregando = true;
@@ -811,7 +830,8 @@ async function avalCarregarContestacoes(forcar = false) {
         if (r.ok) {
             const dados = await r.json();
             avalEstado.contestacoes = dados && typeof dados === 'object' && !Array.isArray(dados) ? dados : {};
-            avalAtualizarGerente();
+            if (jogoGerente()) avalAtualizarGerente();
+            else if (!avalEstado.contestando) renderAvaliacao();   // não apaga o que a pessoa está escrevendo
         }
     } catch (e) { /* sem conexão: a fila aparece na próxima abertura */ } finally {
         avalEstado.carregando = false;
@@ -843,7 +863,9 @@ function avalVistaCarteira(b, eu, semana) {
     const jogo = jogoBloco();
     const estrelas = jogo && jogoVisivel() && jogo.modo !== 'sombra' && (jogo.semana || {}).inicio === semana
         ? (((jogo.vendedores || {})[eu] || {}).semana || {}).itens : null;
-    const minhas = [...(e.contestacoes || [])];
+    // As do servidor (com a nota do gerente) valem sobre as do data.js, que só mudam na próxima atualização
+    const doServidor = Object.entries(avalEstado.contestacoes || {}).filter(([, c]) => c.vendedor === eu).map(([id, c]) => ({ id, ...c }));
+    const minhas = doServidor.length ? doServidor : [...(e.contestacoes || [])];
     avalEstado.enviadas.forEach((status, evento) => { if (!minhas.some(c => c.evento === evento)) minhas.push({ evento, status }); });
     const eventos = new Map((e.eventos || []).map(x => [x.id, x]));
     return `<div class="aval-topo">${avalSeletorSemana(b, semana)}</div>
@@ -856,11 +878,11 @@ function avalVistaCarteira(b, eu, semana) {
         </div>
         <section class="aval-secao"><h5>Por que contou</h5>
             <p class="chart-help">Discorda de uma falta? Conteste até ${(b.regras || {}).contestacao_dias || 7} dias depois de a semana fechar: o gerente decide.</p>
-            ${avalEventos(e, semana, b, { contestar: true })}</section>
+            ${avalEventos(e, semana, b, { contestar: true, nome: eu })}</section>
         ${minhas.length ? `<section class="aval-secao"><h5>Suas contestações</h5><ul class="aval-vendas">${minhas.map(c => {
             const ev = eventos.get(c.evento);
             return `<li>${ev ? `<strong>${esc(AVAL_TIPOS[ev.tipo] || ev.tipo)}</strong> ${esc(avalQuando(ev.quando))}` : 'Evento de semana anterior'}:
-                ${esc(AVAL_STATUS[c.status] || c.status)}</li>`;
+                ${esc(AVAL_STATUS[c.status] || c.status)}${c.nota ? ` · nota do gerente: ${esc(c.nota)}` : ''}</li>`;
         }).join('')}</ul></section>` : ''}
         ${avalLegenda(b)}`;
 }
@@ -883,6 +905,7 @@ function renderAvaliacao() {
         el.innerHTML = avalVistaCarteira(b, avalMeuVendedor(), semana);
         const area = el.querySelector('.aval-form-contestar textarea');
         if (area) area.focus();
+        if (avalMeuVendedor()) avalCarregarContestacoes();
     }
 }
 
@@ -955,6 +978,11 @@ document.addEventListener('click', e => {
     const abrir = e.target.closest('[data-aval-abrir]');
     if (abrir) return avalAbrirPessoa(abrir.dataset.avalAbrir, { rolar: true });
     if (e.target.closest('[data-aval-fechar]')) return avalFecharPessoa();
+    const todos = e.target.closest('[data-aval-todos]');
+    if (todos) {
+        avalEstado.todos = todos.dataset.avalTodos;
+        return avalEstado.pessoa && jogoGerente() ? avalAbrirPessoa(avalEstado.pessoa) : renderAvaliacao();
+    }
     const conversas = e.target.closest('[data-aval-conversas]');
     if (conversas) return avalVerAtendimentos(conversas.dataset.avalConversas);
     const contestar = e.target.closest('[data-aval-contestar]');

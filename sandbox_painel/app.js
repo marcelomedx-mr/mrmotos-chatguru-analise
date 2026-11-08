@@ -4613,7 +4613,7 @@ function renderGerenciarVendedores() {
         <td><input type="checkbox" data-vendedor-ativo="${esc(v)}" ${desligado(v) ? '' : 'checked'} ${pode ? '' : 'disabled'}
             aria-label="${esc(shortName(v))} está na loja"></td></tr>`).join('')}</tbody>`;
     document.getElementById('gerenciarNota').textContent = pode
-        ? 'Desligar tira a pessoa do ranking, do placar e dos gráficos do time. As conversas continuam nos números da loja e os leads dela seguem na fila para outro vendedor assumir. Dá para religar a qualquer momento.'
+        ? 'Desligar tira a pessoa da avaliação, do placar e dos gráficos do time. As conversas continuam nos números da loja e os leads dela seguem na fila para outro vendedor assumir. Dá para religar a qualquer momento.'
         : 'Só o gerente (login sem vendedor ligado) liga e desliga vendedores.';
     document.getElementById('mostrarInativos').checked = mostrarInativos;
     document.getElementById('gerenciarVendedores').hidden = !nomes.length;
@@ -5136,7 +5136,9 @@ function renderSellers(R) {
         mensagens: doDia(ativ.time, 'mensagens'),
     };
 
-    const resumoExec = resumoAtendimentoTime(linhas, time, time.checklist);
+    // Numa carteira, o cartão do checklist mostra os passos da própria pessoa (cada um pelos seus atos)
+    const checklistDoCartao = escopoCarteira && vendedorAtual && porVendedor ? checklistConversas(R, vendedorAtual) : time.checklist;
+    const resumoExec = resumoAtendimentoTime(linhas, time, checklistDoCartao);
     renderSellersCommandDeck(resumoExec, R, vendedores);
 
     renderDataTable('tblVendedores', [

@@ -1857,6 +1857,8 @@ details > summary::-webkit-details-marker { display: none; }
     .aval-tabela.mobile-cards tfoot, .aval-tabela.mobile-cards tfoot tr { display: block; width: 100%; box-sizing: border-box; }
 }
 .aval-tabela tfoot td { font-weight: 600; }
+/* A última coluna das tabelas do painel é texto miúdo (comentário); aqui é número como as outras */
+.aval-tabela td:last-child, .aval-semanas td:last-child { font-size: inherit; color: inherit; }
 .aval-como summary, .aval-regua summary, .aval-mais summary, .aval-item-passos summary {
     cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; gap: 6px; }
 .aval-como ul, .aval-regua ul { margin: 6px 0; padding-left: 20px; display: grid; gap: 4px; font-size: var(--fs-sm, 13px); }
@@ -1887,6 +1889,8 @@ details > summary::-webkit-details-marker { display: none; }
 .aval-info dt { color: var(--text-secondary); }
 .aval-info dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
 .aval-eventos { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.aval-ev-resumo { margin: 0 0 8px; }
+.aval-mais-eventos { margin-top: 8px; min-height: 44px; }
 .aval-evento { padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border-subtle); min-width: 0; }
 .aval-ev-topo { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .aval-ev-topo .ic { width: 16px; height: 16px; color: var(--text-muted); }
