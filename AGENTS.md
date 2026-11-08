@@ -59,6 +59,19 @@ Antes de mexer em dados, estoque, vendas, leads ou integração com outro sistem
 - Toda regra de negócio nova (o que conta como venda, como se mede tempo, o que entra na fila)
   ganha um teste que a descreve.
 
+## Interface e animação
+
+- Skills de design do projeto em `.claude/skills/` (Emil Kowalski, MIT, commit 5206a95, instaladas em
+  2026-11-08): mobile-native, animate, emil-design-eng, review-animations (só por comando), break-ui e gestures.
+  Valem junto com apple-hig-designer e frontend-ui-engineering.
+- O painel é HTML/CSS/JS puro, sem framework: não sugerir nem instalar React, Vaul, Motion, Sonner ou Tailwind.
+  Gesto com Pointer Events; animação com transição CSS, `@starting-style` e WAAPI.
+- Sem quique (mola que passa do ponto) no que abre por botão; quique só ao soltar um arraste. Ação de teclado
+  frequente (Ctrl+K, atalhos da fila, troca de aba) não anima.
+- Curvas e durações vêm dos tokens do design system (`--ease-out`, `--ease-in-out`, `--ease-drawer`); nada de
+  curva solta.
+- Todo gesto tem dica visível e um botão que faz o mesmo: os vendedores têm pouca instrução.
+
 ## Memória do projeto
 
 `docs/memoria/` é a memória compartilhada entre os agentes e o dono. Regras:
