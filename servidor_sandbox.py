@@ -77,6 +77,7 @@ ARQUIVOS_COPIADOS = (
     "metas.json",
     "vendedores_inativos.json",
     "ajustes_leads.json",
+    "avaliacao_contestacoes.json",   # spec 018: contestar/decidir no sandbox grava só na cópia
 )
 # Logins do sandbox: só de teste, gravados a cada início, sem senha (o sandbox roda sem senha e só em localhost)
 ARQUIVO_USUARIOS = "usuarios_teste.json"

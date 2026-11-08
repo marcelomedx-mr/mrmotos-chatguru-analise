@@ -39,7 +39,8 @@ def test_jogo_no_navegador(base_pronta, tmp_path, monkeypatch):
     r = sintetico.rodar(base, "03_analisar_conversas.py")
     assert r.returncode == 0 and "Jogo do atendimento (ligado)" in r.stdout, r.stdout[-2000:] + r.stderr[-2000:]
     # Avaliação do atendimento (spec 018): uma contestação pendente de um evento contestável, para o gerente decidir na
-    # tela (o POST /api/avaliacao/decidir vai ao servidor do sandbox, que grava no dados/ desta base)
+    # tela. O sandbox copia o arquivo para a pasta dele ao abrir e o POST /api/avaliacao/decidir grava só lá (nunca no
+    # dados/ da base, que faz o papel da produção)
     with open(os.path.join(base, "dashboard", "data.js"), encoding="utf-8") as f:
         texto = f.read()
     bloco = json.loads(texto[texto.index("{"):texto.rstrip().rstrip(";").rindex("}") + 1])["avaliacao"]
@@ -61,6 +62,8 @@ def test_jogo_no_navegador(base_pronta, tmp_path, monkeypatch):
                        env={**os.environ, "PYTHON": sys.executable})
     assert r.returncode == 0, r.stdout + r.stderr
     assert "Jogo ok" in r.stdout
-    with open(contestacoes, encoding="utf-8") as f:
+    with open(os.path.join(base, "sandbox_painel", "_dados_sintetico", "avaliacao_contestacoes.json"), encoding="utf-8") as f:
         decidida = json.load(f)["cteste0000aa"]
     assert decidida["status"] == "recusada" and decidida["decidido_por"] and decidida["nota"] == "Conferido na conversa (teste)"
+    with open(contestacoes, encoding="utf-8") as f:   # a "produção" não foi tocada
+        assert json.load(f)["cteste0000aa"]["status"] == "pendente"
