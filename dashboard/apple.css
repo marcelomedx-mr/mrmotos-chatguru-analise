@@ -1771,3 +1771,69 @@ details > summary::-webkit-details-marker { display: none; }
     #leadModal .modal-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
     #leadModal .modal-actions > .btn-action { justify-content: center; width: auto; min-width: 0; }
 }
+
+/* ── Jogo do atendimento (gamificacao.js): vista Desafio e mini-cartão "Sua semana", 2026-11-08 ─────────────────────
+   Só tokens do tema: vale para o escuro e o claro sem regra extra. Estrelas e medalhas são o ícone do sprite. */
+.jogo-grade { align-items: start; }
+.jogo-grade .bento-span-8 { grid-column: span 8; }   /* a grade bento não tinha 8 colunas */
+@media (max-width: 1200px) { .jogo-grade .bento-span-8, .jogo-grade .bento-span-4 { grid-column: span 12; } }
+.jogo-faixa { margin: 0; font-size: var(--fs-sm, 13px); color: var(--text-muted); }
+.jogo-card { min-width: 0; }
+.jogo-meta-texto { margin: 6px 0; font-size: var(--fs-md, 15px); }
+.jogo-meta-texto strong { font-size: 1.25em; }
+.jogo-barra { position: relative; height: 10px; border-radius: 99px; background: var(--fill-2); margin: 6px 0 10px; overflow: visible; }
+.jogo-barra > span { display: block; height: 100%; max-width: 100%; border-radius: inherit; background: var(--accent-primary); }
+.jogo-barra.batida > span { background: var(--accent-success); }
+.jogo-barra > i { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--text-primary, currentColor); opacity: .7; border-radius: 1px; }
+.jogo-itens { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.jogo-item { padding: 10px 12px; border-radius: 12px; background: var(--fill-3); }
+.jogo-item.cinza { opacity: .7; }
+.jogo-item-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.jogo-item-numeros { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-top: 4px; }
+.jogo-taxa { font-size: 1.5em; font-weight: 600; font-variant-numeric: tabular-nums; }
+.jogo-rotulo { font-size: var(--fs-xs, 12px); color: var(--text-muted); }
+.jogo-evolucao { font-size: var(--fs-xs, 12px); color: var(--accent-success-light); font-weight: 600; }
+.jogo-faltam { margin: 6px 0 0; font-size: var(--fs-sm, 13px); color: var(--accent-primary-light); }
+.jogo-estrelas { display: inline-flex; gap: 2px; }
+.jogo-estrela .ic { width: 20px; height: 20px; fill: var(--fill-1); stroke: var(--text-muted); stroke-width: 1.2; }
+.jogo-estrela.on .ic { fill: var(--accent-yellow); stroke: var(--accent-orange); }
+.jogo-estrelas.jogo-cinza .ic { fill: transparent; stroke: var(--border-color); }
+.jogo-nota { margin: 10px 0 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.jogo-nota .ic { fill: var(--accent-yellow); stroke: var(--accent-orange); }
+.jogo-nome { margin: 0 0 8px; font-size: var(--fs-md, 15px); }
+.jogo-seq-numero { margin: 4px 0; font-size: var(--fs-md, 15px); display: flex; align-items: center; gap: 6px; }
+.jogo-seq-numero strong { font-size: 1.8em; }
+.jogo-seq-numero .ic, .jogo-mini-linha .ic-flame { color: var(--accent-orange); }
+.jogo-risco { margin: 8px 0; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, var(--accent-warning) 16%, transparent);
+    color: var(--text-primary, inherit); font-size: var(--fs-sm, 13px); display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.jogo-conquistas { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.jogo-conquistas li { display: flex; gap: 8px; align-items: flex-start; color: var(--text-muted); }
+.jogo-conquistas li.ganha { color: inherit; }
+.jogo-conquistas li small { display: block; color: var(--text-muted); font-size: var(--fs-xs, 12px); }
+.jogo-medalha .ic { width: 22px; height: 22px; }
+.jogo-conquistas li.ganha .jogo-medalha .ic { color: var(--accent-yellow); }
+.jogo-grade-vendedores { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.jogo-mini-card { padding: 12px; border-radius: 14px; border: 1px solid var(--border-subtle); min-width: 0; }
+.jogo-tabela td small { color: var(--text-muted); white-space: nowrap; }
+.jogo-tabela td.jogo-faixa-0 { color: var(--accent-danger-light); }
+.jogo-tabela td.jogo-faixa-1 { color: var(--accent-orange-light); }
+.jogo-tabela td.jogo-faixa-2 { color: var(--accent-primary-light); }
+.jogo-tabela td.jogo-faixa-3 { color: var(--accent-success-light); font-weight: 600; }
+.jogo-revisao { display: grid; gap: 8px; }
+.jogo-revisao-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.jogo-como summary { cursor: pointer; font-weight: 600; display: flex; align-items: center; gap: 6px; min-height: 44px; }
+.jogo-como ul { margin: 8px 0; padding-left: 20px; display: grid; gap: 4px; }
+/* Mini-cartão na Visão Geral (Hoje): uma linha, duas no celular */
+.jogo-mini { margin: 0 0 16px; padding: 10px 14px; border-radius: 14px; background: var(--bg-card); border: 1px solid var(--border-subtle); }
+.jogo-mini[hidden] { display: none; }
+.jogo-mini-abrir { all: unset; cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; width: 100%; min-height: 44px; box-sizing: border-box; }
+.jogo-mini-abrir:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 4px; border-radius: 8px; }
+.jogo-mini-linha { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.jogo-mini-linha .ic-star, .jogo-mini-linha > .ic:first-child { fill: var(--accent-yellow); stroke: var(--accent-orange); }
+.jogo-mini .jogo-risco { margin: 8px 0 0; }
+@media (max-width: 768px) {
+    .jogo-grade-vendedores { grid-template-columns: minmax(0, 1fr); }
+    .jogo-item-topo .jogo-estrelas { width: 100%; justify-content: space-between; }
+    .jogo-estrela .ic { width: 28px; height: 28px; }
+    .jogo-mini { margin-bottom: 12px; }
+}

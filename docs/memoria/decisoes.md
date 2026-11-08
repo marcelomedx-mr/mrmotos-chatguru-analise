@@ -90,6 +90,9 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
 - **2026-11-07 · Telefone vale nas variações dos dois lados** (contato, número digitado pelo cliente, número do
   e-mail): com e sem DDD (sem DDD, completa com o da conversa e com o 62) e com e sem o 9. Número digitado em mais de 3
   conversas é da loja ou da equipe e não conta.
+- **2026-11-08 · Venda de salão conferida (revisado sem conversa) só quando quem conferiu viu todas as candidatas.**
+  Na rodada de 08/11, 11 vereditos assim saíram do `dados/vendas_ligadas.json` (o conferente viu 6 de até 43
+  candidatas) e voltam como ambíguas na próxima rodada do `scripts/ligar_vendas_rm.py`.
 - **2026-11-07 · No Painel a venda ligada entra só como `venda_rm`** {data, vendedor, veículo, ano, método, confiança},
   nunca nome, telefone, placa ou `rm_id`; a venda tem id opaco (HMAC do `rm_id` e do dia com a chave local).
 - **2026-11-04 · Canal "Instagram" é só a conversa no direct (SellFlux, `sf_`)**; quem chamou no WhatsApp vindo do
@@ -249,6 +252,8 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
 
 - **2026-09-23 · Backup semanal 7-Zip criptografado** no disco de backup, com teste de restauração
   antes de apagar cópias antigas. A senha é do dono (`MRMOTOS_BACKUP_SENHA`).
+- **2026-11-08 · Todo `.py` da raiz entra no backup** (`INCLUIR`; `test_backup_leva_todo_modulo_python_da_raiz`).
+  Antes, um servidor restaurado só do .7z não abria: faltavam visitas_site, saude_geral, acesso_cloudflare e outros.
 
 ## Redesign do painel (sandbox)
 
@@ -350,5 +355,7 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   commits e testes seguem sem dado pessoal.
 - **2026-10-16 · Regras e memória compartilhadas ficam no repositório** (`AGENTS.md` e esta pasta),
   para Claude e Codex enxergarem o mesmo contexto.
+- **2026-11-08 · Mudança que pode gerar custo de IA fica fora da junção até o dono decidir**, num commit separado
+  (ex.: ec5ea33, transcrição do áudio do Instagram, dúvida 6 da spec 010).
 - **2026-11-08 · O que sai de uso vai para `_obsoletos/AAAA-MM-DD/`.** Worktree juntado sai por `git worktree remove`,
   depois de guardar um patch; a branch sai só com `git branch -d`.

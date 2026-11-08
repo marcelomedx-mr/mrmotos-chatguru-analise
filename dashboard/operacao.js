@@ -7,13 +7,34 @@ function negocioDeCompra(tipo) {
     return !tipo || tipo === 'compra' || tipo === 'troca';
 }
 
+// Venda do RevendaMais ligada à conversa (compra_rm ou venda_rm, cascata de 2026-11-07 em vendas_rm.py): conta como
+// venda confirmada só a de confiança certa (telefone), forte (nome do comprador) ou revisada por alguém. A provável
+// (a moto e o vendedor batem) aparece para conferir e fica fora das contas. compra_rm sem confiança é a do telefone,
+// de antes da cascata. Quem já tinha comprado antes de escrever (pós-venda) não conta.
+function vendaRMConta(rm) {
+    if (!rm || rm.pos_venda) return false;
+    return !rm.confianca || rm.metodo === 'revisado' || rm.confianca === 'certo' || rm.confianca === 'forte';
+}
+
+// Como a venda do RevendaMais foi ligada à conversa: o rótulo curto (lista de vendas do Estoque) e a frase da ficha.
+function ligacaoVendaRM(rm) {
+    const metodo = (rm && rm.metodo) || 'telefone';
+    if (metodo === 'nome') return { curto: 'nome do comprador',
+        frase: 'Reconhecida pelo nome do comprador, parecido com o desta conversa, que estava ativa perto do dia da venda.' };
+    if (metodo === 'revisado') return { curto: 'conferida pela equipe',
+        frase: 'Ligada a esta conversa por quem conferiu as vendas do RevendaMais.' };
+    if (metodo === 'moto') return { curto: 'provável: mesma moto e vendedor',
+        frase: 'Provável: a conversa cita a moto vendida e foi atendida pelo vendedor da venda. Confira antes de contar.' };
+    return { curto: 'mesmo telefone', frase: 'Reconhecida pelo telefone do comprador, que é o desta conversa.' };
+}
+
 // registro: o que o time gravou para a conversa (confirmada/negada), se houver.
 // fechamentoConferido: função, só avaliada quando não há registro.
 function statusVendaLocal(c, registro, fechamentoConferido) {
     if (registro) return registro.status;
-    // O RevendaMais lançou a venda para o telefone desta conversa: é venda feita pelo WhatsApp, sem precisar
-    // conferir. Quem já tinha comprado antes de escrever (pós-venda) não conta.
-    if (c.compra_rm && !c.compra_rm.pos_venda) return 'confirmada';
+    // O RevendaMais lançou a venda para o telefone (ou o nome) desta conversa: é venda feita pelo WhatsApp, sem
+    // precisar conferir.
+    if (vendaRMConta(c.compra_rm) || vendaRMConta(c.venda_rm)) return 'confirmada';
     return c.funil === 'fechamento' && negocioDeCompra(c.tipo_negocio) && fechamentoConferido() ? 'sugerida' : '';
 }
 
@@ -1009,6 +1030,8 @@ if (typeof module !== 'undefined' && module.exports) {
         baldesDoPeriodo,
         intervaloAnterior,
         negocioDeCompra,
+        vendaRMConta,
+        ligacaoVendaRM,
         statusVendaLocal,
         prioridadeLocal,
         resumoMetaMes,
