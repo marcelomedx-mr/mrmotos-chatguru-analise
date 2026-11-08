@@ -40,6 +40,7 @@ async function esperarPorta(url, tentativas = 75) {
             ['computador', { viewport: { width: 1440, height: 900 } }],
             ['celular', { viewport: { width: 375, height: 812 }, isMobile: true, hasTouch: true }],
         ];
+        let decidida = false;
         for (const [nome, opcoes] of telas) {
             for (const tema of ['dark', 'light']) {
                 const contexto = await browser.newContext({ ...opcoes, timezoneId: 'America/Sao_Paulo', locale: 'pt-BR', bypassCSP: true, colorScheme: tema });
@@ -53,9 +54,26 @@ async function esperarPorta(url, tentativas = 75) {
                     await page.waitForFunction(() => typeof modoServidor !== 'undefined' && modoServidor && !document.getElementById('carregandoDados'), null, { timeout: 20000 });
                     await page.waitForTimeout(500);
                     await page.addScriptTag({ path: path.join(__dirname, 'gamificacao_verificacoes.js') });
+                    await page.addScriptTag({ path: path.join(__dirname, 'avaliacao_verificacoes.js') });
                 };
                 await pronta();
                 (await page.evaluate(o => window.__verificarJogo(o), { celular: nome === 'celular' })).forEach(p => problemas.push(`${tag} ${p}`));
+                // Avaliação do atendimento: a contestação pendente da base é decidida de verdade só na primeira rodada
+                (await page.evaluate(o => window.__verificarAvaliacao(o), { celular: nome === 'celular', jogo: true, decidir: !decidida }))
+                    .forEach(p => problemas.push(`${tag} ${p}`));
+                decidida = true;
+                if (prints) {
+                    await page.evaluate(() => { document.getElementById('tab-sellers').click(); mostrarVisao('sellers', 'time'); mostrarVistaTime('avaliacao'); });
+                    await page.waitForTimeout(300);
+                    await page.screenshot({ path: path.join(prints, `avaliacao-${nome}-${tema}-gerente.png`), fullPage: true });
+                    await page.evaluate(() => { document.querySelector('#tblAvaliacao tbody tr[data-aval-pessoa]')?.click(); });
+                    await page.waitForTimeout(300);
+                    await page.screenshot({ path: path.join(prints, `avaliacao-${nome}-${tema}-pessoa.png`), fullPage: true });
+                    await page.evaluate(() => { const b = D.avaliacao; window.__avalComoVendedor(Object.keys(b.vendedores).sort()[0]); renderAvaliacao(); });
+                    await page.waitForTimeout(300);
+                    await page.screenshot({ path: path.join(prints, `avaliacao-${nome}-${tema}-vendedor.png`), fullPage: true });
+                    await page.evaluate(() => { window.__avalComoGerente(); renderAvaliacao(); });
+                }
                 if (prints) {
                     await page.evaluate(() => { document.getElementById('tab-sellers').click(); document.querySelector('[data-visao-aba="sellers"][data-visao="desafio"]').click(); renderDesafio(); });
                     await page.waitForTimeout(300);
@@ -79,5 +97,6 @@ async function esperarPorta(url, tentativas = 75) {
         console.error([...new Set(problemas)].join('\n'));
         process.exit(1);
     }
-    console.log('Jogo ok: vista Desafio no computador e no celular, nos dois temas; carteira, mini-cartão e aviso uma vez só');
+    console.log('Jogo ok: vista Desafio no computador e no celular, nos dois temas; carteira, mini-cartão e aviso uma vez só;'
+        + ' avaliação do atendimento (gerente, carteira, contestação e decisão)');
 })();

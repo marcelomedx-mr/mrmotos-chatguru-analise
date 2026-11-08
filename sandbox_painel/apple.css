@@ -1217,9 +1217,8 @@ details > summary::-webkit-details-marker { display: none; }
 /* Motos: categorias, marcas e ano mais baixos (menos rolagem) */
 #content-products .chart-container-tall { height: 260px; }
 
-/* Desempenho do time: título da aba de metas e a média do time alinhada com as notas das linhas */
+/* Desempenho do time: título da aba de metas */
 .time-vista-titulo { margin: 0 0 4px; font-size: var(--fs-md); font-weight: 600; color: var(--text-primary); }
-#tblRanking tfoot td { font-weight: 600; }
 /* Com as abas no cabeçalho, o subtexto de cada aba fica a 12 px delas, e não colado */
 #cardDesempenhoTime > .bento-card-head { margin-bottom: 12px; }
 /* O que o time fez no período (pela data da mensagem), acima das três abas do cartão */
@@ -1227,7 +1226,6 @@ details > summary::-webkit-details-marker { display: none; }
 .atividade-time strong { color: var(--text-primary); }
 .atividade-time .btn-link { margin-left: 4px; }
 .time-vista > .chart-help:first-child, .time-vista-titulo + .chart-help { margin-top: 0; }
-#tblRanking tfoot .rank-barra i { background: var(--text-muted); }
 /* Cabeçalho de cartão: abas à esquerda; ferramentas e tela cheia sempre encostadas à direita, na mesma linha */
 .bento-card-head > .bento-mini-tabs { margin-right: auto; }
 .bento-card-head .card-tools { margin-bottom: 0; align-items: center; }
@@ -1824,11 +1822,6 @@ details > summary::-webkit-details-marker { display: none; }
 .jogo-conquistas li.ganha .jogo-medalha .ic { color: var(--accent-yellow); }
 .jogo-grade-vendedores { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .jogo-mini-card { padding: 12px; border-radius: 14px; border: 1px solid var(--border-subtle); min-width: 0; }
-.jogo-tabela td small { color: var(--text-muted); white-space: nowrap; }
-.jogo-tabela td.jogo-faixa-0 { color: var(--accent-danger-light); }
-.jogo-tabela td.jogo-faixa-1 { color: var(--accent-orange-light); }
-.jogo-tabela td.jogo-faixa-2 { color: var(--accent-primary-light); }
-.jogo-tabela td.jogo-faixa-3 { color: var(--accent-success-light); font-weight: 600; }
 .jogo-revisao { display: grid; gap: 8px; }
 .jogo-revisao-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
 .jogo-como summary { cursor: pointer; font-weight: 600; display: flex; align-items: center; gap: 6px; min-height: 44px; }
@@ -1841,6 +1834,109 @@ details > summary::-webkit-details-marker { display: none; }
 .jogo-mini-linha { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
 .jogo-mini-linha .ic-star, .jogo-mini-linha > .ic:first-child { fill: var(--accent-yellow); stroke: var(--accent-orange); }
 .jogo-mini .jogo-risco { margin: 8px 0 0; }
+/* Jogo v1.1: a volta ao dia limpo é destacada (nunca se fala em "quebrou"); o cartão traz os itens da avaliação */
+.jogo-voltou { margin: 4px 0; display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--accent-success-light); }
+.jogo-aval { margin: 10px 0 0; padding-top: 10px; border-top: 1px solid var(--border-subtle); font-size: var(--fs-sm, 13px);
+    color: var(--text-secondary); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+.jogo-aval .btn-link { min-height: 32px; }
+
+/* Avaliação do atendimento (spec 018): ordem alfabética, cores pelas faixas fixas, nada em vermelho por pessoa.
+   Abaixo do bronze fica neutro; o nome da faixa vai junto para quem não distingue as cores */
+.aval { display: grid; gap: 12px; min-width: 0; }
+.aval-intro { margin: 0; }
+.aval-topo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.aval-semana { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-sm, 13px); color: var(--text-secondary); }
+.aval-semana select { min-height: 36px; max-width: 100%; }
+.aval-legenda { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.aval-chip { display: inline-flex; align-items: center; min-width: 3.2em; justify-content: center; padding: 2px 8px; border-radius: 99px;
+    font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-primary); background: var(--fill-3); white-space: nowrap; }
+.aval-legenda .aval-chip { font-weight: 500; font-size: var(--fs-xs, 12px); }
+.aval-chip.aval-sem { background: transparent; color: var(--text-muted); font-weight: 400; }
+.aval-chip.aval-faixa-0 { color: var(--text-secondary); background: var(--fill-2); }
+.aval-chip.aval-faixa-1 { color: var(--accent-orange-light); background: color-mix(in srgb, var(--accent-orange) 16%, transparent); }
+.aval-chip.aval-faixa-2 { color: var(--accent-primary-light); background: color-mix(in srgb, var(--accent-primary) 16%, transparent); }
+.aval-chip.aval-faixa-3 { color: var(--accent-success-light); background: color-mix(in srgb, var(--accent-success) 18%, transparent); }
+.aval-tabela td small, .aval-semanas td small { color: var(--text-muted); white-space: nowrap; }
+.aval-tabela tbody tr { cursor: pointer; }
+.aval-tabela tbody tr:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -2px; }
+.aval-tabela tbody tr.aval-aberta td { background: color-mix(in srgb, var(--accent-primary) 10%, transparent); }
+@media (max-width: 600px) {
+    /* Tabela vira cartões: a pessoa aberta ganha a borda (e não o fundo célula a célula); o time vira um cartão também */
+    .aval-tabela tbody tr.aval-aberta { box-shadow: inset 0 0 0 2px var(--accent-primary); }
+    .aval-tabela tbody tr.aval-aberta td { background: transparent; }
+    .aval-tabela.mobile-cards tfoot, .aval-tabela.mobile-cards tfoot tr { display: block; width: 100%; box-sizing: border-box; }
+}
+.aval-tabela tfoot td { font-weight: 600; }
+/* A última coluna das tabelas do painel é texto miúdo (comentário); aqui é número como as outras */
+.aval-tabela td:last-child, .aval-semanas td:last-child { font-size: inherit; color: inherit; }
+.aval-como summary, .aval-regua summary, .aval-mais summary, .aval-item-passos summary {
+    cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; gap: 6px; }
+.aval-como ul, .aval-regua ul { margin: 6px 0; padding-left: 20px; display: grid; gap: 4px; font-size: var(--fs-sm, 13px); }
+.aval-aviso, .aval-fila-resumo { margin: 0; padding: 10px 12px; border-radius: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px;
+    background: color-mix(in srgb, var(--accent-warning) 14%, transparent); }
+.aval-detalhe { padding: 14px; border-radius: 14px; border: 1px solid var(--border-subtle); background: var(--bg-card); display: grid; gap: 12px; min-width: 0; }
+.aval-detalhe[hidden] { display: none; }
+.aval-detalhe-topo { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.aval-detalhe-acoes { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+.aval-detalhe-topo h4, .aval-cartao h4 { margin: 0; font-size: var(--fs-md, 15px); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.aval-detalhe-topo small, .aval-cartao h4 small { font-weight: 400; color: var(--text-muted); font-size: var(--fs-xs, 12px); }
+.aval-detalhe-grade { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.aval-secao { min-width: 0; }
+.aval-secao > h5 { margin: 0 0 8px; font-size: var(--fs-sm, 13px); text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); }
+.aval-cartao { padding: 14px; border-radius: 14px; background: var(--fill-3); display: grid; gap: 10px; min-width: 0; }
+.aval-cartao > .chart-help { margin: 0; }
+.aval-itens { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.aval-item { display: grid; grid-template-columns: minmax(8em, 1fr) auto; align-items: center; gap: 2px 12px; padding: 8px 10px;
+    border-radius: 10px; background: var(--bg-card); color: var(--text-primary); }
+.aval-item-nome { font-weight: 600; }
+.aval-item-valor { justify-self: end; display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.aval-item-det { grid-column: 1 / -1; font-size: var(--fs-xs, 12px); color: var(--text-muted); }
+.aval-item-passos { display: block; }
+.aval-passos { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; font-size: var(--fs-sm, 13px); }
+.aval-passos li { display: flex; justify-content: space-between; gap: 8px; }
+.aval-info { margin: 0; display: grid; gap: 4px; font-size: var(--fs-sm, 13px); }
+.aval-info > div { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding: 4px 0; border-bottom: 1px solid var(--border-subtle); }
+.aval-info dt { color: var(--text-secondary); }
+.aval-info dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.aval-eventos { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.aval-ev-resumo { margin: 0 0 8px; }
+.aval-mais-eventos { margin-top: 8px; min-height: 44px; }
+.aval-evento { padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border-subtle); min-width: 0; }
+.aval-ev-topo { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.aval-ev-topo .ic { width: 16px; height: 16px; color: var(--text-muted); }
+.aval-ev-ok .aval-ev-topo .ic { color: var(--accent-success-light); }
+.aval-ev-quando { font-size: var(--fs-xs, 12px); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.aval-ev-res { margin-left: auto; font-size: var(--fs-xs, 12px); font-weight: 600; color: var(--text-secondary); }
+.aval-ev-motivo { margin: 4px 0 0; font-size: var(--fs-sm, 13px); color: var(--text-secondary); overflow-wrap: anywhere; }
+.aval-passos-ev { margin: 6px 0 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.aval-passo { font-size: var(--fs-xs, 12px); padding: 1px 8px; border-radius: 99px; background: var(--fill-3); color: var(--text-muted); }
+.aval-passo-sim { color: var(--accent-success-light); background: color-mix(in srgb, var(--accent-success) 14%, transparent); }
+.aval-passo { display: inline-flex; align-items: center; gap: 3px; }
+.aval-passo .ic { width: 12px; height: 12px; }
+.aval-ev-conferir { margin: 4px 0 0; font-size: var(--fs-xs, 12px); color: var(--accent-orange-light); }
+.aval-ev-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 6px; }
+.aval-ev-acoes:empty { display: none; }
+.aval-ev-acoes .btn-tool, .aval-form-acoes .btn-tool, .aval-fila-resumo .btn-tool, .aval-detalhe-acoes .btn-tool { min-height: 44px; }
+.aval-ev-status { font-size: var(--fs-xs, 12px); color: var(--text-secondary); display: inline-flex; align-items: center; gap: 4px; }
+.aval-form-contestar, .aval-ct-nota { display: grid; gap: 6px; margin-top: 8px; }
+.aval-form-contestar textarea, .aval-ct-nota textarea { width: 100%; box-sizing: border-box; min-height: 64px; font: inherit;
+    padding: 8px 10px; border-radius: 10px; border: 1px solid var(--border-subtle); background: var(--bg-card); color: var(--text-primary); }
+.aval-aviso-lgpd { margin: 0; font-size: var(--fs-xs, 12px); color: var(--text-secondary); display: flex; gap: 6px; align-items: flex-start; }
+.aval-aviso-lgpd .ic { flex: 0 0 auto; width: 14px; height: 14px; margin-top: 2px; }
+.aval-form-acoes { display: flex; flex-wrap: wrap; gap: 8px; }
+.aval-fila ul, .aval-vendas { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.aval-contestacao { padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--accent-warning) 10%, transparent); }
+.aval-ct-evento, .aval-ct-motivo, .aval-ct-decisao { margin: 0 0 4px; font-size: var(--fs-sm, 13px); overflow-wrap: anywhere; }
+.aval-ct-motivo { color: var(--text-secondary); display: flex; gap: 6px; flex-wrap: wrap; align-items: baseline; }
+.aval-vendas li { font-size: var(--fs-sm, 13px); overflow-wrap: anywhere; }
+.aval-congelada { display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-xs, 12px); color: var(--text-muted); }
+.aval-congelada .ic { width: 12px; height: 12px; }
+.aval-vazio { display: flex; align-items: center; gap: 8px; }
+@media (max-width: 760px) {
+    .aval-detalhe-grade { grid-template-columns: minmax(0, 1fr); }
+    .aval-detalhe { padding: 12px; }
+    .aval-ev-res { margin-left: 0; }
+}
 @media (max-width: 768px) {
     .jogo-grade-vendedores { grid-template-columns: minmax(0, 1fr); }
     .jogo-item-topo .jogo-estrelas { width: 100%; justify-content: space-between; }

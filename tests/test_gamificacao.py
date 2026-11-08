@@ -273,13 +273,18 @@ def test_amostra_pequena_usa_4_semanas_e_sem_amostra_fica_cinza():
 
 
 def test_estrela_de_evolucao_abaixo_do_bronze():
-    antes = {s: {"vendedores": {A: {"itens": {"resposta": [1, 10]}}}} for s in ("2026-10-19", "2026-10-26", "2026-11-02", "2026-10-12")}
+    """v1.1: evolução sobre a mediana das 4 semanas antes do ciclo (o ciclo de 4 semanas começa na etapa da evolução)."""
+    cfg = {**CONFIG, "inicio_piloto": "2026-10-12", "etapas": [{"semana": 0, "liga": ["resposta", "evolucao"]}]}
+    antes = {s: {"vendedores": {A: {"itens": {"resposta": r}}}}
+             for s, r in (("2026-10-12", [1, 10]), ("2026-10-19", [2, 10]), ("2026-10-26", [1, 10]), ("2026-11-02", [1, 10]))}
     estado = {"semanas": {**antes, "2026-11-09": {"vendedores": {A: {"itens": {"resposta": [2, 10]}}}}}}
-    semana, _ = _jogador(estado, ref=h(SEG + timedelta(days=7), 13), agora=h(SEG + timedelta(days=7), 13))
-    # semana corrente (16/11) sem amostra: soma de 4 semanas 4/30 = 13%; as 4 anteriores, 5/40 = 12,5% (não sobe 5 pp)
-    assert semana["itens"]["resposta"]["estrelas"] == 0
-    estado["semanas"]["2026-11-09"]["vendedores"][A]["itens"]["resposta"] = [8, 10]   # 10/30 = 33% contra 11/40 = 27,5%
-    semana, _ = _jogador(estado, ref=h(SEG + timedelta(days=7), 13), agora=h(SEG + timedelta(days=7), 13))
+    seg2 = SEG + timedelta(days=7)
+    # semana corrente (16/11, ciclo de 09/11) sem amostra: soma de 4 semanas 4/30 = 13%; mediana antes do ciclo 10% (não
+    # passa de 10% + 5 pp)
+    semana, _ = _jogador(estado, ref=h(seg2, 13), agora=h(seg2, 13), config=cfg)
+    assert semana["itens"]["resposta"]["estrelas"] == 0 and semana["itens"]["resposta"]["evolucao_ref"] == 0.1
+    estado["semanas"]["2026-11-09"]["vendedores"][A]["itens"]["resposta"] = [3, 10]   # 5/30 = 16,7% ≥ 15%
+    semana, _ = _jogador(estado, ref=h(seg2, 13), agora=h(seg2, 13), config=cfg)
     item = semana["itens"]["resposta"]
     assert item["estrelas"] == 1 and item["evolucao"] and item["proxima"]["faixa"] == "bronze"
 
@@ -314,11 +319,11 @@ def _esquecido_na_quarta():
 
 
 def test_sequencia_dia_esquecido_zera_folga_pula_e_aguardando_nao_quebra():
-    cfg = {**CONFIG, "inicio_piloto": "2026-11-09"}
+    cfg = {**CONFIG, "inicio_piloto": "2026-11-09", "dia_limpo_tolerancia": 0, "coringa_semana": 0}
     bloco, estado, _ = rodar([aquecimento(A), _esquecido_na_quarta()], config=cfg, ref=h(SAB, 12), agora=h(SAB, 12, 5))
     dias = {d: v.get(A) for d, v in estado["dias"].items()}
     assert dias["2026-11-11"] == "esquecido" and dias["2026-11-10"] == "limpo"
-    assert estado["sequencias"][A] == {"atual": 3, "recorde": 3, "ultimo_dia": "2026-11-14"}   # qui, sex, sáb
+    assert estado["sequencias"][A] == {"atual": 3, "recorde": 3, "ultimo_dia": "2026-11-14", "voltou": False}   # qui, sex, sáb
     # folga na quinta: pulada; base parando na sexta 15h: sexta e sábado aguardando, sem quebrar
     _, estado, _ = rodar([aquecimento(A), _esquecido_na_quarta()], config=cfg, ref=h(SEX, 15), agora=h(SAB, 12, 5),
                          registros={"folgas": {A: ["2026-11-12"]}})
@@ -327,13 +332,14 @@ def test_sequencia_dia_esquecido_zera_folga_pula_e_aguardando_nao_quebra():
 
 
 def test_conquista_de_5_dias_limpos_uma_vez_so():
+    """v1.1: "5 dias limpos em 2 semanas" (a semana e a anterior), uma vez por semana, sem repetir na 2ª rodada."""
     cfg = {**CONFIG, "inicio_piloto": "2026-11-09"}
     _, estado, _ = rodar([aquecimento(A)], config=cfg, ref=h(SAB, 12), agora=h(SAB, 12, 5))
     assert estado["sequencias"][A]["atual"] == 6
-    assert [c["id"] for c in estado["conquistas"] if c["vendedor"] == A] == ["sequencia_5"]
+    assert [(c["id"], c["semana"]) for c in estado["conquistas"] if c["vendedor"] == A] == [("limpos_5_em_2", "2026-11-09")]
     bloco, estado2, _ = rodar([aquecimento(A)], config=cfg, estado=json.loads(json.dumps(estado)), ref=h(SAB, 12), agora=h(SAB, 12, 5))
     assert estado2["conquistas"] == estado["conquistas"]
-    assert {"tipo": "conquista", "id": "sequencia_5", "chave": "conquista:sequencia_5"} in bloco["vendedores"][A]["novidades"]
+    assert {"tipo": "conquista", "id": "limpos_5_em_2", "chave": "conquista:limpos_5_em_2:2026-11-09"} in bloco["vendedores"][A]["novidades"]
 
 
 def test_cliente_em_risco_hoje():

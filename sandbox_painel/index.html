@@ -583,24 +583,23 @@
                 </div>
 
                 <div class="overview-bento-grid">
-                    <!-- LINHA 2: Desempenho do time num card só — Ranking (nota da IA), Placar operacional e Metas do mês, nessa ordem -->
+                    <!-- LINHA 2: Desempenho do time num card só — Avaliação do atendimento (spec 018), Placar operacional e Metas do mês -->
                     <div class="chart-card bento-span-12" id="cardDesempenhoTime">
                         <div class="bento-card-head">
                             <h3 class="chart-title sr-only">Desempenho do time</h3>
                             <div class="bento-mini-tabs" role="tablist" aria-label="Desempenho do time">
-                                <button type="button" class="bento-tab-btn active" data-time-vista="ranking" role="tab" aria-selected="true" aria-controls="vistaRanking"><svg class="ic" aria-hidden="true"><use href="#i-trophy"/></svg> Ranking — nota da conversa (IA)</button>
+                                <button type="button" class="bento-tab-btn active" data-time-vista="avaliacao" role="tab" aria-selected="true" aria-controls="vistaAvaliacao"><svg class="ic" aria-hidden="true"><use href="#i-clipboard"/></svg> Avaliação do atendimento</button>
                                 <button type="button" class="bento-tab-btn" data-time-vista="placar" role="tab" aria-selected="false" aria-controls="vistaPlacar"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg> Placar operacional do time</button>
                                 <button type="button" class="bento-tab-btn" data-time-vista="metas" role="tab" aria-selected="false" aria-controls="vistaMetas"><svg class="ic" aria-hidden="true"><use href="#i-target"/></svg> Metas do mês</button>
                             </div>
                             <div class="card-tools">
-                                <span class="badge badge-primary" id="rankingMediaBadge" data-vista-de="ranking">0–10</span>
+                                <span class="badge badge-neutral" id="avaliacaoSelo" data-vista-de="avaliacao">cada um pelos próprios atos</span>
                                 <div class="card-tools" id="metasAcoes" data-vista-de="metas" hidden></div>
                             </div>
                         </div>
                         <p class="chart-help atividade-time" id="atividadeTime" role="status"></p>
-                        <div class="time-vista" id="vistaRanking" role="tabpanel">
-                            <p class="chart-help" id="rankingInfo">—</p>
-                            <div class="table-wrapper"><table class="leads-table data-table" id="tblRanking"></table></div>
+                        <div class="time-vista" id="vistaAvaliacao" role="tabpanel">
+                            <div id="avaliacaoConteudo" class="aval"></div>   <!-- gamificacao.js: renderAvaliacao -->
                         </div>
                         <div class="time-vista" id="vistaPlacar" role="tabpanel" hidden>
                             <div class="table-wrapper"><table class="leads-table data-table" id="tblVendedores"></table></div>
@@ -633,8 +632,8 @@
 
                     <div class="chart-card bento-span-6">
                         <div class="bento-card-head">
-                            <h3 class="chart-title">Qualidade da conversa por pilar (IA, 0–10)</h3>
-                            <span class="badge badge-neutral">Cordialidade · Proatividade · Clareza</span>
+                            <h3 class="chart-title">Passos do checklist por vendedor</h3>
+                            <span class="badge badge-neutral">cada passo para quem fez</span>
                         </div>
                         <div class="chart-container chart-container-bento-md"><canvas id="chartQualidade"></canvas></div>
                     </div>
@@ -642,8 +641,8 @@
                     <!-- LINHA 4: 6 COLUNAS (Roteiro do Atendimento) + 6 COLUNAS (Boas Práticas que Mais Convertem) -->
                     <div class="chart-card bento-span-6">
                         <div class="bento-card-head">
-                            <h3 class="chart-title">Checklist do roteiro comercial (IA)</h3>
-                            <span class="badge badge-info">Execução</span>
+                            <h3 class="chart-title">Checklist do atendimento por vendedor</h3>
+                            <span class="badge badge-info">por passo</span>
                         </div>
                         <p class="chart-help" id="roteiroInfo">—</p>
                         <div class="table-wrapper"><table class="leads-table data-table" id="tblRoteiro"></table></div>
@@ -677,7 +676,7 @@
                             <h3 class="chart-title">Pontos de atenção nos atendimentos</h3>
                             <span class="badge badge-warning" id="attentionCountBadge">0 casos</span>
                         </div>
-                        <p class="chart-help">Conversas prioritárias com falha de proatividade ou de seguimento, segundo a IA.</p>
+                        <p class="chart-help">Conversas prioritárias em que a IA viu falta de condução ou de seguimento.</p>
                         <div class="attention-list attention-list-bento" id="attentionList"></div>
                         <div class="pagination pagination-card" id="atencaoPager"></div>
                     </div>
@@ -1369,21 +1368,14 @@
                                     </div>
                                     <div class="score-bar-track"><div class="score-bar-fill" id="barTempo"></div></div>
                                 </div>
-                                <div class="score-bar-item">
+                                <div class="score-bar-item" data-so-gerente>
                                     <div class="score-bar-header">
                                         <span>Cordialidade</span>
                                         <span id="mScoreCordialidade">—/10</span>
                                     </div>
                                     <div class="score-bar-track"><div class="score-bar-fill" id="barCordialidade"></div></div>
                                 </div>
-                                <div class="score-bar-item">
-                                    <div class="score-bar-header">
-                                        <span>Proatividade</span>
-                                        <span id="mScoreProatividade">—/10</span>
-                                    </div>
-                                    <div class="score-bar-track"><div class="score-bar-fill" id="barProatividade"></div></div>
-                                </div>
-                                <div class="score-bar-item">
+                                <div class="score-bar-item" data-so-gerente>
                                     <div class="score-bar-header">
                                         <span>Clareza</span>
                                         <span id="mScoreClareza">—/10</span>

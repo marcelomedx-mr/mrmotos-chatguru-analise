@@ -55,6 +55,12 @@ do ar e pede a conferência do site/RevendaMais e a rodada completa nos interval
     GET  /api/vendedores  → {"nome do vendedor": {"desde": "AAAA-MM-DD", "por", "em"}}  só os desligados
     POST /api/vendedores  ← {"vendedor": "nome", "ativo": true|false}  (só gerente: --gerente USUARIO sim, ou o login do dono); a resposta
                             traz "logins_ligados": logins de painel que ainda apontam para o vendedor desligado
+    POST /api/avaliacao/contestar ← {"evento": "<id de 12 letras>", "motivo": "até 300 caracteres"}: login ligado a
+                            vendedor, só evento dele com falta, dentro do prazo (7 dias depois de a semana fechar) e um
+                            pedido por evento (spec 018, seção 4)
+    GET  /api/avaliacao/contestacoes → {id: {"evento", "vendedor", "motivo", "criado_em", "status", "decidido_por",
+                            "decidido_em", "nota"}}: o gerente vê todas; o vendedor, as dele
+    POST /api/avaliacao/decidir ← {"id", "decisao": "aceita"|"recusada", "nota"}: só gerente; vale na próxima rodada do 03
     GET  /api/primeiro-acesso?usuario=...&token=...  → {"usuario","vendedor"} se o convite valer (sem login)
     POST /api/primeiro-acesso ← {"usuario","token","senha"}  define a senha e consome o convite (sem login;
                                  veja --convidar-usuario). A senha antiga (se houver) continua valendo até aqui.
@@ -96,6 +102,7 @@ import dossie_motor
 import acesso_cloudflare   # login único pelo veredus.com.br (specs/011)
 import saude_geral   # tela de Saúde (spec 016, item 1)
 import gamificacao   # jogo do atendimento: o login de carteira recebe só a própria entrada (2026-11-08)
+import avaliacao     # avaliação do atendimento: filtro por papel e contestação (spec 018, 2026-11-08)
 import armazem   # dados/painel.db, etapa 7a da spec 016 (chave MRMOTOS_PAINEL_BANCO)
 import venda_unica   # venda confirmada com o código MR (spec 016, item 3)
 
@@ -108,6 +115,9 @@ VENDAS_PATH = os.path.join(BASE, "dados", "vendas.json")           # vendas conf
 REGISTROS_LOG_PATH = os.path.join(BASE, "dados", "registros_log.jsonl")   # auditoria: toda mudança, sem apagar nada
 METAS_PATH = os.path.join(BASE, "dados", "metas.json")             # metas de vendas do mês (loja e vendedor)
 VENDEDORES_INATIVOS_PATH = os.path.join(BASE, "dados", "vendedores_inativos.json")   # quem saiu da loja: some dos rankings
+# Contestações da avaliação do atendimento (spec 018): o vendedor pede, o gerente decide, o 03 aplica na rodada seguinte
+AVALIACAO_CONTESTACOES_PATH = os.path.join(BASE, "dados", "avaliacao_contestacoes.json")
+CONTESTACAO_RETENCAO_DIAS = 7 * 13   # decididas há mais de 13 semanas saem (a avaliação guarda 12): minimização LGPD
 RE_MES = re.compile(r"^\d{4}-\d{2}$")
 AJUSTES_PATH = os.path.join(BASE, 'dados', 'ajustes_leads.json')
 DADOS_DIR = os.path.join(BASE, "dados")   # leitura do site e histórico do estoque (a central junta com o Dossiê)
@@ -436,6 +446,97 @@ def metas_da_carteira(metas, vendedor):
             saida[mes] = {"loja": m.get("loja"),
                           "vendedores": {vendedor: proprios[vendedor]} if vendedor in proprios else {}}
     return saida
+
+
+def _taxa(par):
+    """[feitos, total] → taxa (None sem total)."""
+    if isinstance(par, (list, tuple)) and len(par) == 2 and all(isinstance(x, (int, float)) for x in par) and par[1]:
+        return round(par[0] / par[1], 3)
+    return None
+
+
+INFORMATIVOS_SO_DO_GERENTE = ("cordialidade", "clareza")   # notas da IA: só informação do gerente (spec 018, seção 3)
+
+
+def avaliacao_da_carteira(bloco, vendedor):
+    """O bloco `avaliacao` para quem não é gerente (spec 018, seção 9): semanas e regras; a própria entrada em
+    `vendedores` (sem cordialidade e clareza); o time só em percentual (`percentual` em cada semana: resposta, retomada,
+    atendimento, no_prazo, fila_noite, sem_resposta_1dia), sem contagens; com menos de 3 pessoas, nem o percentual (daria
+    para deduzir o número do colega). Saem as entradas, os eventos e as contestações dos colegas e os nomes sem dono."""
+    if not isinstance(bloco, dict):
+        return bloco
+    saida = {k: bloco[k] for k in ("versao", "gerado_em", "semanas", "regras") if k in bloco}
+    poucos = len(bloco.get("vendedores") or {}) < 3
+    semanas = []
+    for s in (bloco.get("time") or {}).get("semanas") or []:
+        if not isinstance(s, dict):
+            continue
+        linha = {"inicio": s.get("inicio"), "fechada": s.get("fechada")}
+        if not poucos:
+            at = s.get("atendimento") if isinstance(s.get("atendimento"), dict) else {}
+            linha["percentual"] = {k: _taxa(s.get(k)) for k in ("resposta", "retomada", "no_prazo", "fila_noite",
+                                                                 "sem_resposta_1dia")}
+            linha["percentual"]["atendimento"] = _taxa([at.get("feitos"), at.get("aplicaveis")])
+        semanas.append(linha)
+    saida["time"] = {"semanas": semanas}
+    proprio = (bloco.get("vendedores") or {}).get(vendedor) if vendedor else None
+    if isinstance(proprio, dict):
+        proprio = dict(proprio, semanas=[{k: x for k, x in s.items() if k not in INFORMATIVOS_SO_DO_GERENTE}
+                                         for s in proprio.get("semanas") or [] if isinstance(s, dict)],
+                       eventos=[e for e in proprio.get("eventos") or [] if isinstance(e, dict) and e.get("vendedor") == vendedor])
+        saida["vendedores"] = {vendedor: proprio}
+    else:
+        saida["vendedores"] = {}
+    return saida
+
+
+def conversa_da_carteira(c, vendedor):
+    """Conversa para a carteira: do checklist por vendedor fica só o da própria pessoa; do crédito da venda, se foi ela
+    quem fechou ou se ganhou assistência (o nome do colega e o "conferir" do gerente saem)."""
+    if "roteiro_por_vendedor" not in c and "venda_credito" not in c:
+        return c
+    c = dict(c)
+    rpv = c.pop("roteiro_por_vendedor", None)
+    if isinstance(rpv, dict) and vendedor in rpv:
+        c["roteiro_por_vendedor"] = {vendedor: rpv[vendedor], "_fonte": rpv.get("_fonte")}
+    vc = c.pop("venda_credito", None)
+    if isinstance(vc, dict):
+        fechou = vc.get("fechou")
+        c["venda_credito"] = {"fechou": vendedor if fechou == vendedor else None,
+                              "fechou_colega": bool(fechou) and fechou != vendedor,
+                              "assistencias": [vendedor] if vendedor in (vc.get("assistencias") or []) else []}
+    return c
+
+
+def dados_sem_avaliacao_alheia(dados, vendedor):
+    """data.js da loja para quem vê a equipe mas não é gerente (escopo equipe ou login sem vendedor): as conversas
+    seguem, mas a avaliação e o jogo saem só com a própria entrada e o time em percentual."""
+    dados = dict(dados)
+    if "avaliacao" in dados:
+        dados["avaliacao"] = avaliacao_da_carteira(dados["avaliacao"], vendedor)
+    if "gamificacao" in dados:
+        dados["gamificacao"] = gamificacao.bloco_da_carteira(dados["gamificacao"], vendedor)
+    return dados
+
+
+# data.js da equipe já filtrado por vendedor (escopo equipe sem ser gerente): poucas entradas, refeitas quando o arquivo muda
+_cache_data_js_filtrado = {}
+
+
+def data_js_filtrado(dados, assinatura, vendedor):
+    chave = (assinatura, vendedor)
+    with _lock_arquivos:
+        if assinatura is not None and chave in _cache_data_js_filtrado:
+            return _cache_data_js_filtrado[chave]
+    corpo = corpo_data_js(dados_sem_avaliacao_alheia(dados, vendedor))
+    gz = gzip.compress(corpo, compresslevel=6)
+    if assinatura is not None:
+        with _lock_arquivos:
+            for velha in [k for k in _cache_data_js_filtrado if k[0] != assinatura]:
+                _cache_data_js_filtrado.pop(velha, None)
+            if len(_cache_data_js_filtrado) < 20:
+                _cache_data_js_filtrado[chave] = (corpo, gz)
+    return corpo, gz
 
 
 def dados_painel():
@@ -1114,6 +1215,8 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         if self.path == "/api/vendedores":
             with _lock:
                 return self._json(200, carregar(VENDEDORES_INATIVOS_PATH, {}))
+        if caminho == "/api/avaliacao/contestacoes":
+            return self._get_contestacoes()
         if self.path.startswith("/api/conversa/"):
             chat_id = self.path[len("/api/conversa/"):]
             if not RE_ID.match(chat_id):
@@ -1168,15 +1271,17 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         # Só guarda a montagem quando os dados lidos são os da versão marcada: o arquivo pode ter mudado no meio
         assinatura = antes if antes == _cache_painel["assinatura"] else None
         permitidos = self._ids_carteira(dados)
-        if permitidos is None:
+        vendedor = usuarios_atuais().get(self.usuario, {}).get('vendedor')
+        if permitidos is None and (self._eh_gerente() or not ('avaliacao' in dados or 'gamificacao' in dados)):
             corpo, gz = data_js_da_equipe(dados, assinatura)
+        elif permitidos is None:
+            # Vê a loja sem ser gerente: as conversas da loja, mas a avaliação e o jogo só com a própria entrada
+            corpo, gz = data_js_filtrado(dados, assinatura, vendedor)
         else:
-            dados['conversas'] = [c for c in dados.get('conversas', []) if c['id'] in permitidos]
+            dados['conversas'] = [conversa_da_carteira(c, vendedor) for c in dados.get('conversas', []) if c['id'] in permitidos]
             dados['templates_retomada'] = []
             dados['meta'] = meta_da_carteira(dados.get('meta', {}), dados['conversas'])
-            if 'gamificacao' in dados:   # jogo: só a própria entrada, números do time em percentual, sem a análise
-                dados['gamificacao'] = gamificacao.bloco_da_carteira(
-                    dados['gamificacao'], usuarios_atuais().get(self.usuario, {}).get('vendedor'))
+            dados = dados_sem_avaliacao_alheia(dados, vendedor)   # avaliação e jogo: própria entrada, time em percentual
             corpo, gz = corpo_data_js(dados), None
         comprimir = "gzip" in self.headers.get("Accept-Encoding", "")
         if comprimir:
@@ -1356,7 +1461,7 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
 
     def do_POST(self):
         if self.path not in ("/api/retomadas", "/api/vendas", "/api/metas", "/api/vendedores", "/api/primeiro-acesso", '/api/ajustes', '/api/login', '/api/sair',
-                             "/api/saude/backup"):
+                             "/api/saude/backup", "/api/avaliacao/contestar", "/api/avaliacao/decidir"):
             return self.send_error(404)
         # Criar a própria senha é o único POST que não exige login (a pessoa ainda não tem um)
         publico = self.path in ("/api/primeiro-acesso", '/api/login')
@@ -1421,6 +1526,10 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             return self._post_metas(req)
         if self.path == "/api/vendedores":
             return self._post_vendedores(req)
+        if self.path == "/api/avaliacao/contestar":
+            return self._post_contestar(req)
+        if self.path == "/api/avaliacao/decidir":
+            return self._post_decidir(req)
         if not RE_ID.match(str(req.get("id", ""))):
             return self._json(400, {"erro": "requisição inválida"})
         chat_id = str(req["id"])
@@ -1618,6 +1727,78 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             dados[mes] = meta
             salvar(METAS_PATH, dados)
         self._json(200, {"ok": True, "metas": dados})
+
+    # ── contestação da avaliação do atendimento (spec 018, seção 4; LGPD art. 20: revisão humana) ──────────────────
+
+    def _get_contestacoes(self):
+        """O gerente vê todas; o login ligado a vendedor, só as dele; os outros, nenhuma."""
+        with _lock:
+            dados = avaliacao.validar_contestacoes(carregar(AVALIACAO_CONTESTACOES_PATH, {}))
+        if self._eh_gerente():
+            return self._json(200, dados)
+        vendedor = usuarios_atuais().get(self.usuario, {}).get("vendedor")
+        return self._json(200, {k: c for k, c in dados.items() if vendedor and c["vendedor"] == vendedor})
+
+    def _evento_da_avaliacao(self, vendedor, evento_id):
+        """O evento (das 2 últimas semanas, as que ainda podem ser contestadas) na entrada do vendedor no data.js."""
+        entrada = ((self._dados_painel().get("avaliacao") or {}).get("vendedores") or {}).get(vendedor) or {}
+        return next((e for e in entrada.get("eventos") or [] if isinstance(e, dict) and e.get("id") == evento_id
+                     and e.get("vendedor") == vendedor), None)
+
+    def _post_contestar(self, req):
+        vendedor = usuarios_atuais().get(self.usuario, {}).get("vendedor")
+        if not vendedor:
+            return self._json(403, {"erro": "só um login ligado a vendedor contesta um evento"})
+        evento_id, motivo = req.get("evento"), req.get("motivo")
+        if not isinstance(evento_id, str) or not re.fullmatch(r"[0-9a-f]{12}", evento_id):
+            return self._json(400, {"erro": "evento inválido"})
+        if not isinstance(motivo, str) or not motivo.strip() or len(motivo) > avaliacao.TEXTO_MAX:
+            return self._json(400, {"erro": f"escreva o motivo em até {avaliacao.TEXTO_MAX} caracteres"})
+        evento = self._evento_da_avaliacao(vendedor, evento_id)
+        if evento is None:
+            return self._json(404, {"erro": "evento não encontrado entre os seus das 2 últimas semanas"})
+        agora = datetime.now()
+        limpo = {k: v for k, v in evento.items() if k not in ("contestacao", "contestavel")}
+        with _lock:
+            dados = avaliacao.validar_contestacoes(carregar(AVALIACAO_CONTESTACOES_PATH, {}))
+            if any(c["evento"] == evento_id and c["vendedor"] == vendedor for c in dados.values()):
+                return self._json(409, {"erro": "este evento já foi contestado"})
+            if not avaliacao.contestavel(limpo, agora):
+                return self._json(409, {"erro": "este evento não pode ser contestado (sem falta ou fora do prazo de "
+                                                f"{avaliacao.CONTESTACAO_DIAS} dias depois de a semana fechar)"})
+            limite = (agora - timedelta(days=CONTESTACAO_RETENCAO_DIAS)).strftime("%Y-%m-%dT%H:%M")
+            dados = {k: c for k, c in dados.items() if c["status"] == "pendente" or c["criado_em"] >= limite}
+            cid = "c" + secrets.token_hex(6)
+            registro = {"evento": evento_id, "vendedor": vendedor, "motivo": motivo.strip(),
+                        "criado_em": agora.strftime("%Y-%m-%dT%H:%M"), "status": "pendente", "decidido_por": None,
+                        "decidido_em": None, "nota": ""}
+            dados[cid] = registro
+            auditar("avaliacao_contestacao", evento_id, self.usuario, None, {"id": cid, **registro})
+            salvar(AVALIACAO_CONTESTACOES_PATH, dados)
+        self._json(200, {"ok": True, "id": cid, "contestacao": registro})
+
+    def _post_decidir(self, req):
+        if not self._eh_gerente():
+            return self._json(403, {"erro": "só o gerente decide a contestação"})
+        cid, decisao, nota = req.get("id"), req.get("decisao"), req.get("nota")
+        if not isinstance(cid, str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,40}", cid) or decisao not in ("aceita", "recusada"):
+            return self._json(400, {"erro": "pedido inválido"})
+        if nota is not None and (not isinstance(nota, str) or len(nota) > avaliacao.TEXTO_MAX):
+            return self._json(400, {"erro": f"a nota tem no máximo {avaliacao.TEXTO_MAX} caracteres"})
+        agora = datetime.now().strftime("%Y-%m-%dT%H:%M")
+        with _lock:
+            dados = avaliacao.validar_contestacoes(carregar(AVALIACAO_CONTESTACOES_PATH, {}))
+            antes = dados.get(cid)
+            if antes is None:
+                return self._json(404, {"erro": "contestação não encontrada"})
+            if antes["status"] != "pendente":
+                return self._json(409, {"erro": "esta contestação já foi decidida"})
+            depois = dict(antes, status=decisao, decidido_por=self.usuario, decidido_em=agora, nota=(nota or "").strip())
+            dados[cid] = depois
+            auditar("avaliacao_decisao", antes["evento"], self.usuario, {"id": cid, **antes}, {"id": cid, **depois})
+            salvar(AVALIACAO_CONTESTACOES_PATH, dados)
+        self._json(200, {"ok": True, "contestacao": depois,
+                         "aviso": "vale na próxima atualização do painel (a semana corrigida fica marcada)"})
 
     def _post_vendedores(self, req):
         """Liga/desliga um vendedor (quem saiu da loja deixa de aparecer nos rankings e no placar; as

@@ -25,6 +25,7 @@ import armazem  # conversas, classificação e análise também no dados/painel.
 import estoque_central
 import vendas_rm
 import gamificacao  # jogo do atendimento e análise dos vendedores v2 (chave MRMOTOS_GAMIFICACAO, 2026-11-08)
+import avaliacao  # avaliação do atendimento: cada um pelos próprios atos, sempre calculada (spec 018, 2026-11-08)
 INPUT_PATH = os.path.join(BASE_DIR, "dados", "conversas_processadas.json")
 OUTPUT_PATH = os.path.join(BASE_DIR, "dados", "analise_completa.json")
 DASHBOARD_DATA_PATH = os.path.join(BASE_DIR, "dashboard", "data.js")
@@ -1295,33 +1296,211 @@ def gerar_mensagens_js(conversas):
     print(f"   [OK] Conversas para a ficha: {MENSAGENS_JS_PATH} ({os.path.getsize(MENSAGENS_JS_PATH) / 1e6:.1f} MB)")
 
 
-def gerar_gamificacao(dashboard_data, conversas):
-    """Jogo do atendimento (gamificacao.py), só com a chave MRMOTOS_GAMIFICACAO: lê registros, configuração e estado,
-    calcula e grava o estado. Ligada: o bloco vai no data.js e a conversa em risco ganha `em_risco`. Sombra: o bloco vai
-    só para dados/gamificacao_sombra.json, fora do painel (o data.js de um servidor ainda sem o filtro de carteira o
-    levaria a qualquer login). Falha aqui não derruba o painel, como o contexto do estoque."""
+AVALIACAO_ESTADO = "avaliacao_estado.json"            # 12 semanas congeladas da avaliação (spec 018, seção 4)
+AVALIACAO_CONTESTACOES = "avaliacao_contestacoes.json"   # contestações (servidor.py grava; aqui só se lê)
+VENDEDORES_NOMES = "vendedores_nomes.json"             # mapa de nomes entre sistemas (scripts/gerar_nomes_vendedores.py)
+# Informativos da análise do jogo que entram na linha de cada pessoa (spec 10). Cordialidade e clareza saem das notas
+# da IA ([cordialidade, proatividade, clareza]): só informação do gerente; proatividade sai da tela.
+INFORMATIVOS_DO_JOGO = ("ritmo", "t1_p50", "t1_p90", "ate5", "ate15", "ate60", "comecou_vazia", "pegou_atrasado",
+                        "so_registro", "objecoes", "dias_trabalhados", "dias_limpos", "dias_coringa", "dias_sem_mensagem")
+
+
+def contexto_do_jogo(dashboard_data, modo=None):
+    """O que o jogo e a avaliação leem do dados/: registros do time, configuração, estados, contestações e o mapa de
+    nomes. Nada é gravado aqui."""
+    pasta = os.path.join(BASE_DIR, "dados")
+    ler = lambda nome, padrao=None: armazem.ler(os.path.join(pasta, nome), {} if padrao is None else padrao)
+    arquivo = lambda nome, padrao=None: armazem.ler_arquivo(os.path.join(pasta, nome), padrao)
+    usuarios = arquivo("painel_usuarios.json")   # só o vendedor ligado a cada login: quem joga
+    logins = ({u["vendedor"] for u in usuarios.values() if isinstance(u, dict) and u.get("vendedor")}
+              if isinstance(usuarios, dict) else None)
+    meta = dashboard_data["meta"]
+    return {
+        "registros": {"retomadas": ler("retomadas.json"), "vendas": ler("vendas.json"), "ajustes": ler("ajustes_leads.json"),
+                      "inativos": ler("vendedores_inativos.json"), "metas": ler("metas.json"),
+                      "folgas": arquivo("folgas.json", {}), "logins": logins},
+        "config": arquivo("gamificacao_config.json", {}),
+        "referencia": {**meta, "modo": modo or "ligado", "instagram_medido": bool(meta.get("sellflux"))
+                       and gamificacao.variavel("MRMOTOS_ZERNIO_RESPOSTAS") == "1"},
+        # MRMOTOS_GAMIFICACAO_AGORA: só nos testes (relógio fixo na base sintética)
+        "agora": gamificacao._dt(os.environ.get("MRMOTOS_GAMIFICACAO_AGORA")) or datetime.now(),
+        "estado_jogo": arquivo("gamificacao_estado.json", {}),
+        "estado_avaliacao": arquivo(AVALIACAO_ESTADO, {}),
+        "contestacoes": arquivo(AVALIACAO_CONTESTACOES, {}),
+        "mapa_nomes": arquivo(VENDEDORES_NOMES, None),
+    }
+
+
+def calcular_avaliacao(conversas, painel, classificacao_ia, ctx, transcricao=None):
+    """Avaliação do atendimento (avaliacao.py) e jogo (gamificacao.py) numa conta só, sem ler nem gravar arquivo (o
+    scripts/calibrar_gamificacao.py também usa). `painel`: as conversas do data.js (com venda_rm e roteiro); `ctx`: o
+    de contexto_do_jogo. O jogo lê os itens da avaliação (gamificacao.calcular(..., itens=...)): uma regra só.
+
+    Devolve {"jogo": (bloco, estado, em_risco) ou None se o jogo falhou, "erro_jogo", "bloco", "estado",
+    "por_conversa": {chat_id: {"roteiro_por_vendedor", "venda_credito"}}, "eventos", "fontes", "vendas", "falhas"}."""
+    registros, agora = ctx["registros"], ctx["agora"]
+    cfg = gamificacao._config(ctx["config"])
+    feriados = cfg["feriados"]
+    fora = set(cfg.get("fora_do_jogo") or []) | set((registros.get("inativos") or {}).keys())
+    contestacoes = avaliacao.validar_contestacoes(ctx.get("contestacoes"))
+    aceitas = {k: c for k, c in contestacoes.items() if c["status"] == "aceita"}
+    resultados = {c["id"]: c for c in painel}
+    captura = {"eventos": []}
+
+    def itens(ocorrencias):
+        """Eventos do jogo (R2 e R4) para a avaliação e, com as contestações aceitas, os itens com estrela do jogo."""
+        try:
+            captura["eventos"] = avaliacao.eventos_do_jogo(ocorrencias, fora)
+            return avaliacao.itens_do_jogo(avaliacao.aplicar_contestacoes(captura["eventos"], aceitas))
+        except Exception as e:   # o jogo segue com os próprios contadores (mesmas regras)
+            captura["erro_itens"] = f"{type(e).__name__}: {e}"
+            return None
+    jogo, erro_jogo, aux = None, None, {}
+    try:
+        jogo = gamificacao.calcular(conversas, resultados, registros, ctx.get("estado_jogo") or {}, ctx["config"],
+                                    ctx["referencia"], agora, itens=itens, contexto=aux)
+    except Exception as e:
+        erro_jogo = f"{type(e).__name__}: {e}"
+    # Reaproveita o que o jogo já leu das mensagens (o 03 ficava ~10 s mais lento lendo tudo de novo)
+    atividade = aux["atividade"] if "atividade" in aux else gamificacao.dias_trabalhados(conversas)
+    prontas = aux["prontas"] if "prontas" in aux else gamificacao.mensagens_prontas(conversas)
+    indice = avaliacao.indice_de_nomes(set(atividade) | set(registros.get("logins") or ()), ctx.get("mapa_nomes"))
+
+    meta = ctx["referencia"]
+    ref = gamificacao._dt(meta.get("data_referencia_iso")) or agora
+    base_wa = gamificacao._dt(meta.get("chatguru_ate")) or ref
+    base_ig = gamificacao._dt(meta.get("sellflux_ate")) or ref
+    escala = gamificacao.Escala(atividade, registros.get("folgas"), feriados, fora, ref.date())
+    ajustes = registros.get("ajustes") or {}
+    ias = classificacao_ia or {}
+    eventos = list(captura["eventos"])
+    por_conversa, fontes, falhas = {}, Counter(), 0
+    conversas_por_id = {}
+    for conv in conversas:
+        cid = conv.get("chat_id")
+        conversas_por_id[cid] = conv
+        try:
+            ajuste = ajustes.get(cid)
+            base = base_ig if str(cid).startswith("sf_") else base_wa
+            msgs = avaliacao._mensagens(conv, prontas, indice)   # lidas uma vez para a participação e o checklist
+            if not any(m["time"] for m in msgs):
+                continue   # sem ninguém do time na conversa: nada a avaliar
+            part = avaliacao.participacao(conv, prontas, ajuste, escala.trabalhou, indice, ate=base, feriados=feriados,
+                                          msgs=msgs)
+            res = resultados.get(cid) or {}
+            ia = ias.get(cid) or {}
+            # O roteiro da conversa (IA "sim"/"nao" ou data.js 1/0) e, nas classificações novas, o da IA por vendedor
+            cls = {**res, **({"roteiro_por_vendedor": ia["roteiro_por_vendedor"]} if ia.get("roteiro_por_vendedor") else {})}
+            rpv = avaliacao.roteiro_por_vendedor(conv, cls, part, prontas, ajuste, escala.trabalhou, indice, base, feriados,
+                                                 transcricao, msgs=msgs)
+            fontes[rpv.get("_fonte")] += 1
+            # No data.js, só "sim" e "nao" de cada pessoa (passo que falta = não se aplica): metade do tamanho
+            pessoas = {v: {i: x for i, x in itens_v.items() if x != "nao_se_aplica"}
+                       for v, itens_v in rpv.items() if not v.startswith("_")}
+            if pessoas:
+                por_conversa.setdefault(cid, {})["roteiro_por_vendedor"] = {**pessoas, "_fonte": rpv["_fonte"]}
+            eventos += avaliacao.eventos_roteiro(cid, rpv, part, fora, roteiro_conversa=res.get("roteiro"),
+                                                 quando_conversa=max(m["t"] for m in msgs if m["time"]))
+        except Exception:
+            falhas += 1   # uma conversa estranha não derruba a avaliação inteira
+    # Venda do painel só com a conversa ainda na base (a de um titular excluído fica em vendas.json, mas sai daqui)
+    vendas_painel = {cid: x for cid, x in (registros.get("vendas") or {}).items() if cid in resultados}
+    credito = avaliacao.credito_vendas(resultados, vendas_painel, conversas_por_id, indice, prontas)
+    for cid, c in credito.items():
+        if cid in resultados:
+            por_conversa.setdefault(cid, {})["venda_credito"] = {"fechou": c["fechou"], "assistencias": c["assistencias"],
+                                                                 "conferir": c["conferir"]}
+    eventos += avaliacao.eventos_vendas(credito, fora)
+
+    semana_atual = gamificacao.semana_de(ref)
+    semanas = [semana_atual - timedelta(days=7 * k) for k in range(avaliacao.SEMANAS)]
+    extras, extras_time, membros = {}, {}, set()
+    if jogo:
+        bloco_jogo = jogo[0]
+        membros = set(bloco_jogo.get("analise") or {})
+        for v, analise in (bloco_jogo.get("analise") or {}).items():
+            for linha in analise.get("semanas") or []:
+                notas = linha.get("notas") or [None, None, None]
+                extras[(v, linha["inicio"])] = {**{k: linha.get(k) for k in INFORMATIVOS_DO_JOGO},
+                                                "cordialidade": notas[0], "clareza": notas[2]}
+        for linha in bloco_jogo.get("analise_time") or []:
+            extras_time[linha["inicio"]] = {"no_prazo": linha["no_prazo"], "sem_resposta_1dia": linha["sem_resposta_1dia"],
+                                            "fila_noite": linha["fila_noite"], "t1_p50": linha["t1_p50"]}
+    fechar = [s for s in semanas if gamificacao.semana_fechavel(s, ref, agora)]
+    # LGPD: conversa excluída a pedido do titular sai também da memória congelada
+    congelado = avaliacao.esquecer_conversas(ctx.get("estado_avaliacao") or {}, conversas_por_id)
+    estado = avaliacao.congelar(congelado, eventos, fechar, agora, contestacoes,
+                                extras=extras, extras_time=extras_time)
+    lista = {s.isoformat() for s in semanas}
+    pessoas = (membros | {e["vendedor"] for e in eventos if e.get("individual") and e.get("vendedor") and e["semana"] in lista}
+               | {v for s, reg in estado["semanas"].items() if s in lista for v in reg.get("vendedores") or {}})
+    pessoas -= fora | set(avaliacao.SEM_PESSOA)
+    faixas = {**avaliacao.FAIXAS, **{k: v for k, v in cfg["faixas"].items() if k in ("resposta", "retomada", "atendimento")}}
+    bloco = avaliacao.montar_bloco(estado, eventos, semanas, agora, contestacoes, pessoas, extras, extras_time,
+                                   avaliacao.nomes_sem_dono(credito), faixas)
+    vendas = Counter()
+    for c in credito.values():
+        vendas["fechou" if c["fechou"] else "sem_dono"] += 1
+        vendas["assistencias"] += len(c["assistencias"])
+        vendas["conferir"] += bool(c["conferir"])
+    return {"jogo": jogo, "erro_jogo": erro_jogo or captura.get("erro_itens"), "bloco": bloco, "estado": estado,
+            "por_conversa": por_conversa, "eventos": len(eventos), "fontes": dict(fontes), "vendas": dict(vendas),
+            "falhas": falhas}
+
+
+def gerar_avaliacao(dashboard_data, conversas, classificacao_ia=None):
+    """Avaliação do atendimento (spec 018), SEMPRE, com ou sem a chave do jogo: calcula com o avaliacao.py, grava
+    dados/avaliacao_estado.json (troca atômica), põe o bloco `avaliacao` no data.js (eventos só das 2 últimas semanas)
+    e, em cada conversa, `roteiro_por_vendedor` e `venda_credito`. O servidor filtra o bloco para a carteira. Devolve a
+    conta (o gerar_gamificacao reaproveita o jogo calculado aqui) ou None. Falha aqui não derruba o painel."""
+    inicio = time.time()
+    try:
+        ctx = contexto_do_jogo(dashboard_data, gamificacao.modo_da_chave())
+        ia = modulo_ia()
+
+        def transcricao(link):
+            return ia.TRANSCRICOES.get(ia.chave_audio(link))
+        calculo = calcular_avaliacao(conversas, dashboard_data["conversas"], classificacao_ia, ctx, transcricao)
+        armazem.gravar_arquivo(os.path.join(BASE_DIR, "dados", AVALIACAO_ESTADO), calculo["estado"])
+        dashboard_data["avaliacao"] = calculo["bloco"]
+        for c in dashboard_data["conversas"]:
+            c.update(calculo["por_conversa"].get(c["id"]) or {})
+        f, v = calculo["fontes"], calculo["vendas"]
+        print(f"   [OK] Avaliação do atendimento: {len(calculo['bloco']['vendedores'])} pessoa(s), {calculo['eventos']:,} eventos;"
+              f" checklist por vendedor em {sum(1 for x in calculo['por_conversa'].values() if 'roteiro_por_vendedor' in x):,}"
+              f" conversa(s) (IA {f.get('ia', 0)}, um vendedor só {f.get('unico', 0)}, regra {f.get('regra', 0)});"
+              f" vendas: {v.get('fechou', 0)} com quem fechou, {v.get('assistencias', 0)} assistência(s),"
+              f" {v.get('conferir', 0)} a conferir, {v.get('sem_dono', 0)} sem dono ({time.time() - inicio:.1f} s)")
+        if calculo["falhas"]:
+            print(f"   ⚠️  Avaliação: {calculo['falhas']} conversa(s) puladas por erro.")
+        if calculo["erro_jogo"]:
+            print(f"   ⚠️  Avaliação sem os itens do jogo ({calculo['erro_jogo']}).")
+        return calculo
+    except Exception as e:
+        print(f"   ⚠️  Avaliação do atendimento não calculada ({type(e).__name__}: {e}).")
+        return None
+
+
+def gerar_gamificacao(dashboard_data, conversas, calculo=None):
+    """Jogo do atendimento (gamificacao.py), só com a chave MRMOTOS_GAMIFICACAO: grava o estado. Ligada: o bloco vai no
+    data.js e a conversa em risco ganha `em_risco`. Sombra: o bloco vai só para dados/gamificacao_sombra.json, fora do
+    painel (o data.js de um servidor ainda sem o filtro de carteira o levaria a qualquer login). Usa o jogo já
+    calculado pela avaliação (`calculo`, com os itens dela); sem ele, calcula sozinho. Falha aqui não derruba o
+    painel, como o contexto do estoque."""
     modo = gamificacao.modo_da_chave()
     if not modo:
         return
     try:
         pasta = os.path.join(BASE_DIR, "dados")
-        ler = lambda nome, padrao=None: armazem.ler(os.path.join(pasta, nome), {} if padrao is None else padrao)
-        arquivo = lambda nome, padrao=None: armazem.ler_arquivo(os.path.join(pasta, nome), padrao)
-        usuarios = arquivo("painel_usuarios.json")   # só o vendedor ligado a cada login: quem joga
-        logins = ({u["vendedor"] for u in usuarios.values() if isinstance(u, dict) and u.get("vendedor")}
-                  if isinstance(usuarios, dict) else None)
-        registros = {"retomadas": ler("retomadas.json"), "vendas": ler("vendas.json"), "ajustes": ler("ajustes_leads.json"),
-                     "inativos": ler("vendedores_inativos.json"), "metas": ler("metas.json"),
-                     "folgas": arquivo("folgas.json", {}), "logins": logins}
-        meta = dashboard_data["meta"]
-        referencia = {**meta, "modo": modo, "instagram_medido": bool(meta.get("sellflux"))
-                      and gamificacao.variavel("MRMOTOS_ZERNIO_RESPOSTAS") == "1"}
-        # MRMOTOS_GAMIFICACAO_AGORA: só nos testes (relógio fixo na base sintética)
-        agora = gamificacao._dt(os.environ.get("MRMOTOS_GAMIFICACAO_AGORA")) or datetime.now()
         estado_path = os.path.join(pasta, "gamificacao_estado.json")
-        bloco, estado, em_risco = gamificacao.calcular(
-            conversas, {c["id"]: c for c in dashboard_data["conversas"]}, registros, arquivo("gamificacao_estado.json", {}),
-            arquivo("gamificacao_config.json", {}), referencia, agora)
+        if calculo and calculo.get("jogo"):
+            bloco, estado, em_risco = calculo["jogo"]
+            bloco["modo"] = modo
+        else:
+            ctx = contexto_do_jogo(dashboard_data, modo)
+            bloco, estado, em_risco = gamificacao.calcular(
+                conversas, {c["id"]: c for c in dashboard_data["conversas"]}, ctx["registros"], ctx["estado_jogo"],
+                ctx["config"], ctx["referencia"], ctx["agora"])
         armazem.gravar_arquivo(estado_path, estado)
         if modo == "sombra":
             armazem.gravar_arquivo(os.path.join(pasta, "gamificacao_sombra.json"), {**bloco, "em_risco": em_risco})
@@ -1669,7 +1848,9 @@ def main():
         'estoque': estoque,
         'conversas': dashboard_conversas,
     }
-    gerar_gamificacao(dashboard_data, conversas)   # só com a chave MRMOTOS_GAMIFICACAO
+    # Avaliação do atendimento sempre (depois da venda_rm e da revisão); o jogo, só com a chave, reaproveita a conta
+    calculo_avaliacao = gerar_avaliacao(dashboard_data, conversas, classificacao_ia)
+    gerar_gamificacao(dashboard_data, conversas, calculo_avaliacao)   # só com a chave MRMOTOS_GAMIFICACAO
     
     gravar_js_do_painel(DASHBOARD_DATA_PATH, "// Dados gerados automaticamente - " + datetime.now().strftime("%d/%m/%Y %H:%M:%S") + "\n",
                         "const DASHBOARD_DATA", dashboard_data)

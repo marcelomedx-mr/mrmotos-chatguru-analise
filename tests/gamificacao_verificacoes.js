@@ -51,11 +51,20 @@ window.__verificarJogo = async function ({ celular = false } = {}) {
     const nomes = [...visao().querySelectorAll('.jogo-grade-vendedores .jogo-nome')].map(e => e.textContent.trim());
     if (nomes.length < 2) problemas.push(`gerente devia ver um cartão por vendedor (viu ${nomes.length})`);
     if (JSON.stringify(nomes) !== JSON.stringify([...nomes].sort((x, y) => x.localeCompare(y, 'pt-BR')))) problemas.push(`cartões fora da ordem alfabética: ${nomes.join(', ')}`);
-    if (!/Análise dos vendedores/.test(texto()) || !visao().querySelector('.jogo-tabela tbody tr')) problemas.push('gerente sem a análise dos vendedores');
+    // Spec 018: a análise de cada vendedor é uma só, a da Avaliação do atendimento (o Desafio aponta para ela)
+    if (visao().querySelector('.jogo-tabela') || /Análise dos vendedores/.test(texto())) problemas.push('o Desafio ainda tem a análise própria dos vendedores');
     if (!visao().querySelector('.jogo-revisao [data-ficha]')) problemas.push('revisão do dono sem link de ficha');
-    const tabela = visao().querySelector('.jogo-tabela');
-    if (tabela && !tabela.closest('.table-wrapper')) problemas.push('tabela da análise fora do table-wrapper');
+    if (/quebr/i.test(texto())) problemas.push('a vista do jogo fala em "quebrou"');
     conferirVista('gerente');
+    const irAvaliacao = visao().querySelector('[data-jogo="avaliacao"]');
+    if (!irAvaliacao) problemas.push('o Desafio do gerente não leva à Avaliação do atendimento');
+    else {
+        irAvaliacao.click();
+        await espera(300);
+        if (document.getElementById('vistaAvaliacao')?.hidden !== false || document.getElementById('visaoTime').hidden) problemas.push('o link do Desafio não abriu a Avaliação do atendimento');
+        botao.click();
+        await espera(300);
+    }
 
     // 2. Vendedor (carteira): um cartão só, sem a análise e sem a grade dos colegas
     const eu = window.__jogoComoVendedor();
@@ -64,6 +73,15 @@ window.__verificarJogo = async function ({ celular = false } = {}) {
     if (/Análise dos vendedores|Revisão do dono/.test(texto())) problemas.push('carteira vê a análise ou a revisão do dono');
     if (visao().querySelectorAll('.jogo-semana').length !== 1 || !/Sua semana/.test(texto())) problemas.push('carteira devia ver só "Sua semana"');
     if (!visao().querySelector('.jogo-estrelas .ic use[href="#i-star"]')) problemas.push('estrelas sem o ícone do sprite');
+    // O cartão do jogo lê os itens da avaliação (checklist, vendas e assistências) e leva ao "por que contou"
+    if (D.avaliacao && (!/passos/.test(texto()) || !/assist|venda/i.test(texto()))) problemas.push('o cartão do jogo não traz os itens da avaliação');
+    if (D.avaliacao && !visao().querySelector('[data-jogo="avaliacao"]')) problemas.push('o cartão do jogo não leva ao "por que contou"');
+    // v1.1: coringa à vista, a volta ao dia limpo destacada, nunca "quebrou"
+    const b = D.gamificacao;
+    const seq = b.vendedores[eu].sequencia || {};
+    if ((b.regras.dia_limpo || {}).coringa_semana && seq.ligada !== false && !/coringa/i.test(texto())) problemas.push('a sequência não mostra o coringa da semana');
+    if (seq.voltou && !visao().querySelector('.jogo-voltou')) problemas.push('a volta ao dia limpo não foi destacada');
+    if (/quebr/i.test(texto())) problemas.push('a vista da carteira fala em "quebrou"');
     conferirVista('carteira');
 
     // 3. Mini-cartão em Hoje, para quem joga (cabe em 2 linhas no celular)

@@ -205,19 +205,23 @@ vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), contexto);
         { vendedor: 'Ana Souza', leads: 30, primeiras: 28, t1r: 25, rapido: 0.5, t1rUtil: 9, naoSeguiu: 0.2, proposta: 0.30, vendas: 2, nota: 7.6, quentes: 7, desligado: false },
         { vendedor: 'Ex Vendedor', leads: 50, primeiras: 50, t1r: 2, rapido: 0.95, t1rUtil: 1, naoSeguiu: 0.0, proposta: 0.90, vendas: 10, nota: 9.5, quentes: 12, desligado: true },
     ];
-    const time = { leads: 70, primeiras: 63, t1r: 18, rapido: 0.61, t1rUtil: 6, naoSeguiu: 0.14, proposta: 0.38, vendas: 7, nota: 8.1, quentes: 10 };
-    const ranqueados = [{ vendedor: 'Carlos Silva', nota: 8.4, n: 25 }, { vendedor: 'Ana Souza', nota: 7.6, n: 22 }];
-    const conversasAtivas = [
-        { _nota: 8.4, score_cordialidade: 9.0, score_proatividade: 8.0, score_clareza: 8.2 },
-        { _nota: 7.8, score_cordialidade: 8.0, score_proatividade: 7.4, score_clareza: 8.0 },
-    ];
+    const time = { leads: 70, primeiras: 63, t1r: 18, rapido: 0.61, t1rUtil: 6, naoSeguiu: 0.14, proposta: 0.38, vendas: 7, quentes: 10 };
+    // Spec 018: o cartão de qualidade passa da nota da IA para o checklist do time (passos feitos por item), sem líder
+    const checklist = { feitos: 30, aplicaveis: 48, conversas: 9,
+        itens: { se_apresentou: [2, 6], convidou_visita: [5, 6], pediu_fechamento: [1, 6], fez_follow_up: [0, 0] } };
 
-    const res = contexto.resumoAtendimentoTime(linhas, time, ranqueados, conversasAtivas);
-    assert.equal(res.qualidade.notaTime, 8.1);
-    assert.equal(res.qualidade.cordialidade, 8.5);
-    assert.equal(res.qualidade.proatividade, 7.7);
-    assert.equal(res.qualidade.clareza, 8.1);
-    assert.equal(res.qualidade.lider.vendedor, 'Carlos Silva');
+    const res = contexto.resumoAtendimentoTime(linhas, time, checklist);
+    assert.equal(res.atendimento.feitos, 30);
+    assert.equal(res.atendimento.aplicaveis, 48);
+    assert.equal(res.atendimento.taxa, 63, '30 de 48 passos = 63%');
+    assert.equal(res.atendimento.conversas, 9);
+    assert.deepEqual(Array.from(res.atendimento.faltam, x => x.item), ['pediu_fechamento', 'se_apresentou', 'convidou_visita'],
+        'os passos que o time mais deixa de fazer primeiro; passo que não se aplicou em nenhuma conversa fica de fora');
+    assert.equal(res.qualidade, undefined, 'sem a nota da IA no resumo');
+    assert.ok(!/proatividade|lider"/.test(JSON.stringify(res.atendimento)), 'sem proatividade e sem líder');
+    const vazio = contexto.resumoAtendimentoTime(linhas, time, null);
+    assert.equal(vazio.atendimento.taxa, null);
+    assert.equal(vazio.atendimento.faltam.length, 0);
     assert.equal(res.velocidade.t1rUtil, 6);
     assert.equal(res.velocidade.pctRapido15m, 61);
     assert.equal(res.velocidade.maisRapido.vendedor, 'Carlos Silva', 'Vendedor desligado não deve liderar velocidade');
@@ -227,6 +231,38 @@ vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), contexto);
     assert.equal(res.carga.quentesTotal, 10, 'Quentes de desligados não entram na carga ativa do time');
     assert.equal(res.carga.maiorFila.vendedor, 'Ana Souza');
     assert.equal(res.carga.maiorFila.quentes, 7);
+}
+
+// 7b. Checklist do atendimento (spec 018, R5): cada passo conta para quem fez, pelo roteiro_por_vendedor da conversa;
+// o time soma o checklist da conversa inteira. data.js antigo (sem a avaliação): o da conversa vai para quem a atendeu
+{
+    assert.equal(typeof contexto.checklistConversas, 'function', 'checklistConversas deve existir em operacao.js');
+    const conversas = [
+        { vendedor_principal: 'Yara Teste', roteiro: { se_apresentou: 1, convidou_visita: 0, pediu_fechamento: null },
+          roteiro_por_vendedor: { 'Xavier Teste': { se_apresentou: 'sim' }, 'Yara Teste': { convidou_visita: 'nao' }, _fonte: 'regra' } },
+        { vendedor_principal: 'Yara Teste', roteiro: { se_apresentou: 1 },
+          roteiro_por_vendedor: { 'Yara Teste': { se_apresentou: 'sim', pediu_fechamento: 'nao', ofereceu_simulacao: 'nao_se_aplica' }, _fonte: 'ia' } },
+        { vendedor_principal: 'Xavier Teste', roteiro: { fez_follow_up: 1 } },
+        { vendedor_principal: 'Xavier Teste' },
+    ];
+    const par = (r, i) => Array.from(r.itens[i]);
+    const time = contexto.checklistConversas(conversas);
+    assert.equal(time.feitos, 3);
+    assert.equal(time.aplicaveis, 4);
+    assert.equal(time.conversas, 3);
+    assert.deepEqual(par(time, 'se_apresentou'), [2, 2]);
+    assert.deepEqual(par(time, 'convidou_visita'), [0, 1]);
+    const x = contexto.checklistConversas(conversas, 'Xavier Teste');
+    assert.equal(x.feitos, 1, 'Xavier fez a apresentação na conversa que a Yara terminou');
+    assert.equal(x.aplicaveis, 1, 'o checklist da conversa do Xavier sem roteiro_por_vendedor não vira dele');
+    const y = contexto.checklistConversas(conversas, 'Yara Teste');
+    assert.equal(y.feitos, 1);
+    assert.equal(y.aplicaveis, 3, '"nao_se_aplica" não entra na conta');
+    assert.equal(y.conversas, 2);
+    assert.equal(contexto.checklistConversas(conversas, '_fonte').aplicaveis, 0);
+    const antigo = contexto.checklistConversas(conversas, 'Yara Teste', { porVendedor: false });
+    assert.equal(antigo.feitos, 2);
+    assert.equal(antigo.aplicaveis, 3);
 }
 
 // 8. Resumo executivo da aba Motos / Produtos (Command Deck)

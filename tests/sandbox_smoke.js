@@ -63,6 +63,7 @@ async function esperarPorta(url, tentativas = 75) {
             await page.waitForTimeout(1500);
             if (!saiu['/api/estoque'] || !chegou['/api/retomadas']) problemas.push(`[${nome}] abertura sem /api/retomadas ou /api/estoque`);
             else if (saiu['/api/estoque'] > chegou['/api/retomadas']) problemas.push(`[${nome}] estoque só foi pedido depois de os registros chegarem`);
+            await page.addScriptTag({ path: path.join(__dirname, 'avaliacao_verificacoes.js') });
             await page.addScriptTag({ path: path.join(__dirname, 'sandbox_verificacoes.js') });
             const encontrados = await page.evaluate(o => window.__verificarSandbox(o), { celular: nome === 'celular' });
             encontrados.forEach(p => problemas.push(`[${nome}] ${p}`));

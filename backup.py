@@ -59,7 +59,7 @@ SOBRA_VIVA_HORAS = 24
 
 # Módulos da raiz que o 01 e o 03 importam: entram no backup e na reconstrução isolada
 MODULOS_PIPELINE = ('operacao_local.py', 'estoque_central.py', 'vendas_rm.py', 'armazem.py', 'revisao_classificacao.py',
-                    'gamificacao.py')
+                    'gamificacao.py', 'avaliacao.py')
 
 # Caminhos relativos à pasta do projeto
 INCLUIR = [
@@ -94,6 +94,10 @@ INCLUIR = [
     os.path.join('dados', 'gamificacao_estado.json'),   # jogo do atendimento: semanas fechadas e sequências não se refazem
     os.path.join('dados', 'gamificacao_config.json'),
     os.path.join('dados', 'folgas.json'),               # escala do jogo (folgas registradas pelo gerente)
+    # avaliação do atendimento (spec 018): 12 semanas congeladas, contestações e o mapa de nomes que o gerente edita
+    os.path.join('dados', 'avaliacao_estado.json'),
+    os.path.join('dados', 'avaliacao_contestacoes.json'),
+    os.path.join('dados', 'vendedores_nomes.json'),
 ]
 
 

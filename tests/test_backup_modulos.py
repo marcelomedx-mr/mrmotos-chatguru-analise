@@ -22,6 +22,14 @@ def test_restauracao_leva_todo_modulo_da_raiz_que_o_pipeline_importa(projeto):
     assert set(m.MODULOS_PIPELINE) <= set(m.INCLUIR)
 
 
+def test_backup_leva_a_memoria_da_avaliacao(projeto):
+    """Spec 018: as 12 semanas congeladas da avaliação, as contestações (revisão humana, LGPD art. 20) e o mapa de
+    nomes que o gerente edita não se refazem a partir dos dados: entram no backup, como o estado do jogo."""
+    m = carregar(os.path.join(projeto, 'backup.py'))
+    for nome in ('avaliacao_estado.json', 'avaliacao_contestacoes.json', 'vendedores_nomes.json', 'gamificacao_estado.json'):
+        assert os.path.join('dados', nome) in m.INCLUIR
+
+
 def test_backup_leva_todo_modulo_python_da_raiz(projeto):
     """Em 08/11 o servidor.py importava visitas_site, saude_geral e acesso_cloudflare, e o 00_audios importava
     midia_segura, mas nenhum deles ia no .7z: um servidor restaurado só do backup não abria. Todo .py da raiz
