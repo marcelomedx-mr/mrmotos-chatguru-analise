@@ -85,6 +85,20 @@ def test_informativos_da_semana_fechada_ficam_congelados():
     assert estado["semanas"][SEMANA]["vendedores"][A]["corrigida"] and estado["semanas"][SEMANA]["informativos"][A]["ritmo"] == [3, 4]
 
 
+def test_conversa_excluida_sai_da_memoria_congelada():
+    """LGPD (exclusão a pedido do titular): a conversa que saiu da base perde o chat_id nos eventos congelados; os
+    números da semana ficam (são agregados) e o id do evento também (a contestação continua achando o evento)."""
+    eventos = [_ev("resposta", A, "ok"), av.evento(SEMANA, A, "assistencia", "c2", SEMANA, "ok", "atendeu", 1, True),
+               av.evento(SEMANA, None, "roteiro", "c2", SEMANA + "T11:00", "time", "checklist", 1, False,
+                         itens={"se_apresentou": "sim"})]
+    estado = av.congelar({}, eventos, [SEMANA], "2026-11-16T12:30")
+    limpo = av.esquecer_conversas(estado, {"c1"})
+    reg = limpo["semanas"][SEMANA]
+    assert "c2" not in str(reg) and reg["vendedores"] == estado["semanas"][SEMANA]["vendedores"]
+    assert [e["chat_id"] for e in reg["eventos"]] == ["c1", None] and reg["eventos"][1]["id"] == eventos[1]["id"]
+    assert av.esquecer_conversas(estado, {"c1", "c2"}) == estado
+
+
 def test_itens_do_jogo_saem_da_avaliacao():
     oc = [{"tipo": "resposta", "chat_id": "c1", "vendedor": A, "quando": h(TER, 10), "semana": SEMANA, "resultado": "ok",
            "peso": 1, "trabalhou": True},

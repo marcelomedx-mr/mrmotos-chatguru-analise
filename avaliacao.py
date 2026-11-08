@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 """Avaliação do atendimento (spec 018): uma régua só para o jogo e para a análise do gerente, em que cada um responde
 pelos próprios atos. Funções puras, como o operacao_local.py e o gamificacao.py: não lê nem grava arquivo e não chama
-a IA. Quem lê os registros e grava o estado é o scripts/03_analisar_conversas.py (integração na próxima frente).
+a IA. Quem lê os registros e grava o estado é o scripts/03_analisar_conversas.py (calcular_avaliacao e
+gerar_avaliacao, sempre, com ou sem a chave do jogo).
 
 API (na ordem em que o 03 usa):
 
@@ -29,28 +30,12 @@ API (na ordem em que o 03 usa):
    12 semanas congeladas; contestação aceita recalcula aquela pessoa e marca "corrigida") e `montar_bloco(...)` (o bloco
    `avaliacao` do data.js, spec 10).
 
-Receita para o 03 (próxima frente; os nomes à esquerda são os do gerar_gamificacao):
-
-    indice = avaliacao.indice_de_nomes(autores_do_chatguru | vendedores_dos_logins, ler("vendedores_nomes.json"))
-    prontas = gamificacao.mensagens_prontas(conversas)
-    ocorrencias = []
-    bloco_jogo, estado_jogo, em_risco = gamificacao.calcular(..., anotar=ocorrencias.append)   # sempre, com ou sem chave
-    fora = set(config.get("fora_do_jogo") or gamificacao.PADROES["fora_do_jogo"]) | set(inativos)
-    escala = gamificacao.Escala(...)  # a mesma do calcular: trabalhou=escala.trabalhou (folga = dia não trabalhado)
-    eventos = avaliacao.eventos_do_jogo(ocorrencias, fora)
-    for conv in conversas (com resposta humana):
-        part = avaliacao.participacao(conv, prontas, ajustes.get(cid), escala.trabalhou, indice, ate=base, feriados=...)
-        rpv = avaliacao.roteiro_por_vendedor(conv, conversa_do_painel, part, prontas, ajustes.get(cid), escala.trabalhou,
-                                             indice, base, feriados, transcricao=ia.TRANSCRICOES via chave_audio)
-        eventos += avaliacao.eventos_roteiro(cid, rpv, part, fora, roteiro_conversa=campo_revisado(..., "roteiro"))
-    credito = avaliacao.credito_vendas({cid: conversa_do_painel}, ler("vendas.json"), {cid: conv}, indice, prontas)
-    eventos += avaliacao.eventos_vendas(credito, fora)
-    contestacoes = avaliacao.validar_contestacoes(ler("avaliacao_contestacoes.json"))
-    fechar = [s for s in 12 semanas if gamificacao.semana_fechavel(s, base, agora)]
-    estado = avaliacao.congelar(ler("avaliacao_estado.json"), eventos, fechar, agora, contestacoes)  # gravar sempre
-    bloco = avaliacao.montar_bloco(estado, eventos, 12 semanas, agora, contestacoes, pessoas=membros sem `fora`,
-                                   extras={(v, semana): linha de bloco_jogo["analise"][v]["semanas"]},
-                                   nomes_sem_dono=avaliacao.nomes_sem_dono(credito), faixas=config["faixas"])
+Como o 03 usa (scripts/03_analisar_conversas.py, calcular_avaliacao): roda gamificacao.calcular(..., itens=f), em
+que f converte as ocorrências do jogo em eventos (eventos_do_jogo) e devolve itens_do_jogo com as contestações
+aceitas: o jogo pontua com os mesmos números da avaliação. Depois, por conversa, participacao → roteiro_por_vendedor
+→ eventos_roteiro; credito_vendas → eventos_vendas; esquecer_conversas (LGPD) → congelar (com os informativos da
+análise do jogo) → montar_bloco. Conversa no data.js: `roteiro_por_vendedor` ({nome: {passo: valor}, "_fonte"}) e
+`venda_credito` ({fechou, assistencias, conferir}). Evento congelado de conversa excluída tem chat_id null.
 
 A carteira (servidor.py) recebe só a própria entrada em `vendedores` e o time em percentual, como
 gamificacao.bloco_da_carteira.
@@ -884,6 +869,22 @@ def _estado_valido(estado):
     semanas = (estado or {}).get("semanas") if isinstance(estado, dict) else None
     return {"versao": VERSAO, "semanas": {k: dict(v) for k, v in (semanas or {}).items()
                                           if isinstance(k, str) and isinstance(v, dict)}}
+
+
+def esquecer_conversas(estado, chats_atuais):
+    """LGPD (exclusão a pedido do titular, scripts/excluir_titular.py): conversa que saiu da base sai também da memória
+    congelada. Os eventos dela perdem o chat_id (os números da semana ficam: são agregados; o id do evento também, para a
+    contestação) e o checklist do time daquela conversa sai."""
+    est = _estado_valido(estado)
+    atuais = set(chats_atuais or ())
+    for s, reg in list(est["semanas"].items()):
+        evs = reg.get("eventos") or []
+        roteiro_time = reg.get("roteiro_time") or {}
+        if any(e.get("chat_id") and e["chat_id"] not in atuais for e in evs) or any(k not in atuais for k in roteiro_time):
+            est["semanas"][s] = {**reg, "roteiro_time": {k: v for k, v in roteiro_time.items() if k in atuais},
+                                 "eventos": [dict(e, chat_id=None) if e.get("chat_id") and e["chat_id"] not in atuais else e
+                                             for e in evs]}
+    return est
 
 
 def descontar_roteiro_congelado(eventos, estado):
