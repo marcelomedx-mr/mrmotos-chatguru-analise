@@ -316,7 +316,8 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
 - **2026-11-08 · Jogo do atendimento v1, piloto, chave `MRMOTOS_GAMIFICACAO` (vazio, `sombra` ou `1`).** Meta do time
   em degraus (base 37% + 3 pontos na 1ª semana, + 2 por semana; início padrão 23/11); estrela só em "resposta" (conteúdo
   em até 15 min úteis, lead com a loja aberta) e "retomada" (chamar de novo até o 2º dia trabalhado). Ritmo e roteiro só
-  informam o gerente. XP, níveis e mural ficaram para depois (complexidade e piloto curto).
+  informam o gerente. XP, níveis e mural ficaram para depois (complexidade e piloto curto). Meta e réguas trocadas pela
+  v1.1 (2026-11-08, seção "Avaliação do atendimento").
 - **2026-11-08 · O item individual conta só o lead que chegou com a loja aberta**; a fila da noite fica com o time.
   Por quê: quem faz plantão ganharia de graça.
 - **2026-11-08 · Lead fora do prazo é falta dividida entre quem estava atendendo na hora** (mandou mensagem até 60 min
@@ -327,6 +328,48 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
 - **2026-11-08 · Registro de retomada sem mensagem vale no máximo 1 a cada 3 acertos da semana**; o que passar conta como fora.
 - **2026-11-08 · Em `sombra` o bloco do jogo vai só para `dados/gamificacao_sombra.json`, nunca para o `data.js`.**
   Ligar com `1` só depois de reiniciar o `servidor.py` com o filtro `bloco_da_carteira`.
+
+## Avaliação do atendimento (spec 018)
+
+Pedido do dono em 08/11: unificar a avaliação e o jogo, com venda confirmada e "cada um responsável pelos seus atos"
+mesmo com troca de vendedor. Spec: `D:\@MR Motos\specs\018-avaliacao-unificada\spec.md`. Texto para o time: `docs/jogo/`.
+
+- **2026-11-08 · Uma régua só: a Avaliação do atendimento (`avaliacao.py`) substitui o ranking pela nota da IA** e
+  alimenta o jogo (o jogo lê dela as taxas de resposta e retomada). Calculada sempre, com ou sem `MRMOTOS_GAMIFICACAO`;
+  12 semanas congeladas em `dados/avaliacao_estado.json`. Por quê: dois números diferentes para a mesma coisa.
+- **2026-11-08 · Venda conta para quem fechou** (vendedor do RevendaMais; sem ele, o da venda confirmada no painel). Quem
+  mandou mensagem com conteúdo na conversa nos 30 dias antes ganha **assistência**, visível no cartão. Os dois sistemas
+  com vendedores diferentes: vale o RevendaMais, marcado "conferir". Provável e pós-venda não contam (decisão do dono).
+- **2026-11-08 · Venda entra na meta do time e no cartão (vendas e assistências), sem estrela individual.** Por quê: a
+  comissão já paga a venda, e estrela por venda incentiva disputa de cliente (pesquisa, Chan, Li & Pierce).
+- **2026-11-08 · A nota do atendimento é o checklist por vendedor** ("X de Y passos" = feitos ÷ aplicáveis). Cordialidade e
+  clareza ganham régua com exemplos e ficam só como informação do gerente (o servidor tira da carteira); proatividade
+  sai da tela, mas continua no schema da IA. Por quê: as notas quase não variam (49% das cordialidades são 8).
+- **2026-11-08 · R1–R4 (cada um pelos seus atos):** ato positivo → quem mandou a mensagem; omissão → responsável no
+  momento (transferência do gerente com `em`, senão o último que escreveu), e de folga → time; lead fora do prazo →
+  falta dividida (regra do v1); login de análise do dono, app do Instagram sem nome e inativos → só no time (na fila e
+  no responsável o login do dono segue atendente, decisão de 16/10).
+- **2026-11-08 · R5, checklist:** IA por vendedor (classificação nova) > conversa de um vendedor só > regra de evidência
+  (pelas mensagens de cada um). Passo sem evidência em ninguém fica com o time. "Não" só pesa para quem teve atendimento
+  substancial; quem só cobriu ganha o passo e não perde nada.
+- **2026-11-08 · R7, contestação:** o vendedor contesta um ponto dele até 7 dias depois de a semana fechar (segunda, 12h);
+  o gerente decide; aceita, a falta vai para o time e a semana congelada daquela pessoa é refeita, marcada "corrigida".
+  Por quê: LGPD art. 20 (revisão humana de decisão automática).
+- **2026-11-08 · Sem ranking, sem posição, sem medalha, nada em vermelho para uma pessoa.** O gerente vê o time em ordem
+  alfabética, com faixas fixas; o vendedor vê só o próprio cartão e o time em percentual (some com menos de 3 pessoas).
+- **2026-11-08 · Nome que vale é o do painel; o mapa `dados/vendedores_nomes.json` liga os nomes do RevendaMais e do
+  SellFlux.** Casamento ambíguo → a venda fica só com o time e aparece "nome sem dono"; sem par (salão) → ganha com o
+  próprio nome. Gerado por `scripts/gerar_nomes_vendedores.py` (sem flag só mostra) e editável pelo gerente.
+- **2026-11-08 · Calendário do dono:** semana sombra 16–21/11; piloto em etapas a partir de 23/11 (resposta, meta e dias
+  limpos; 07/12 retomada; 14/12 desafio; 21/12 evolução, segunda depois da revisão); decisão provisória 19/12;
+  confirmação 04–30/01/2027. Regras de decisão pré-registradas em `docs/jogo/piloto.md`.
+- **2026-11-08 · Jogo v1.1 com as réguas da calibração** (12 semanas reais, `PADROES` em `gamificacao.py`): meta do time
+  parte de 30% e sobe 2 pontos só depois de batida em 2 das últimas 3 semanas, nunca desce, semanas atípicas não contam;
+  estrelas de resposta 25/35/45% e retomada 5/10/20% (refazer em 30/11); dia limpo com tolerância 2, coringa 1 e cliente
+  esquecido contado uma vez; prêmio proporcional aos dias trabalhados.
+- **2026-11-08 · Nada pago para o passado:** a marcação do checklist por vendedor pela IA só vale nas próximas
+  classificações (campo opcional; `VERSAO_PROMPT` e o hash não mudam). O passado usa a regra de evidência, conferida
+  contra 150 conversas com troca (todos os passos com 85% ou mais de acerto).
 
 ## Testes
 
