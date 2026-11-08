@@ -260,6 +260,12 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   gravado (fica com quem saiu: religar devolve). A gravação confere a assinatura da prévia.
 - **2026-11-08 · Leitura auditada sem dado pessoal**: abrir a conversa grava o id (id que não é do painel vai como
   hash), login certo e errado com o IP (nome que não existe fica de fora), exportar com "N linhas".
+- **2026-11-08 · A tela do gerente (Atendimento › Gestão, `sandbox_painel/gerente.js`) troca os comandos no computador do
+  servidor**: acessos, horário da loja, folgas, clientes de quem saiu e a lista Sem dono; "Atualizar agora" fica em
+  Atualizações e pendências. A tela não oferece o que o servidor recusaria (o próprio acesso, o do dono), e o lote pago da
+  IA pede o número na tela e um "Sim, mandar N". A faixa "Sem dono" da fila some quando vazia (pouco texto para o vendedor).
+- **2026-11-08 · O horário que a tela usa vem do servidor** (data.js `horario_loja`, o de hoje), dia a dia; sem ele, o
+  de fábrica. "Fora do horário" e o aviso de quentes olham o dia de cada um.
 
 ## Estoque e Dossiê
 
@@ -456,6 +462,12 @@ mesmo com troca de vendedor. Spec: `D:\@MR Motos\specs\018-avaliacao-unificada\s
   até o servidor ser reiniciado com o filtro. Por quê: custo da IA e listas dos colegas são de gestão (e o "sem ranking").
 - **2026-11-08 · "Copiou a mensagem" tem um registro só: `dados/mensagens_copiadas.jsonl`, do servidor.** As duas frentes
   tinham feito um cada (a inteligência esperava um `.json` por conversa); a inteligência agrupa as linhas do servidor.
+- **2026-11-08 · Na tela, "Sem interesse" exige o motivo** (janela de registro e Atender, teclas 1–6); o servidor segue
+  aceitando sem (registro antigo, outra tela). Por quê: sem o motivo não há volta certa e a conta das perdas fica com o
+  palpite da IA. A cópia avisa o servidor só depois de copiar de verdade, com a origem da mensagem e a tela.
+- **2026-11-08 · Inteligência só para o gerente (Visão Geral › Inteligência) e "Hoje às 8h" para todos (cada um a sua
+  lista)**, sem ranking: cada taxa com a amostra e, com poucos casos, a faixa provável escrita ("pode ser de X% a Y%").
+  Texto de ajuda dessas telas fica à vista (`intel-nota`): na Visão Geral o `.chart-help` some por densidade.
 
 ## Testes
 

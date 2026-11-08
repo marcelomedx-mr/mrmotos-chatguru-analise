@@ -7354,3 +7354,151 @@ td.empty .vazio-texto { display: inline; }
 @media (max-width: 768px) and (prefers-reduced-motion: reduce) {
     :is(.cel-botao, .cel-dia, .cel-atencao, .agenda-item, .est-chip, .at-passos button, .at-problemas button, .at-travei button, #atIrRegistro):active { transform: none; }
 }
+
+/* ── 21. Gestão do gerente e inteligência comercial (gerente.js, spec 019 frentes E e G), 2026-11-08 ─────────────────────
+   Só tokens: vale para o escuro e o claro sem regra extra. Uma cor de atenção só para o que pede ação; barras por
+   transform: scaleX (nunca width); números com tabular-nums. Listas de pessoas sempre em ordem alfabética (sem ranking). */
+.ger-grade, .intel-grade { align-items: start; }
+.ger-card, .intel-card { gap: var(--sp-3); min-width: 0; }
+.ger-card > *, .intel-card > * { margin: 0; }
+.ger-card .chart-help, .intel-card .chart-help { margin: 0; }
+.ger-carregando { color: var(--text-muted); }
+.ger-rotulo { display: block; font-size: var(--fs-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-label); }
+.ger-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); min-width: 0; }
+.ger-linha { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2) var(--sp-3);
+    padding: var(--sp-2) var(--sp-3); border-radius: var(--radius-md); background: var(--fill-3); min-width: 0; }
+.ger-linha-info { display: grid; gap: 2px; min-width: 0; flex: 1 1 14em; }
+.ger-linha-info strong { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); color: var(--text-primary); overflow-wrap: anywhere; }
+.ger-linha-info span, .ger-linha-info small { font-size: var(--fs-sm); color: var(--text-secondary); overflow-wrap: anywhere; }
+.ger-linha-info small { font-size: var(--fs-xs); color: var(--text-muted); }
+.ger-linha-acoes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.ger-linha-acoes .btn-export, .ger-linha-acoes .btn-secondary { min-height: 40px; }
+.ger-apagado .ger-linha-info strong { color: var(--text-muted); }
+.ger-motivo { font-size: var(--fs-xs); color: var(--text-muted); max-width: 18em; }
+.ger-ok { display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-sm); font-weight: 600; color: var(--accent-success-light); }
+.ger-vazio { display: grid; justify-items: start; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--radius-md);
+    border: 1px dashed var(--border-color); color: var(--text-secondary); }
+.ger-vazio p { margin: 0; }
+.ger-como summary { cursor: pointer; display: flex; align-items: center; gap: var(--sp-2); min-height: 44px; font-weight: 600;
+    font-size: var(--fs-sm); color: var(--text-secondary); }
+.ger-como p, .ger-como ul { margin: 0 0 var(--sp-2); font-size: var(--fs-sm); color: var(--text-secondary); }
+.ger-como ul { padding-left: 1.25rem; display: grid; gap: var(--sp-1); }
+.ger-campo { display: grid; gap: var(--sp-1); font-size: var(--fs-sm); color: var(--text-secondary); max-width: 22rem; }
+.ger-campo select { min-height: 40px; max-width: 100%; }
+.ger-agora { display: grid; gap: 2px; }
+.ger-agora strong { font-variant-numeric: tabular-nums; }
+.ger-proxima { padding: var(--sp-2) var(--sp-3); border-radius: var(--radius-md); background: var(--accent-primary-glow); }
+.ger-proxima .btn-link { justify-self: start; }
+.ger-horario-form { display: grid; gap: var(--sp-2); }
+.ger-dia { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-2);
+    padding: var(--sp-1) 0; border-bottom: 1px solid var(--border-subtle); min-height: 44px; }
+.ger-dia-nome { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 7.5em; font-weight: 500; color: var(--text-primary); }
+.ger-dia-nome input { width: 20px; height: 20px; accent-color: var(--accent-primary); margin: 0; }
+.ger-dia-horas { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--text-secondary); }
+.ger-dia-horas select { min-height: 40px; font-variant-numeric: tabular-nums; }
+.ger-dia-horas select:disabled { opacity: .45; }
+.ger-dia-fechado { font-size: var(--fs-sm); color: var(--text-muted); }
+.ger-cal { display: grid; gap: var(--sp-2); max-width: 24rem; }
+.ger-cal-topo { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
+.ger-cal-topo strong { display: inline-block; font-variant-numeric: tabular-nums; }
+.ger-cal-topo strong::first-letter { text-transform: uppercase; }
+.ger-cal-semana, .ger-cal-dias { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
+.ger-cal-semana span { text-align: center; font-size: var(--fs-xs); font-weight: 600; color: var(--text-label); }
+.ger-cal-dia { min-height: 40px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-primary);
+    font: inherit; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; cursor: pointer; touch-action: manipulation;
+    transition: background-color var(--dur-toque) var(--ease-out), color var(--dur-toque) var(--ease-out); }
+.ger-cal-dia.fora { color: var(--text-muted); }
+.ger-cal-dia.hoje { box-shadow: var(--contorno-ativo-dentro); }
+.ger-cal-dia.folga { background: var(--accent-fill); color: #fff; font-weight: 600; }
+.ger-cal-dia:disabled { cursor: default; opacity: .35; }
+.ger-cal-dia:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 1px; }
+@media (hover: hover) and (pointer: fine) { .ger-cal-dia:not(:disabled):not(.folga):hover { background: var(--fill-2); } }
+.ger-folgas-prox { font-size: var(--fs-sm); color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.ger-previa-texto { padding: var(--sp-2) var(--sp-3); border-radius: var(--radius-md); background: var(--fill-3); color: var(--text-primary); }
+.ger-recebem { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--sp-2) var(--sp-4); }
+.ger-recebem legend { padding: 0; margin-bottom: var(--sp-1); font-size: var(--fs-sm); font-weight: 600; color: var(--text-secondary); }
+.ger-recebem label { display: inline-flex; align-items: center; gap: var(--sp-2); min-height: 40px; }
+.ger-recebem input { width: 18px; height: 18px; accent-color: var(--accent-primary); }
+.ger-plano summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: 600; font-size: var(--fs-sm); }
+.ger-plano ul { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-1); font-size: var(--fs-sm); }
+.ger-plano li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2); overflow-wrap: anywhere; }
+.ger-erro { margin: 0; }
+/* Faixas da Fila ("Sem dono" e "Voltar a chamar"): recolhidas, uma linha cada; a cor de atenção só no ícone */
+.ger-faixa { margin: 0 0 var(--sp-3); border-radius: var(--radius-md); background: var(--bg-card); border: 1px solid var(--border-subtle); min-width: 0; }
+.ger-faixa[hidden] { display: none; }
+.ger-faixa-det > summary { cursor: pointer; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-2);
+    min-height: 44px; padding: var(--sp-2) var(--sp-3); font-size: var(--fs-sm); color: var(--text-secondary); }
+.ger-faixa-det > summary .ic { color: var(--accent-orange); }
+.ger-faixa-det > summary strong { color: var(--text-primary); }
+.ger-faixa-det > :not(summary) { margin: 0 var(--sp-3) var(--sp-3); }
+.ger-recarregar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
+/* "Atualizar agora" na janela de atualizações */
+.ger-atualizar { display: grid; gap: var(--sp-2); margin: 0 0 var(--sp-4); padding: var(--sp-3) var(--sp-4); border-radius: var(--radius-md); background: var(--fill-3); }
+.ger-atualizar[hidden] { display: none; }
+.ger-atualizar > * { margin: 0; }
+.ger-atualizar-titulo { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-lg); }
+.ger-atualizar[data-situacao="rodando"] .ger-atualizar-titulo .ic, .ger-atualizar[data-situacao="na_fila"] .ger-atualizar-titulo .ic { color: var(--accent-primary-light); }
+.ger-atualizar[data-situacao="parado"] .ger-atualizar-titulo .ic { color: var(--accent-orange); }
+.ger-lote, .ger-confirmar { display: grid; gap: var(--sp-2); padding: var(--sp-3); border-radius: var(--radius-md); }
+.ger-lote { border: 1px solid var(--border-subtle); }
+.ger-lote p, .ger-confirmar p { margin: 0; font-size: var(--fs-sm); }
+.ger-lote .btn-secondary { justify-self: start; }
+.ger-confirmar { background: color-mix(in srgb, var(--accent-warning) 14%, transparent); }
+/* Inteligência: manchete, linhas com barra e a dúvida escrita embaixo. intel-nota é o texto de ajuda que fica à vista na Visão Geral
+   (lá o .chart-help some para a tela ficar densa; aqui a conta e a amostra são o ponto) */
+.intel-nota { margin: 0; font-size: var(--fs-sm); line-height: 1.4; color: var(--text-muted); }
+.intel-intro { display: flex; align-items: center; gap: var(--sp-2); }
+.intel-manchete { font-size: var(--fs-lg); font-weight: 600; color: var(--text-primary); }
+.intel-sub { margin: var(--sp-2) 0 0; font-size: var(--fs-xs); font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-label); }
+.intel-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--sp-2); }
+.intel-linha { display: grid; grid-template-columns: minmax(6.5em, 10em) minmax(0, 1fr) 3.6em; align-items: center; gap: 2px var(--sp-2); min-width: 0; }
+.intel-rotulo { font-size: var(--fs-sm); color: var(--text-primary); overflow-wrap: anywhere; }
+.intel-valor { justify-self: end; font-weight: 600; font-variant-numeric: tabular-nums; }
+.intel-det { grid-column: 1 / -1; font-size: var(--fs-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.intel-barra { display: block; height: 8px; border-radius: var(--radius-full); background: var(--fill-2); overflow: hidden; }
+.intel-barra > span { display: block; height: 100%; border-radius: inherit; background: var(--accent-primary); transform-origin: left center; }
+.intel-mais summary { min-height: 40px; }
+.intel-numeros { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: var(--sp-3); }
+.intel-numeros > div { display: grid; gap: 2px; align-content: start; min-width: 0; }
+.intel-numeros strong { font-size: var(--fs-lg); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.intel-numeros small { font-size: var(--fs-xs); color: var(--text-muted); }
+.intel-numeros strong.intel-heroi { font-size: var(--fs-2xl); line-height: 1.1; letter-spacing: -.01em; }
+.intel-aviso { display: flex; align-items: flex-start; gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border-radius: var(--radius-md); font-size: var(--fs-sm); }
+.intel-aviso .ic { flex: 0 0 auto; margin-top: 2px; }
+.intel-aviso-atencao { background: color-mix(in srgb, var(--accent-warning) 16%, transparent); color: var(--text-primary); }
+.intel-aviso-perigo { background: color-mix(in srgb, var(--accent-danger) 16%, transparent); color: var(--text-primary); }
+.intel-voltas { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); }
+.intel-voltas p { margin: 0; }
+/* "Hoje às 8h": a lista numerada, com o que já foi feito riscado de leve */
+.intel-8h { margin: 0 0 var(--sp-4); display: grid; gap: var(--sp-2); }
+.intel-8h[hidden] { display: none; }
+.intel-8h > * { margin: 0; }
+.intel-8h .bento-card-head { align-items: center; gap: var(--sp-2); }
+.intel-8h-de { display: inline-flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-sm); color: var(--text-secondary); }
+.intel-8h-de select { min-height: 36px; max-width: 12rem; }
+.intel-8h-lista { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.intel-8h-item { all: unset; box-sizing: border-box; width: 100%; display: grid; grid-template-columns: 1.75em minmax(0, 1fr) auto; align-items: center;
+    gap: 0 var(--sp-2); min-height: 44px; padding: var(--sp-1) var(--sp-2); border-radius: var(--radius-sm); cursor: pointer; touch-action: manipulation; }
+.intel-8h-item:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 1px; }
+@media (hover: hover) and (pointer: fine) { .intel-8h-item:not(:disabled):hover { background: var(--fill-3); } }
+.intel-8h-item:disabled { cursor: default; color: var(--text-muted); }
+.intel-8h-n { font-weight: 600; color: var(--text-label); font-variant-numeric: tabular-nums; }
+.intel-8h-nome { font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
+.intel-8h-motivo { grid-column: 2; font-size: var(--fs-xs); color: var(--text-muted); overflow-wrap: anywhere; }
+.intel-8h-feito { grid-column: 3; grid-row: 1 / span 2; display: inline-flex; align-items: center; gap: var(--sp-1); font-size: var(--fs-xs); color: var(--accent-success-light); }
+.intel-8h li.feito .intel-8h-nome { color: var(--text-secondary); }
+/* Motivo da perda: na janela do registro (mesmos cartões de opção) e no Atender (botões como os da data) */
+.retomada-motivo { margin-top: var(--sp-2); padding-top: var(--sp-2); border-top: 1px solid var(--border-subtle); }
+.retomada-motivo[hidden] { display: none; }
+.at-motivo { gap: 6px; padding: 4px 2px 0; }
+.at-motivo .btn-secondary { min-height: 36px; padding: 0 12px; background: var(--fill-2); }
+.at-motivo > span { flex: 1 0 100%; }
+@media (max-width: 768px) {
+    .intel-linha { grid-template-columns: minmax(0, 1fr) 3.6em; }
+    .intel-linha .intel-barra { grid-column: 1 / -1; grid-row: 2; }
+    .intel-linha .intel-det { grid-row: 3; }
+    .ger-linha-acoes { width: 100%; }
+    .ger-linha-acoes .btn-export, .ger-linha-acoes .btn-secondary { min-height: 44px; flex: 1 1 auto; }
+    .ger-cal { max-width: none; }
+    .ger-dia-nome { min-width: 0; }
+}

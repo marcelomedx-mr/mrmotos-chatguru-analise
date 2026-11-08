@@ -264,6 +264,7 @@
                 </div>
 
                 <div class="jogo-mini" id="cardMinhaSemana" hidden></div>   <!-- "Sua semana" no jogo (gamificacao.js) -->
+                <section class="chart-card intel-8h" id="cardHoje8h" aria-labelledby="hoje8hTitulo" hidden></section>   <!-- "Hoje às 8h" (gerente.js) -->
                 <div class="overview-signals-strip">
                     <div class="signals-strip-head">
                         <h3 class="section-title"><svg class="ic" aria-hidden="true"><use href="#i-zap"/></svg> O que os dados estão dizendo <span class="section-nota">sinais prioritários</span></h3>
@@ -380,6 +381,10 @@
                     </div>
                 </div>
             </div>
+            <!-- Inteligência comercial (spec 019, frente G; gerente.js): só o gerente, com o bloco "inteligencia" do data.js -->
+            <div class="visao-grupo" id="visaoInteligencia" data-visao-grupo="inteligencia" data-visao-nome="Inteligência" data-visao-icone="bulb" role="tabpanel" hidden>
+                <div class="overview-bento-grid intel-grade" id="inteligenciaConteudo"></div>
+            </div>
         </section>
 
         <!-- TAB: OPORTUNIDADES -->
@@ -446,6 +451,9 @@
                     <button type="button" data-cel-modo="agenda" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg> Por dia <span class="cel-contagem"></span></button>
                 </div>
                 <section class="cel-agenda" id="celAgenda" aria-label="Retomadas por dia"></section>
+                <!-- Fila "Sem dono" com Assumir e "Voltar a chamar" pelo motivo da perda (spec 019; gerente.js): somem vazias -->
+                <section class="ger-faixa" id="filaSemDono" aria-label="Clientes sem dono" hidden></section>
+                <section class="ger-faixa" id="filaVoltas" aria-label="Clientes para chamar de novo" hidden></section>
                 <p class="opp-nota" id="oppPeriodoNota" hidden>O período do topo vale pela última mensagem: aparece quem conversou no período, mesmo que o primeiro contato seja antigo. Em "Tudo", a fila inteira.</p>
                 <div class="results-bar">
                     <span id="oppCount">—</span>
@@ -722,6 +730,10 @@
             <!-- Jogo do atendimento (gamificacao.js): só aparece com o bloco "gamificacao" no data.js -->
             <div class="visao-grupo" id="visaoDesafio" data-visao-grupo="desafio" data-visao-nome="Desafio" data-visao-icone="trophy" role="tabpanel" hidden>
                 <div class="overview-bento-grid jogo-grade" id="desafioConteudo"></div>
+            </div>
+            <!-- Gestão do gerente (spec 019, frente E; gerente.js): acessos, horário, folgas, clientes de quem saiu e sem dono -->
+            <div class="visao-grupo" id="visaoGestao" data-visao-grupo="gestao" data-visao-nome="Gestão" data-visao-icone="sliders" role="tabpanel" hidden>
+                <div class="overview-bento-grid ger-grade" id="gestaoConteudo"></div>
             </div>
         </section>
 
@@ -1123,6 +1135,7 @@
         <div class="modal-container system-panel" role="dialog" aria-modal="true" aria-labelledby="systemTitle">
             <div class="modal-header"><h2 id="systemTitle">Atualizações e pendências</h2><button type="button" class="modal-close" id="systemClose" aria-label="Fechar atualizações">&times;</button></div>
             <div class="modal-body">
+                <section class="ger-atualizar" id="atualizarAgora" aria-labelledby="atualizarTitulo" hidden></section>   <!-- "Atualizar agora" (gerente.js), só o gerente -->
                 <p id="systemStatus">Aguardando a consulta ao servidor.</p>
                 <p id="watcherState">Monitoramento: sem informação recente.</p>
                 <div id="systemWarnings"></div>
@@ -1193,6 +1206,8 @@
             </div>
             <form class="modal-body retomada-form" id="rForm" novalidate>
                 <fieldset class="retomada-opcoes" id="rOpcoes"></fieldset>
+                <!-- "Sem interesse": por que perdeu (código do servidor, MOTIVOS_PERDA; a volta pelo motivo sai disso) -->
+                <fieldset class="retomada-opcoes retomada-motivo" id="rMotivo" hidden></fieldset>
                 <div class="campos">
                     <label class="campo" id="rDataCampo" hidden><span id="rDataLabel">Próximo contato em</span><input type="date" id="rData"></label>
                     <label class="campo campo-largo"><span>Observação (opcional)</span>
@@ -1473,6 +1488,7 @@
     <script src="estoque.js"></script>
     <script src="cadencia_retomada.js"></script>
     <script src="gamificacao.js"></script>
+    <script src="gerente.js"></script>
     <script src="app.js"></script>
     <script src="apple-shell.js"></script>
     <script src="gestos.js"></script>
