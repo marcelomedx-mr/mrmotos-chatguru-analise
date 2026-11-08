@@ -52,8 +52,9 @@ window.__verificarSandbox = async function ({ celular = false } = {}) {
         if (VENDAS_RM.length < 2) problemas.push('base sintética sem as vendas do RevendaMais para conferir o cruzamento');
         if (JSON.stringify(esperado) !== JSON.stringify(obtido)) problemas.push(`cruzamento com o RevendaMais mudou: ${JSON.stringify(obtido)} em vez de ${JSON.stringify(esperado)}`);
         const estoqueDiferente = D.conversas.filter(c => Array.isArray(c._estoque)).filter(c => {
-            const ref = ESTOQUE.filter(it => c._mk.length >= 3 && /[A-Z]/.test(c._mk) && chave(it.nome).includes(c._mk)
-                && (c.marca === 'N/I' || !c.marca || chave(c.marca) === chave(it.marca)));
+            // 2026-11-08: também a moto cuja chave (de cruzarEstoque) é a do lead, nome curto do site ("CB600F" × "CB 600F Hornet")
+            const ref = ESTOQUE.filter(it => c._mk.length >= 3 && /[A-Z]/.test(c._mk) && ((chave(it.nome).includes(c._mk)
+                && (c.marca === 'N/I' || !c.marca || chave(c.marca) === chave(it.marca))) || (it._chaves || []).includes(c._mk)));
             return ref.length !== c._estoque.length || ref.some((it, i) => it !== c._estoque[i]);
         });
         if (estoqueDiferente.length) problemas.push(`${estoqueDiferente.length} conversa(s) com o estoque compatível diferente da regra`);

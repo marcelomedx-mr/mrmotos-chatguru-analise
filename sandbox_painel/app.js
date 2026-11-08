@@ -326,6 +326,14 @@ function fechamentoConferido(c) {
     return c.validade_ia?.estado !== 'desatualizada' || (!!ajustesLeads[c.id]?.campos.funil && !c._ajusteDesatualizado);
 }
 
+// Moto do estoque (e = { it, nome, marca } em chave de modelo) que serve ao lead de chave mk: o modelo dele no nome da
+// moto, com a marca batendo quando conhecida, ou a chave dele entre as que cruzarEstoque deu à moto (nome curto do
+// site: estoque "CB600F" × lead "CB 600F Hornet"). Sem a 2ª parte, aplicarVendas desfazia esse cruzamento: a moto
+// contava o lead em "quem procurou" e o lead ficava sem a moto (sem "em estoque" nem "Chegou") — 2026-11-08
+function motoServeAoLead(e, mk, marca) {
+    return (e.nome.includes(mk) && (marca === null || marca === e.marca)) || (e.it._chaves || []).includes(mk);
+}
+
 // _venda conserva a hipótese de fechamento para a fila; indicadores usam confirmação do time.
 // Chamada de novo sempre que alguém confirma ou nega uma venda.
 function aplicarVendas() {
@@ -356,7 +364,7 @@ function aplicarVendas() {
             const marca = c.marca === 'N/I' || !c.marca ? null : modeloKey(c.marca);
             c._estoque = c._mk.length >= 3 && /[A-Z]/.test(c._mk)
                 ? (chavesEstoque ||= ESTOQUE.map(it => ({ it, nome: modeloKey(it.nome), marca: modeloKey(it.marca) })))
-                    .filter(e => e.nome.includes(c._mk) && (marca === null || marca === e.marca)).map(e => e.it) : [];
+                    .filter(e => motoServeAoLead(e, c._mk, marca)).map(e => e.it) : [];
         }
         c._semAnuncio = SEM_ANUNCIO.filter(v => casaVeiculoRM(c, v));
         c._vendaStatus = statusVenda(c);
@@ -2794,6 +2802,18 @@ function renderOverviewTopMotosBento(R) {
     });
 }
 
+// Leads de cada modalidade da barra de pagamento da Visão geral. Um lead pode estar em mais de uma (pediu simulação e
+// deu moto na troca): "Outros / Não informado" é quem não está em nenhuma. Antes era o total menos a soma das três,
+// e quem estava em duas era descontado duas vezes — 2026-11-08
+function contarModalidades(R) {
+    const fin = R.filter(c => c.fin_tentou || c.forma_pagto === 'Financiamento');
+    const trocaLeads = R.filter(c => c.tipo_negocio === 'troca' || c.forma_pagto === 'Troca');
+    const aVistaLeads = R.filter(c => c.forma_pagto === 'À vista' || c.forma_pagto === 'A vista' || c.forma_pagto === 'Dinheiro / PIX');
+    const comModalidade = new Set([...fin, ...trocaLeads, ...aVistaLeads]);
+    return { fin, trocaLeads, aVistaLeads, nFin: fin.length, nTroca: trocaLeads.length, nAVista: aVistaLeads.length,
+        nOutros: R.length - comModalidade.size };
+}
+
 function renderOverviewGargalosFinBento(R) {
     const el = document.getElementById('overviewGargalosFinBento');
     if (!el) return;
@@ -2844,20 +2864,13 @@ function renderOverviewGargalosFinBento(R) {
     html += '</div>';
 
     // 2. RAIO-X DE FINANCIAMENTO, TROCA E À VISTA
-    const fin = R.filter(c => c.fin_tentou || c.forma_pagto === 'Financiamento');
+    const { fin, trocaLeads, nFin, nTroca, nAVista, nOutros } = contarModalidades(R);
     const finAprov = fin.filter(c => c.fin_aprovado === true).length;
     const finRepr = fin.filter(c => c.fin_aprovado === false).length;
     const taxaAprovFin = (finAprov + finRepr) > 0 ? finAprov / (finAprov + finRepr) : null;
 
-    const trocaLeads = R.filter(c => c.tipo_negocio === 'troca' || c.forma_pagto === 'Troca');
     const trocaProp = trocaLeads.filter(c => c._proposta).length;
     const trocaVendas = trocaLeads.filter(c => c._vendaStatus === 'confirmada').length;
-
-    const aVistaLeads = R.filter(c => c.forma_pagto === 'À vista' || c.forma_pagto === 'A vista' || c.forma_pagto === 'Dinheiro / PIX');
-    const nFin = fin.length;
-    const nTroca = trocaLeads.length;
-    const nAVista = aVistaLeads.length;
-    const nOutros = Math.max(0, total - nFin - nTroca - nAVista);
 
     html += '<div class="bento-section-divider">';
     html += '<div class="bento-pagto-head"><span>Raio-X de Financiamento &amp; Troca</span></div>';
@@ -6770,6 +6783,21 @@ function resetLeadFilters() {
     document.getElementById('filterSearch').value = '';
 }
 
+// Telefone na busca (lista de Leads e Ctrl+K): DDD + 8 últimos dígitos, a regra de vendas_rm.normalizar_telefone.
+// O ChatGuru grava o número também no formato antigo do WhatsApp, sem o 9 ('556299991234'), e o vendedor digita o
+// número como aparece no celular ('62 99999-1234'): sem isso, a busca dava "nenhum cliente" — 2026-11-08
+function digitosTelefone(d) {
+    if ((d.length === 12 || d.length === 13) && d.startsWith('55')) d = d.slice(2);
+    if (d.length === 11 && d[2] === '9') d = d.slice(0, 2) + d.slice(3);
+    else if (d.length === 9 && d[0] === '9') d = d.slice(1);
+    return d;
+}
+// A comparação crua continua valendo (pedaço do número em qualquer formato); a normalizada acha o outro formato
+function telefoneCasa(whatsapp, busca) {
+    if (busca.length < 4 || !whatsapp) return false;
+    return whatsapp.includes(busca) || digitosTelefone(whatsapp).includes(digitosTelefone(busca));
+}
+
 function applyFilters() {
     const v = id => document.getElementById(id).value;
     const funnel = v('filterFunnel'), bottleneck = v('filterBottleneck'), brand = v('filterBrand');
@@ -6789,7 +6817,7 @@ function applyFilters() {
         if (search) {
             const hay = (c.nome + ' ' + c.modelo + ' ' + c.marca + ' ' + c.telefone + ' ' + c.localizacao + ' ' + c.vendedor_principal + ' ' + c.resumo).toLowerCase();
             // Busca por telefone ignora formatação: "62 99999" acha "+55 (62) 99999..."
-            const phoneHit = searchDigits.length >= 4 && (c.whatsapp || '').includes(searchDigits);
+            const phoneHit = telefoneCasa(c.whatsapp || '', searchDigits);
             if (!hay.includes(search) && !phoneHit) return false;
         }
         return true;
@@ -7546,7 +7574,7 @@ function renderBusca() {
     const q = document.getElementById('buscaInput').value.toLowerCase().trim();
     const digitos = q.replace(/\D/g, '');
     buscaLista = !q ? [] : D.conversas.filter(c => `${c.nome} ${c.marca} ${c.modelo} ${c.cidade_lead || ''}`.toLowerCase().includes(q)
-            || (digitos.length >= 4 && (c.whatsapp || '').includes(digitos)))
+            || telefoneCasa(c.whatsapp || '', digitos))
         .sort((a, b) => (b.ultima_msg_iso || '').localeCompare(a.ultima_msg_iso || '')).slice(0, 12);
     buscaSel = 0;
     document.getElementById('buscaResultados').innerHTML = buscaLista.map((c, i) => {

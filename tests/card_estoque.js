@@ -198,4 +198,21 @@ const instagram = motos => vm.runInContext(`INSTAGRAM_ESTOQUE = ${JSON.stringify
 //     com o rótulo "ChatGuru" fixo (FS3-002, 2026-11-04)
 assert.doesNotMatch(fs.readFileSync(process.argv[2], 'utf8'), /\} ChatGuru<\/a>/, 'rótulo "ChatGuru" fixo num botão de conversa');
 
+// 11. "Buscam parecida" no card e na ficha conta todos os clientes da mesma categoria e faixa de orçamento; só a lista
+//     do Radar fica nos 5 mais recentes. Antes, o card e a ficha mostravam no máximo "5" (bug de 2026-11-08)
+{
+    contexto.diasAtePublicar = () => null;   // do app.js
+    const lista = Array.from({ length: 12 }, (_, i) => ({ id: 'p' + (i + 1), categoria: 'Street', tipo_negocio: 'compra',
+        _estoque: [], _diasParado: 10, ultima_msg_iso: `2026-11-${String(i + 1).padStart(2, '0')}T10:00` }));
+    lista.push({ id: 'outra', categoria: 'Trail', tipo_negocio: 'compra', _estoque: [], _diasParado: 10, ultima_msg_iso: '2026-11-20T10:00' });
+    vm.runInContext('estLinhas = ' + JSON.stringify(lista), contexto);
+    const it = { url: 'https://mrmotos.com.br/motos/u1/', nome: 'X', preco: 15000, _categoria: 'Street' };
+    assert.match(contexto.cardMotoEstoque(it), /<strong>12<\/strong> buscam parecida/);
+    assert.match(contexto.parteProcuraFicha(it), /<strong>12<\/strong> clientes buscam moto parecida/);
+    const grupos = contexto.clustersCompradoresMoto(it);
+    assert.equal(grupos.totalCategoria, 12);
+    assert.deepEqual(Array.from(grupos.matchCategoria, c => c.id), ['p12', 'p11', 'p10', 'p9', 'p8'], 'o Radar segue com os 5 mais recentes');
+    vm.runInContext('estLinhas = []', contexto);
+}
+
 console.log('Card do estoque: número curto, um selo só na foto, nunca postada, nome do PDF, botão Posts, ficha da moto, busca pelo código, leitura que falha, marca e rótulo da conversa verificados.');

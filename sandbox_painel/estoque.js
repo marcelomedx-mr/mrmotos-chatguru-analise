@@ -557,6 +557,7 @@ function clustersCompradoresMoto(it) {
     const precoReduzido = [];
     const interessadosDiretos = [];
     const matchCategoria = [];
+    let totalCategoria = 0;
 
     const temReducao = typeof reducaoPreco === 'function' && reducaoPreco(it) > 0;
     const catMoto = it._categoria || it.categoria || null;
@@ -588,6 +589,8 @@ function clustersCompradoresMoto(it) {
             return true;
         });
         candidatosCat.sort((a, b) => (b.ultima_msg_iso || '').localeCompare(a.ultima_msg_iso || ''));
+        // O Radar lista só os 5 mais recentes; o card e a ficha mostram quantos são ao todo (antes, no máximo "5") — 2026-11-08
+        totalCategoria = candidatosCat.length;
         matchCategoria.push(...candidatosCat.slice(0, 5));
     }
 
@@ -598,6 +601,7 @@ function clustersCompradoresMoto(it) {
         precoReduzido,
         interessadosDiretos,
         matchCategoria,
+        totalCategoria,
         todosIds,
         total: todosIds.length
     };
@@ -779,7 +783,7 @@ function parteDossieFicha(it) {
 // Procura: quem pediu no filtro e o movimento do anúncio no site, 7 e 30 dias lado a lado
 function parteProcuraFicha(it) {
     const n = estInteressados.get(it.url) || 0;
-    const parecidos = n ? 0 : clustersCompradoresMoto(it).matchCategoria.length;
+    const parecidos = n ? 0 : clustersCompradoresMoto(it).totalCategoria;
     const interesse = n
         ? `<strong>${fmt(n)}</strong> ${n === 1 ? 'interessado' : 'interessados'} no filtro <span class="ficha-nota">(pediram este modelo, sem compra, com conversa nos últimos 120 dias)</span>`
         : parecidos ? `<strong>${fmt(parecidos)}</strong> ${parecidos === 1 ? 'cliente busca' : 'clientes buscam'} moto parecida <span class="ficha-nota">(mesma categoria e faixa de orçamento)</span>`
@@ -1404,7 +1408,7 @@ function cardMotoEstoque(it) {
         tituloInteresse = 'Clientes do filtro que pediram este modelo, ainda sem compra, com conversa nos últimos 120 dias';
         interesse = `<strong>${fmt(n)}</strong> ${n === 1 ? 'interessado' : 'interessados'}`;
     } else {
-        const parecidos = clustersCompradoresMoto(it).matchCategoria.length;
+        const parecidos = clustersCompradoresMoto(it).totalCategoria;
         if (parecidos > 0) {
             tituloInteresse = 'Clientes que buscam motos desta mesma categoria e faixa de orçamento';
             interesse = `<strong>${fmt(parecidos)}</strong> ${parecidos === 1 ? 'busca parecida' : 'buscam parecida'}`;
