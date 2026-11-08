@@ -503,6 +503,88 @@ def horario_da_tela(versoes, hoje):
     return {"vigente": bloco(*vigente), "proxima": bloco(*futuras[0]) if futuras else None}
 
 
+# ── fila "Sem dono" e redistribuição da carteira de quem saiu (spec 019, decisões do dono de 08/11) ───────────────
+SEM_DONO_DIAS = 7            # lead novo: chegou nos últimos 7 dias (lead antigo sem dono fica com o gerente)
+REDISTRIBUIR_DIAS = 30       # conversa quente do desligado: mensagem nos últimos 30 dias...
+PRIORIDADES_QUENTES = ("alta", "media")   # ...e prioridade alta ou média
+RESULTADOS_QUE_ENCERRAM = ("comprou", "perdido", "pos_venda", "fin_negado")   # os mesmos do jogo
+GARGALOS_ENCERRADOS = ("VENDA_FECHADA", "COMPROU_OUTRO_LUGAR")
+
+
+def _sem_vendedor(nome):
+    return not nome or nome == "Sem vendedor"
+
+
+def responsavel_do_ajuste(ajustes, cid):
+    return (((ajustes or {}).get(cid) or {}).get("campos") or {}).get("responsavel")
+
+
+def dono_da_conversa(c, ajustes):
+    """Quem é o dono hoje: a transferência registrada (ajustes_leads) ou, sem ela, quem atendeu por último."""
+    return responsavel_do_ajuste(ajustes, c.get("id")) or c.get("vendedor_principal")
+
+
+def _prioridade(c, ajustes):
+    p = (((ajustes or {}).get(c.get("id")) or {}).get("campos") or {}).get("prioridade") or c.get("prioridade")
+    return "media" if p == "média" else p
+
+
+def _referencia(valor):
+    """A data de referência dos dados (meta.data_referencia_iso do data.js); sem ela, agora."""
+    try:
+        return datetime.strptime(str(valor)[:16], "%Y-%m-%dT%H:%M")
+    except (TypeError, ValueError):
+        return datetime.now().replace(second=0, microsecond=0)
+
+
+def fila_sem_dono(conversas, ajustes, vendas, referencia):
+    """Leads novos (chegaram nos últimos SEM_DONO_DIAS dias, contados por dia) sem resposta de ninguém do time
+    (vendedor_principal "Sem vendedor"), sem transferência e sem venda confirmada. Quem espera há mais tempo primeiro.
+    Só o que a tela precisa para decidir: sem nome nem telefone (quem assume passa a ver tudo na carteira)."""
+    ref = _referencia(referencia)
+    corte = (ref - timedelta(days=SEM_DONO_DIAS)).date().isoformat()
+    fila = []
+    for c in conversas or []:
+        cid = c.get("id")
+        if (not cid or not _sem_vendedor(c.get("vendedor_principal")) or not _sem_vendedor(responsavel_do_ajuste(ajustes, cid))
+                or ((vendas or {}).get(cid) or {}).get("status") == "confirmada"):
+            continue
+        chegou = c.get("primeira_msg_iso") or ""
+        if chegou[:10] < corte:
+            continue
+        fila.append({"id": cid, "chegou_em": chegou or None, "ultima_msg_iso": c.get("ultima_msg_iso"),
+                     "canal": c.get("canal"), "marca": c.get("marca"), "modelo": c.get("modelo"),
+                     "prioridade": _prioridade(c, ajustes), "funil": c.get("funil"), "msgs_lead": c.get("msgs_lead")})
+    fila.sort(key=lambda x: (x["chegou_em"] or "", x["id"]))
+    return fila
+
+
+def plano_redistribuicao(conversas, ajustes, vendas, retomadas, saiu, recebedores, referencia):
+    """A carteira de `saiu` dividida em rodízio entre `recebedores` (já em ordem): só as abertas e quentes
+    (prioridade alta ou média, mensagem nos últimos REDISTRIBUIR_DIAS dias, sem venda confirmada, sem retomada que
+    encerrou e sem gargalo de venda fechada). Alta antes de média e, em cada uma, a mais recente primeiro. O resto fica
+    como está (sem dono ativo; o gerente vê). Sem recebedores, nada é dividido."""
+    corte = (_referencia(referencia) - timedelta(days=REDISTRIBUIR_DIAS)).strftime("%Y-%m-%dT%H:%M")
+    carteira = [c for c in conversas or [] if c.get("id") and dono_da_conversa(c, ajustes) == saiu]
+    quentes = []
+    for c in carteira:
+        cid, prioridade = c["id"], _prioridade(c, ajustes)
+        lista = (retomadas or {}).get(cid) or []
+        ultima_retomada = lista[-1] if lista and isinstance(lista[-1], dict) else {}
+        gargalo = (((ajustes or {}).get(cid) or {}).get("campos") or {}).get("gargalo_cod") or c.get("gargalo_cod")
+        if (prioridade in PRIORIDADES_QUENTES and (c.get("ultima_msg_iso") or "") >= corte
+                and ((vendas or {}).get(cid) or {}).get("status") != "confirmada"
+                and ultima_retomada.get("resultado") not in RESULTADOS_QUE_ENCERRAM and gargalo not in GARGALOS_ENCERRADOS):
+            quentes.append((c, prioridade))
+    quentes.sort(key=lambda x: x[0]["id"])
+    quentes.sort(key=lambda x: x[0].get("ultima_msg_iso") or "", reverse=True)
+    quentes.sort(key=lambda x: PRIORIDADES_QUENTES.index(x[1]))
+    plano = [{"id": c["id"], "para": recebedores[i % len(recebedores)], "prioridade": p,
+              "ultima_msg_iso": c.get("ultima_msg_iso"), "funil": c.get("funil")}
+             for i, (c, p) in enumerate(quentes)] if recebedores else []
+    return {"plano": plano, "total": len(plano), "ficam_sem_dono": len(carteira) - len(plano)}
+
+
 def resumo_da_loja(conversas):
     """Números do time para o login sem vendedor (spec 019): só contagens, nenhuma conversa."""
     funil = {}
@@ -1038,11 +1120,15 @@ ROTAS_POST_019 = {
     "/api/folgas": "_post_folgas",
     "/api/mensagem-copiada": "_post_mensagem_copiada",
     "/api/horario-loja": "_post_horario",
+    "/api/sem-dono/assumir": "_post_assumir",
+    "/api/redistribuir": "_post_redistribuir",
 }
 ROTAS_GET_019 = {
     "/api/usuarios": "_get_usuarios",
     "/api/folgas": "_get_folgas",
     "/api/horario-loja": "_get_horario",
+    "/api/sem-dono": "_get_sem_dono",
+    "/api/redistribuir": "_get_redistribuir",
 }
 FOLGA_DIAS_ANTES, FOLGA_DIAS_DEPOIS, FOLGAS_MAX = 60, 366, 400   # janela das folgas e teto por pessoa
 # "copiou a mensagem sugerida": de onde veio a mensagem (sem o texto) e em que tela foi copiada
@@ -1937,6 +2023,124 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
                 salvar(FOLGAS_PATH, folgas)
                 auditar("folgas", vendedor, self.usuario, antes, depois)
         self._json(200, {"ok": True, "folgas": folgas})
+
+    def _referencia_do_painel(self, dados=None):
+        meta = (dados or self._dados_painel()).get("meta") or {}
+        return _referencia(meta.get("data_referencia_iso")).strftime("%Y-%m-%dT%H:%M")
+
+    def _get_sem_dono(self):
+        """Fila "Sem dono" (spec 019): o vendedor (carteira ou equipe) e o gerente veem; login sem vendedor não."""
+        if self._so_time():
+            return self._json(403, {"erro": "Peça ao gerente para ligar o seu login a um vendedor."})
+        dados = self._dados_painel()
+        referencia = self._referencia_do_painel(dados)
+        with _lock:
+            ajustes, vendas = carregar(AJUSTES_PATH, {}), carregar(VENDAS_PATH, {})
+        fila = fila_sem_dono(dados.get("conversas"), ajustes, vendas, referencia)
+        self._json(200, {"itens": fila, "total": len(fila), "dias": SEM_DONO_DIAS, "referencia": referencia})
+
+    def _post_assumir(self, req):
+        """O vendedor assume um lead da fila "Sem dono": vira transferência registrada (ajustes_leads com responsavel =
+        o vendedor do login e responsavel_em, autor = o próprio login), que a avaliação e o jogo contam (R2). Só se o
+        lead ainda estiver na fila; as correções que já existiam no ajuste ficam."""
+        u = usuarios_atuais().get(self.usuario, {})
+        vendedor = None if self.sem_senha else u.get("vendedor")
+        if not vendedor:
+            return self._json(403, {"erro": "Só um login ligado a vendedor assume um cliente."})
+        cid = req.get("id")
+        if not isinstance(cid, str) or not RE_ID.match(cid):
+            return self._json(400, {"erro": "cliente inválido"})
+        dados = self._dados_painel()
+        c = next((x for x in dados.get("conversas") or [] if x.get("id") == cid), None)
+        if c is None:
+            return self._json(404, {"erro": "conversa não encontrada no painel"})
+        referencia = self._referencia_do_painel(dados)
+        agora = datetime.now().strftime("%Y-%m-%dT%H:%M")
+        with _lock:
+            if vendedor in carregar(VENDEDORES_INATIVOS_PATH, {}):
+                return self._json(403, {"erro": "Seu vendedor está desligado: fale com o gerente."})
+            ajustes, vendas = carregar(AJUSTES_PATH, {}), carregar(VENDAS_PATH, {})
+            if not fila_sem_dono([c], ajustes, vendas, referencia):
+                dono = dono_da_conversa(c, ajustes)
+                return self._json(409, {"erro": (f"{dono} já está com este cliente." if not _sem_vendedor(dono) else
+                                                 "Este cliente não está mais na fila Sem dono: fale com o gerente.")})
+            antes = ajustes.get(cid)
+            depois = {"campos": dict((antes or {}).get("campos") or {}, responsavel=vendedor), "por": self.usuario,
+                      "em": agora, "obs": (antes or {}).get("obs") or "", "total_msgs": c.get("total_msgs"),
+                      "ultima_msg_iso": c.get("ultima_msg_iso"), "responsavel_em": agora, "assumido": True}
+            auditar("lead_assumido", cid, self.usuario, antes, depois)
+            ajustes[cid] = depois
+            salvar(AJUSTES_PATH, ajustes)
+        self._json(200, {"ok": True, "ajuste": depois})
+
+    def _recebedores(self, saiu, usuarios, inativos):
+        """Quem trabalha e pode receber a carteira: vendedor ligado a um login ligado, que não saiu da loja."""
+        return sorted({u["vendedor"] for u in usuarios.values() if isinstance(u, dict) and u.get("vendedor")
+                       and not desligado(u) and u["vendedor"] != saiu and u["vendedor"] not in inativos})
+
+    def _previa_redistribuicao(self, saiu, para, usuarios):
+        """(código, corpo) da prévia; chamar com a _lock (lê os registros da equipe)."""
+        inativos = carregar(VENDEDORES_INATIVOS_PATH, {})
+        if saiu not in inativos:
+            return 409, {"erro": "Desligue o vendedor antes de redistribuir a carteira dele."}
+        candidatos = self._recebedores(saiu, usuarios, inativos)
+        if para is not None and (not isinstance(para, list) or not para or len(set(para)) != len(para)
+                                 or any(p not in candidatos for p in para)):
+            return 400, {"erro": "Escolha quem recebe entre os vendedores que trabalham."}
+        escolhidos = sorted(para) if para is not None else candidatos
+        dados = self._dados_painel()
+        r = plano_redistribuicao(dados.get("conversas"), carregar(AJUSTES_PATH, {}), carregar(VENDAS_PATH, {}),
+                                 carregar(RETOMADAS_PATH, {}), saiu, escolhidos, self._referencia_do_painel(dados))
+        corpo = {"vendedor": saiu, "candidatos": candidatos, "para": escolhidos, **r,
+                 "regra": {"prioridades": list(PRIORIDADES_QUENTES), "dias": REDISTRIBUIR_DIAS}}
+        corpo["assinatura"] = hash_curto(json.dumps({k: corpo[k] for k in ("vendedor", "para", "plano")}, sort_keys=True))
+        return 200, corpo
+
+    def _get_redistribuir(self):
+        """Prévia da redistribuição (só gerente): ?vendedor=NOME[&para=NOME&para=NOME]."""
+        if not self._so_gerente("Somente o gerente redistribui uma carteira."):
+            return
+        params = parse_qs(urlparse(self.path).query)
+        saiu = params.get("vendedor") or []
+        if len(saiu) != 1 or not 0 < len(saiu[0]) <= 80:
+            return self._json(400, {"erro": "informe o vendedor que saiu"})
+        usuarios = usuarios_atuais()
+        with _lock:
+            codigo, corpo = self._previa_redistribuicao(saiu[0], params.get("para"), usuarios)
+        self._json(codigo, corpo)
+
+    def _post_redistribuir(self, req):
+        """Grava a redistribuição da prévia: uma transferência (ajustes_leads com responsavel_em) por conversa, cada
+        uma auditada. Se a carteira mudou desde a prévia (assinatura diferente), não grava e devolve a nova."""
+        if not self._so_gerente("Somente o gerente redistribui uma carteira."):
+            return
+        saiu, assinatura, para = req.get("vendedor"), req.get("assinatura"), req.get("para")
+        if (not isinstance(saiu, str) or not 0 < len(saiu) <= 80 or not isinstance(assinatura, str)
+                or not re.fullmatch(r"[0-9a-f]{16}", assinatura)):
+            return self._json(400, {"erro": "informe o vendedor e a assinatura da prévia"})
+        usuarios = usuarios_atuais()
+        agora = datetime.now().strftime("%Y-%m-%dT%H:%M")
+        with _lock:
+            codigo, previa = self._previa_redistribuicao(saiu, para, usuarios)
+            if codigo != 200:
+                return self._json(codigo, previa)
+            if not previa["para"]:
+                return self._json(409, {"erro": "Ninguém ativo para receber: religue um vendedor ou um login.", "previa": previa})
+            if previa["assinatura"] != assinatura:
+                return self._json(409, {"erro": "A carteira mudou desde a prévia: confira de novo.", "previa": previa})
+            ajustes = carregar(AJUSTES_PATH, {})
+            conversas = {c.get("id"): c for c in self._dados_painel().get("conversas") or []}
+            for item in previa["plano"]:
+                cid, c, antes = item["id"], conversas.get(item["id"]) or {}, ajustes.get(item["id"])
+                depois = {"campos": dict((antes or {}).get("campos") or {}, responsavel=item["para"]), "por": self.usuario,
+                          "em": agora, "obs": (antes or {}).get("obs") or "", "total_msgs": c.get("total_msgs"),
+                          "ultima_msg_iso": c.get("ultima_msg_iso"), "responsavel_em": agora, "redistribuido_de": saiu}
+                auditar("redistribuicao", cid, self.usuario, antes, depois)
+                ajustes[cid] = depois
+            if previa["plano"]:
+                salvar(AJUSTES_PATH, ajustes)
+        self._json(200, {"ok": True, "transferidas": previa["total"], "ficam_sem_dono": previa["ficam_sem_dono"],
+                         "plano": previa["plano"]})
 
     def _horario_hoje(self):
         return horario_da_tela(gamificacao.ler_horario_loja(HORARIO_LOJA_PATH), datetime.now().date())
