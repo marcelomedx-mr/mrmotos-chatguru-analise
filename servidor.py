@@ -1782,22 +1782,22 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         publico = self.path in ("/api/primeiro-acesso", '/api/login')
         # O backup do Drive avisa daqui mesmo, sem login: só deste computador e com o token MRMOTOS_SAUDE_TOKEN
         backup = self.path == "/api/saude/backup"
-        if not publico and not backup and not self._checar_acesso():
-            return
         try:
             tamanho = int(self.headers.get("Content-Length", 0))
         except ValueError:
             tamanho = -1
         if not 0 <= tamanho <= 10_000:
             return self.send_error(413)
-        # Consome o corpo limitado antes de rejeitar: fechar com bytes ainda chegando
-        # pode resetar o TCP no Windows e fazer o cliente perder a resposta 415.
+        # Consome o corpo limitado antes de rejeitar (falta de login, outro site, 415): fechar com bytes ainda chegando
+        # pode resetar o TCP no Windows e fazer o cliente perder a resposta (o 403 de outro site se perdeu em 08/11)
         self.connection.settimeout(10)
         try:
             corpo = self.rfile.read(tamanho)
         except OSError:
             return self._json(400, {'erro': 'requisição incompleta'})
-        if backup and not self._backup_autorizado():   # depois de ler o corpo, pelo mesmo motivo do 415 abaixo
+        if not publico and not backup and not self._checar_acesso():
+            return
+        if backup and not self._backup_autorizado():
             return
         # Formulário de outro site não consegue mandar JSON sem pré-verificação (CSRF).
         if self.headers.get("Content-Type", "").split(";")[0].strip().lower() != "application/json":

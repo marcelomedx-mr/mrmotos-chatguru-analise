@@ -154,3 +154,30 @@ def test_mesma_conexao_nao_herda_o_usuario_do_pedido_anterior(unico):
     assert pedir_veredus(porta, con=con, Cf_Access_Jwt_Assertion=token(ac))[0] == 200
     assert pedir_veredus(porta, con=con)[0] == 403                      # mesmo navegador, sem login: recusa
     assert pedir_veredus(porta, con=con, host="localhost:8080")[0] == 401
+
+
+def test_post_recusado_le_o_corpo_antes_de_responder(unico):
+    """Na bateria de 08/11 o 403 do POST de outro site se perdeu (WinError 10053): a recusa saía antes de o corpo
+    chegar e o servidor fechava a conexão com bytes por ler, o que no Windows reseta o TCP e o cliente fica sem a
+    resposta. Como no 415, o corpo (limitado) é lido antes de conferir o acesso."""
+    import socket
+    _, porta, ac = unico
+    cabecalhos = (f"POST /api/retomadas HTTP/1.1\r\nHost: painel.veredus.com.br\r\nCf-Access-Jwt-Assertion: {token(ac)}\r\n"
+                  "Sec-Fetch-Site: cross-site\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n")
+    with socket.create_connection(("127.0.0.1", porta), timeout=10) as s:
+        s.sendall(cabecalhos.encode("ascii"))
+        s.settimeout(0.6)
+        try:
+            adiantada = s.recv(64)
+        except socket.timeout:
+            adiantada = b""
+        assert adiantada == b"", "respondeu antes de ler o corpo"
+        s.settimeout(10)
+        s.sendall(b"{}")
+        resposta = b""
+        while b"\r\n" not in resposta:
+            parte = s.recv(256)
+            if not parte:
+                break
+            resposta += parte
+    assert resposta.split(b" ")[1] == b"403"
