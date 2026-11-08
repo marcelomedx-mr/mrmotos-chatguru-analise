@@ -261,6 +261,39 @@ def test_semana_fechada_nao_muda_e_guarda_12_semanas():
     assert len(podado["semanas"]) == 12 and min(podado["semanas"]) == "2026-08-17"
 
 
+def test_venda_que_chega_depois_do_fechamento_entra_na_semana_fechada_uma_vez():
+    """Venda registrada (ou ligada à conversa) depois de a semana fechar conta na semana da data da venda: entra na
+    semana congelada só acrescentando, marcada "chegou depois", sem mudar o resto; rodar de novo não duplica."""
+    eventos = _semana_base()
+    estado = av.congelar({}, eventos, fechar=[SEMANA], agora=h(SEG + timedelta(days=7), 12, 5))
+    antes = copy.deepcopy(estado["semanas"][SEMANA])
+    tardias = [_ev("venda", B, "ok", chat="c20", quando="2026-11-13"),
+               _ev("assistencia", A, "ok", chat="c20", quando="2026-11-13"),
+               _ev("venda", None, "time", chat="c21", quando="2026-11-13", individual=False)]
+    novo = av.congelar(estado, eventos + tardias, fechar=[SEMANA], agora=h(SEG + timedelta(days=8), 12))
+    reg = novo["semanas"][SEMANA]
+    assert reg["vendedores"][B]["vendas"] == {"fechadas": 1, "assistencias": 0}
+    assert reg["vendedores"][A]["vendas"] == {"fechadas": 0, "assistencias": 2}
+    assert reg["time"]["vendas"] == antes["time"]["vendas"] + 2 and reg["time"]["sem_dono"] == antes["time"]["sem_dono"] + 1
+    for v in (A, B):   # o resto da semana não muda
+        assert {k: x for k, x in reg["vendedores"][v].items() if k != "vendas"} == \
+            {k: x for k, x in antes["vendedores"][v].items() if k != "vendas"}
+    assert {k: x for k, x in reg["time"].items() if k not in ("vendas", "sem_dono")} == \
+        {k: x for k, x in antes["time"].items() if k not in ("vendas", "sem_dono")}
+    tardia = de(reg["eventos"], "c20", "venda", B)[0]
+    assert tardia["chegou_depois"] is True and "chegou depois" in tardia["motivo"]
+    assert reg["eventos"][:len(antes["eventos"])] == antes["eventos"]
+    # a mesma rodada de novo não duplica
+    assert av.congelar(novo, eventos + tardias, fechar=[SEMANA], agora=h(SEG + timedelta(days=9), 12)) == novo
+    # na tela, a semana fechada mostra a venda que chegou depois
+    semanas = [date(2026, 11, 16), date(2026, 11, 9)]
+    bloco = av.montar_bloco(novo, eventos + tardias, semanas, h(SEG + timedelta(days=9), 12), pessoas=[A, B, C])
+    linha = bloco["vendedores"][B]["semanas"][1]
+    assert linha["fechada"] and linha["vendas"]["fechadas"] == 1 and not linha["corrigida"]
+    assert [e["chat_id"] for e in bloco["vendedores"][B]["eventos"] if e.get("chegou_depois")] == ["c20"]
+    assert bloco["time"]["semanas"][1]["vendas"] == antes["time"]["vendas"] + 2
+
+
 def test_contestacao_aceita_corrige_so_aquela_pessoa():
     eventos = _semana_base()
     estado = av.congelar({}, eventos, fechar=[SEMANA], agora=h(SEG + timedelta(days=7), 12, 5))

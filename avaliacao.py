@@ -916,11 +916,50 @@ def descontar_roteiro_congelado(eventos, estado):
     return saida
 
 
+TIPOS_TARDIOS = ("venda", "assistencia")   # chegam depois do fechamento (venda lançada ou ligada à conversa mais tarde)
+
+
+def _chave_venda(e):
+    """A venda conta uma vez por conversa na semana; a assistência, uma por pessoa e conversa (sem a data nem quem
+    fechou: se mudarem depois, a semana fechada não ganha outra). Hash, como o id do evento (sem o chat_id aberto)."""
+    return id_evento(e["semana"], e["tipo"], e.get("chat_id"), "", e.get("vendedor") if e["tipo"] == "assistencia" else "")
+
+
+def _vendas_tardias(reg, evs):
+    """Semana fechada: acrescenta só as vendas e assistências que ainda não estavam nela (marcadas "chegou_depois"),
+    sem mexer no resto. Devolve o registro novo ou None se nada chegou. Semana congelada antes desta regra (sem
+    "vendas_chaves"): as vendas desta rodada valem como já contadas (não conta duas vezes)."""
+    tardios = [e for e in evs if e.get("tipo") in TIPOS_TARDIOS]
+    if "vendas_chaves" not in reg:
+        return {**reg, "vendas_chaves": sorted({_chave_venda(e) for e in tardios})}
+    conhecidas = set(reg["vendas_chaves"])
+    novos = [e for e in tardios if _chave_venda(e) not in conhecidas]
+    if not novos:
+        return None
+    reg = {**reg, "eventos": list(reg.get("eventos") or []), "vendedores": dict(reg.get("vendedores") or {}),
+           "time": dict(reg.get("time") or _time_vazio())}
+    for e in novos:
+        conhecidas.add(_chave_venda(e))
+        e = dict(e, chegou_depois=True, motivo=(e.get("motivo") or "") + "; chegou depois de a semana fechar")
+        if e["tipo"] == "venda":
+            reg["time"]["vendas"] = reg["time"].get("vendas", 0) + 1
+            reg["time"]["sem_dono"] = reg["time"].get("sem_dono", 0) + (not e.get("vendedor"))
+        if e.get("vendedor") and e.get("individual"):
+            reg["eventos"].append(e)
+            linha = dict(reg["vendedores"].get(e["vendedor"]) or _entrada_vazia())
+            vendas = dict(linha.get("vendas") or {"fechadas": 0, "assistencias": 0})
+            vendas["fechadas" if e["tipo"] == "venda" else "assistencias"] += 1
+            reg["vendedores"][e["vendedor"]] = {**linha, "vendas": vendas}
+    reg["vendas_chaves"] = sorted(conhecidas)
+    return reg
+
+
 def congelar(estado, eventos, fechar, agora, contestacoes=None, semanas=SEMANAS, extras=None, extras_time=None):
     """Estado novo (puro: quem grava é o 03, com armazem.gravar_arquivo). `fechar`: as semanas que já podem fechar
     (gamificacao.semana_fechavel); semana fechada guarda itens, eventos e os informativos do jogo (`extras` e
-    `extras_time`, como no montar_bloco) e não muda mais. Contestação aceita de evento numa semana fechada recalcula só
-    aquela pessoa e marca "corrigida". Fica com as 12 semanas mais novas."""
+    `extras_time`, como no montar_bloco) e não muda mais, a não ser por venda ou assistência que chegue depois (só
+    acrescenta, marcada "chegou_depois"). Contestação aceita de evento numa semana fechada recalcula só aquela pessoa e
+    marca "corrigida". Fica com as 12 semanas mais novas."""
     extras, extras_time = extras or {}, extras_time or {}
     est = _estado_valido(estado)
     agora = g._dt(agora) or datetime.now()
@@ -929,6 +968,10 @@ def congelar(estado, eventos, fechar, agora, contestacoes=None, semanas=SEMANAS,
     por_semana = {}
     for e in atuais:
         por_semana.setdefault(e["semana"], []).append(e)
+    for s in sorted(est["semanas"]):
+        tardio = _vendas_tardias(est["semanas"][s], por_semana.get(s, []))
+        if tardio is not None:
+            est["semanas"][s] = tardio
     for s in sorted({_iso_semana(x) for x in fechar or ()}):
         if s in est["semanas"]:
             continue
@@ -941,6 +984,7 @@ def congelar(estado, eventos, fechar, agora, contestacoes=None, semanas=SEMANAS,
                              "eventos": [e for e in evs if e.get("vendedor") and e.get("individual")],
                              "roteiro_time": {e["chat_id"]: e.get("itens") or {} for e in evs
                                               if e.get("tipo") == "roteiro" and not e.get("vendedor")},
+                             "vendas_chaves": sorted({_chave_venda(e) for e in evs if e.get("tipo") in TIPOS_TARDIOS}),
                              "informativos": {v: dict(x) for (v, sx), x in sorted(extras.items()) if sx == s},
                              "informativos_time": dict(extras_time.get(s) or {})}
     for s, reg in est["semanas"].items():
