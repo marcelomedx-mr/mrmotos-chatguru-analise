@@ -10,11 +10,12 @@ from types import SimpleNamespace
 import pytest
 
 from conftest import carregar
-from test_classificar import resposta_valida, resposta_api, ClienteFalso
+from test_classificar import resposta_valida, resposta_api, ClienteFalso, sem_ia_de_verdade
 
 
 @pytest.fixture
-def ia(projeto):
+def ia(projeto, monkeypatch):
+    sem_ia_de_verdade(monkeypatch)   # clientes falsos, inclusive com MRMOTOS_SEM_IA=1 no ambiente
     return carregar(os.path.join(projeto, "scripts", "02_classificar_ia.py"), "ia_incremental")
 
 

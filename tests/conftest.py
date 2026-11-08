@@ -10,7 +10,11 @@ import pytest
 AQUI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, AQUI)
 
+import guarda_dados  # noqa: E402
 import sintetico  # noqa: E402
+
+# Nenhum teste grava no dados/ real do projeto (na máquina do dono, a produção): tests/guarda_dados.py
+guarda_dados.ligar()
 
 
 def carregar(caminho, nome=None):
@@ -18,7 +22,22 @@ def carregar(caminho, nome=None):
     spec = importlib.util.spec_from_file_location(nome or os.path.basename(caminho)[:-3], caminho)
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
+    guarda_dados.anotar_carregado(m)   # módulo da raiz: caminhos do dados/ real desviados neste teste
     return m
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _guarda_do_dados_real():
+    """No fim da sessão: falha se algum teste (ou subprocesso dele) gravou no dados/ real (tests/guarda_dados.py)."""
+    yield
+    guarda_dados.conferir_sessao()
+
+
+@pytest.fixture(autouse=True)
+def _dados_reais_desviados(monkeypatch, tmp_path_factory, request):
+    """Caminhos do dados/ real nos módulos da raiz vão para uma pasta temporária; gravar lá faz o teste falhar."""
+    with guarda_dados.desvio(monkeypatch, tmp_path_factory, request.node.nodeid):
+        yield
 
 
 @pytest.fixture(autouse=True)
@@ -38,10 +57,19 @@ def projeto(tmp_path):
     return sintetico.copiar_projeto(str(tmp_path / "projeto"))
 
 
+def montar_base_sem_chaves(destino, **kw):
+    """sintetico.montar_base sem as chaves da máquina (ambiente, subprocessos e registro), como nos testes: uma
+    fixture de sessão é montada antes das fixtures autouse de cada teste, e com o setx do dono (ex.:
+    MRMOTOS_ESTOQUE_HISTORICO_FONTE=dossie) a base saía sem a idade e as saídas do estoque (2026-11-07)."""
+    with pytest.MonkeyPatch.context() as mp:
+        esconder_chaves_da_maquina(mp)
+        return sintetico.montar_base(destino, **kw)
+
+
 @pytest.fixture(scope="session")
 def base_pronta(tmp_path_factory):
     """Pipeline completo (juntar → pré-processar → IA simulada → painel) sobre a base sintética."""
-    return sintetico.montar_base(str(tmp_path_factory.mktemp("base") / "projeto"))
+    return montar_base_sem_chaves(str(tmp_path_factory.mktemp("base") / "projeto"))
 
 
 # Chaves que o dono define com setx (ambiente e registro do Windows) e que mudam o resultado dos testes
@@ -60,17 +88,16 @@ CHAVES_DA_MAQUINA = (
 )
 
 
-@pytest.fixture(autouse=True)
-def _chaves_da_maquina_fora(monkeypatch):
+def esconder_chaves_da_maquina(mp):
     """As chaves que valem do registro do Windows (atualizar.variavel, vendas_rm._variavel...) não podem mudar o
     resultado dos testes: com o setx do dono (ex.: MRMOTOS_CHATGURU_CSV=0), os testes do ChatGuru passariam a ignorar
     os CSVs; com MRMOTOS_ESTOQUE_FONTE=api, os do estoque liam a produção. Saem do ambiente (vale também para os
     subprocessos, que recebem MRMOTOS_SEM_REGISTRO=1) e da leitura do registro neste processo, mesmo nos leitores que
-    não olham o MRMOTOS_SEM_REGISTRO."""
-    monkeypatch.setenv("MRMOTOS_SEM_REGISTRO", "1")
+    não olham o MRMOTOS_SEM_REGISTRO. `mp` é um monkeypatch (o do teste ou um pytest.MonkeyPatch.context())."""
+    mp.setenv("MRMOTOS_SEM_REGISTRO", "1")
     for nome in CHAVES_DA_MAQUINA:
-        monkeypatch.setenv(nome, "")   # registra o estado de antes: o atualizar.main grava a chave resolvida no ambiente
-        monkeypatch.delenv(nome)
+        mp.setenv(nome, "")   # registra o estado de antes: o atualizar.main grava a chave resolvida no ambiente
+        mp.delenv(nome)
     if sys.platform == "win32":
         import winreg
         original = winreg.QueryValueEx
@@ -79,4 +106,10 @@ def _chaves_da_maquina_fora(monkeypatch):
             if nome in CHAVES_DA_MAQUINA:
                 raise FileNotFoundError(nome)
             return original(chave, nome)
-        monkeypatch.setattr(winreg, "QueryValueEx", consulta)
+        mp.setattr(winreg, "QueryValueEx", consulta)
+
+
+@pytest.fixture(autouse=True)
+def _chaves_da_maquina_fora(monkeypatch):
+    """Cada teste roda sem as chaves da máquina (esconder_chaves_da_maquina)."""
+    esconder_chaves_da_maquina(monkeypatch)
