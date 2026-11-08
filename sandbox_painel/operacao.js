@@ -812,7 +812,8 @@ function alertasQuentes(lista, agora, { refISO = '', horario = { semana: [8, 18]
     let baseISO = porConversa ? '' : refISO;
     let baseMin = porConversa ? null : idade(refISO);
     const dia = (agora.getDay() + 6) % 7;   // 0 = segunda
-    const faixa = dia <= 4 ? horario.semana : dia === 5 ? horario.sabado : null;
+    // Horário de cada dia (spec 019: o gerente edita; gerHorarioDaTela manda `dias`); sem ele, semana e sábado
+    const faixa = horario.dias ? horario.dias[dia] || null : dia <= 4 ? horario.semana : dia === 5 ? horario.sabado : null;
     const horaAgora = agora.getHours() + agora.getMinutes() / 60;
     const aberta = !!faixa && horaAgora >= faixa[0] && horaAgora < faixa[1];
     if (!aberta) return { aberta, itens: [], baseMin, baseISO };
