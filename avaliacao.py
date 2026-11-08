@@ -398,8 +398,7 @@ def roteiro_por_vendedor(conv, classificacao, participacao_=None, prontas=frozen
     `roteiro_por_vendedor`, a lista da IA nas classificações novas). `participacao_`: a de `participacao` (calculada se
     faltar, com os mesmos parâmetros)."""
     cls = classificacao or {}
-    roteiro = g.campo_revisado(cls, "roteiro")
-    roteiro = _valores_validos(roteiro if isinstance(roteiro, dict) else {})
+    roteiro = _valores_validos(g.roteiro_normal(g.campo_revisado(cls, "roteiro")))   # IA (sim/nao) ou data.js (1/0/null)
     sims = [i for i in ITENS_ROTEIRO if roteiro[i] == "sim"]
     msgs = _mensagens(conv, prontas, indice)
     part = participacao_ if participacao_ is not None else participacao(conv, prontas, ajuste, trabalhou, indice, ate, feriados)
@@ -613,6 +612,9 @@ def eventos_do_jogo(ocorrencias, fora=()):
             resultado, motivo = "time", motivo + "; fora da conta individual: só no número do time"
         elif resultado == "fora" and pessoa and oc.get("trabalhou") is False:
             resultado, motivo = "time", motivo + "; estava de folga no dia: fica com o time"
+        elif oc.get("tipo") == "retomada" and pessoa and individual and oc.get("trabalhou") is False:
+            # Retomada é do responsável no fim do dia do sumiço: de folga, nem o acerto nem a falta são dele (jogo v1.1)
+            individual, motivo = False, motivo + "; o responsável estava de folga no dia: fica com o time"
         extra = {"como": oc["como"]} if oc.get("como") else {}
         saida.append(evento(oc.get("semana") or g.semana_de(oc.get("quando")), pessoa, oc.get("tipo"), oc.get("chat_id"),
                             oc.get("quando"), resultado, motivo, oc.get("peso", 1), individual, **extra))
@@ -660,7 +662,7 @@ def eventos_roteiro(chat_id, rpv, participacao_, fora=(), roteiro_conversa=None,
         e = evento(g.semana_de(quando), v, "roteiro", chat_id, quando, "ok", _motivo_roteiro(itens, fonte), 1,
                    v not in fora, itens=itens, fonte=fonte)
         saida.append(_completar_roteiro(e))
-    conversa = {i: x for i, x in _valores_validos(roteiro_conversa or {}).items() if x in ("sim", "nao")}
+    conversa = {i: x for i, x in _valores_validos(g.roteiro_normal(roteiro_conversa or {})).items() if x in ("sim", "nao")}
     if conversa and fim:
         feitos, aplic = _contar_itens(conversa)
         e = evento(g.semana_de(fim), None, "roteiro", chat_id, fim, "time",
@@ -868,6 +870,14 @@ def agregar(eventos):
             "time": {s: entrada_do_time(evs) for s, evs in por_semana.items()}}
 
 
+def itens_do_jogo(eventos):
+    """{(segunda, vendedor): {"resposta": [f, t], "retomada": [f, t]}}: os itens com estrela do jogo tirados da avaliação
+    (gamificacao.calcular(..., itens=...)), para o jogo não contar de novo. `eventos`: os de eventos_do_jogo, já com as
+    contestações aceitas (aplicar_contestacoes)."""
+    return {(s, v): {"resposta": list(e["resposta"]), "retomada": list(e["retomada"])}
+            for v, sem in agregar(eventos)["vendedores"].items() for s, e in sem.items()}
+
+
 # ── estado congelado (dados/avaliacao_estado.json) ───────────────────────────────────────────────────────────────
 
 def _estado_valido(estado):
@@ -904,10 +914,12 @@ def descontar_roteiro_congelado(eventos, estado):
     return saida
 
 
-def congelar(estado, eventos, fechar, agora, contestacoes=None, semanas=SEMANAS):
+def congelar(estado, eventos, fechar, agora, contestacoes=None, semanas=SEMANAS, extras=None, extras_time=None):
     """Estado novo (puro: quem grava é o 03, com armazem.gravar_arquivo). `fechar`: as semanas que já podem fechar
-    (gamificacao.semana_fechavel); semana fechada guarda itens e eventos e não muda mais. Contestação aceita de evento
-    numa semana fechada recalcula só aquela pessoa e marca "corrigida". Fica com as 12 semanas mais novas."""
+    (gamificacao.semana_fechavel); semana fechada guarda itens, eventos e os informativos do jogo (`extras` e
+    `extras_time`, como no montar_bloco) e não muda mais. Contestação aceita de evento numa semana fechada recalcula só
+    aquela pessoa e marca "corrigida". Fica com as 12 semanas mais novas."""
+    extras, extras_time = extras or {}, extras_time or {}
     est = _estado_valido(estado)
     agora = g._dt(agora) or datetime.now()
     aceitas = {k: c for k, c in validar_contestacoes(contestacoes).items() if c["status"] == "aceita"}
@@ -926,7 +938,9 @@ def congelar(estado, eventos, fechar, agora, contestacoes=None, semanas=SEMANAS)
                              "time": ag["time"].get(s) or _time_vazio(),
                              "eventos": [e for e in evs if e.get("vendedor") and e.get("individual")],
                              "roteiro_time": {e["chat_id"]: e.get("itens") or {} for e in evs
-                                              if e.get("tipo") == "roteiro" and not e.get("vendedor")}}
+                                              if e.get("tipo") == "roteiro" and not e.get("vendedor")},
+                             "informativos": {v: dict(x) for (v, sx), x in sorted(extras.items()) if sx == s},
+                             "informativos_time": dict(extras_time.get(s) or {})}
     for s, reg in est["semanas"].items():
         evs = reg.get("eventos") or []
         novos = aplicar_contestacoes(evs, aceitas)
@@ -969,7 +983,8 @@ def montar_bloco(estado, eventos, semanas, agora, contestacoes=None, pessoas=Non
         for s in lista:
             fechada = s in est["semanas"]
             base = (est["semanas"][s].get("vendedores") or {}).get(v) if fechada else ag["vendedores"].get(v, {}).get(s)
-            linha = {"inicio": s, "fechada": fechada, **(base or _entrada_vazia()), **extras.get((v, s), {})}
+            congelados = ((est["semanas"][s].get("informativos") or {}).get(v) or {}) if fechada else {}
+            linha = {"inicio": s, "fechada": fechada, **(base or _entrada_vazia()), **extras.get((v, s), {}), **congelados}
             linha["corrigida"] = bool((base or {}).get("corrigida"))
             linhas.append(linha)
         vendedores[v] = {
@@ -979,7 +994,7 @@ def montar_bloco(estado, eventos, semanas, agora, contestacoes=None, pessoas=Non
                              if c["vendedor"] == v]}
     time_ = [{"inicio": s, "fechada": s in est["semanas"],
               **((est["semanas"][s].get("time") if s in est["semanas"] else ag["time"].get(s)) or _time_vazio()),
-              **extras_time.get(s, {})} for s in lista]
+              **extras_time.get(s, {}), **((est["semanas"].get(s) or {}).get("informativos_time") or {})} for s in lista]
     return {"versao": VERSAO, "gerado_em": g._iso_min(g._dt(agora)), "semanas": lista,
             "regras": {"itens_roteiro": list(ITENS_ROTEIRO), "faixas": faixas or dict(FAIXAS),
                        "textos": textos or dict(TEXTOS), "contestacao_dias": CONTESTACAO_DIAS},
