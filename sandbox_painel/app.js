@@ -7676,8 +7676,13 @@ function renderBusca() {
     const q = document.getElementById('buscaInput').value.toLowerCase().trim();
     const digitos = q.replace(/\D/g, '');
     const qs = textoSemAcento(q);
-    const comandos = comandosDaBusca().filter(cmd => !qs || qs.split(/\s+/).every(p => textoSemAcento(`${cmd.rotulo} ${cmd.palavras}`).includes(p)))
-        .slice(0, q ? 5 : 20).map(cmd => ({ tipo: 'comando', ...cmd }));
+    // Cada palavra digitada tem de começar uma palavra do comando ("tema" não acha "sistemas"); o rótulo pesa mais
+    const palavrasDe = t => textoSemAcento(t).split(/[^a-z0-9]+/).filter(Boolean);
+    const casa = (t, partes) => partes.every(p => palavrasDe(t).some(w => w.startsWith(p)));
+    const partes = palavrasDe(qs);
+    const comandos = comandosDaBusca().map((cmd, i) => ({ cmd, i, nota: !partes.length ? 0 : casa(cmd.rotulo, partes) ? 1 : casa(`${cmd.rotulo} ${cmd.palavras}`, partes) ? 2 : 0 }))
+        .filter(x => !partes.length || x.nota).sort((a, b) => (a.nota - b.nota) || (a.i - b.i))
+        .slice(0, q ? 5 : 20).map(x => ({ tipo: 'comando', ...x.cmd }));
     const clientes = !q ? [] : D.conversas.filter(c => `${c.nome} ${c.marca} ${c.modelo} ${c.cidade_lead || ''}`.toLowerCase().includes(q)
             || telefoneCasa(c.whatsapp || '', digitos))
         .sort((a, b) => (b.ultima_msg_iso || '').localeCompare(a.ultima_msg_iso || '')).slice(0, 12).map(c => ({ tipo: 'cliente', c }));

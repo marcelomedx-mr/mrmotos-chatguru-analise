@@ -141,7 +141,7 @@ function arrastarParaFechar(t) {
             if (Math.hypot(dx, dy) < 10) return;
             g.eixo = Math.abs(dx) > Math.abs(dy) ? 'x' : (dy > 0 ? 'y' : '');
             if (!g.eixo) { g = null; return; }
-            el.setPointerCapture(e.pointerId);
+            try { el.setPointerCapture(e.pointerId); } catch (erro) { /* ponteiro já solto */ }
             el.classList.add('toast-arrastando');
             toastPausar('foco', true);
         }
