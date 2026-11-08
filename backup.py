@@ -59,7 +59,7 @@ SOBRA_VIVA_HORAS = 24
 
 # Módulos da raiz que o 01 e o 03 importam: entram no backup e na reconstrução isolada
 MODULOS_PIPELINE = ('operacao_local.py', 'estoque_central.py', 'vendas_rm.py', 'armazem.py', 'revisao_classificacao.py',
-                    'gamificacao.py')
+                    'gamificacao.py', 'avaliacao.py')
 
 # Caminhos relativos à pasta do projeto
 INCLUIR = [
