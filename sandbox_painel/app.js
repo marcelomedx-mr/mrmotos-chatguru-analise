@@ -92,6 +92,10 @@ const gerenteNoPainel = () => !vendedorAtual || ehGerenteAtual;
 // ranking). Abrindo o arquivo direto, sem servidor, é o computador da loja: vale como gerente
 const gerenteDoChecklist = () => ehGerenteAtual || !location.protocol.startsWith('http');
 const verChecklistDe = v => checklistVisivel(v, { gerente: gerenteDoChecklist(), eu: vendedorAtual });
+// Sem ranking (decisão do dono de 08/11/2026, spec 019 C): a linha de cada pessoa no placar, nas boas práticas, nas metas
+// e nos gráficos por vendedor. O gerente vê todos, em ordem alfabética e sem vermelho por pessoa; o vendedor, só a
+// própria linha; o login sem vendedor e sem ser gerente, só o time. A mesma regra do checklist (checklistVisivel)
+const verLinhaDe = verChecklistDe;
 let escopoCarteira = false;   // login que só enxerga as próprias conversas: comparações com a loja toda não fazem sentido
 const AJUSTES_STORAGE_KEY = 'mrmotos.ajustesLeads';
 let ajustesLeads = lerLocal(AJUSTES_STORAGE_KEY);
@@ -830,15 +834,15 @@ function detalhesV3(c, { comMotivo = true } = {}) {
             </div>
             ${c.resposta_objecao ? `<p class="battlecard-quote"><strong>Neste atendimento:</strong> “${esc(c.resposta_objecao)}”</p>` : ''}
             ${campeoes.length ? `
-                <div class="raiox-card-title">Argumentos campeões da equipe:</div>
+                <div class="raiox-card-title">Argumentos que fizeram o cliente seguir:</div>
                 ${campeoes.map(x => `
                     <div class="battlecard-script-box">
                         <div class="battlecard-script-head">
-                            <span class="battlecard-script-label">${ic('trophy')} Vendedor: <strong>${esc(shortName(x.vendedor_principal))}</strong></span>
+                            <span class="battlecard-script-label">${ic('message')} Resposta que funcionou</span>
                             ${x.modelo && x.modelo !== 'N/I' ? `<span class="text-tone-muted">${esc(x.modelo)}</span>` : ''}
                         </div>
                         <div class="battlecard-script-text">“${esc(x.resposta_objecao)}”</div>
-                        <button type="button" class="btn-action battlecard-copy-btn" data-usar-script="${esc(x.resposta_objecao)}">${ic('clipboard')} Copiar argumento campeão</button>
+                        <button type="button" class="btn-action battlecard-copy-btn" data-usar-script="${esc(x.resposta_objecao)}">${ic('clipboard')} Copiar este argumento</button>
                     </div>
                 `).join('')}
             ` : `<p class="battlecard-quote">Nenhum script registrado para esta objeção ainda.</p>`}
@@ -4594,7 +4598,9 @@ function renderResultadoRetomadas(R) {
         { key: 'avancos', label: 'Propostas / visitas', num: true, fmt: fmt },
         { key: 'perdidos', label: 'Perdidos', num: true, fmt: fmt },
         { key: 'vendas', label: 'Vendas depois', num: true, fmt: fmt, title: 'Clientes com venda confirmada com data igual ou posterior à retomada' },
-    ], Object.values(por).map(linha), { sort: 'registros', footer: time.registros ? linha(time) : null });
+    // Sem ranking (spec 019 C): ordem alfabética; quem não é gerente vê a própria linha e o time
+    ], Object.values(por).filter(l => gerenteDoChecklist() || l.quem === usuarioAtual).map(linha),
+        { sort: 'quem', dir: 'asc', footer: time.registros ? linha(time) : null });
 }
 
 
@@ -4742,9 +4748,9 @@ function renderMetas() {
     // Editando, todos aparecem: "Salvar metas" grava só as linhas da tabela
     const filtrado = G.vendedor && !editandoMetas;
     const nomes = [...new Set([...VENDEDORES, ...Object.keys(metaV), ...Object.keys(doRM.porVendedor)])]
-        .filter(n => naEquipe(n) && (!filtrado || n === G.vendedor));
+        .filter(n => naEquipe(n) && (!filtrado || n === G.vendedor) && (editandoMetas || verLinhaDe(n)));
     const linhas = nomes.map(n => linha(n, metaV[n] ?? null, doRM.porVendedor[n] || 0));
-    const extras = filtrado ? [] : [
+    const extras = filtrado || !gerenteDoChecklist() ? [] : [
         ...Object.entries(doRM.semCadastro).map(([n, q]) => ({ ...linha(null, null, q), rotulo: `${shortName(n)} (só no RevendaMais)` })),
         ...(doRM.semVendedor ? [{ ...linha(null, null, doRM.semVendedor), rotulo: 'Sem vendedor no RevendaMais' }] : []),
     ];
@@ -4770,7 +4776,7 @@ function renderMetas() {
         : (valor == null ? '—' : fmt(valor));
     const tr = (l, rotulo) => `<tr><td>${esc(rotulo)}</td><td class="num">${campoMeta(l.nome, l.meta)}</td>
         <td class="num">${fmt(l.vendas)}</td>
-        <td class="num ${l.meta && l.ritmo != null && l.ritmo >= l.meta ? 'cell-good' : l.meta && l.ritmo != null ? 'cell-bad' : ''}">${l.ritmo == null ? '—' : fmt(l.ritmo)}</td>
+        <td class="num">${l.ritmo == null ? '—' : fmt(l.ritmo)}</td>
         <td class="num">${l.pct == null ? '—' : pctN(l.pct)}</td></tr>`;
     document.getElementById('tblMetas').innerHTML = `<thead><tr><th>Vendedor</th><th class="num" title="Meta de ${esc(nomeMes)}">Meta</th>
         <th class="num" title="Vendas lançadas no RevendaMais no período do filtro do topo, pela data da venda">Vendas (RevendaMais)</th>
@@ -4981,16 +4987,16 @@ function renderSellersCommandDeck(resumo, R, vendedores) {
                     <div class="bento-desfecho-val">${v.t1rCorrido == null ? '—' : formatMinutes(v.t1rCorrido)}</div>
                 </div>
                 <div class="bento-desfecho-item"
-                     data-tip-title="Vendedor mais rápido (horário útil)"
-                     data-tip-hero="${v.maisRapido ? `${shortName(v.maisRapido.vendedor)} (${formatMinutes(v.maisRapido.t1rUtil)})` : '—'}"
-                     data-tip-rows="Entre vendedores ativos com pelo menos 3 leads no filtro">
-                    <div class="bento-desfecho-head">Mais ágil (útil)</div>
-                    <div class="bento-desfecho-val text-tone-success">${v.maisRapido ? esc(shortName(v.maisRapido.vendedor)) : '—'}</div>
+                     data-tip-title="Esperaram mais de 1 hora útil"
+                     data-tip-hero="${fmt(nSlow)} cliente(s)"
+                     data-tip-rows="1ª resposta depois de 1 hora dentro do horário da loja">
+                    <div class="bento-desfecho-head">Mais de 1 h útil</div>
+                    <div class="bento-desfecho-val">${fmt(nSlow)}</div>
                 </div>
             </div>
             <div class="cmd-card-foot">
-                <span>${ v.maisRapido ? `Destaque: ${esc(shortName(v.maisRapido.vendedor))} (${formatMinutes(v.maisRapido.t1rUtil)})` : 'Sem base suficiente' }</span>
-                ${v.maisRapido ? `<button type="button" class="btn-link cmd-foot-cta" data-sellers-drill="${esc(v.maisRapido.vendedor)}">Ver leads →</button>` : '<span>—</span>'}
+                <span>${fmt(faixas.respondidas)} 1ª(s) resposta(s) no período</span>
+                ${nSlow ? `<button type="button" class="btn-link cmd-foot-cta" data-sellers-lentos="1">Ver quem esperou →</button>` : '<span></span>'}
             </div>
         `;
     }
@@ -5029,7 +5035,7 @@ function renderSellersCommandDeck(resumo, R, vendedores) {
                 </div>
             </div>
             <div class="cmd-card-foot">
-                <span>${cv.liderProposta ? `Maior taxa: ${esc(shortName(cv.liderProposta.vendedor))} (${cv.liderProposta.pct}%)` : `Carteira: ${fmt(cv.leads)} leads`}</span>
+                <span>Carteira: ${fmt(cv.leads)} leads</span>
                 <button type="button" class="btn-link cmd-foot-cta" id="cmdBtnSellersMetas">${ic('target')} Metas do mês →</button>
             </div>
         `;
@@ -5039,7 +5045,9 @@ function renderSellersCommandDeck(resumo, R, vendedores) {
     const elCarga = document.getElementById('bentoSellersCarga');
     if (elCarga) {
         const cg = resumo.carga;
-        const top3 = cg.vendedoresComQuentes.slice(0, 3);
+        // Ordem alfabética (operacao.js), só as linhas que a pessoa pode ver; até 4 nomes e "mais N"
+        const visiveis = cg.vendedoresComQuentes.filter(x => verLinhaDe(x.vendedor));
+        const top3 = visiveis.slice(0, 4);
         const maxQ = Math.max(1, ...top3.map(x => x.quentes));
         elCarga.innerHTML = `
             <div class="cmd-card-head">
@@ -5050,7 +5058,7 @@ function renderSellersCommandDeck(resumo, R, vendedores) {
                         <span class="cmd-hero-unit">clientes aguardando</span>
                     </div>
                 </div>
-                <span class="badge ${cg.quentesTotal > 10 ? 'badge-danger' : cg.quentesTotal > 0 ? 'badge-warning' : 'badge-success'}">${cg.vendedoresComQuentes.length} vendedor(es)</span>
+                <span class="badge ${cg.quentesTotal > 0 ? 'badge-warning' : 'badge-success'}">${cg.vendedoresComQuentes.length} vendedor(es)</span>
             </div>
             <div class="task-prog-list">
                 ${top3.length ? top3.map(item => {
@@ -5069,10 +5077,8 @@ function renderSellersCommandDeck(resumo, R, vendedores) {
                 }).join('') : '<div class="cmd-sub-note">' + ic('sparkles') + ' Nenhum lead quente parado aguardando resposta dos vendedores ativos.</div>'}
             </div>
             <div class="cmd-card-foot">
-                <span>${cg.maiorFila ? `Mais carregado: ${esc(shortName(cg.maiorFila.vendedor))} (${cg.maiorFila.quentes})` : 'Fila em dia'}</span>
-                ${cg.maiorFila && gerenteNoPainel()
-                    ? `<button type="button" class="btn-link cmd-foot-cta text-tone-warning" data-sellers-desafogar="${esc(cg.maiorFila.vendedor)}">${ic('zap')} Desafogar →</button>`
-                    : `<button type="button" class="btn-link cmd-foot-cta" id="cmdBtnSellersVerFila">Abrir Fila do Dia →</button>`}
+                <span>${visiveis.length > top3.length ? `e mais ${fmt(visiveis.length - top3.length)} vendedor(es)` : cg.quentesTotal ? 'Clique num nome para ver os clientes' : 'Fila em dia'}</span>
+                <button type="button" class="btn-link cmd-foot-cta" id="cmdBtnSellersVerFila">Abrir Fila do Dia →</button>
             </div>
         `;
     }
@@ -5086,6 +5092,9 @@ function renderSellersCommandDeck(resumo, R, vendedores) {
             if (btnDrill) {
                 const v = btnDrill.dataset.sellersDrill;
                 return drillTo(`atendimentos de ${shortName(v)}`, c => c.vendedor_principal === v);
+            }
+            if (e.target.closest('[data-sellers-lentos]')) {
+                return drillTo('esperaram mais de 1 hora útil pela 1ª resposta', c => naEquipe(c.primeiro_responsavel) && c.tempo_1a_resposta_util != null && c.tempo_1a_resposta_util > 60);
             }
             const btnProp = e.target.closest('[data-sellers-filter-prop]');
             if (btnProp) {
@@ -5207,11 +5216,11 @@ function renderSellers(R) {
           title: 'Conversas em que o vendedor mandou mensagem no período, pela data da mensagem: entra o cliente que já tinha conversado antes. "Só modelo": conversas em que ele só mandou mensagem de modelo (retomada). No Time, cada conversa conta uma vez.' },
         { key: 'mensagens', label: 'Mensagens', num: true, fmt: fmt, title: 'Mensagens que o vendedor mandou no período, contadas como no relatório do ChatGuru (Mensagens enviadas por usuário): inclui mensagem de modelo, sem as que falharam.' },
         { key: 'leads', label: 'Leads novos', num: true, fmt: fmt, title: 'Leads com 1º contato no período, na carteira do vendedor (responsável definido pelo gerente ou último atendimento humano entregue). As colunas à direita falam desses leads.' },
-        { key: 't1r', label: '1ª resp. (corrido)', num: true, fmt: v => v == null ? '—' : formatMinutes(v), bad: v => v != null && v > 60, good: v => v != null && v <= 15, title: 'Tempo corrido entre a 1ª mensagem do cliente e a 1ª resposta humana do vendedor (mensagens automáticas e com erro não contam)' },
+        { key: 't1r', label: '1ª resp. (corrido)', num: true, fmt: v => v == null ? '—' : formatMinutes(v), title: 'Tempo corrido entre a 1ª mensagem do cliente e a 1ª resposta humana do vendedor (mensagens automáticas e com erro não contam)' },
         { key: 'rapido', label: 'Até 15 min úteis', num: true, html: r => pctComBarra(r.rapido, r.respondidas, 'success'), title: '% das 1ªs respostas desse vendedor dadas em até 15 minutos de horário útil (entre parênteses, quantas 1ªs respostas). Cliente sem resposta não entra nesta conta.' },
-        { key: 't1rUtil', label: '1ª resp. (útil)', num: true, fmt: v => v == null ? '—' : formatMinutes(v), bad: v => v != null && v > 30, good: v => v != null && v <= 10, title: 'Mediana contando só o tempo dentro do horário comercial: lead das 22h respondido às 8h05 conta 5 min. É a comparação justa entre vendedores.' },
-        { key: 'naoSeguiu', label: 'Sem seguimento', num: true, html: r => pctComBarra(r.naoSeguiu, r.leads, 'danger'), bad: v => v > time.naoSeguiu * 1.3, title: '% dos leads em que a IA apontou que o vendedor abandonou a conversa' },
-        { key: 'proposta', label: 'Chegou a proposta', num: true, html: r => pctComBarra(r.proposta, r.leads, 'primary'), good: v => v > time.proposta * 1.15, title: '% dos leads que receberam valor/condição ou foram além (entre parênteses, quantos leads)' },
+        { key: 't1rUtil', label: '1ª resp. (útil)', num: true, fmt: v => v == null ? '—' : formatMinutes(v), title: 'Mediana contando só o tempo dentro do horário comercial: lead das 22h respondido às 8h05 conta 5 min. É a comparação justa entre vendedores.' },
+        { key: 'naoSeguiu', label: 'Sem seguimento', num: true, html: r => pctComBarra(r.naoSeguiu, r.leads, 'neutral'), title: '% dos leads em que a IA apontou que o vendedor abandonou a conversa' },
+        { key: 'proposta', label: 'Chegou a proposta', num: true, html: r => pctComBarra(r.proposta, r.leads, 'primary'), title: '% dos leads que receberam valor/condição ou foram além (entre parênteses, quantos leads)' },
         { key: 'vendas', label: 'Vendas', num: true, fmt: fmt, title: 'Vendas confirmadas no período, pela data da venda (a conversa pode ter começado antes)' },
         { key: 'passos', label: 'Atendimento', num: true, html: r => pctComBarra(r.passos, r.passosAplicaveis, 'info'), title: 'Passos do checklist que o vendedor fez ÷ os que se aplicavam nas conversas que ele atendeu (entre parênteses, quantos passos). Cada passo conta para quem fez; o que faltou só pesa para quem atendeu de verdade.' + (gerenteDoChecklist() ? '' : ' Você vê o seu e o do time; o de cada colega, só o gerente.') },
         { key: 'quentes', label: 'Quentes', num: true, html: r => {
@@ -5220,9 +5229,9 @@ function renderSellers(R) {
                 ? ` <button type="button" class="btn-link" data-desafogar="${esc(r.vendedor)}" title="Reatribuir leads quentes parados para outro vendedor">${ic('zap')} Desafogar</button>`
                 : '';
             return `${num}${desafogar}`;
-        }, bad: v => v >= 5, title: 'Prioridade alta com o cliente aguardando resposta há até 30 dias, fora os já retomados (independe do período escolhido)' },
-    ], linhas, {
-        sort: ativ.temDados ? 'atendidas' : 'leads',
+        }, title: 'Prioridade alta com o cliente aguardando resposta há até 30 dias, fora os já retomados (independe do período escolhido)' },
+    ], linhas.filter(r => verLinhaDe(r.vendedor)), {
+        sort: 'vendedor', dir: 'asc',
         onRow: r => drillTo(`atendimentos de ${shortName(r.vendedor)}`, c => c.vendedor_principal === r.vendedor),
         footer: { vendedor: mostrarInativos ? 'Time (com desligados)' : 'Time', ...time },
     });
@@ -5242,13 +5251,14 @@ function renderSellers(R) {
     renderRoteiro(R, vendedores);
     renderObjecoes(R);
 
+    const noGraficoT1R = vendedores.filter(verLinhaDe);
     mkChart('chartT1RBuckets', {
         type: 'bar',
         data: {
-            labels: vendedores.map(shortName),
+            labels: noGraficoT1R.map(shortName),
             datasets: T1R_FAIXAS.map(f => ({
                 label: f.label,
-                data: vendedores.map(v => {
+                data: noGraficoT1R.map(v => {
                     const rows = R.filter(c => c.primeiro_responsavel === v);
                     return Math.round(rows.filter(c => f.test(c.tempo_1a_resposta_util)).length / (rows.length || 1) * 1000) / 10;
                 }),
@@ -5383,10 +5393,8 @@ function renderObjecoes(R) {
     const linhas = grupos.map(([k, n]) => {
         const rows = com.filter(c => c.objecao === k);
         const ok = rows.filter(c => c.objecao_ok).length;
-        const porVend = contar(rows, c => c.vendedor_principal).filter(([v, q]) => q >= 3 && v !== 'Sem vendedor')
-            .map(([v, q]) => [v, rows.filter(c => c.vendedor_principal === v && c.objecao_ok).length / q, q]).sort((a, b) => b[1] - a[1]);
         return { k, objecao: OBJECAO_LABELS[k] || k, vezes: n, ok, taxa: ok / n,
-                 melhor: porVend.length ? `${shortName(porVend[0][0])} — ${pctN(porVend[0][1])} de ${porVend[0][2]}` : '—' };
+                 argumentos: rows.filter(c => c.objecao_ok && c.resposta_objecao).length };
     });
     document.getElementById('objecoesInfo').textContent = com.length
         ? '"Contornada" = o cliente avançou após a resposta. Clique numa objeção para ver abaixo os argumentos reais que mais converteram.'
@@ -5395,7 +5403,7 @@ function renderObjecoes(R) {
         { key: 'objecao', label: 'Objeção do cliente' },
         { key: 'vezes', label: 'Casos', num: true, fmt: fmt },
         { key: 'taxa', label: 'Contornadas', num: true, html: r => pctComBarra(r.taxa, r.vezes, 'success') },
-        { key: 'melhor', label: 'Destaque (3+ casos)' },
+        { key: 'argumentos', label: 'Argumentos para copiar', num: true, fmt: fmt, title: 'Respostas dos vendedores que fizeram o cliente seguir: aparecem abaixo, prontas para copiar' },
     ], linhas, { sort: 'vezes', onRow: r => { sel.value = r.k; renderRespostas(com); } });
     renderRespostas(com);
 }
@@ -5456,20 +5464,18 @@ function renderPraticas(R, vendedores) {
         + (reat ? `Templates de retomada: ${Math.round(reatResp / reat * 100)}% tiveram resposta do cliente. ` : '')
         + 'É correlação, não prova de causa — mas são os hábitos das conversas que avançam.';
 
-    const linhas = vendedores.map(v => ({ vendedor: v, ...statsPraticas(R.filter(c => c.vendedor_principal === v)) }));
+    const linhas = vendedores.filter(verLinhaDe).map(v => ({ vendedor: v, ...statsPraticas(R.filter(c => c.vendedor_principal === v)) }));
     const time = statsPraticas(R.filter(c => naEquipe(c.vendedor_principal)));
-    const acima = k => v => v != null && time[k] != null && v >= time[k] * 1.15;
-    const abaixo = k => v => v != null && time[k] != null && v <= time[k] * 0.85;
     renderDataTable('tblPraticas', [
         { key: 'vendedor', label: 'Vendedor', fmt: shortName },
-        { key: 'rapido', label: 'Respondeu em até 5 min', num: true, fmt: pctN, good: acima('rapido'), bad: abaixo('rapido'), title: '% dos leads com 1ª resposta humana em até 5 min de horário útil' },
-        { key: 'midia', label: 'Mandou foto/vídeo/áudio', num: true, fmt: pctN, good: acima('midia'), bad: abaixo('midia'), title: '% das conversas atendidas em que o vendedor mandou foto, vídeo ou áudio (não conta mensagem automática)' },
-        { key: 'pagto', label: 'Descobriu o pagamento', num: true, fmt: pctN, good: acima('pagto'), bad: abaixo('pagto'), title: '% dos compradores atendidos em que ficou claro como vão pagar (financiamento, à vista, troca…)' },
-        { key: 'followup', label: 'Fez follow-up quando o cliente sumiu', num: true, fmt: pctN, good: acima('followup'), bad: abaixo('followup'), title: 'Leads alta/média em que o vendedor falou por último há 2+ dias: % em que ele voltou a escrever em outro dia' },
+        { key: 'rapido', label: 'Respondeu em até 5 min', num: true, fmt: pctN, title: '% dos leads com 1ª resposta humana em até 5 min de horário útil' },
+        { key: 'midia', label: 'Mandou foto/vídeo/áudio', num: true, fmt: pctN, title: '% das conversas atendidas em que o vendedor mandou foto, vídeo ou áudio (não conta mensagem automática)' },
+        { key: 'pagto', label: 'Descobriu o pagamento', num: true, fmt: pctN, title: '% dos compradores atendidos em que ficou claro como vão pagar (financiamento, à vista, troca…)' },
+        { key: 'followup', label: 'Fez follow-up quando o cliente sumiu', num: true, fmt: pctN, title: 'Leads alta/média em que o vendedor falou por último há 2+ dias: % em que ele voltou a escrever em outro dia' },
         { key: 'sumiram', label: 'Clientes que sumiram', num: true, fmt: fmt, title: 'Leads alta/média parados há 2+ dias com o vendedor tendo falado por último' },
         { key: 'reatResp', label: 'Retomadas com resposta', num: true, fmt: pctN, title: '% dos templates de retomada (após 20h+ de silêncio) que o cliente respondeu' },
     ], linhas, {
-        sort: 'sumiram',
+        sort: 'vendedor', dir: 'asc',
         onRow: r => drillTo(`clientes que sumiram — ${shortName(r.vendedor)}`, c => c.vendedor_principal === r.vendedor && sumiuAposVendedor(c) && (c.toques_apos_cliente || 0) < 2),
         footer: { vendedor: 'Time', ...time },
     });
@@ -6599,7 +6605,7 @@ const tableState = {};
 // opts.porPagina: tabela grande desenha só uma página por vez (paginador logo abaixo dela). Antes, a tabela de
 // captação da aba Motos desenhava 1.149 linhas (16,9 mil elementos) de uma vez.
 function renderDataTable(id, cols, rows, opts = {}) {
-    const st = tableState[id] = tableState[id] || { sort: opts.sort, dir: 'desc', pagina: 1 };
+    const st = tableState[id] = tableState[id] || { sort: opts.sort, dir: opts.dir || 'desc', pagina: 1 };
     const tbl = document.getElementById(id);
     const sorted = [...rows].sort((a, b) => {
         const va = a[st.sort], vb = b[st.sort];

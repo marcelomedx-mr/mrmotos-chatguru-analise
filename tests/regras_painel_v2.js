@@ -224,13 +224,16 @@ vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), contexto);
     assert.equal(vazio.atendimento.faltam.length, 0);
     assert.equal(res.velocidade.t1rUtil, 6);
     assert.equal(res.velocidade.pctRapido15m, 61);
-    assert.equal(res.velocidade.maisRapido.vendedor, 'Carlos Silva', 'Vendedor desligado não deve liderar velocidade');
     assert.equal(res.conversao.pctProposta, 38);
     assert.equal(res.conversao.pctNaoSeguiu, 14);
-    assert.equal(res.conversao.liderProposta.vendedor, 'Carlos Silva', 'Vendedor desligado não deve liderar proposta');
     assert.equal(res.carga.quentesTotal, 10, 'Quentes de desligados não entram na carga ativa do time');
-    assert.equal(res.carga.maiorFila.vendedor, 'Ana Souza');
-    assert.equal(res.carga.maiorFila.quentes, 7);
+    // Sem ranking (decisão do dono de 08/11/2026, spec 019 C): o resumo não escolhe "mais ágil", "maior taxa" nem "mais
+    // carregado"; quem tem cliente quente esperando vem em ordem alfabética, sem o desligado
+    assert.equal(res.velocidade.maisRapido, undefined, 'sem "Mais ágil"');
+    assert.equal(res.conversao.liderProposta, undefined, 'sem "Maior taxa"');
+    assert.equal(res.carga.maiorFila, undefined, 'sem "Mais carregado"');
+    assert.deepEqual(Array.from(res.carga.vendedoresComQuentes, x => x.vendedor), ['Ana Souza', 'Carlos Silva'].filter(v => linhas.some(l => l.vendedor === v && l.quentes > 0)),
+        'ordem alfabética, não pela fila maior');
 }
 
 // 7b. Checklist do atendimento (spec 018, R5): cada passo conta para quem fez, pelo roteiro_por_vendedor da conversa;

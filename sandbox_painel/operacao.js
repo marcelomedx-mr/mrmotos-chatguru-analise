@@ -370,8 +370,6 @@ function respostaRapidaUtil(conversas, limite = RESPOSTA_RAPIDA_MIN) {
 // a nota da IA saiu da tela), sem "líder": nada de ranking por pessoa
 function resumoAtendimentoTime(linhasVendedores = [], timeStats = {}, checklistTime = null) {
     const ativos = (linhasVendedores || []).filter(l => !l.desligado);
-    const comMinLeads = ativos.filter(l => (l.leads || 0) >= 3);
-    const baseComp = comMinLeads.length ? comMinLeads : ativos;
 
     // 1. Atendimento: passos do checklist feitos pelo time, e os que mais ficam para trás
     const ck = checklistTime || {};
@@ -379,19 +377,15 @@ function resumoAtendimentoTime(linhasVendedores = [], timeStats = {}, checklistT
         .map(([item, [sim, aplic]]) => ({ item, sim, aplicaveis: aplic, taxa: sim / aplic }));
     const faltam = [...itensCk].sort((a, b) => a.taxa - b.taxa || b.aplicaveis - a.aplicaveis).slice(0, 3);
 
-    // 2. Velocidade 1ª resposta
-    const comT1rUtil = baseComp.filter(l => l.t1rUtil != null && l.t1rUtil >= 0).sort((a, b) => a.t1rUtil - b.t1rUtil);
-    const maisRapido = comT1rUtil[0] || null;
+    // 2. Velocidade 1ª resposta (do time; sem "mais ágil": nada de destaque por pessoa, decisão do dono de 08/11/2026)
     const pctRapido15m = Math.round(((timeStats.rapido || 0) * 100));
 
     // 3. Conversão & Seguimento
     const pctProposta = Math.round(((timeStats.proposta || 0) * 100));
     const pctNaoSeguiu = Math.round(((timeStats.naoSeguiu || 0) * 100));
-    const porProposta = [...baseComp].sort((a, b) => (b.proposta || 0) - (a.proposta || 0));
-    const liderProposta = porProposta[0] || null;
 
-    // 4. Carga & Fila Quente
-    const comQuentes = ativos.filter(l => (l.quentes || 0) > 0).sort((a, b) => b.quentes - a.quentes || (b.leads || 0) - (a.leads || 0));
+    // 4. Carga & Fila Quente: quem tem cliente quente esperando, em ordem alfabética (sem "mais carregado")
+    const comQuentes = ativos.filter(l => (l.quentes || 0) > 0).sort((a, b) => String(a.vendedor).localeCompare(String(b.vendedor)));
     const quentesTotal = comQuentes.reduce((s, l) => s + (l.quentes || 0), 0);
 
     return {
@@ -408,19 +402,17 @@ function resumoAtendimentoTime(linhasVendedores = [], timeStats = {}, checklistT
             t1rCorrido: timeStats.t1r ?? null,
             pctRapido15m,
             primeiras: timeStats.primeiras || 0,
-            maisRapido: maisRapido ? { vendedor: maisRapido.vendedor, t1rUtil: maisRapido.t1rUtil } : null,
+            respondidas: timeStats.respondidas || 0,
         },
         conversao: {
             leads: timeStats.leads || 0,
             pctProposta,
             pctNaoSeguiu,
             vendas: timeStats.vendas || 0,
-            liderProposta: liderProposta ? { vendedor: liderProposta.vendedor, pct: Math.round((liderProposta.proposta || 0) * 100) } : null,
         },
         carga: {
             quentesTotal,
             vendedoresComQuentes: comQuentes.map(l => ({ vendedor: l.vendedor, quentes: l.quentes, leads: l.leads || 0 })),
-            maiorFila: comQuentes[0] ? { vendedor: comQuentes[0].vendedor, quentes: comQuentes[0].quentes } : null,
         },
     };
 }
