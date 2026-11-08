@@ -143,10 +143,15 @@ const AVAL_TIPOS = {
 const AVAL_STATUS = { pendente: 'aguardando o gerente', aceita: 'aceita: corrigida na próxima atualização', recusada: 'recusada' };
 // Régua das notas da IA que ficam só para o gerente (spec 018): o que é 3, 6, 8 e 10
 const AVAL_REGUA = {
-    cordialidade: [[3, 'seco ou ríspido, sem cumprimentar'], [6, 'educado, mas frio e curto'],
-        [8, 'cordial: cumprimenta, chama pelo nome, agradece'], [10, 'acolhedor do começo ao fim, mesmo com cliente difícil']],
-    clareza: [[3, 'confuso: não responde o que o cliente perguntou'], [6, 'responde, mas falta preço, condição ou próximo passo'],
-        [8, 'responde direto, com preço e condição'], [10, 'tudo claro e organizado, com o próximo passo combinado']],
+    // Mesma régua do prompt da IA (scripts/02_classificar_ia.py, REVISAO_PROMPT v3.2): mudou lá, muda aqui
+    cordialidade: [[3, 'seco ou ríspido, sem cumprimento, ignora o que o cliente disse'],
+        [6, 'educado, mas frio: só responde, sem cumprimento nem nome'],
+        [8, 'cumprimenta, trata o cliente pelo nome ou com gentileza, agradece, tom amistoso'],
+        [10, 'tudo do 8 e ainda acolhe a dúvida, a pressa ou a reclamação com empatia']],
+    clareza: [[3, 'não responde o que foi perguntado, ou responde confuso'],
+        [6, 'responde em parte ou vago ("tem sim", "depende"), sem o valor ou a condição'],
+        [8, 'responde o que foi perguntado, com o preço ou a condição, em poucas mensagens'],
+        [10, 'tudo do 8, completo e organizado, sem deixar pergunta sem resposta']],
 };
 
 function avalTaxa(par) { return Array.isArray(par) && par[1] > 0 ? par[0] / par[1] : null; }
