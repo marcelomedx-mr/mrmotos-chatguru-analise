@@ -58,3 +58,18 @@ def test_motivos_da_perda_iguais_aos_do_servidor_e_da_inteligencia():
     codigos = tuple(re.findall(r"\['([a-z_]+)',", bloco))
     assert codigos == tuple(_constante_python(_ler("servidor.py"), "MOTIVOS_PERDA"))
     assert codigos == tuple(_constante_python(_ler("inteligencia.py"), "MOTIVOS_PERDA"))
+
+
+
+def test_origens_e_telas_da_mensagem_copiada_sao_as_do_servidor():
+    """A tela manda a origem da mensagem sugerida e a tela onde foi copiada: valor fora da lista do servidor dá 400 e
+    a cópia não é contada."""
+    app = _ler("sandbox_painel", "app.js")
+    corpo = app[app.index("function mensagemSugeridaComOrigem("):app.index("function copiarMensagemSugerida(")]
+    origens = set(re.findall(r"origem: '([a-z_]+)'", corpo))
+    telas = set(re.findall(r"copiarMensagemSugerida\(.*?, '([a-z]+)'\)", app))
+    assert {"ia", "pos_venda", "chegou", "dossie", "baixa_preco", "recontato", "sem_anuncio"} <= origens
+    assert {"fila", "atender", "ficha"} <= telas
+    servidor = _ler("servidor.py")
+    assert origens <= set(_constante_python(servidor, "ORIGENS_MENSAGEM"))
+    assert telas <= set(_constante_python(servidor, "TELAS_MENSAGEM"))

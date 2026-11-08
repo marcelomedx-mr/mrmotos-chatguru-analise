@@ -719,8 +719,14 @@ const esperaSemAnuncio = c => podeAvisarChegada(c) && !c._estoque.length && c._s
 // pediu chegou (ou voltou) ao estoque, junta a moto, o preço e o link do site. Com dossiê aprovado, apresenta o
 // PDF (km, preço e anúncio da versão aprovada); moto que já está na loja sem anúncio também vira aviso.
 function mensagemSugerida(c) {
+    return mensagemSugeridaComOrigem(c).texto;
+}
+
+// A mensagem e de onde ela veio (spec 019: o "copiou" vai para o servidor só com a origem, nunca com o texto; as origens
+// são as de servidor.ORIGENS_MENSAGEM, conferidas em tests/test_gerente_tela_019.py)
+function mensagemSugeridaComOrigem(c) {
     const pv = posVendaDoLead(c);
-    if (pv) return mensagemPosVenda(c, pv);   // quem comprou: a mensagem é a da etapa de pós-venda
+    if (pv) return { texto: mensagemPosVenda(c, pv), origem: 'pos_venda' };   // quem comprou: a da etapa de pós-venda
     const it = c._estoque.find(chegouAgora) || (perdeuPorFaltaTemAgora(c) ? c._estoque[0] : null);
     const nome = primeiroNome(c);
     const oi = `Oi${nome ? ' ' + nome : ''}! `;
@@ -728,27 +734,34 @@ function mensagemSugerida(c) {
         const verbo = chegouAgora(it) ? 'Chegou' : 'Temos';
         if (dossieAprovado(it) && it.dossie.mensagem) {
             const corpo = it.dossie.mensagem.split('\n').slice(1).join('\n');   // sem a saudação do Dossiê
-            return `${c.mensagem ? c.mensagem + '\n\n' : oi}${verbo} a ${it.nome}: segue o dossiê em PDF.\n${corpo}`;
+            return { texto: `${c.mensagem ? c.mensagem + '\n\n' : oi}${verbo} a ${it.nome}: segue o dossiê em PDF.\n${corpo}`, origem: 'dossie' };
         }
         const linha = `${it.nome}${it.preco_texto ? ' por ' + it.preco_texto : ''}: ${it.url}`;
-        return c.mensagem ? `${c.mensagem}\n\n${verbo} a ${linha}`
-            : `${oi}${verbo} a ${linha}. Quer que eu te mande fotos e uma simulação?`;
+        return { texto: c.mensagem ? `${c.mensagem}\n\n${verbo} a ${linha}` : `${oi}${verbo} a ${linha}. Quer que eu te mande fotos e uma simulação?`, origem: 'chegou' };
     }
     const baixa = baixaDoLead(c);
     if (baixa) {
         const { it: m, baixa: b } = baixa;
         const aviso = `Boa notícia: a ${m.nome} baixou de ${reais(b.de)} para ${reais(b.para)}${m.url ? ` (${m.url})` : ''}. `
             + (baixa.achouCaro ? 'Ficou mais perto do que você queria pagar. Quer que eu refaça a simulação?' : 'Quer que eu te mande uma simulação com o preço novo?');
-        return c.mensagem ? `${c.mensagem}\n\n${aviso}` : oi + aviso;
+        return { texto: c.mensagem ? `${c.mensagem}\n\n${aviso}` : oi + aviso, origem: 'baixa_preco' };
     }
     const rec = recontatoDoLead(c);
-    if (rec) return mensagemRecontato(c, rec);   // recontato: a mensagem é a do motivo
+    if (rec) return { texto: mensagemRecontato(c, rec), origem: 'recontato' };   // recontato: a mensagem é a do motivo
     if (esperaSemAnuncio(c)) {
         const s = c._semAnuncio[0];
         const chegou = `Chegou uma ${s.nome}${s.cor ? ', ' + s.cor.toLowerCase() : ''} aqui na loja. Ainda nem foi para o site: quer que eu te mande fotos e os detalhes?`;
-        return c.mensagem ? `${c.mensagem}\n\n${chegou}` : oi + chegou;
+        return { texto: c.mensagem ? `${c.mensagem}\n\n${chegou}` : oi + chegou, origem: 'sem_anuncio' };
     }
-    return c.mensagem || '';
+    return { texto: c.mensagem || '', origem: 'ia' };
+}
+
+// Copiar a mensagem sugerida: depois de copiar, o servidor anota quem, a conversa, a origem e a tela (sem o texto)
+function copiarMensagemSugerida(c, el, tela) {
+    if (!c) return;
+    const m = mensagemSugeridaComOrigem(c);
+    if (!m.texto) return;
+    copyText(m.texto, el, () => { if (typeof gerRegistrarCopia === 'function') gerRegistrarCopia(c, m.origem, tela); });
 }
 
 const reais = v => v == null ? '—' : 'R$ ' + fmt(Math.round(v));
@@ -3298,9 +3311,15 @@ function retornoDevido(c) {
     return r && !RESULTADOS[r.resultado]?.encerra && r.proximo_em && r.proximo_em <= hojeISO() ? r : null;
 }
 
+// "Sem interesse" com o motivo escolhido (spec 019): "… — Achou caro"
+function rotuloResultado(r) {
+    const o = RESULTADOS[r.resultado] || { label: r.resultado };
+    const motivo = r.resultado === 'perdido' && typeof gerMotivoTexto === 'function' ? gerMotivoTexto(r.motivo) : '';
+    return motivo ? `${o.label} · ${motivo}` : o.label;
+}
+
 function descricaoRetomada(r, curta = false) {
-    const o = RESULTADOS[r.resultado] || { icone: 'check-circle', label: r.resultado };
-    return `${o.label} — ${r.por || 'sem nome'} em ${formatDate(r.em)}`
+    return `${rotuloResultado(r)} — ${r.por || 'sem nome'} em ${formatDate(r.em)}`
         + (r.proximo_em ? ` • ${curta ? 'volta' : 'próximo contato'} ${formatDia(r.proximo_em)}` : '')
         + (r.obs && !curta ? ` • ${r.obs}` : '');
 }
@@ -3548,7 +3567,7 @@ async function gravarRetomada(c, dados) {
     const lista = [...(retomadas[c.id] || [])];
     if (dados.desfazer) lista.pop();   // sem servidor o navegador é de uma pessoa só: o último é dela
     else lista.push({ em: agoraLocal(), por: usuarioAtual || 'este navegador', resultado: dados.resultado,
-        proximo_em: dados.proximo_em || null, obs: dados.obs || '', ultima_msg_iso: c.ultima_msg_iso });
+        proximo_em: dados.proximo_em || null, obs: dados.obs || '', ultima_msg_iso: c.ultima_msg_iso, ...(dados.motivo ? { motivo: dados.motivo } : {}) });
     const novos = { ...retomadas };
     if (lista.length) novos[c.id] = lista; else delete novos[c.id];
     salvarLocal(RETOMADAS_STORAGE_KEY, novos);
@@ -3675,7 +3694,7 @@ function historicoHTML(c, limite = 0) {
     const itens = (limite ? lista.slice(0, limite) : lista).map((r, i) => {
         const o = RESULTADOS[r.resultado] || { icone: 'check-circle', label: r.resultado };
         return `<li class="${i === 0 && ativa ? '' : 'antigo'}">
-            <span class="hist-resultado">${ic(o.icone)} ${esc(o.label)}</span>
+            <span class="hist-resultado">${ic(o.icone)} ${esc(rotuloResultado(r))}</span>
             <span class="hist-meta">${esc(r.por || '—')} • ${esc(formatDate(r.em))}${r.proximo_em ? ` • próximo contato ${esc(formatDia(r.proximo_em))}` : ''}</span>
             ${r.obs ? `<span class="hist-obs">${esc(r.obs)}</span>` : ''}
         </li>`;
@@ -3697,6 +3716,11 @@ function abrirRetomada(id) {
     document.getElementById('rSub').textContent = `${sugestaoMoto(c) || 'Moto não identificada'} • última mensagem ${c.ultima_msg || '—'} (${c.ultimo_autor === 'lead' ? 'do cliente' : 'do vendedor'})`;
     document.getElementById('rOpcoes').innerHTML = '<legend>O que aconteceu?</legend>' + resultadosDe(c).map(k => [k, RESULTADOS[k]]).map(([k, o]) => `
         <label class="retomada-opcao"><input type="radio" name="resultado" value="${k}"><span>${ic(o.icone)} ${esc(o.label)}</span></label>`).join('');
+    // "Sem interesse" pergunta o motivo (spec 019): é dele que sai a volta (preço → moto mais barata; outra loja → não chama)
+    const motivo = document.getElementById('rMotivo');
+    motivo.innerHTML = '<legend>Por que perdeu?</legend>' + GER_MOTIVOS_PERDA.map(([cod, rotulo]) => `
+        <label class="retomada-opcao"><input type="radio" name="motivo" value="${cod}" disabled><span>${esc(rotulo)}</span></label>`).join('');
+    motivo.hidden = true;
     document.getElementById('rObs').value = '';
     document.getElementById('rData').value = '';
     document.getElementById('rDataCampo').hidden = true;
@@ -3723,10 +3747,15 @@ function retomadaAberta() {
     return document.getElementById('retomadaModal').style.display === 'flex';
 }
 
-function aoEscolherResultado() {
+function aoEscolherResultado(e) {
+    if (e && e.target && e.target.name === 'motivo') { document.getElementById('rErro').hidden = true; return; }
     const k = document.querySelector('#rOpcoes input:checked')?.value;
     const o = RESULTADOS[k];
     if (!o) return;
+    const motivo = document.getElementById('rMotivo');
+    motivo.hidden = k !== 'perdido';
+    motivo.querySelectorAll('input').forEach(i => { i.disabled = k !== 'perdido'; });
+    if (k === 'perdido') motivo.scrollIntoView({ block: 'nearest' });   // no celular a pergunta abre abaixo da dobra
     const data = document.getElementById('rData');
     document.getElementById('rDataCampo').hidden = !!o.encerra;
     document.getElementById('rDataLabel').textContent = o.data || 'Próximo contato em';
@@ -3774,6 +3803,11 @@ async function salvarRetomada(e) {
         venda = lerCamposVenda(document.getElementById('rVendaCampos'));
         if (venda.erro) return erroRetomada(venda.erro);
     }
+    const motivo = k === 'perdido' ? document.querySelector('#rMotivo input:checked')?.value : null;
+    if (k === 'perdido' && !motivo) {
+        document.querySelector('#rMotivo input')?.focus();
+        return erroRetomada('Escolha por que perdeu: é isso que diz quando chamar o cliente de novo.');
+    }
     const obs = document.getElementById('rObs').value.trim();
     const liberar = bloquearGravacaoRetomada();
     const botao = document.getElementById('rSalvar');
@@ -3784,7 +3818,7 @@ async function salvarRetomada(e) {
             await gravarVenda(c, { status: 'confirmada', ...venda });
             vendaSalva = true;
         }
-        await gravarRetomada(c, { resultado: k, proximo_em: proximo, obs });
+        await gravarRetomada(c, { resultado: k, proximo_em: proximo, obs, ...(motivo ? { motivo } : {}) });
         const naFila = atenderAberto() && atAtual()?.id === c.id;
         if (naFila) {
             atRascunhos.delete(c.id);
@@ -3947,6 +3981,7 @@ async function onVendaSubmit(e) {
 function initRegistros() {
     document.getElementById('rForm').addEventListener('submit', salvarRetomada);
     document.getElementById('rOpcoes').addEventListener('change', aoEscolherResultado);
+    document.getElementById('rMotivo').addEventListener('change', aoEscolherResultado);
     document.getElementById('rFechar').addEventListener('click', fecharRetomada);
     document.getElementById('rCancelar').addEventListener('click', fecharRetomada);
     document.getElementById('rDesfazer').addEventListener('click', desfazerRetomada);
@@ -6686,7 +6721,7 @@ function initModal() {
     });
     document.getElementById('mLinkChatguru').addEventListener('click', onLeadActionClick);
     document.getElementById('mCopyPhone').addEventListener('click', onLeadActionClick);
-    document.getElementById('mCopiarMsg').addEventListener('click', e => copyText(document.getElementById('mMensagem').textContent, e.currentTarget));
+    document.getElementById('mCopiarMsg').addEventListener('click', e => copiarMensagemSugerida(D.conversas.find(x => x.id === modalLeadId), e.currentTarget, 'ficha'));
 
     // Ouvinte para scripts de objeção e tudo que abre ficha (data-ficha)
     document.addEventListener('click', e => {
@@ -7365,11 +7400,12 @@ function onLeadActionClick(e) {
     } else if (el.dataset.action === 'copy') {
         copyText(c.telefone, el);
     } else if (el.dataset.action === 'msg') {
-        copyText(mensagemSugerida(c), el);
+        copiarMensagemSugerida(c, el, 'fila');
     }
 }
 
-function copyText(text, el) {
+// aoCopiar: chamado só quando o texto foi mesmo para a área de transferência (o "copiou a mensagem sugerida")
+function copyText(text, el, aoCopiar = null) {
     // O botão mostra o ícone de feito por um instante e volta como era (com o ícone dele: antes voltava só o texto).
     // Dois cliques seguidos não guardam o ícone de feito como se fosse o conteúdo do botão.
     const done = () => {
@@ -7380,6 +7416,7 @@ function copyText(text, el) {
             setTimeout(() => { el.innerHTML = antes; delete el.dataset.copiado; }, 1200);
         }
         mostrarAviso('Texto copiado.');
+        if (aoCopiar) aoCopiar();
     };
     if (navigator.clipboard && window.isSecureContext) {
         navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text, done));
@@ -7545,7 +7582,7 @@ function guardarRascunhoAtender() {
 
 function controlesAtender(salvando) {
     document.getElementById('atCorpo').setAttribute('aria-busy', String(salvando));
-    document.querySelectorAll('#atCorpo [data-resultado],#atCorpo [data-dias],#atCorpo [data-at="pular"],#atData,#atObs,#atAnterior,#atProximo').forEach(el => { el.disabled = salvando; });
+    document.querySelectorAll('#atCorpo [data-resultado],#atCorpo [data-dias],#atCorpo [data-motivo],#atCorpo [data-at="pular"],#atData,#atObs,#atAnterior,#atProximo').forEach(el => { el.disabled = salvando; });
     if (!salvando) navegacaoAtender();
 }
 
@@ -7718,6 +7755,10 @@ function renderAtender() {
                     <button type="button" class="btn-secondary" data-dias="7">Em 7 dias</button>
                     <input type="date" id="atData" min="${hojeISO()}" aria-label="Outra data">
                 </div>
+                <div class="at-data at-motivo" id="atMotivoBox" role="group" aria-labelledby="atMotivoLabel" hidden>
+                    <span id="atMotivoLabel">Por que perdeu? <span class="at-dica">teclas 1–${GER_MOTIVOS_PERDA.length}</span></span>
+                    ${GER_MOTIVOS_PERDA.map(([cod, rotulo], i) => `<button type="button" class="btn-secondary" data-motivo="${cod}"><kbd>${i + 1}</kbd> ${esc(rotulo)}</button>`).join('')}
+                </div>
                 <input type="text" id="atObs" maxlength="300" aria-label="Observação (opcional)" value="${esc(atRascunhos.get(c.id) || '')}" placeholder="Observação (opcional): ex.: vai ver com a esposa">
                 <p class="form-erro" id="atErro" role="alert" hidden></p>
                 ${r ? `<p class="at-ultimo-registro">Último registro: ${esc(descricaoRetomada(r))}</p>` : ''}
@@ -7739,11 +7780,12 @@ function renderAtender() {
 
 function onAtenderClick(e) {
     if (e.target.closest('[data-action]')) return onLeadActionClick(e);   // telefone, ChatGuru
-    const b = e.target.closest('[data-at], [data-resultado], [data-dias]');
+    const b = e.target.closest('[data-at], [data-resultado], [data-dias], [data-motivo]');
     if (!b) return;
     if (b.dataset.at === 'sair') return fecharAtender();
     if (b.dataset.at === 'pular') return atMover(1);
-    if (b.dataset.at === 'copiar') return copyText(mensagemSugerida(atAtual()), b);
+    if (b.dataset.at === 'copiar') return copiarMensagemSugerida(atAtual(), b, 'atender');
+    if (b.dataset.motivo) return atRegistrar('perdido', null, b.dataset.motivo);
     if (b.dataset.resultado) return atRegistrar(b.dataset.resultado);
     if (b.dataset.dias && atResultado) return atRegistrar(atResultado, somarDias(hojeISO(), +b.dataset.dias));
 }
@@ -7755,20 +7797,35 @@ function atTecla(e) {
     if (k === 'j' || e.key === 'ArrowRight') return atMover(1);
     if (k === 'k' || e.key === 'ArrowLeft') return atMover(-1);
     if (!c) return;
-    if (k === 'c' && mensagemSugerida(c)) return copyText(mensagemSugerida(c), document.querySelector('[data-at="copiar"]') || document.createElement('span'));
+    if (k === 'c' && mensagemSugerida(c)) return copiarMensagemSugerida(c, document.querySelector('[data-at="copiar"]') || document.createElement('span'), 'atender');
     if (k === 'o') return window.open(chatguruUrl(c.id), '_blank', 'noopener');
     const n = parseInt(e.key, 10);
+    // Depois de "Sem interesse", os números escolhem o motivo (a pergunta está aberta na tela)
+    if (atResultado === 'perdido' && !document.getElementById('atMotivoBox')?.hidden) {
+        if (n >= 1 && n <= GER_MOTIVOS_PERDA.length) atRegistrar('perdido', null, GER_MOTIVOS_PERDA[n - 1][0]);
+        return;
+    }
     const teclas = atTeclas(c);
     if (n >= 1 && n <= teclas.length) atRegistrar(teclas[n - 1]);
 }
 
 // Um clique registra: resultados com prazo padrão salvam na hora; "chamar depois" e "visita" pedem a data;
 // "comprou" abre a janela completa (moto, valor e data da venda)
-async function atRegistrar(k, proximo) {
+async function atRegistrar(k, proximo, motivo = null) {
     const c = atAtual();
     const o = RESULTADOS[k];
     if (!c || !o || atSalvando.has(c.id)) return;
     guardarRascunhoAtender();
+    // "Sem interesse" pergunta o motivo antes de gravar (um toque a mais; é dele que sai a volta do cliente)
+    if (k === 'perdido' && !motivo) {
+        atResultado = k;
+        document.getElementById('atDataBox').hidden = true;
+        document.getElementById('atMotivoBox').hidden = false;
+        document.querySelectorAll('.at-resultado').forEach(b => b.classList.toggle('escolhido', b.dataset.resultado === k));
+        document.querySelector('#atMotivoBox [data-motivo]')?.focus();
+        return;
+    }
+    if (k !== 'perdido') document.getElementById('atMotivoBox').hidden = true;
     if (k === 'comprou') {
         abrirRetomada(c.id);
         const radio = document.querySelector('#rOpcoes input[value="comprou"]');
@@ -7788,11 +7845,11 @@ async function atRegistrar(k, proximo) {
     controlesAtender(true);
     avisoDoAtender('Salvando registro…');
     try {
-        await gravarRetomada(c, { resultado: k, proximo_em: proximoEm, obs: document.getElementById('atObs').value.trim() });
+        await gravarRetomada(c, { resultado: k, proximo_em: proximoEm, obs: document.getElementById('atObs').value.trim(), ...(motivo ? { motivo } : {}) });
         atRascunhos.delete(c.id);
         document.getElementById('atObs').value = '';
         atConcluidos++;
-        mostrarAviso(`${c.nome}: ${o.label.toLowerCase()}${proximoEm ? ` • volta em ${formatDia(proximoEm)}` : ''}`);
+        mostrarAviso(`${c.nome}: ${rotuloResultado({ resultado: k, motivo }).toLowerCase()}${proximoEm ? ` • volta em ${formatDia(proximoEm)}` : ''}`);
         aoMudarRegistros();   // tira o cliente da lista e mostra o próximo (atSincronizar)
         if (atAtual()?.id === c.id) atSincronizar(true);
         const titulo = document.getElementById('atNome');

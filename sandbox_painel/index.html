@@ -1140,6 +1140,8 @@
             </div>
             <form class="modal-body retomada-form" id="rForm" novalidate>
                 <fieldset class="retomada-opcoes" id="rOpcoes"></fieldset>
+                <!-- "Sem interesse": por que perdeu (código do servidor, MOTIVOS_PERDA; a volta pelo motivo sai disso) -->
+                <fieldset class="retomada-opcoes retomada-motivo" id="rMotivo" hidden></fieldset>
                 <div class="campos">
                     <label class="campo" id="rDataCampo" hidden><span id="rDataLabel">Próximo contato em</span><input type="date" id="rData"></label>
                     <label class="campo campo-largo"><span>Observação (opcional)</span>
