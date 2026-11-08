@@ -88,13 +88,14 @@ O filtro só vale depois de reiniciar o servidor. Até lá, publicar o 03 com `s
 vai só para `dados/inteligencia_sombra.json`. `MRMOTOS_INTELIGENCIA=0` desliga. Sem a chave (ou `1`), o bloco vai no
 data.js.
 
-## Campo novo em `dados/retomadas.json`: `motivo` (servidor feito; falta a tela de registro)
+## Campo novo em `dados/retomadas.json`: `motivo` (servidor e tela feitos)
 
 - `POST /api/retomadas` aceita `"motivo"`: `preco` | `outra_loja` | `credito_negado` | `sem_resposta` | `desistiu` |
-  `outro` (`servidor.MOTIVOS_PERDA`, igual a `inteligencia.MOTIVOS_PERDA`; um teste confere). Outro valor: 400. Só com
-  `resultado: "perdido"`; nos outros resultados, ignorado. Hoje é **opcional** (a tela ainda não pergunta). Sugestão
-  para a tela: perguntar "Por que perdeu?" com 6 botões (Achou caro, Comprou em outra loja, Crédito negado, Parou de
-  responder, Desistiu de comprar, Outro motivo). `fin_negado` já conta como `credito_negado`.
+  `outro` (`servidor.MOTIVOS_PERDA`, igual a `inteligencia.MOTIVOS_PERDA` e ao `GER_MOTIVOS_PERDA` do
+  `sandbox_painel/gerente.js`; testes conferem). Outro valor: 400. Só com `resultado: "perdido"`; nos outros
+  resultados, ignorado. No servidor é opcional; **a tela exige**: "Sem interesse" pergunta "Por que perdeu?" com 6
+  opções (Achou caro, Comprou em outra loja, Crédito negado, Parou de responder, Desistiu de comprar, Outro motivo), na
+  janela de registro e no Atender (teclas 1–6). `fin_negado` já conta como `credito_negado`.
 - Gravado no registro: `{em, por, resultado, proximo_em, obs, ultima_msg_iso, motivo?, operacao_id?}`. A conferência
   do reenvio por `operacao_id` compara também `motivo`.
 - Registro antigo sem `motivo` vale o gargalo da IA (`fonte: "ia"`).
@@ -116,8 +117,18 @@ Volta por motivo (`VOLTAS`, dias contados do registro da perda; cliente que escr
   mensagem sugerida da IA), `pos_venda`, `chegou`, `dossie`, `baixa_preco`, `recontato`, `sem_anuncio`, `objecao`,
   `modelo`, `outra` (`servidor.ORIGENS_MENSAGEM`); `tela`: `fila`, `atender`, `ficha`, `retomadas`, `hoje`, `estoque`;
   `modelo`: até 40 letras, números, `_.-`. Login, `_pode_lead` e conversa no painel; a mesma cópia (login, conversa,
-  origem, modelo) em 2 min responde `{"ok": true, "repetido": true}` sem gravar. A tela chama quando a pessoa aperta
-  Copiar numa mensagem pronta.
+  origem, modelo) em 2 min responde `{"ok": true, "repetido": true}` sem gravar. A tela chama depois que a mensagem
+  sugerida foi mesmo copiada (`copiarMensagemSugerida` no `app.js`: fila, Atender e ficha), com a origem dela
+  (`mensagemSugeridaComOrigem`: `ia`, `pos_venda`, `chegou`, `dossie`, `baixa_preco`, `recontato`, `sem_anuncio`).
+
+## Na tela (`sandbox_painel/gerente.js`)
+
+- **Visão Geral › Inteligência**, só o gerente: tempo de resposta × venda, objeções que viraram venda, banco por perfil,
+  custo da IA por venda (com o aviso do orçamento), mensagem copiada × resposta e perdas por motivo. Cada cartão com o
+  `como` em "Como calculamos" e estado vazio com ação; a dúvida de pouca amostra vem escrita (`intelDuvida`).
+- **"Hoje às 8h"** (Visão Geral › Hoje): a foto das 8h; o gerente escolhe "Loja toda" ou um vendedor (ordem alfabética),
+  o vendedor vê só a dele. O que já foi feito hoje aparece marcado.
+- **"Voltar a chamar"** (Oportunidades): as voltas por motivo, a mais antiga primeiro; some quando vazia.
 - Grava uma linha por cópia: `{em: "AAAA-MM-DDTHH:MM:SS" (hora do servidor), id, por, vendedor, origem, modelo, tela,
   ultima_msg_iso, msgs_lead, ultimo_autor}`. Entra no backup (`backup.py`).
 - O 03 lê as linhas e agrupa por conversa (`inteligencia.copias_por_conversa`: `{chat_id: [{em, por, origem,
