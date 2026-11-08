@@ -1,6 +1,55 @@
 /* ═══════════════════════════════════════════════════════════════════════════════
-   CAMADA 1 · TOKENS
+   MR Motos · Painel — folha de estilo única (design system, spec 019 frente B)
+
+   Até 2026-11-08 eram duas folhas (style.css e, por cima, apple.css). Agora é esta, nesta ordem:
+     CAMADA 1 · TOKENS       cores, tipo, espaço, raios, sombras e movimento. O tema claro, o contraste alto e a
+                             transparência reduzida só trocam tokens.
+     CAMADA 2 · BASE         html e body, ícones, números com largura fixa e os utilitários (o único !important).
+     CAMADA 3 · COMPONENTES  cartões, indicadores, gráficos, tabelas, selos, janelas, gavetas, botões e campos.
+     CAMADA 4 · TELAS        Visão Geral, Fila e Atender, Estoque, Time e Jogo, Motos, Funil, Leads e o celular.
+   As camadas 3 e 4 ainda guardam a ordem em que o painel cresceu: a primeira versão de cada componente e, mais
+   abaixo, o acabamento Apple (o antigo apple.css), que a sobrepõe em vários pontos. Juntar cada componente num
+   lugar só é o próximo passo (com a divisão do app.js): mover regra muda a cascata, então só com prints
+   antes/depois iguais (scratchpad da rodada 019: capturar.js e comparar.py).
+
+   Regras da casa
+   - Cor, raio, sombra, curva e duração vêm de token. Componente novo não traz valor solto.
+   - Tema: o escuro é o padrão (:root); o claro troca tokens em :root[data-theme="light"]. Nenhum seletor de
+     componente usa [data-theme]: o que muda entre os temas vira token de componente (fim de cada bloco).
+   - Fonte de 12 px no mínimo (--fs-xs). Números de tabela, contagem e selo com tabular-nums.
+   - :hover só dentro de @media (hover: hover) and (pointer: fine): no toque o botão não fica aceso.
+   - !important só nos utilitários (camada 2), no movimento reduzido e no canvas do Chart.js (largura inline).
+   - Movimento: sem quique no que abre por botão; Ctrl+K, atalhos da fila e troca de aba não animam; barra cresce
+     por transform: scaleX, nunca por width. Movimento reduzido mantém opacidade e cor e tira o deslocamento.
+
+   Tokens (valores do escuro; o claro está no segundo bloco)
+   Texto ....... --text-primary · --text-secondary · --text-muted · --text-accent · --text-label (rótulo) ·
+                 --text-body (texto corrido) · --text-quiet · --text-tone-success / --text-tone-warning
+   Superfície .. --canvas (fundo da janela) · --bg-card (cartão) · --bg-elevated (janela, folha) · --bg-secondary ·
+                 --bg-card-hover · --bg-input · --fill-1 / --fill-2 / --fill-3 (preenchimentos do iOS) ·
+                 --fill-control (campos e controles segmentados) · --sidebar-bg · --segment-on
+   Linhas ...... --separator · --border-color · --border-subtle
+   Cores ....... --accent-primary · --accent-success · --accent-warning · --accent-danger · --accent-info ·
+                 --accent-purple · --accent-orange · --accent-pink · --accent-rose · --accent-yellow. O sufixo -light
+                 é a variante para texto (4,5:1 no fundo do tema); --accent-fill é o azul do botão preenchido.
+   Gráficos .... --chart-1 a --chart-10 · etapas do funil --funnel-* (fundo) e --funnel-*-text (texto do selo)
+   Tipo ........ --font · --font-display · --font-rounded · --fs-xs 12 · --fs-sm 13 · --fs-md 14 · --fs-lg 17 ·
+                 --fs-xl 22 · --fs-2xl 28 · --fs-3xl 34
+   Espaço ...... --sp-1 4 · --sp-2 8 · --sp-3 12 · --sp-4 16 · --sp-5 24 · --sp-6 32 (px)
+   Raios ....... --radius-sm 8 (controle) · --radius-md 12 (campo, linha, popover) · --radius-lg 18 (cartão) ·
+                 --radius-xl 22 (folha) · --radius-full (cápsula). Canto de dentro = o de fora menos o respiro:
+                 calc(var(--radius-sm) - 2px).
+   Sombras ..... --shadow-1 (cartão; nenhuma no escuro) · --shadow-2 (o que flutua: janela, menu, aviso, gaveta,
+                 dica). Borda desenhada com box-shadow não é sombra: --anel-foco e --contorno-*.
+   Movimento ... --ease-out (entra e sai) · --ease-in-out (muda de lugar na tela) · --ease-drawer (folha e gaveta,
+                 a curva do Vaul) · --ease (cor no hover) · --dur-toque 120 · --dur-hover 150 · --dur-menu 200 ·
+                 --dur-modal 250 (com scale(.96)) · --dur-folha 500 · --dur-barra 250 (ms)
+   Moldura ..... --sidebar-w · --sidebar-w-recolhido · --topbar-h · --tabbar-h
+   Componentes . o que muda entre os temas e não é cor semântica (véus, folha, gaveta, aviso, dica, Kanban,
+                 selos...), no fim de cada bloco.
    ═══════════════════════════════════════════════════════════════════════════════ */
+
+/* ── CAMADA 1 · TOKENS ─────────────────────────────────────────────────────────── */
 :root {
     /* Tema */
     color-scheme: dark;
@@ -33,14 +82,15 @@
     /* Sombras (elevação) */
     --shadow-1: none;
     --shadow-2: 0 22px 48px -12px rgba(0, 0, 0, 0.7), 0 0 0 0.5px rgba(255, 255, 255, 0.1);
-    --contorno-ponto-ativo: 0 0 0 2px var(--accent-fill);
-    --contorno-ponto: 0 0 0 2px var(--sidebar-bg);
-    --contorno-horario-util: inset 0 -3px 0 rgba(48, 209, 88, 0.7);
-    --contorno-destaque: inset 0 0 0 1px color-mix(in srgb, var(--accent-orange) 45%, transparent);
-    --contorno-linha: inset 0 -1px 0 var(--border-color);
-    --contorno-ativo-dentro: inset 0 0 0 2px var(--accent-primary);
-    --contorno-ativo: 0 0 0 2px var(--accent-primary);
+    /* Contornos desenhados com box-shadow (não são sombra) */
     --anel-foco: 0 0 0 3.5px color-mix(in srgb, var(--accent-primary) 40%, transparent);
+    --contorno-ativo: 0 0 0 2px var(--accent-primary);
+    --contorno-ativo-dentro: inset 0 0 0 2px var(--accent-primary);
+    --contorno-linha: inset 0 -1px 0 var(--border-color);
+    --contorno-destaque: inset 0 0 0 1px color-mix(in srgb, var(--accent-orange) 45%, transparent);
+    --contorno-horario-util: inset 0 -3px 0 rgba(48, 209, 88, 0.7);
+    --contorno-ponto: 0 0 0 2px var(--sidebar-bg);
+    --contorno-ponto-ativo: 0 0 0 2px var(--accent-fill);
     /* Superfícies (fundos agrupados do iOS) */
     --bg-primary: #000000;
     --bg-secondary: #1c1c1e;
@@ -392,6 +442,9 @@
     :root :is(.saas-hover-tooltip, .estoque-tags-foto .tag-mini, .modal-overlay, .busca-overlay, .stock-drawer-backdrop) { backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
 
+/* ═══════════════════════════════════════════════════════════════════════════════
+   CAMADA 2 · BASE
+   ═══════════════════════════════════════════════════════════════════════════════ */
 * {
     margin: 0;
     padding: 0;
@@ -436,6 +489,9 @@ small { font-size: var(--fs-xs); }   /* o padrão do navegador (0,83em) cairia a
     display: none !important;
 }
 
+/* ═══════════════════════════════════════════════════════════════════════════════
+   CAMADA 3 · COMPONENTES
+   ═══════════════════════════════════════════════════════════════════════════════ */
 /* ── Componentes base: ícone, ponto de status, posição no ranking ─────────────── */
 .icon-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
@@ -1585,6 +1641,9 @@ button.funil-linha:focus-visible { background: var(--bg-card-hover); }
     color: var(--text-muted);
 }
 
+/* ═══════════════════════════════════════════════════════════════════════════════
+   CAMADA 4 · TELAS
+   ═══════════════════════════════════════════════════════════════════════════════ */
 /* ═══════════════════════════════════════════════
    V2 — FILTROS GLOBAIS, OPORTUNIDADES, TABELAS ANALÍTICAS
    ═══════════════════════════════════════════════ */
@@ -5060,7 +5119,8 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
 .saude-codigo { flex: 0 0 auto; min-width: 5.6rem; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: var(--fs-sm, .85rem); font-weight: 600; }
 
 /* ═══════════════════════════════════════════════════════════════════════════════
-   (até 2026-11-08 em apple.css, carregado depois deste arquivo; juntado sem mudar a ordem)
+   ACABAMENTO APPLE (até 2026-11-08 em apple.css, carregado depois deste arquivo; juntado sem mudar a ordem).
+   Componentes (seções 3 a 13) e telas (13c em diante) com o visual da Apple, por cima da primeira versão.
    ═══════════════════════════════════════════════════════════════════════════════ */
 /* ═══════════════════════════════════════════════════════════════════════════════
    MR Motos · visual Apple (teste da skill apple-hig-designer, só em sandbox_hig/)
@@ -5081,10 +5141,9 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
    - Alvos de toque de 44 px no celular; 28 a 36 px no computador, como no macOS.
    ═══════════════════════════════════════════════════════════════════════════════ */
 
-/* ── 1. Tokens ──────────────────────────────────────────────────────────────── */
 
 
-/* ── 2. Base ────────────────────────────────────────────────────────────────── */
+/* ── 2. Base (a do acabamento; os tokens estão no topo) ─────────────────────────── */
 html { background: var(--canvas); -webkit-text-size-adjust: 100%; }
 body {
     font-family: var(--font);

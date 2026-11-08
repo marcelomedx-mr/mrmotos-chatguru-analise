@@ -129,6 +129,21 @@ def test_painel_carrega_uma_folha_de_estilo_so():
         assert not ler_regras(f.read())
 
 
+def test_tokens_documentados_no_topo(css, regras):
+    topo = css.lstrip()
+    assert topo.startswith("/*"), "o arquivo começa pela documentação dos tokens"
+    doc = topo[:topo.index("*/")]
+    for nome in ("--ease-out", "--ease-in-out", "--ease-drawer", "--radius-sm", "--shadow-1", "--fs-xs", "--accent-danger"):
+        assert nome in doc, f"{nome} sem documentação no topo"
+    # as camadas na ordem: tokens, base, componentes, telas (os cabeçalhos de seção, não a menção na documentação)
+    fim_doc = css.index("*/")
+    posicoes = [css.find("── CAMADA 1 · TOKENS", fim_doc)] + [
+        css.find(f"\n   CAMADA {n}\n", fim_doc) for n in ("2 · BASE", "3 · COMPONENTES", "4 · TELAS")]
+    assert all(p > 0 for p in posicoes) and posicoes == sorted(posicoes), posicoes
+    primeira = regras[0]
+    assert primeira[0] == ":root" and not primeira[1], "a primeira regra é o bloco de tokens"
+
+
 # ── Tipografia ────────────────────────────────────────────────────────────────────────────────────────────────────
 def test_fonte_minima_de_12px(regras):
     pequenas = []
