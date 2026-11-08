@@ -34,7 +34,7 @@ Como o 03 usa (scripts/03_analisar_conversas.py, calcular_avaliacao): roda gamif
 que f converte as ocorrências do jogo em eventos (eventos_do_jogo) e devolve itens_do_jogo com as contestações
 aceitas: o jogo pontua com os mesmos números da avaliação. Depois, por conversa, participacao → roteiro_por_vendedor
 → eventos_roteiro; credito_vendas → eventos_vendas; esquecer_conversas (LGPD) → congelar (com os informativos da
-análise do jogo) → montar_bloco. Conversa no data.js: `roteiro_por_vendedor` ({nome: {passo: valor}, "_fonte"}) e
+análise do jogo) → montar_bloco. Conversa no data.js: `roteiro_por_vendedor` ({nome: {passo: "sim"|"nao"}, "_fonte"}; passo ausente = não se aplica) e
 `venda_credito` ({fechou, assistencias, conferir}). Evento congelado de conversa excluída tem chat_id null.
 
 A carteira (servidor.py) recebe só a própria entrada em `vendedores` e o time em percentual, como

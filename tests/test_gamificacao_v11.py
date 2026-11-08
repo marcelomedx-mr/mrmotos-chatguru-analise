@@ -303,6 +303,12 @@ def test_instagram_fora_do_jogo_pela_configuracao():
     assert rodar([aquecimento(A)], meta={"instagram_medido": True})[0]["instagram_medido"] is True
 
 
+def test_carteira_do_jogo_recebe_as_etapas_e_nao_a_analise_do_time():
+    bloco = rodar([aquecimento(A, B)])[0]
+    carteira = g.bloco_da_carteira(bloco, A)
+    assert carteira["etapas"] == bloco["etapas"] and "analise_time" not in carteira and "analise" not in carteira
+
+
 def test_padroes_da_calibracao_e_configuracao_por_arquivo():
     cfg = g._config({})
     assert cfg["faixas"] == {"resposta": [0.25, 0.35, 0.45], "retomada": [0.05, 0.10, 0.20]}

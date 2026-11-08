@@ -1515,7 +1515,7 @@ def bloco_da_carteira(bloco, vendedor):
     if not isinstance(bloco, dict):
         return bloco
     saida = {k: bloco[k] for k in ("versao", "modo", "gerado_em", "base_ate", "instagram_medido", "inicio_piloto",
-                                   "semana", "regras") if k in bloco}
+                                   "etapas", "semana", "regras") if k in bloco}
     time_ = bloco.get("time") or {}
     poucos = (time_.get("membros") or 0) < 3
 
