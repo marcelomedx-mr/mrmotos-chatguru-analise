@@ -231,15 +231,15 @@ def _dia_aberto(trabalhou, feriados):
     return trabalhou or (lambda v, d: g.faixa_do_dia(d, feriados) is not None)
 
 
-def participacao(conv, prontas=frozenset(), ajuste=None, trabalhou=None, indice=None, ate=None, feriados=()):
+def participacao(conv, prontas=frozenset(), ajuste=None, trabalhou=None, indice=None, ate=None, feriados=(), msgs=None):
     """{vendedor: {mensagens, com_conteudo, primeira, ultima, dias_responsavel, substancial}}.
 
     mensagens: humanas (não do cliente, não modelo, sem erro, de uma pessoa). com_conteudo: gamificacao.resposta_com_conteudo
     (com `prontas`, as mensagens coladas em 5+ conversas na semana). dias_responsavel: dias trabalhados (`trabalhou(v, dia)`,
     padrão: loja aberta) em que o cliente já esperava resposta na abertura da loja e a pessoa foi a responsável (R2) da
     abertura ao fechamento, até `ate` (a base da rodada; sem ela, a última mensagem da conversa). O transferido pelo
-    gerente entra mesmo sem mensagem."""
-    msgs = _mensagens(conv, prontas, indice)
+    gerente entra mesmo sem mensagem. `msgs`: as de _mensagens(conv, prontas, indice), quando já lidas."""
+    msgs = msgs if msgs is not None else _mensagens(conv, prontas, indice)
     transf = _transferencia(ajuste, indice)
     trabalhou = _dia_aberto(trabalhou, feriados)
     saida = {}
@@ -375,7 +375,7 @@ def _so_substancial(valores, substancial):
 
 
 def roteiro_por_vendedor(conv, classificacao, participacao_=None, prontas=frozenset(), ajuste=None, trabalhou=None,
-                         indice=None, ate=None, feriados=(), transcricao=None, itens_regra=None):
+                         indice=None, ate=None, feriados=(), transcricao=None, itens_regra=None, msgs=None):
     """Checklist de cada vendedor na conversa (R5): {vendedor: {item: valor}, "_fonte": "ia"|"unico"|"regra"|"time",
     "_time": [itens "sim" da conversa que não ficaram com ninguém]}.
 
@@ -385,8 +385,9 @@ def roteiro_por_vendedor(conv, classificacao, participacao_=None, prontas=frozen
     cls = classificacao or {}
     roteiro = _valores_validos(g.roteiro_normal(g.campo_revisado(cls, "roteiro")))   # IA (sim/nao) ou data.js (1/0/null)
     sims = [i for i in ITENS_ROTEIRO if roteiro[i] == "sim"]
-    msgs = _mensagens(conv, prontas, indice)
-    part = participacao_ if participacao_ is not None else participacao(conv, prontas, ajuste, trabalhou, indice, ate, feriados)
+    msgs = msgs if msgs is not None else _mensagens(conv, prontas, indice)
+    part = participacao_ if participacao_ is not None else participacao(conv, prontas, ajuste, trabalhou, indice, ate,
+                                                                        feriados, msgs)
     pessoas = sorted(part)
     if not pessoas:
         return {"_fonte": "time", "_time": sims}

@@ -1286,15 +1286,6 @@ def contexto_do_jogo(dashboard_data, modo=None):
     }
 
 
-def _ultima_do_time(conv):
-    """Hora da última mensagem do time (com autor real, modelo e app do Instagram valem): a semana do checklist da
-    conversa quando ninguém do time é uma pessoa (conversa só do app)."""
-    tempos = [gamificacao._dt(m.get("criado_em")) for m in conv.get("mensagens") or []
-              if not m.get("is_lead") and gamificacao._autor_real(m.get("autor")) and m.get("status") != "Erro"]
-    tempos = [t for t in tempos if t]
-    return max(tempos) if tempos else None
-
-
 def calcular_avaliacao(conversas, painel, classificacao_ia, ctx, transcricao=None):
     """Avaliação do atendimento (avaliacao.py) e jogo (gamificacao.py) numa conta só, sem ler nem gravar arquivo (o
     scripts/calibrar_gamificacao.py também usa). `painel`: as conversas do data.js (com venda_rm e roteiro); `ctx`: o
@@ -1306,8 +1297,6 @@ def calcular_avaliacao(conversas, painel, classificacao_ia, ctx, transcricao=Non
     cfg = gamificacao._config(ctx["config"])
     feriados = cfg["feriados"]
     fora = set(cfg.get("fora_do_jogo") or []) | set((registros.get("inativos") or {}).keys())
-    atividade = gamificacao.dias_trabalhados(conversas)
-    indice = avaliacao.indice_de_nomes(set(atividade) | set(registros.get("logins") or ()), ctx.get("mapa_nomes"))
     contestacoes = avaliacao.validar_contestacoes(ctx.get("contestacoes"))
     aceitas = {k: c for k, c in contestacoes.items() if c["status"] == "aceita"}
     resultados = {c["id"]: c for c in painel}
@@ -1321,19 +1310,22 @@ def calcular_avaliacao(conversas, painel, classificacao_ia, ctx, transcricao=Non
         except Exception as e:   # o jogo segue com os próprios contadores (mesmas regras)
             captura["erro_itens"] = f"{type(e).__name__}: {e}"
             return None
-    jogo, erro_jogo = None, None
+    jogo, erro_jogo, aux = None, None, {}
     try:
         jogo = gamificacao.calcular(conversas, resultados, registros, ctx.get("estado_jogo") or {}, ctx["config"],
-                                    ctx["referencia"], agora, itens=itens)
+                                    ctx["referencia"], agora, itens=itens, contexto=aux)
     except Exception as e:
         erro_jogo = f"{type(e).__name__}: {e}"
+    # Reaproveita o que o jogo já leu das mensagens (o 03 ficava ~10 s mais lento lendo tudo de novo)
+    atividade = aux["atividade"] if "atividade" in aux else gamificacao.dias_trabalhados(conversas)
+    prontas = aux["prontas"] if "prontas" in aux else gamificacao.mensagens_prontas(conversas)
+    indice = avaliacao.indice_de_nomes(set(atividade) | set(registros.get("logins") or ()), ctx.get("mapa_nomes"))
 
     meta = ctx["referencia"]
     ref = gamificacao._dt(meta.get("data_referencia_iso")) or agora
     base_wa = gamificacao._dt(meta.get("chatguru_ate")) or ref
     base_ig = gamificacao._dt(meta.get("sellflux_ate")) or ref
     escala = gamificacao.Escala(atividade, registros.get("folgas"), feriados, fora, ref.date())
-    prontas = gamificacao.mensagens_prontas(conversas)
     ajustes = registros.get("ajustes") or {}
     ias = classificacao_ia or {}
     eventos = list(captura["eventos"])
@@ -1345,21 +1337,25 @@ def calcular_avaliacao(conversas, painel, classificacao_ia, ctx, transcricao=Non
         try:
             ajuste = ajustes.get(cid)
             base = base_ig if str(cid).startswith("sf_") else base_wa
-            part = avaliacao.participacao(conv, prontas, ajuste, escala.trabalhou, indice, ate=base, feriados=feriados)
-            if not part:
-                continue
+            msgs = avaliacao._mensagens(conv, prontas, indice)   # lidas uma vez para a participação e o checklist
+            if not any(m["time"] for m in msgs):
+                continue   # sem ninguém do time na conversa: nada a avaliar
+            part = avaliacao.participacao(conv, prontas, ajuste, escala.trabalhou, indice, ate=base, feriados=feriados,
+                                          msgs=msgs)
             res = resultados.get(cid) or {}
             ia = ias.get(cid) or {}
             # O roteiro da conversa (IA "sim"/"nao" ou data.js 1/0) e, nas classificações novas, o da IA por vendedor
             cls = {**res, **({"roteiro_por_vendedor": ia["roteiro_por_vendedor"]} if ia.get("roteiro_por_vendedor") else {})}
             rpv = avaliacao.roteiro_por_vendedor(conv, cls, part, prontas, ajuste, escala.trabalhou, indice, base, feriados,
-                                                 transcricao)
+                                                 transcricao, msgs=msgs)
             fontes[rpv.get("_fonte")] += 1
-            pessoas = {v: x for v, x in rpv.items() if not v.startswith("_")}
+            # No data.js, só "sim" e "nao" de cada pessoa (passo que falta = não se aplica): metade do tamanho
+            pessoas = {v: {i: x for i, x in itens_v.items() if x != "nao_se_aplica"}
+                       for v, itens_v in rpv.items() if not v.startswith("_")}
             if pessoas:
                 por_conversa.setdefault(cid, {})["roteiro_por_vendedor"] = {**pessoas, "_fonte": rpv["_fonte"]}
             eventos += avaliacao.eventos_roteiro(cid, rpv, part, fora, roteiro_conversa=res.get("roteiro"),
-                                                 quando_conversa=_ultima_do_time(conv))
+                                                 quando_conversa=max(m["t"] for m in msgs if m["time"]))
         except Exception:
             falhas += 1   # uma conversa estranha não derruba a avaliação inteira
     # Venda do painel só com a conversa ainda na base (a de um titular excluído fica em vendas.json, mas sai daqui)

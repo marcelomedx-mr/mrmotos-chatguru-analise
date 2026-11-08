@@ -253,6 +253,19 @@ def test_retomada_de_quem_esta_fora_do_jogo_conta_so_no_time():
     assert IA not in bloco["analise"] and bloco["analise_time"][0]["retomada"] == [0, 1]
 
 
+def test_itens_recebem_as_mesmas_ocorrencias_que_anotar():
+    """Bug achado na prova com os dados reais (08/11): com só `itens` (como o 03 chama), o jogo não passava os clientes
+    abandonados (vez do cliente sem resposta por mais de 1 dia útil) e a avaliação mostrava 0 em todas as semanas."""
+    abandonado = conv("ab", L(h(SEG, 9), "Quero a MT-03"), V(h(SEG, 9, 5), "Está R$ 31.900."),
+                      L(h(SEG, 10), "Aceita a minha na troca?"), V(h(QUI, 9), "Aceito sim, traga para avaliar."))
+    convs = [aquecimento(A), abandonado, _sumico("s")]
+    anotadas, recebidas = [], []
+    rodar(convs, anotar=anotadas.append)
+    rodar(convs, itens=lambda ocs: recebidas.extend(ocs))
+    assert any(o["tipo"] == "abandonado" for o in anotadas)
+    assert recebidas == anotadas
+
+
 def test_estrelas_usam_os_itens_da_avaliacao():
     recebidas = []
 

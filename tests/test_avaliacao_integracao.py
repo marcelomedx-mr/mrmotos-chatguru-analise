@@ -99,6 +99,33 @@ def test_conversa_excluida_sai_da_memoria_congelada():
     assert av.esquecer_conversas(estado, {"c1", "c2"}) == estado
 
 
+def test_mensagens_calculadas_uma_vez_dao_o_mesmo_resultado():
+    """O 03 lê as mensagens de cada conversa uma vez e passa para a participação e o checklist (era 3 vezes)."""
+    conv = {"chat_id": "c1", "chat_name": "Cliente", "mensagens": [
+        L(h(TER, 9), "Quanto está a MT-03?"), V(h(TER, 9, 5), "Está R$ 31.900, revisada."),
+        L(h(TER, 9, 30), "Faz em quantas vezes?"), V(h(TER, 10), "Em até 48x, quer simular?", autor=B)]}
+    cls = {"roteiro": {"apresentou_a_moto": "sim", "ofereceu_simulacao": "sim", "se_apresentou": "nao"}}
+    msgs = av._mensagens(conv, frozenset(), None)
+    part = av.participacao(conv)
+    assert av.participacao(conv, msgs=msgs) == part
+    assert av.roteiro_por_vendedor(conv, cls, part, msgs=msgs) == av.roteiro_por_vendedor(conv, cls, part)
+
+
+def test_data_do_chatguru_lida_rapido_e_igual():
+    assert g._dt("05-11-2026 10:12:33") == datetime(2026, 11, 5, 10, 12, 33)
+    assert g._dt("31-02-2026 10:00:00") is None and g._dt("05/11/2026 10:12") == datetime(2026, 11, 5, 10, 12)
+    assert g._dt("2026-11-05T10:12") == datetime(2026, 11, 5, 10, 12) and g._dt("") is None
+
+
+def test_calcular_devolve_as_mensagens_prontas_e_a_atividade_para_reaproveitar():
+    conv = {"chat_id": "c1", "chat_name": "Cliente", "mensagens": [L(h(TER, 9), "Oi"), V(h(TER, 9, 5), "Está R$ 31.900.")]}
+    contexto = {}
+    ref = h(TER, 12).isoformat()
+    g.calcular([conv], {"c1": {"tipo_negocio": "compra"}}, {"logins": None}, {}, {}, {"data_referencia_iso": ref},
+               h(TER, 12, 5), contexto=contexto)
+    assert contexto["prontas"] == g.mensagens_prontas([conv]) and contexto["atividade"] == g.dias_trabalhados([conv])
+
+
 def test_itens_do_jogo_saem_da_avaliacao():
     oc = [{"tipo": "resposta", "chat_id": "c1", "vendedor": A, "quando": h(TER, 10), "semana": SEMANA, "resultado": "ok",
            "peso": 1, "trabalhou": True},

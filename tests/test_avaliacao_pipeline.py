@@ -62,7 +62,8 @@ def test_pipeline_com_a_chave_desligada_produz_a_avaliacao(base_pronta):
     for c in dados["conversas"]:
         for nome, itens in (c.get("roteiro_por_vendedor") or {}).items():
             if nome != "_fonte":
-                assert set(itens) == set(bloco["regras"]["itens_roteiro"]) and set(itens.values()) <= {"sim", "nao", "nao_se_aplica"}
+                # só "sim" e "nao" (passo ausente = não se aplica: metade do tamanho no data.js)
+                assert set(itens) <= set(bloco["regras"]["itens_roteiro"]) and set(itens.values()) <= {"sim", "nao"}
     creditos = [c["venda_credito"] for c in dados["conversas"] if "venda_credito" in c]
     assert creditos and all(set(x) == {"fechou", "assistencias", "conferir"} for x in creditos)
 

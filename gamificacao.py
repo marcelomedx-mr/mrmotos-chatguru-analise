@@ -253,6 +253,12 @@ def _dt(valor):
     s = str(valor or "").strip()
     if not s:
         return None
+    # Atalho para o formato do ChatGuru ("dd-mm-aaaa hh:mm:ss"): o strptime abaixo custava ~1/5 do 03 nos dados reais
+    if len(s) == 19 and s[2] == "-" and s[5] == "-" and s[10] == " " and s[13] == ":" and s[16] == ":":
+        try:
+            return datetime(int(s[6:10]), int(s[3:5]), int(s[0:2]), int(s[11:13]), int(s[14:16]), int(s[17:19]))
+        except ValueError:
+            pass
     if re.match(r"\d{4}-\d{2}-\d{2}", s):
         try:
             return datetime.fromisoformat(s.replace("Z", "")[:19]).replace(tzinfo=None)
@@ -721,7 +727,7 @@ def _item_retomada(c):
     return [c["retomada_msg"] + reg, c["retomada_total"]]
 
 
-def calcular(conversas, resultados, registros, estado, config, referencia, agora, anotar=None, itens=None):
+def calcular(conversas, resultados, registros, estado, config, referencia, agora, anotar=None, itens=None, contexto=None):
     """Monta o bloco `gamificacao` do data.js, o estado novo e {chat_id: em_risco}.
 
     conversas: as de dados/conversas_processadas.json (com `mensagens`). resultados: {chat_id: conversa do painel}
@@ -740,7 +746,10 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
     itens: função opcional que recebe a lista dessas ocorrências e devolve {(segunda AAAA-MM-DD, vendedor): {"resposta":
     [feitos, total], "retomada": [feitos, total]}} (o 03 passa os itens da avaliação: avaliacao.agregar dos eventos, com
     as contestações aceitas). Com ela, as estrelas e a análise usam esses itens; sem ela (ou se devolver None), os
-    contadores do próprio jogo, que seguem as mesmas regras."""
+    contadores do próprio jogo, que seguem as mesmas regras.
+
+    contexto: dicionário opcional que recebe "prontas" (mensagens_prontas) e "atividade" (dias_trabalhados), para o 03
+    não ler as mensagens de novo."""
     coletadas = []
 
     def _anota(**oc):
@@ -775,6 +784,8 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
 
     prontas = mensagens_prontas(conversas)
     atividade = dias_trabalhados(conversas)
+    if isinstance(contexto, dict):
+        contexto.update(prontas=prontas, atividade=atividade)
     escala = Escala(atividade, registros.get("folgas"), feriados, fora, ref.date())
     vendas = vendas_que_contam(resultados, registros.get("vendas"))
 
@@ -952,7 +963,7 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
             semana = semana_de(ini)
             if espera > DIA_UTIL_MIN:
                 c_de(semana, dono)["esperas"] += 1
-                if anotar:
+                if anotar or itens is not None:
                     # R2: vale o dia em que a vez passou de 1 dia útil sem resposta (folga nesse dia → time)
                     passou = somar_minutos_uteis(ini, DIA_UTIL_MIN, feriados) or ini
                     _anota(tipo="abandonado", chat_id=cid, vendedor=dono, quando=ini, semana=semana, resultado="fora",
