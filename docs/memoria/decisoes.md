@@ -355,6 +355,8 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   commits e testes seguem sem dado pessoal.
 - **2026-10-16 · Regras e memória compartilhadas ficam no repositório** (`AGENTS.md` e esta pasta),
   para Claude e Codex enxergarem o mesmo contexto.
+- **2026-11-08 · Áudio do Instagram é transcrito como o do WhatsApp (dúvida 6 da spec 010: o dono disse sim).** Só o
+  áudio novo, que chega com link no CSV do SellFlux; nenhuma conversa antiga volta para a IA por causa disso.
 - **2026-11-08 · Mudança que pode gerar custo de IA fica fora da junção até o dono decidir**, num commit separado
   (ex.: ec5ea33, transcrição do áudio do Instagram, dúvida 6 da spec 010).
 - **2026-11-08 · O que sai de uso vai para `_obsoletos/AAAA-MM-DD/`.** Worktree juntado sai por `git worktree remove`,
