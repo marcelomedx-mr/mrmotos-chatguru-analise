@@ -13,6 +13,10 @@ foi descoberta.
 - **2026-09-22 · O ChatGuru exporta enviadas e recebidas em dois arquivos.** O vigia espera até 3
   minutos pela metade que falta. Duas exportações de "recebidas" sem a de "enviadas" não se juntam:
   isso não é bug.
+- **2026-11-08 · `detectar_formato` (01) lê só 64 KB, e o corte podia cair no meio de um caractere UTF-8.** A exportação
+  virava cp1252, o 00a mandava a metade para `raw/rejeitados` e o 01 parava por "faltam as colunas". Hoje tolera só o fim
+  incompleto quando o arquivo continua depois do corte. A vigia carrega o 01 dentro do servidor: lá a correção só vale
+  depois de reiniciar.
 
 ## Gemini
 
@@ -24,6 +28,22 @@ foi descoberta.
 - **2026-09-24 · Créditos esgotados devolvem 402 e não adianta repetir.** Antes, o 402 era repetido 5
   vezes por item: a rodada levava de 30 a 53 minutos e atrapalhava a junção das exportações, o que
   parecia outro defeito. Hoje falha na hora. Toda lista de "erros que não se repetem" deve incluir o 402.
+- **2026-11-08 · Mudar `formatar_conversa`, `hash_conversa`, `mascarar_dados_pessoais`, `memoria_conversa`,
+  `VERSAO_PROMPT` ou `MODELO_PADRAO` reclassifica a base inteira (pago).** `tests/test_prompt_classificacao.py` guarda o
+  carimbo das conversas do sintético: se falhar, não atualize os valores sem o dono decidir pagar. Se mudar
+  `tests/sintetico.gerar_conversas`, refaça os valores com o 02 de antes da mudança.
+- **2026-11-08 · Um lote do Batch enviado com um texto pode voltar depois de o texto mudar.** Vale a revisão do envio:
+  o estado do lote guarda `revisao_prompt`, e lote sem essa chave é "v3".
+
+## Classificação e regras de texto
+
+- **2026-11-07 · `metricas.ultimo_autor` conta template como vendedor.** Os "33% de SEM_RESPOSTA_VEND com o vendedor por
+  último" eram quase todos template; pelo último autor humano, só 11 de 451 estavam errados. Para regra de gargalo, use
+  o último autor humano (`revisao_classificacao.fatos_da_conversa`).
+- **2026-11-07 · Mensagem com status Erro não chegou ao cliente.** "sem_atendimento com resposta do vendedor" (4,5%)
+  incluía essas; com resposta humana entregue eram 6 de 624.
+- **2026-11-08 · Palavra-chave solta casa por substring:** "fica" casava "verificar" e "a loja fica na avenida". Em
+  regra de texto, prefira frase ou regex com `\b` e contexto (valor, verbo).
 
 ## Windows e processo
 
@@ -65,6 +85,13 @@ foi descoberta.
   Hoje o `publicar_painel.py` pula pastas ocultas; rode o pytest da raiz.
 - **2026-10-22 · Erro em qualquer `init` do `DOMContentLoaded` derruba os seguintes** (o clique do "Confirmar" sumiu quando o
   `initPaineisRecolhiveis` quebrou com as vistas). Mudou a estrutura do HTML: procure `insertBefore` e seletores com `>`.
+- **2026-11-08 · `aplicarVendas` roda depois de `cruzarEstoque` e sobrescreve `c._estoque`.** Regra de estoque × lead
+  mudada num lado só faz a moto contar o lead e o lead ficar sem a moto: mexa em `motoServeAoLead` (lead) e
+  `cruzarEstoque` (moto) juntas.
+- **2026-11-08 · `c.whatsapp` é o número cru do ChatGuru** (sem tirar 55 nem o 9) e pode vir no formato antigo, sem o 9:
+  compare telefone sempre por DDD + 8 últimos dígitos.
+- **2026-11-08 · A grade bento (`style.css`) não tem `bento-span-8`:** um cartão com essa classe virava uma coluna estreita
+  no celular. O jogo define a classe na própria seção do `apple.css` (`.jogo-grade`).
 
 ## Testes
 
@@ -73,8 +100,18 @@ foi descoberta.
   no CI: confira o comportamento esperado nas duas versões.
 - **2026-10-05 · Rode `python -m pytest tests -q --capture=no`.** Sem `tests`, o pytest coleta um
   script da raiz que imprime e sai; sem `--capture=no`, morre com "I/O operation on closed file".
-- **2026-10-04 · `MRMOTOS_SEM_IA=1` ligado durante o pytest faz falhar os testes que simulam a IA.**
-  Use a variável só em execuções reais.
+- **2026-10-04 · `MRMOTOS_SEM_IA=1` no ambiente fazia o 02 recusar até os clientes falsos** (5 testes falhavam). Desde
+  2026-11-07 a fixture de cliente falso chama `test_classificar.sem_ia_de_verdade(monkeypatch)`, que tira a chave e troca
+  `genai.Client` pelo `ClienteFalso`; teste novo com cliente falso faz o mesmo.
+- **2026-11-07 · `sys.modules` é compartilhado entre os testes.** O 02 da cópia faz `import operacao_local` e recebia o
+  da raiz quando outro teste já tinha carregado o 02 da raiz: gravava no `dados/uso_tokens.jsonl` real. Módulo da raiz
+  carregado num teste aponta para a produção; a guarda (`tests/guarda_dados.py`) desvia ou recusa.
+- **2026-11-07 · Fixture de sessão (`base_pronta`) roda antes das fixtures autouse de cada teste** e não herda o
+  esconderijo das chaves da máquina. Pipeline em fixture de sessão usa `conftest.montar_base_sem_chaves()`.
+- **2026-11-08 · Em teste de JS com `vm`, array criado dentro do contexto tem outro protótipo** e não passa no
+  `assert.deepStrictEqual` contra array do Node: converta com `Array.from` antes de comparar.
+- **2026-11-07 · Sem versão fixa, o CI baixou o Chromium 158 e o `test_sandbox_navegador` falhou** por 2 px de rolagem
+  lateral (Oportunidades em 1440 px); na máquina, com o 156, passava. A rolagem é real: corrija antes de atualizar o playwright.
 - **2026-10-21 · Nesta máquina a bateria passa inteira** com `PYTHONIOENCODING=utf-8` (sem ela, falha o
   teste do backup, console cp1252) e o `playwright` em `node_modules/`. Qualquer falha é de verdade.
 - **2026-10-21 · Os scripts de navegador sobem o servidor com `process.env.PYTHON`** (sem ela, `python3`, que não
@@ -131,6 +168,8 @@ foi descoberta.
 - **2026-10-18 · Módulo novo da raiz importado pelo 01 ou pelo 03 entra em `MODULOS_PIPELINE`**
   (`backup.py`). Sem isso o teste de restauração quebra e o painel mostra "backup falhou" mesmo com o
   `.7z` criado (aconteceu com `vendas_rm.py`). `tests/test_backup_modulos.py` cobra.
+- **2026-11-08 · O `INCLUIR` do `backup.py` não leva 6 módulos da raiz que o `servidor.py` importa:** o `.7z` sozinho
+  não sobe o painel. Detalhe em `docs/proposta_reorganizacao.md`.
 
 ## Trabalho sem commit
 
@@ -159,6 +198,28 @@ foi descoberta.
   `CHAVES_DA_MAQUINA` do ambiente e do `winreg.QueryValueEx` do processo do pytest. Chave nova lida do registro entra
   nessa lista, e o leitor dela respeita `MRMOTOS_SEM_REGISTRO` (os subprocessos dos testes só têm essa proteção).
 
+## Git e worktrees
+
+- **2026-11-07 · Worktree criado por ferramenta de agentes nasce da `main`, 135 commits atrás:** troque para
+  `redesign/painel-saas` (`git checkout -B <branch> redesign/painel-saas`) antes de trabalhar.
+- **2026-11-08 · Em worktree com junção `node_modules`, apague a junção com `cmd /c rmdir` antes de `git worktree
+  remove`**, para não arriscar o `node_modules` da produção.
+
+## Vendas do RevendaMais
+
+- **2026-11-08 · `venda_rm` tem de existir antes do laço da análise no 03** (a revisão da classificação lê
+  `conv['venda_rm']` dentro dele). Um teste confere a ordem no `main()`.
+- **2026-11-08 · `scripts/ligar_vendas_rm.py --sem-email` apagava as ligações pelo nome** (só se refazem com o nome do
+  e-mail). Hoje elas são mantidas do `vendas_ligadas.json` anterior.
+- **2026-11-08 · O `compra_rm` do telefone mantém o formato antigo** {data, vendedor, veiculo, ano, pos_venda} (o
+  `test_pipeline` confere as chaves). Só nome e revisado levam `metodo` e `confianca` no `compra_rm`.
+
+## Jogo do atendimento
+
+- **2026-11-08 · Na base real, cerca de 73% das primeiras respostas são saudações ou textos colados iguais** e contam
+  como vazias: o "no prazo" com conteúdo dá 19–34% por semana, abaixo dos 37% medidos sem o filtro. Calibre na semana
+  zero (`scripts/calibrar_gamificacao.py`) antes do piloto.
+
 ## Modelos com o gabarito de vendas
 
 - **2026-10-19 · A classificação da IA não serve para teste de volta no tempo.** Ela é uma foto de hoje,
@@ -185,6 +246,8 @@ foi descoberta.
   `leadActivityDigest` e os `GET` da REST (`apis.sellflux.app/api/v1/contact/...`) só trazem as do cliente:
   o lead parece "sem retorno". Mensagem sem tipo nem campo de mídia (foto vem como link no texto) e texto cortado
   em 500 caracteres. Detalhe em `D:\@MR Motos\specs\010-sellflux-leitura\spec.md`.
+- **2026-11-07 · Por isso, no Instagram (`sf_`) a falta de resposta do vendedor não prova nada:** o que a equipe digita
+  no app só chega pelo ig-intel (`MRMOTOS_ZERNIO_RESPOSTAS`). A revisão da classificação não aplica regras de ausência lá.
 - **2026-10-29 · Chave trocada com `setx` não chega aos processos já abertos.** O ambiente guarda o valor de quando
   o processo abriu: a chave nova do SellFlux estava no registro e o processo ainda mandava a antiga ("Chave não
   encontrada"). O `00s_sellflux.py` lê primeiro o registro do usuário. Colar com Ctrl+V no `Read-Host -AsSecureString`

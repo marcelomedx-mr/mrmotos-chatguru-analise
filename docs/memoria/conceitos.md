@@ -12,6 +12,8 @@ Vocabulário do negócio e onde cada termo aparece no código.
 - **Etiquetas do chat**: marcações que a equipe põe no nome do chat (COMPROU, TROCA, CONSIGNAÇÃO,
   INSTAGRAM...). Viram `tags` em `01_preprocessar.py`.
 - **Canal** (`canal_origem` na análise, `canal` no `data.js`; `classify_channel` no 03): de onde o lead veio. "Instagram" é só a conversa no direct (SellFlux, `sf_`); quem chamou no WhatsApp (ChatGuru) vindo do Instagram (texto do link ou etiqueta INSTAGRAM) é "WhatsApp via Instagram" (2026-11-04).
+- **Áudio do Instagram** (SellFlux): chave e arquivo `ig_<asset_id>`, sem extensão, em `dados/audios`; download em
+  andamento é `<nome>.<pid>.part`. O 00_audios reconhece pelo nome (`eh_audio_baixado`) e o tipo pelos bytes (`tipo_do_audio`).
 
 ## Classificação (IA)
 
@@ -25,7 +27,16 @@ Vocabulário do negócio e onde cada termo aparece no código.
 - **Atualização incremental**: quando chegam mensagens novas, a IA recebe o estado anterior, as 6
   últimas mensagens já vistas e as novas, em vez do histórico inteiro. Depois de 4 atualizações
   seguidas, a próxima relê tudo, para não acumular erro (`preparar_requisicao`).
-- **Versão do prompt** (`VERSAO_PROMPT`): mudá-la reclassifica todas as conversas.
+- **Versão do prompt** (`VERSAO_PROMPT`, hoje `v3`): entra no hash; mudá-la reclassifica todas as conversas.
+- **Revisão do prompt** (`REVISAO_PROMPT`, hoje `v3.1`): marca o texto do prompt, fora do hash. Cada entrada de
+  `classificacao_ia.json` grava `revisao_prompt` ao lado de hash, modelo e tipo_api; ausente = v3.
+- **Carimbo da classificação**: `hash_conversa` = sha256(`VERSAO_PROMPT`|modelo|conversa formatada, sem a linha "Data da
+  exportação"). `SYSTEM_PROMPT`, schema e o texto do pedido incremental não entram.
+- **Revisão da classificação** (`revisao` no `data.js` e na `analise_completa`): {fonte: regra|revisor|venda, campos:
+  {campo: valor original}, motivo}. Vereditos dos revisores em `dados/revisao_classificacao.json` (versão 1, itens por
+  `chat_id`), que entra no backup.
+- **Último autor humano**: entre as mensagens entregues, a última que não é template. Mídia sem texto do vendedor,
+  figurinha ou mensagem não suportada do cliente deixam "incerto"; áudio do vendedor com transcrição conta como texto.
 
 ## Atendimento
 
@@ -43,6 +54,15 @@ Vocabulário do negócio e onde cada termo aparece no código.
 - **Template de retomada**: mensagem de retomada repetida (enviada depois de mais de 20 horas de
   silêncio do cliente); o painel mostra quais têm mais resposta (`ranking_templates`).
 - **Venda confirmada / Venda a confirmar**: confirmada por uma pessoa no painel, ou só indicada pela IA.
+- **Venda ligada** (`venda_rm`, campo da conversa no `data.js`): {data, vendedor, veiculo, ano, metodo:
+  telefone|nome|moto|revisado, confianca: certo|forte|provavel}. Gerado pelo 03 (`vendas_rm.ligar_conversas`) a partir de
+  `dados/vendas_rm.json`, `vendas_ligadas.json` e `vendas_rm_variantes.json`.
+- **Venda de salão**: venda do RevendaMais sem conversa ligada (o cliente foi direto à loja); é esperada e entra no
+  resumo como `salao`.
+- **Moto × lead**: `motoServeAoLead(e, mk, marca)` (`app.js`, lado do lead, usado por `aplicarVendas`) e `cruzarEstoque`
+  (lado da moto). `totalCategoria` (`clustersCompradoresMoto`, `estoque.js`): clientes da mesma categoria e faixa de
+  orçamento, antes do corte em 5 do Radar.
+- **Modalidades** (`contarModalidades(R)`, `app.js`): Fin, Troca, À vista e Outros da barra de pagamento da Visão geral.
 - **Ajustes**: correções que a equipe faz na análise de uma conversa (`/api/ajustes`). O campo
   `responsavel` transfere o lead para outro vendedor.
 - **Carteira**: as conversas de um vendedor. Um login com escopo "carteira" só vê as dele.
@@ -61,3 +81,32 @@ Vocabulário do negócio e onde cada termo aparece no código.
   painel e em `/api/estoque`.
 - **Dossiê aprovado**: PDF de uma moto que a equipe aprovou para enviar ao cliente; o painel abre
   pelo servidor (`/api/dossie/<slug>/pdf`).
+- **`scripts/ligar_vendas_rm.py`**: script avulso que relê o Gmail só para leitura (`BODY.PEEK`) e grava
+  `vendas_ligadas.json` (nome, moto, revisado), `vendas_rm_variantes.json` (só impressões), os lotes `ambiguos_NN.json`
+  mascarados e `resumo_vendas_ligadas.json`. `--revisoes` aplica as decisões de quem conferiu ([{venda, chat_id|null}]).
+- **Mapa do projeto**: `docs/MAPA.md` (pastas, entradas, fluxo, portas, dados, testes, vizinhos) para quem chega;
+  `docs/proposta_reorganizacao.md` é o plano futuro de pacotes e da quebra do `app.js`.
+
+## Jogo do atendimento (sandbox)
+
+- **No prazo**: lead novo respondido com conteúdo em até 15 min úteis (loja aberta) ou 60 min úteis, até as 9h (loja
+  fechada). Lead sem resposta conta como fora para o time.
+- **Resposta com conteúdo**: mensagem humana com mídia, dado (R$, número de 3+ caracteres, número com mil, km, x, vezes,
+  parcelas ou cc) ou texto com 20+ letras depois de tirar as frases vazias (10+ se for pergunta). Texto colado igual em
+  5+ conversas na semana é mensagem pronta e conta como vazia, salvo se traz R$ ou mídia.
+- **Vez do cliente**: mensagens do cliente depois da 1ª resposta humana. Fica aberta até uma resposta com conteúdo
+  (modelo e frase vazia não fecham) e começa na 1ª mensagem que não é vazia.
+- **Sumiço**: o vendedor respondeu no dia D e o cliente não voltou no mesmo dia. Em dia = alguém do time escreveu (modelo
+  vale) ou registrou resultado até o 2º dia trabalhado do vendedor depois de D. Cliente que escreve antes cancela.
+- **Dia limpo**: dia trabalhado em que, no fechamento, o vendedor tem 0 clientes esquecidos (esperando 240+ min úteis,
+  mensagem com até 7 dias, prioridade alta ou média, sem retomada). Dia que a base ainda não cobre fica "aguardando".
+- **Estrela**: faixa fixa por item (bronze, prata, ouro). Abaixo da amostra mínima vale a soma de 4 semanas; sem amostra,
+  o item fica cinza. Estrela de evolução: subir 5 pontos sobre a própria média das 4 semanas anteriores.
+
+## Testes
+
+- **Guarda do `dados/` real** (`tests/guarda_dados.py`): desvio dos caminhos por teste + auditoria do Python
+  (`sys.addaudithook`) + retrato do `dados/` no começo e no fim da sessão. Para testar a guarda:
+  `guarda_dados.protegendo(pasta_tmp)`.
+- **`conftest.esconder_chaves_da_maquina(mp)`**: tira `CHAVES_DA_MAQUINA` do ambiente e da leitura do registro e liga
+  `MRMOTOS_SEM_REGISTRO=1`. Usada pela fixture autouse de cada teste e por `montar_base_sem_chaves`.
