@@ -13,7 +13,8 @@ Vocabulário do negócio e onde cada termo aparece no código.
   INSTAGRAM...). Viram `tags` em `01_preprocessar.py`.
 - **Canal** (`canal_origem` na análise, `canal` no `data.js`; `classify_channel` no 03): de onde o lead veio. "Instagram" é só a conversa no direct (SellFlux, `sf_`); quem chamou no WhatsApp (ChatGuru) vindo do Instagram (texto do link ou etiqueta INSTAGRAM) é "WhatsApp via Instagram" (2026-11-04).
 - **Áudio do Instagram** (SellFlux): chave e arquivo `ig_<asset_id>`, sem extensão, em `dados/audios`; download em
-  andamento é `<nome>.<pid>.part`. O 00_audios reconhece pelo nome (`eh_audio_baixado`) e o tipo pelos bytes (`tipo_do_audio`).
+  andamento é `<nome>.<pid>.part`. Ainda NÃO é transcrito: o 00_audios só lista `*.ogg`. A transcrição (pago, dúvida 6 da
+  spec 010) está pronta no commit ec5ea33 da `time/bugs-python`, fora da produção até o dono decidir.
 
 ## Classificação (IA)
 
