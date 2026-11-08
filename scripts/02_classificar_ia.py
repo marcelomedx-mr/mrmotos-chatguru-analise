@@ -47,6 +47,7 @@ import operacao_local
 import armazem  # classificação, conversas e transcrições também no dados/painel.db (spec 016, etapa 7b)
 ECONOMIA_POR_CHAT = {}
 MEMORIAS_POR_CHAT = {}
+AUTORES_POR_CHAT = {}   # vendedores humanos de cada conversa pendente: confere o roteiro_por_vendedor da resposta
 INPUT_PATH = os.path.join(BASE_DIR, "dados", "conversas_processadas.json")
 OUTPUT_PATH = os.path.join(BASE_DIR, "dados", "classificacao_ia.json")
 BATCH_STATE_PATH = os.path.join(BASE_DIR, "dados", "classificacao_ia_lote.json")
@@ -70,6 +71,7 @@ VERSAO_PROMPT = "v3"  # mude ao alterar o prompt/schema para reclassificar tudo
 # qual texto a fez; as gravadas antes desta constante não têm o campo (foram da "v3").
 # v3.1 (2026-11-08): resposta humana x automática, estágio mais avançado, desempate do gargalo, forma de pagamento.
 REVISAO_PROMPT = "v3.1"
+
 # Conversa do SellFlux (Chat_ID sf_…) só vai para a IA depois de 30 min sem mensagem nova (spec 010). O leitor roda a
 # cada 10 min: sem a espera, cada mensagem de uma conversa em andamento pagaria uma classificação nova.
 ESPERA_SELLFLUX_MIN = 30
@@ -181,6 +183,8 @@ roteiro — o que o VENDEDOR fez, cada item "sim", "nao" ou "nao_se_aplica" (use
 - pediu_fechamento: propôs sinal, reserva ou fechamento.
 - fez_follow_up: voltou a chamar quando o cliente parou de responder (nao_se_aplica se o cliente não sumiu).
 
+roteiro_por_vendedor — o mesmo roteiro separado por vendedor, para cada um responder pelo que fez: um item para cada vendedor humano que escreveu na conversa (inclusive "Equipe (app do Instagram)"), com "vendedor" igual ao nome do autor exatamente como aparece na conversa e os mesmos 8 itens. Marque só o que AQUELE vendedor fez nas mensagens dele: "sim" se ele fez; "nao" se a situação pedia enquanto ele atendia e ele não fez; "nao_se_aplica" se não pedia (ex.: o pagamento já tinha sido qualificado por outro vendedor). Mensagem automática não conta para ninguém; LEAD e robôs não entram. Cada "sim" do roteiro é "sim" de quem o fez. Sem vendedor humano, lista vazia.
+
 financeira: banco ou financeira citado na análise de crédito (ex.: "Santander", "BV", "Omni", "Itaú"), ou null.
 
 objecao — a principal objeção que o CLIENTE levantou: PRECO (achou caro), ENTRADA (falta entrada), PARCELA (parcela alta), CREDITO (medo/negativa de crédito), TROCA (avaliação da moto dele), FRETE (distância/entrega), CONFIANCA (medo de golpe, procedência, documentação), PRAZO_DECISAO (vai pensar, falar com alguém), OUTRA, NENHUMA.
@@ -193,6 +197,7 @@ CATEGORIAS = ["Naked", "Esportiva", "Trail/Adventure", "Custom/Cruiser", "Scoote
 OBJECOES = ["PRECO", "ENTRADA", "PARCELA", "CREDITO", "TROCA", "FRETE", "CONFIANCA", "PRAZO_DECISAO", "OUTRA", "NENHUMA"]
 ITENS_ROTEIRO = ["se_apresentou", "qualificou_pagamento", "apresentou_a_moto", "ofereceu_simulacao",
                  "ofereceu_alternativa", "convidou_visita", "pediu_fechamento", "fez_follow_up"]
+VALORES_ROTEIRO = ["sim", "nao", "nao_se_aplica"]
 GARGALOS = [
     "VENDA_FECHADA", "SEM_RESPOSTA_VEND", "VEND_NAO_SEGUIU", "SEM_RESPOSTA_LEAD", "SEM_ESTOQUE",
     "PRECO_ALTO", "SEM_ENTRADA", "FIN_REPROVADO", "COND_PAGTO", "AVALIACAO_TROCA", "FRETE_DISTANCIA",
@@ -249,7 +254,11 @@ OUTPUT_SCHEMA = {
         "moto_do_cliente": _objeto({"marca": _nullable("string"), "modelo": _nullable("string"), "ano": _nullable("string"),
                                     "km": _nullable("integer"), "valor_pedido": _nullable("number"),
                                     "valor_oferecido_loja": _nullable("number")}),
-        "roteiro": _objeto({k: {"type": "string", "enum": ["sim", "nao", "nao_se_aplica"]} for k in ITENS_ROTEIRO}),
+        "roteiro": _objeto({k: {"type": "string", "enum": VALORES_ROTEIRO} for k in ITENS_ROTEIRO}),
+        # v3.2 (spec 018): OPCIONAL, fora do "required" — classificação antiga sem ele continua válida (não é paga de
+        # novo). Quando vem, sanear_roteiro_por_vendedor() descarta o que não serve sem recusar a resposta.
+        "roteiro_por_vendedor": {"type": "array", "items": _objeto(
+            {"vendedor": {"type": "string"}, **{k: {"type": "string", "enum": VALORES_ROTEIRO} for k in ITENS_ROTEIRO}})},
         "financeira": _nullable("string"),
         "objecao": {"type": "string", "enum": OBJECOES},
         "resposta_objecao": {"type": "string"},
@@ -358,6 +367,17 @@ def memoria_conversa(conv, atualizacoes=0):
             "atualizacoes": atualizacoes}
 
 
+def autores_humanos(mensagens):
+    """Quem da loja escreveu de verdade, na ordem em que aparece (a mesma regra do responsável em
+    operacao_local.papeis_atendimento): sem o cliente, sem mensagem automática, sem envio que falhou e sem autor vazio."""
+    return list(dict.fromkeys(m['autor'] for m in mensagens if not m.get('is_lead') and m.get('tipo') != 'template'
+                              and m.get('status') != 'Erro' and m.get('autor') and m['autor'] not in ('N/D', 'LEAD')))
+
+
+def _vendedores_no_roteiro(classificacao):
+    return {e.get("vendedor") for e in (classificacao or {}).get("roteiro_por_vendedor") or [] if isinstance(e, dict)}
+
+
 def preparar_requisicao(conv, data_ref, modelo, atual):
     """Resumo anterior + contexto recente + novidades, se o prefixo antigo continua idêntico.
     O hash usado pelo cache continua sendo o do histórico COMPLETO, nunca o do resumo enviado."""
@@ -375,6 +395,10 @@ def preparar_requisicao(conv, data_ref, modelo, atual):
     if hash_conversa(formatar_conversa(prefixo, data_ref), modelo) != atual.get("hash"):
         # Correção, mensagem antiga inserida/reordenada, transcrição nova ou metadados alterados.
         return completo, memoria_conversa(conv)
+    if set(autores_humanos(conv["mensagens"][:n])) - _vendedores_no_roteiro(atual["classificacao"]):
+        # Checklist por vendedor (v3.2): o estado anterior não diz o que um vendedor que já escreveu fez (classificação
+        # de antes da v3.2 ou vendedor que faltou). Só o histórico mostra; a conversa já ia para a IA de todo jeito.
+        return completo, memoria_conversa(conv)
 
     contexto = formatar_conversa(dict(conv, mensagens=conv["mensagens"][max(0, n - MENSAGENS_DE_CONTEXTO):n]), data_ref)
     novas = formatar_conversa(dict(conv, mensagens=conv["mensagens"][n:]), data_ref)
@@ -386,6 +410,7 @@ def preparar_requisicao(conv, data_ref, modelo, atual):
         "Avalie o atendimento inteiro, não só as novidades. O estágio é o mais avançado já atingido. "
         "Reaplique as regras atuais a estagio_funil, gargalo e forma_pagamento: o estado anterior pode ter seguido "
         "regras antigas, e o gargalo muda quando as novas falas trazem o motivo do cliente ou mudam a última fala humana. "
+        "Em roteiro_por_vendedor, mantenha os vendedores do estado anterior e atualize ou inclua quem escreveu abaixo. "
         "Para evidência e resposta_objecao, use apenas falas literais abaixo ou citações já registradas "
         "nesses campos do estado anterior. Não invente falas. Retorne o JSON completo do schema.\n\n"
         f"Estado anterior (cobre {n} mensagens):\n{estado}\n\n"
@@ -413,7 +438,10 @@ def config_requisicao():
 
 
 def validar(dados, schema=OUTPUT_SCHEMA, caminho=""):
-    """Confere campos obrigatórios, enums e tipos. Retorna a lista de problemas."""
+    """Confere campos obrigatórios, enums e tipos. Retorna a lista de problemas.
+    Campo opcional (fora do "required", como roteiro_por_vendedor) não vira problema: a classificação antiga sem ele
+    continua válida (senão perdia a memória e o modo incremental). O que vem nele é conferido e saneado por
+    sanear_roteiro_por_vendedor(), na leitura da resposta."""
     if not isinstance(dados, dict):
         return [f"{caminho or 'resposta'} não é objeto"]
     problemas = []
@@ -442,8 +470,35 @@ def validar(dados, schema=OUTPUT_SCHEMA, caminho=""):
     return problemas
 
 
-def ler_resposta(response):
-    """Recebe um GenerateContentResponse; retorna (dict, erro)."""
+def _chave_nome(nome):
+    return " ".join(nome.split()).casefold()
+
+
+def sanear_roteiro_por_vendedor(dados, autores):
+    """roteiro_por_vendedor nunca recusa a classificação (ela seria paga de novo): fica o que dá para usar e o resto sai.
+    Vale só vendedor que é autor humano da conversa (autores_humanos; o nome volta exatamente ao do autor, ignorando
+    espaços e maiúsculas), um item por vendedor (o primeiro), só os itens do roteiro com sim/nao/nao_se_aplica. Sem a
+    lista de autores (lote enviado antes da v3.2) ou sem nada aproveitável, o campo sai e quem lê usa as regras."""
+    bruto = dados.pop("roteiro_por_vendedor", None)
+    if not autores or not isinstance(bruto, list):
+        return dados
+    por_nome = {_chave_nome(a): a for a in autores}
+    saneado = {}
+    for item in bruto:
+        if not isinstance(item, dict) or not isinstance(item.get("vendedor"), str):
+            continue
+        nome = por_nome.get(_chave_nome(item["vendedor"]))
+        marcas = {k: item[k] for k in ITENS_ROTEIRO if item.get(k) in VALORES_ROTEIRO}
+        if nome and nome not in saneado and marcas:
+            saneado[nome] = {"vendedor": nome, **marcas}
+    if saneado:
+        dados["roteiro_por_vendedor"] = list(saneado.values())
+    return dados
+
+
+def ler_resposta(response, autores=None):
+    """Recebe um GenerateContentResponse; retorna (dict, erro). autores: os vendedores humanos da conversa, para
+    conferir o roteiro_por_vendedor (sem eles, o campo sai)."""
     if response is None:
         return None, "sem_resposta"
     candidato = (response.candidates or [None])[0]
@@ -462,7 +517,7 @@ def ler_resposta(response):
         return None, "fora_do_formato: " + "; ".join(problemas[:3])
     for k in ("cordialidade", "proatividade", "clareza"):
         dados[k] = max(0, min(10, int(dados.get(k) or 0)))
-    return dados, None
+    return sanear_roteiro_por_vendedor(dados, autores), None
 
 
 def tokens_de(response):
@@ -594,7 +649,7 @@ def rodar_direto(client, pendentes, modelo, cache, memorias=None):
                 if resp is None:
                     falhas += 1
                     continue
-                dados, erro = ler_resposta(resp)
+                dados, erro = ler_resposta(resp, AUTORES_POR_CHAT.get(chat_id))
                 if erro:
                     print(f"   [{i}/{len(pendentes)}] {chat_id}: {erro}")
                     falhas += 1
@@ -697,6 +752,8 @@ def enviar_lotes(client, pendentes, modelo, memorias=None):
             "hashes": {chat_id: h for chat_id, h, _ in pendentes},
             "memorias": memorias or {},  # fotografia no envio; o histórico pode mudar enquanto o lote roda
             "economias_chars": ECONOMIA_POR_CHAT,
+            # vendedores de cada conversa no envio: a volta (talvez em outra execução) confere o roteiro_por_vendedor
+            "autores": {c: AUTORES_POR_CHAT[c] for c, _, _ in pendentes if c in AUTORES_POR_CHAT},
             "jobs": jobs,
         })
 
@@ -765,7 +822,8 @@ def acompanhar_lotes(client, cache, esperar=False):
                                             evento=f'{nome}:{chat_id}:{estado["hashes"].get(chat_id)}')
                 falhas += 1
                 continue
-            dados, erro = ler_resposta(r.response)
+            # lote de antes da v3.2 não guardou "autores": o roteiro_por_vendedor sai (nem estava no schema dele)
+            dados, erro = ler_resposta(r.response, (estado.get("autores") or {}).get(chat_id))
             operacao_local.registrar_uso('classificacao_lote', estado['modelo'], tokens_de(r.response),
                                         'invalida' if erro else 'valida', chat_id,
                                         evento=f'{nome}:{chat_id}:{estado["hashes"].get(chat_id)}',
@@ -884,6 +942,7 @@ def main():
             continue
         tamanho_completo = len(texto)
         chars_completos += tamanho_completo
+        AUTORES_POR_CHAT[conv['chat_id']] = autores_humanos(conv['mensagens'])
         texto, memoria = preparar_requisicao(conv, data_ref, args.modelo, atual)
         memorias[conv['chat_id']] = memoria
         incrementais += bool(memoria["atualizacoes"])
