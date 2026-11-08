@@ -199,6 +199,27 @@ def test_eventos_do_checklist_por_vendedor_e_do_time():
     assert time_["resultado"] == "time" and time_["feitos"] == 4 and time_["aplicaveis"] == 5
 
 
+def test_vendedor_que_a_ia_deixou_fora_da_lista_cai_na_regra_de_evidencia():
+    """A IA marcou só a Bruna; o Rafael também atendeu. Ele não fica sem nada: vale a regra de evidência (R5.3) para ele,
+    como se não houvesse lista, e o que ele fez não vai para o time."""
+    c = _troca_roteiro()
+    rot = {k: "nao_se_aplica" for k in av.ITENS_ROTEIRO} | {"se_apresentou": "sim", "qualificou_pagamento": "sim",
+                                                             "apresentou_a_moto": "sim", "convidou_visita": "sim",
+                                                             "pediu_fechamento": "nao"}
+    da_ia = {"vendedor": A, **{k: "nao_se_aplica" for k in av.ITENS_ROTEIRO}, "se_apresentou": "sim",
+             "apresentou_a_moto": "sim", "pediu_fechamento": "nao"}
+    part = av.participacao(c, ate=h(TER, 12))
+    rpv = av.roteiro_por_vendedor(c, {"roteiro": rot, "roteiro_por_vendedor": [da_ia]}, part, ate=h(TER, 12))
+    pela_regra = av.roteiro_por_vendedor(c, {"roteiro": rot}, part, ate=h(TER, 12))
+    assert rpv["_fonte"] == "ia" and rpv[A]["apresentou_a_moto"] == "sim" and rpv[A]["qualificou_pagamento"] == "nao_se_aplica"
+    assert rpv[B] == pela_regra[B] and rpv[B]["qualificou_pagamento"] == "sim" and rpv[B]["convidou_visita"] == "sim"
+    assert rpv["_time"] == []
+    eb = de(av.eventos_roteiro("rt", rpv, part, roteiro_conversa=rot), vendedor=B)[0]
+    assert "pelas suas mensagens" in eb["motivo"] and eb["fonte"] == "regra"
+    ea = de(av.eventos_roteiro("rt", rpv, part, roteiro_conversa=rot), vendedor=A)[0]
+    assert "marcado pela IA" in ea["motivo"] and ea["fonte"] == "ia"
+
+
 def test_eventos_de_venda_e_assistencia_e_venda_sem_dono():
     credito = {"v1": {"data": "2026-11-11", "fechou": C, "fonte": "revendamais", "assistencias": [A], "conferir": True,
                       "sem_dono": None},

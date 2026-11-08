@@ -377,7 +377,8 @@ def _so_substancial(valores, substancial):
 def roteiro_por_vendedor(conv, classificacao, participacao_=None, prontas=frozenset(), ajuste=None, trabalhou=None,
                          indice=None, ate=None, feriados=(), transcricao=None, itens_regra=None, msgs=None):
     """Checklist de cada vendedor na conversa (R5): {vendedor: {item: valor}, "_fonte": "ia"|"unico"|"regra"|"time",
-    "_time": [itens "sim" da conversa que não ficaram com ninguém]}.
+    "_time": [itens "sim" da conversa que não ficaram com ninguém]} e, quando a IA deixou alguém fora da lista dela,
+    "_regra": [quem foi julgado pela regra de evidência, como se não houvesse lista para ele].
 
     `classificacao`: a conversa do painel ou a classificação da IA (com `roteiro`, a revisão do gerente quando houver, e
     `roteiro_por_vendedor`, a lista da IA nas classificações novas). `participacao_`: a de `participacao` (calculada se
@@ -399,13 +400,24 @@ def roteiro_por_vendedor(conv, classificacao, participacao_=None, prontas=frozen
             if quem in part:
                 pela_ia[quem] = _valores_validos(e)
     if pela_ia:
-        saida = {v: _so_substancial(pela_ia.get(v) or _valores_validos({}), part[v]["substancial"]) for v in pessoas}
-        feitos = {i for x in pela_ia.values() for i, val in x.items() if val == "sim"}
-        return {**saida, "_fonte": "ia", "_time": [i for i in sims if i not in feitos]}
+        # Quem a IA deixou fora da lista (pulou quem mandou pouca coisa, ou o nome não bateu) cai na regra de evidência
+        faltam = [v for v in pessoas if v not in pela_ia]
+        regra = _pela_regra(conv, roteiro, part, pessoas, msgs, prontas, ajuste, indice, feriados, transcricao,
+                            itens_regra)[0] if faltam else {}
+        saida = {v: _so_substancial(pela_ia[v], part[v]["substancial"]) if v in pela_ia else regra[v] for v in pessoas}
+        feitos = {i for x in saida.values() for i, val in x.items() if val == "sim"}
+        return {**saida, "_fonte": "ia", "_time": [i for i in sims if i not in feitos], **({"_regra": faltam} if faltam else {})}
     if len(pessoas) == 1:
         v = pessoas[0]
         return {v: _so_substancial(dict(roteiro), part[v]["substancial"]), "_fonte": "unico", "_time": []}
+    saida, time_ = _pela_regra(conv, roteiro, part, pessoas, msgs, prontas, ajuste, indice, feriados, transcricao,
+                               itens_regra)
+    return {**saida, "_fonte": "regra", "_time": time_}
 
+
+def _pela_regra(conv, roteiro, part, pessoas, msgs, prontas, ajuste, indice, feriados, transcricao, itens_regra):
+    """Regra de evidência (R5.3): ({vendedor: {item: valor}}, [itens "sim" sem evidência em ninguém, que vão para o
+    time])."""
     regra = ITENS_REGRA if itens_regra is None else set(itens_regra)
     achados = evidencias(conv, prontas, indice, transcricao, feriados, msgs)
     transf = _transferencia(ajuste, indice)
@@ -434,7 +446,7 @@ def roteiro_por_vendedor(conv, classificacao, participacao_=None, prontas=frozen
                 saida[v][i] = "nao_se_aplica"   # um colega já tinha feito antes de esta pessoa entrar na conversa
             else:
                 saida[v][i] = "nao"
-    return {**saida, "_fonte": "regra", "_time": time_}
+    return saida, time_
 
 
 # ── venda e assistência ──────────────────────────────────────────────────────────────────────────────────────────
@@ -641,6 +653,7 @@ def eventos_roteiro(chat_id, rpv, participacao_, fora=(), roteiro_conversa=None,
     time e a Visão Geral somam."""
     fora = set(fora or ())
     fonte = (rpv or {}).get("_fonte")
+    pela_regra = set((rpv or {}).get("_regra") or ())   # quem a IA deixou fora da lista: julgado pela regra
     ultimas = [p.get("ultima") for p in (participacao_ or {}).values() if p.get("ultima")]
     fim = max(ultimas) if ultimas else _iso_quando(quando_conversa) if quando_conversa else None
     saida = []
@@ -650,8 +663,9 @@ def eventos_roteiro(chat_id, rpv, participacao_, fora=(), roteiro_conversa=None,
         quando = p.get("ultima") or p.get("primeira") or fim
         if not itens or not quando:
             continue
-        e = evento(g.semana_de(quando), v, "roteiro", chat_id, quando, "ok", _motivo_roteiro(itens, fonte), 1,
-                   v not in fora, itens=itens, fonte=fonte)
+        fonte_v = "regra" if v in pela_regra else fonte
+        e = evento(g.semana_de(quando), v, "roteiro", chat_id, quando, "ok", _motivo_roteiro(itens, fonte_v), 1,
+                   v not in fora, itens=itens, fonte=fonte_v)
         saida.append(_completar_roteiro(e))
     conversa = {i: x for i, x in _valores_validos(g.roteiro_normal(roteiro_conversa or {})).items() if x in ("sim", "nao")}
     if conversa and fim:
