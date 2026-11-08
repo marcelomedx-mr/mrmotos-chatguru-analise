@@ -58,7 +58,7 @@ SOBRA = re.compile(r"^restauracao-[A-Za-z0-9_]+$")
 SOBRA_VIVA_HORAS = 24
 
 # Módulos da raiz que o 01 e o 03 importam: entram no backup e na reconstrução isolada
-MODULOS_PIPELINE = ('operacao_local.py', 'estoque_central.py', 'vendas_rm.py', 'armazem.py')
+MODULOS_PIPELINE = ('operacao_local.py', 'estoque_central.py', 'vendas_rm.py', 'armazem.py', 'revisao_classificacao.py')
 
 # Caminhos relativos à pasta do projeto
 INCLUIR = [
@@ -72,6 +72,7 @@ INCLUIR = [
     os.path.join("dados", "retomados.json"),
     os.path.join("dados", "retomadas.json"),
     os.path.join("dados", "vendas.json"),
+    os.path.join("dados", "revisao_classificacao.json"),   # vereditos dos revisores: não dá para refazer sem reler tudo
     os.path.join("dados", "painel_usuarios.json"),
     os.path.join("dados", "estoque.json"),
     os.path.join("dados", "estoque_historico.json"),   # dias em estoque e preços: não dá para reconstruir

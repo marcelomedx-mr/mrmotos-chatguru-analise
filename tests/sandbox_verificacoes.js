@@ -172,6 +172,30 @@ window.__verificarSandbox = async function ({ celular = false } = {}) {
     document.querySelector('#leadModal .modal-close')?.click();
     await espera(300);
 
+    // 6b2. Revisão da classificação (revisao_classificacao.py, no 03): o campo corrigido mostra o selo "revisado" com o
+    // valor original da IA no title (a base sintética tem conversas só com mensagem automática que a IA simulada
+    // chama de SEM_RESPOSTA_LEAD); ficha sem revisão não mostra selo
+    {
+        const revisada = D.conversas.find(c => c.revisao && c.revisao.campos && c.revisao.campos.gargalo);
+        const intacta = D.conversas.find(c => !c.revisao);
+        const fechar = async () => { document.querySelector('#leadModal .modal-close')?.click(); await espera(300); };
+        if (!revisada) problemas.push('base sintética sem conversa revisada pela camada de revisão');
+        else {
+            openLeadModal(revisada.id);
+            await espera(300);
+            const selo = document.querySelector('#mGargalo .selo-revisado');
+            const original = BOTTLENECK_LABELS[revisada.revisao.campos.gargalo] || revisada.revisao.campos.gargalo;
+            if (!selo || !selo.title.includes(original)) problemas.push(`ficha revisada sem o selo com o gargalo original: "${selo ? selo.title : ''}"`);
+            await fechar();
+        }
+        if (intacta) {
+            openLeadModal(intacta.id);
+            await espera(300);
+            if (document.querySelector('#leadModal .selo-revisado')) problemas.push('ficha sem revisão mostra o selo "revisado"');
+            await fechar();
+        }
+    }
+
     // 6c. Ficha aberta por Oportunidades: na lista, ← → andam pela fila inteira (a tabela troca de página junto);
     // no quadro, pelos cartões da mesma coluna
     {
