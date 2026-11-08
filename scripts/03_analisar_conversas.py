@@ -1153,19 +1153,32 @@ def gravar_contexto_estoque(estoque, resultados):
     return caminho
 
 
-def compras_revendamais(resultados):
-    """{chat_id: compra} das conversas cujo telefone é o de um comprador no RevendaMais (00d_vendas_rm.py).
-    Sem a leitura do Gmail, nenhuma."""
+def compras_revendamais(conversas):
+    """Vendas do RevendaMais (00d_vendas_rm.py) ligadas às conversas pela cascata de vendas_rm.ligar_conversas: o
+    telefone do contato ou um número que o cliente digitou (com as variações), e as ligações por nome, moto e revisadas
+    de dados/vendas_ligadas.json (scripts/ligar_vendas_rm.py). Devolve ({chat_id: compra_rm}, {chat_id: venda_rm}).
+    Roda antes da análise de cada conversa: a revisão da classificação lê conv['venda_rm'] dentro do laço.
+    Sem vendas lidas, nenhuma."""
     vendas = (vendas_rm.ler_arquivo() or {}).get("vendas") or []
     if not vendas:
-        return {}
+        return {}, {}
     chave = vendas_rm.chave()
-    compras = vendas_rm.cruzar(((r['chat_id'], vendas_rm.impressao(r['phone'], chave),
-                                 (r['metricas'].get('primeira_mensagem_iso') or '')[:10]) for r in resultados), vendas)
-    pelo_whatsapp = sum(1 for c in compras.values() if not c['pos_venda'])
-    print(f"   [OK] RevendaMais: {pelo_whatsapp} venda(s) com o telefone de uma conversa"
-          f" e {len(compras) - pelo_whatsapp} conversa(s) de quem já tinha comprado, de {len(vendas)} venda(s) lidas")
-    return compras
+    ia = modulo_ia()
+
+    def transcricao(link):
+        return ia.TRANSCRICOES.get(ia.chave_audio(link))
+    fichas = [vendas_rm.ficha_de_telefones(c['chat_id'], c.get('phone'),
+                                           vendas_rm.textos_do_cliente(c.get('mensagens'), transcricao),
+                                           ((c.get('metricas') or {}).get('primeira_mensagem_iso') or '')[:10], chave)
+              for c in conversas]
+    compras, ligacoes, por_venda = vendas_rm.ligar_conversas(fichas, vendas, chave, vendas_rm.ler_variantes(),
+                                                             vendas_rm.ler_ligadas())
+    pos_venda = sum(1 for c in compras.values() if c['pos_venda'])
+    r = vendas_rm.resumo_das_ligacoes(vendas, por_venda, chave)
+    print(f"   [OK] RevendaMais: {r['vendas']} venda(s) lidas; ligadas a conversas: {r['telefone']} pelo telefone,"
+          f" {r['nome']} pelo nome, {r['revisado']} revisada(s), {r['moto']} provável(is) pela moto; {r['salao']} sem"
+          f" conversa ligada (salão ou a conferir); {pos_venda} conversa(s) de quem já tinha comprado")
+    return compras, ligacoes
 
 
 TENTATIVAS_TROCA = 5
@@ -1248,6 +1261,11 @@ def main():
 
     conversas = data['conversas']
     print(f"   [OK] {len(conversas):,} conversas carregadas")
+    # Vendas do RevendaMais ligadas às conversas, antes da análise: venda_rm na conversa vale para a revisão
+    compras, vendas_ligadas = compras_revendamais(conversas)
+    for conv in conversas:
+        if conv['chat_id'] in vendas_ligadas:
+            conv['venda_rm'] = vendas_ligadas[conv['chat_id']]
 
     classificacao_ia = carregar_classificacao_ia()
     cache_ia = operacao_local.ler(IA_PATH)
@@ -1470,11 +1488,11 @@ def main():
     templates_retomada = ranking_templates(
         (texto, resp, nome_de.get(cid), modelo_de.get(cid)) for cid, sin in sinais.items() for texto, resp in sin.pop('_retomadas'))
 
-    compras = compras_revendamais(resultados)
     dashboard_conversas = []
     for r in resultados:
         dashboard_conversas.append({
             **({'compra_rm': compras[r['chat_id']]} if r['chat_id'] in compras else {}),
+            **({'venda_rm': vendas_ligadas[r['chat_id']]} if r['chat_id'] in vendas_ligadas else {}),
             'validade_ia': r['validade_ia'],
             **{k: r[k] for k in ('primeiro_responsavel', 'responsavel_inferido', 'historico_responsaveis')},
             # por dia e por pessoa da equipe, pela data da mensagem (placar do Atendimento, botão "Hoje")

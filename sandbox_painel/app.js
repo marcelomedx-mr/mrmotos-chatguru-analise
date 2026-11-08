@@ -3840,7 +3840,7 @@ function renderVendaFicha(c, editando = false) {
         box.className = 'venda-box confirmada';
         box.innerHTML = `<div class="venda-titulo">${ic('check-circle')} Venda lançada no RevendaMais</div>
             <p>${esc([rm.veiculo, rm.ano].filter(Boolean).join(' '))} • ${esc(formatDia(rm.data))}${rm.vendedor ? ` • ${esc(rm.vendedor)}` : ''}</p>
-            <p class="venda-quem">Reconhecida pelo telefone do comprador, que é o desta conversa. Valor e pagamento ficam no RevendaMais.</p>
+            <p class="venda-quem">${esc(ligacaoVendaRM(rm).frase)} Valor e pagamento ficam no RevendaMais.</p>
             <div class="form-acoes">
                 <button type="button" class="btn-secondary" data-venda="editar">Registrar valor</button>
                 <button type="button" class="btn-link" data-venda="negar">Não foi venda deste atendimento</button>
