@@ -380,6 +380,19 @@ def _vendedores_no_roteiro(classificacao):
     return {e.get("vendedor") for e in (classificacao or {}).get("roteiro_por_vendedor") or [] if isinstance(e, dict)}
 
 
+REVISAO_DO_ROTEIRO_POR_VENDEDOR = "v3.2"   # a primeira revisão do prompt que pede o checklist por vendedor
+
+
+def _revisao_antes_de(revisao, alvo=REVISAO_DO_ROTEIRO_POR_VENDEDOR):
+    """A classificação salva é de uma revisão do prompt anterior a `alvo`? Sem revisao_prompt = v3; fora do formato
+    vN.N, conta como anterior."""
+    def numeros(r):
+        achado = re.fullmatch(r"v(\d+(?:\.\d+)*)", str(r or "v3").strip())
+        return tuple(int(x) for x in achado.group(1).split(".")) if achado else None
+    atual = numeros(revisao)
+    return atual is None or atual < numeros(alvo)
+
+
 def preparar_requisicao(conv, data_ref, modelo, atual):
     """Resumo anterior + contexto recente + novidades, se o prefixo antigo continua idêntico.
     O hash usado pelo cache continua sendo o do histórico COMPLETO, nunca o do resumo enviado."""
@@ -397,9 +410,12 @@ def preparar_requisicao(conv, data_ref, modelo, atual):
     if hash_conversa(formatar_conversa(prefixo, data_ref), modelo) != atual.get("hash"):
         # Correção, mensagem antiga inserida/reordenada, transcrição nova ou metadados alterados.
         return completo, memoria_conversa(conv)
-    if set(autores_humanos(conv["mensagens"][:n])) - _vendedores_no_roteiro(atual["classificacao"]):
-        # Checklist por vendedor (v3.2): o estado anterior não diz o que um vendedor que já escreveu fez (classificação
-        # de antes da v3.2 ou vendedor que faltou). Só o histórico mostra; a conversa já ia para a IA de todo jeito.
+    if _revisao_antes_de(atual.get("revisao_prompt")) and \
+            set(autores_humanos(conv["mensagens"][:n])) - _vendedores_no_roteiro(atual["classificacao"]):
+        # Checklist por vendedor (v3.2): a classificação de antes da v3.2 não diz o que cada vendedor que já escreveu
+        # fez; só o histórico mostra (a conversa já ia para a IA de todo jeito). Uma vez só: depois da v3.2 vale a
+        # lista parcial (a IA pode pular quem mandou uma mensagem só e o saneamento tira nome que não bate); senão
+        # a conversa iria inteira para a IA a cada mensagem nova, para sempre.
         return completo, memoria_conversa(conv)
 
     contexto = formatar_conversa(dict(conv, mensagens=conv["mensagens"][max(0, n - MENSAGENS_DE_CONTEXTO):n]), data_ref)

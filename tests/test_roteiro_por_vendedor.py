@@ -246,6 +246,24 @@ def test_incremental_rele_tudo_quando_um_vendedor_antigo_ficaria_de_fora(ia):
     assert ia.preparar_requisicao(conv, "02/10", "m", atual)[1]["atualizacoes"] == 0
 
 
+def test_releitura_completa_so_uma_vez_depois_da_v32_vale_a_lista_parcial(ia):
+    """Classificação já feita com a v3.2: a IA pode ter pulado quem mandou uma mensagem só, ou o saneamento tirou o
+    nome. Vale a lista parcial; reler o histórico inteiro a cada mensagem nova pagaria a conversa toda para sempre.
+    A releitura completa é uma vez só: para a classificação de antes da v3.2 (sem revisao_prompt, v3 ou v3.1)."""
+    conv = conversa_com_troca()
+    so_beta = dict(_anterior(ia, conv, resposta_valida(roteiro_por_vendedor=[entrada(BETA)])), revisao_prompt="v3.2")
+    sem_campo = dict(_anterior(ia, conv, resposta_valida()), revisao_prompt="v3.2")
+    antigas = [dict(_anterior(ia, conv, resposta_valida()), revisao_prompt=r) for r in ("v3.1", "v3")]
+    antigas.append(_anterior(ia, conv, resposta_valida()))   # sem revisao_prompt: v3
+    _acrescentar(conv)
+    for atual in (so_beta, sem_campo, dict(so_beta, revisao_prompt="v3.10")):
+        texto, memoria = ia.preparar_requisicao(conv, "02/10", "m", atual)
+        assert memoria["atualizacoes"] == 1 and "Fala antiga 0:" not in texto
+    for atual in antigas:
+        texto, memoria = ia.preparar_requisicao(conv, "02/10", "m", atual)
+        assert texto == ia.formatar_conversa(conv, "02/10") and memoria["atualizacoes"] == 0
+
+
 def test_incremental_sem_vendedor_no_historico_continua_incremental(ia):
     conv = conversa_com_troca()
     conv["mensagens"] = [m for m in conv["mensagens"] if m["is_lead"]]
