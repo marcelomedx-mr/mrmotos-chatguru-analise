@@ -44,6 +44,8 @@ function elemento({ largura = 300, altura = 600 } = {}) {
 }
 const alvoLivre = { closest: () => null };
 const alvoBotao = { closest: sel => (/button/.test(sel) ? {} : null) };
+const alvoCampo = { closest: sel => (/input/.test(sel) ? {} : null) };
+const alvoFaixa = { closest: sel => (/data-sem-arrasto/.test(sel) ? {} : null) };
 const ev = (x, y, extra = {}) => ({ pointerId: 1, pointerType: 'touch', isPrimary: true, clientX: x, clientY: y, target: alvoLivre,
     stopPropagation() { this.parou = true; }, preventDefault() { this.impediu = true; }, ...extra });
 
@@ -157,15 +159,20 @@ caso('pointercancel volta', () => {
     assert.equal(el.style.transform, 'translateX(0px)');
 });
 
-// 9. Mouse não arrasta; botão e borda da tela não começam gesto; rolagem vertical não é gesto lateral
+// 9. Mouse não arrasta; campo de texto, faixa que rola de lado e borda da tela não começam gesto; rolagem vertical
+//    não é gesto lateral. Botão começa (no Atender os botões cobrem metade do cartão)
 caso('quem não começa', () => {
-    for (const [nome, extra, x0] of [['mouse', { pointerType: 'mouse' }, 200], ['botão', { target: alvoBotao }, 200], ['borda', {}, 10]]) {
+    for (const [nome, extra, x0] of [['mouse', { pointerType: 'mouse' }, 200], ['campo', { target: alvoCampo }, 200], ['faixa', { target: alvoFaixa }, 200], ['borda', {}, 10]]) {
         const { zona, registro, el } = montar({ bordas: true });
         arrastar(zona, x0, 300, x0 - 180, 300, { extra });
         avancar(600);
         assert.equal(registro.confirmou.length, 0, `${nome} não deveria confirmar`);
         assert.equal(el.style.transform, undefined, `${nome} não deveria mover`);
     }
+    const b = montar();
+    arrastar(b.zona, 250, 300, 60, 300, { extra: { target: alvoBotao } });
+    avancar(600);
+    assert.deepEqual(b.registro.confirmou, [-1], 'arrasto que começa num botão vale');
     const { zona, registro, el } = montar();
     arrastar(zona, 200, 100, 205, 400);   // rolagem
     avancar(600);
@@ -218,6 +225,9 @@ caso('clique depois do arrasto', () => {
     avancar(500);
     const outro = zona.disparar('click', ev(150, 300));
     assert.ok(!outro.parou, 'o clique seguinte vale');
+    arrastar(zona, 250, 300, 150, 300, { passos: 10, ms: 60 });
+    const doMotor = zona.disparar('click', ev(150, 300, { isTrusted: false }));
+    assert.ok(!doMotor.parou, 'o clique do próprio motor no × (isTrusted false) não é engolido');
 });
 
 // 14. Movimento reduzido: o rastreio continua; a soltura vira opacidade (confirma) ou volta curta (desiste)

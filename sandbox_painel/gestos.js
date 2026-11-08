@@ -17,7 +17,9 @@
     const BORDA_PX = 24;           // perto da borda o gesto é do sistema (voltar)
     const DUR_MIN = 150, DUR_MAX = 500, DUR_REDUZIDO = 150;
     const CLIQUE_ENGOLIDO = 400;   // o clique que o navegador manda ao soltar o dedo não vale
-    const NAO_ARRASTA = 'button, a, input, select, textarea, label, summary, [contenteditable="true"], [data-sem-arrasto]';
+    // Campos de texto e áreas que rolam de lado não começam arrasto. Botão e link começam (o clique da soltura é engolido):
+// no Atender os botões cobrem metade do cartão, e o gesto que não pega em metade da tela parece quebrado
+const NAO_ARRASTA = 'input, select, textarea, [contenteditable="true"], [data-sem-arrasto]';
 
     const consulta = q => (typeof raiz.matchMedia === 'function' ? raiz.matchMedia(q) : { matches: false });
     // O que vem do navegador fica aqui: o teste em Node (tests/gestos_regras.js) troca por um relógio próprio
@@ -75,7 +77,10 @@
         const T = p => (o.eixo === 'x' ? `translateX(${p}px)` : `translateY(${p}px)`);
         const dimensao = () => (o.eixo === 'x' ? o.el.offsetWidth : o.el.offsetHeight);
 
+        // Só o clique que o navegador gera ao soltar o dedo; o clique do próprio motor no botão (aoConfirmar: .click(),
+        // isTrusted false) passa, senão o × dentro da alça nunca fecharia a folha
         function aoClicar(e) {
+            if (e.isTrusted === false) return;
             if (tempo(e) - ultimoArraste < CLIQUE_ENGOLIDO) { e.stopPropagation(); e.preventDefault(); }
         }
         function aoDescer(e) {
@@ -177,8 +182,183 @@
         };
     }
 
-    const Gestos = { elastico, decidirEixo, duracaoSoltura, temRascunho, cardDaFilaLigado, arrastavel, _ambiente: ambiente,
-        chaves: { cardDaFila: false } };
+    // Chaves: o card da fila que revela ações fica desligado até a frente C trazer o aviso com Desfazer (toast)
+    const chaves = { cardDaFila: false };
+
+    // ── Ligação com o painel (só no navegador) ───────────────────────────────────────────────────────────────────
+    const CURVA_MEIO = 'cubic-bezier(0.77, 0, 0.175, 1)';   // --ease-in-out
+    const dicasVistas = new Set();
+    function dicaVista(chave) {
+        if (dicasVistas.has(chave)) return true;
+        try { return raiz.localStorage.getItem('mrmotos.dica.' + chave) === '1'; } catch (e) { return false; }
+    }
+    function marcarDica(chave, onde) {
+        dicasVistas.add(chave);
+        try { raiz.localStorage.setItem('mrmotos.dica.' + chave, '1'); } catch (e) { /* sem armazenamento: vale nesta aba */ }
+        const d = onde && onde.querySelector('.dica-gesto');
+        if (d) d.remove();
+    }
+
+    // Dica de primeira vez: uma linha com "Entendi" e, sem movimento reduzido, uma espiada de 24 px que mostra o gesto.
+    // Some de vez com o "Entendi" ou com o primeiro gesto feito
+    function mostrarDica({ chave, onde, antesDe, texto, espiar }) {
+        if (!ambiente.toque() || dicaVista(chave) || onde.querySelector('.dica-gesto')) return;
+        const d = document.createElement('div');
+        d.className = 'dica-gesto';
+        d.setAttribute('role', 'note');
+        const linha = document.createElement('span');
+        linha.textContent = texto;
+        const ok = document.createElement('button');
+        ok.type = 'button';
+        ok.dataset.dicaOk = '';
+        ok.textContent = 'Entendi';
+        ok.addEventListener('click', () => marcarDica(chave, onde));
+        d.append(linha, ok);
+        onde.insertBefore(d, antesDe || onde.firstChild);
+        if (espiar && !ambiente.reduzido() && espiar.el.animate) {
+            const ida = espiar.eixo === 'x' ? 'translateX(-24px)' : 'translateY(24px)';
+            const anim = espiar.el.animate([{ transform: 'none', easing: CURVA_MEIO }, { transform: ida, offset: 0.45, easing: CURVA_MEIO }, { transform: 'none' }],
+                { duration: 700, delay: 400 });
+            espiar.el.addEventListener('pointerdown', () => anim.cancel(), { once: true });   // o dedo pega antes de a espiada acabar
+        }
+    }
+
+    // O próximo cliente entra pelo lado oposto ao do dedo (8 px e opacidade, 200 ms); com movimento reduzido, só opacidade
+    function entrar(el, s) {
+        if (!el.animate) return;
+        const quadros = ambiente.reduzido() ? [{ opacity: 0 }, { opacity: 1 }]
+            : [{ opacity: 0, transform: `translateX(${-s * 8}px)` }, { opacity: 1, transform: 'none' }];
+        el.animate(quadros, { duration: 200, easing: CURVA_SAIDA });
+    }
+
+    // Folhas (ficha, "O que aconteceu?" e as outras janelas que sobem de baixo): puxar o cabeçalho para baixo fecha,
+    // clicando no × dela. Com rascunho (campo de texto preenchido) a folha só resiste. O véu clareia junto com o dedo
+    function ligarFolhas() {
+        document.querySelectorAll('.modal-overlay').forEach(veu => {
+            const folha = veu.querySelector('.modal-container');
+            const alca = folha && folha.querySelector('.modal-header');
+            const fechar = alca && (alca.querySelector('.modal-close') || folha.querySelector('.modal-close'));
+            if (!fechar) return;
+            let cor = null;
+            const limparVeu = () => { cor = null; veu.style.backgroundColor = ''; veu.style.transition = ''; };
+            arrastavel({
+                el: folha, zona: alca, eixo: 'y',
+                ativo: () => veu.style.display === 'flex',
+                limites: () => [0, temRascunho(folha) ? 0 : Infinity],
+                limite: () => folha.offsetHeight * 0.4,
+                fora: () => folha.offsetHeight,
+                aoMover: (p, ms) => {
+                    if (!cor) {
+                        const m = raiz.getComputedStyle(veu).backgroundColor.match(/[\d.]+/g);
+                        cor = m ? { rgb: m.slice(0, 3).join(', '), alfa: m.length > 3 ? +m[3] : 1 } : { rgb: '0, 0, 0', alfa: 0.3 };
+                    }
+                    const resta = 1 - Math.min(1, Math.max(0, p / (folha.offsetHeight || 1)));
+                    veu.style.transition = ms ? `background-color ${ms}ms ${CURVA}` : 'none';
+                    veu.style.backgroundColor = `rgba(${cor.rgb}, ${(cor.alfa * resta).toFixed(3)})`;
+                    if (ms && p === 0) ambiente.agendar(limparVeu, ms);
+                },
+                aoConfirmar: () => fechar.click(),
+                depois: limparVeu,
+            });
+        });
+    }
+
+    // Atender: deslizar o cliente para o lado = anterior/próximo (clica nas setas do topo). Começando na borda da tela
+    // o gesto é do sistema (voltar). Na 1ª vez, a dica com a espiada
+    function ligarAtender() {
+        const at = document.getElementById('atender'), corpo = document.getElementById('atCorpo');
+        const ant = document.getElementById('atAnterior'), prox = document.getElementById('atProximo');
+        if (!at || !corpo || !ant || !prox) return;
+        arrastavel({
+            el: corpo, zona: corpo, eixo: 'x', bordas: true,
+            ativo: () => !at.hidden && !!corpo.querySelector('.at-registro'),
+            limites: () => [prox.disabled ? 0 : -Infinity, ant.disabled ? 0 : Infinity],
+            limite: () => corpo.offsetWidth * 0.4,
+            fora: s => s * corpo.offsetWidth,
+            aoConfirmar: s => { marcarDica('atender', at); (s < 0 ? prox : ant).click(); },
+            depois: s => entrar(corpo, s),
+        });
+        if (raiz.MutationObserver) new raiz.MutationObserver(() => {
+            if (at.hidden || prox.disabled || !corpo.querySelector('.at-registro')) return;
+            mostrarDica({ chave: 'atender', onde: corpo.parentElement, antesDe: corpo, espiar: { el: corpo, eixo: 'x' },
+                texto: 'Arraste o cliente para o lado para ir ao próximo. As setas lá em cima fazem o mesmo.' });
+        }).observe(at, { attributes: true, attributeFilter: ['hidden'] });
+    }
+
+    // Ficha: deslizar para o lado = contato anterior/próximo da lista de onde ela abriu (clica em ‹ ›); sem a lista,
+    // só elasticidade. A faixa de motos lado a lado rola de lado e não começa o gesto (data-sem-arrasto)
+    function ligarFicha() {
+        const veu = document.getElementById('leadModal');
+        const corpo = veu && veu.querySelector('.modal-body');
+        const nav = document.getElementById('mNav'), ant = document.getElementById('mAnterior'), prox = document.getElementById('mProximo');
+        if (!corpo || !nav || !ant || !prox) return;
+        arrastavel({
+            el: corpo, zona: corpo, eixo: 'x', bordas: true,
+            ativo: () => veu.style.display === 'flex',
+            limites: () => [nav.hidden || prox.disabled ? 0 : -Infinity, nav.hidden || ant.disabled ? 0 : Infinity],
+            limite: () => corpo.offsetWidth * 0.4,
+            fora: s => s * corpo.offsetWidth,
+            aoConfirmar: s => { marcarDica('folha', corpo); (s < 0 ? prox : ant).click(); },
+            depois: s => entrar(corpo, s),
+        });
+        if (raiz.MutationObserver) new raiz.MutationObserver(() => {
+            if (veu.style.display !== 'flex') return;
+            mostrarDica({ chave: 'folha', onde: corpo, antesDe: corpo.firstChild,
+                texto: nav.hidden ? 'Para fechar, puxe a ficha para baixo pela parte de cima.'
+                    : 'Para fechar, puxe a ficha para baixo pela parte de cima. Arraste para o lado para ir ao próximo cliente.' });
+        }).observe(veu, { attributes: true, attributeFilter: ['style'] });
+    }
+
+    // Card da fila (só com a chave ligada e o aviso com Desfazer): deslizar o cartão para a esquerda abre duas ações com
+    // nome ("Chamei, sem resposta" e "O que aconteceu?"); nada grava no deslize. A mesma coisa sem gesto: o botão de
+    // registro do próprio cartão
+    function ligarCardDaFila() {
+        const corpo = document.getElementById('oppBody');
+        if (!corpo) return;
+        let linha = null;
+        corpo.addEventListener('pointerdown', e => { linha = e.target.closest ? e.target.closest('tr[data-ficha]') : null; }, true);
+        const ligado = () => cardDaFilaLigado({ chave: chaves.cardDaFila, toast: raiz.toast });
+        document.body.classList.toggle('gesto-card-fila', ligado());
+        arrastavel({
+            get el() { return linha || corpo; }, zona: corpo, eixo: 'x', bordas: true,
+            ativo: () => !!linha && ligado(),
+            limites: () => [-Infinity, 0],
+            limite: () => 72,
+            fora: () => 0,
+            aoConfirmar: () => abrirAcoesDoCard(linha),
+        });
+    }
+    function abrirAcoesDoCard(tr) {
+        if (!tr) return;
+        const id = tr.dataset.ficha;
+        const painel = document.createElement('div');
+        painel.className = 'at-travei acoes-card';
+        painel.setAttribute('role', 'group');
+        painel.setAttribute('aria-label', 'Ações do cliente');
+        [['Chamei, sem resposta', () => raiz.registrarSemResposta && raiz.registrarSemResposta(id)],
+         ['O que aconteceu?', () => { const b = tr.querySelector('[data-reg]'); if (b) b.click(); }],
+         ['Cancelar', () => {}]].forEach(([nome, fazer]) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.textContent = nome;
+            b.addEventListener('click', () => { painel.remove(); fazer(); });
+            painel.append(b);
+        });
+        document.body.append(painel);
+        painel.querySelector('button').focus();
+    }
+
+    function ligar() {
+        [ligarFolhas, ligarAtender, ligarFicha, ligarCardDaFila].forEach(f => {
+            try { f(); } catch (e) { if (raiz.console) raiz.console.error('gestos', e); }   // gesto quebrado não derruba o painel
+        });
+    }
+    if (typeof document !== 'undefined') {
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', ligar);
+        else ligar();
+    }
+
+    const Gestos = { elastico, decidirEixo, duracaoSoltura, temRascunho, cardDaFilaLigado, arrastavel, _ambiente: ambiente, chaves };
     raiz.Gestos = Gestos;
     if (typeof module !== 'undefined' && module.exports) module.exports = Gestos;
 })(typeof window !== 'undefined' ? window : globalThis);
