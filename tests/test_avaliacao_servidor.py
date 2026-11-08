@@ -151,12 +151,10 @@ def test_equipe_sem_ser_gerente_ve_as_conversas_mas_so_a_propria_avaliacao(servi
     meu = next(c for c in dados["conversas"] if c["id"] == "meu")
     assert meu["roteiro_por_vendedor"] == {BETO: {"se_apresentou": "sim"}, "_fonte": "regra"}
     assert meu["venda_credito"] == {"fechou": None, "fechou_colega": True, "assistencias": [BETO]}
-    # login sem vendedor e sem ser gerente: só o time
+    # login sem vendedor e sem ser gerente: só o time, e desde a spec 019 nenhuma conversa da loja
     dados = _data_js(pedir(porta, "GET", "/data.js", "recepcao")[1])
     assert dados["avaliacao"]["vendedores"] == {} and "percentual" in dados["avaliacao"]["time"]["semanas"][0]
-    meu = next(c for c in dados["conversas"] if c["id"] == "meu")
-    assert "roteiro_por_vendedor" not in meu
-    assert meu["venda_credito"] == {"fechou": None, "fechou_colega": True, "assistencias": []}
+    assert dados["conversas"] == [] and dados["acesso"]["escopo"] == "time"
 
 
 def test_transferencia_guarda_quando_o_responsavel_mudou(servidor):

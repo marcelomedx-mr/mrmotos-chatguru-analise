@@ -38,6 +38,9 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
 - **2026-09-23 · Até 500 conversas pendentes vão em chamadas diretas; lote (Batch API) só acima
   disso.** O lote é mais barato, mas pode ficar horas na fila; no dia a dia a rapidez vale o custo
   extra (centavos). `LIMITE_CHAMADA_DIRETA`.
+- **2026-11-08 · "Atualizar agora" (tela do gerente, spec 019) roda a rodada leve com `MRMOTOS_IA_LIMITE=500`.** Acima
+  disso a IA não roda e espera o gerente confirmar o número (contado pelo `02 --estimar`, sem chamar a API); confirmado,
+  vale esse número + 10% (no mínimo 50). As rodadas da vigia por CSV seguem como antes, sem limite.
 - **2026-10-04 · O estoque nunca entra no prompt da IA.** Mudaria o hash e reclassificaria tudo.
   O estoque em texto, sem dado pessoal, fica em `dados/contexto_estoque.md` para outras conversas.
 
@@ -236,6 +239,20 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   corrige pelo campo "Responsável atual" da ficha.
 - **2026-10-05 · O painel do Dossiê fica sem senha na tailnet.** Escolha consciente do dono, sabendo
   que a rede é compartilhada com outras duas pessoas. Não propor senha; no máximo descrever o risco.
+- **2026-11-08 · Login sem vendedor e sem ser gerente vê só os números do time (spec 019, decisão do dono).** `/api/eu`
+  devolve escopo `time`; o `data.js` sai sem conversas (com `acesso` e `resumo_loja`), ficha e registros negados, até o
+  gerente ligar o login a um vendedor. Gerente sem vendedor segue vendo a loja.
+- **2026-11-08 · O gerente desliga e religa um login pela tela, sem apagar** (`desligado` em `painel_usuarios.json`,
+  que a troca de senha não tira). Cai na hora, até pelo veredus. Ninguém desliga o próprio nem o do dono; o acesso de
+  outro gerente só o dono muda.
+- **2026-11-08 · Fila "Sem dono": lead que chegou nos últimos 7 dias (contados por dia, da data de referência do
+  painel), sem mensagem de ninguém do time, sem transferência e sem venda.** "Assumir" grava a transferência em
+  `ajustes_leads` (`responsavel`, `responsavel_em`, `assumido`), só se ainda sem dono. A lista sai sem nome e telefone.
+- **2026-11-08 · Redistribuir só a carteira de vendedor desligado**: alta antes de média, a mais recente primeiro, em
+  rodízio entre os vendedores com login ligado e ativo (ordem alfabética, ou os que o gerente escolher). O resto não é
+  gravado (fica com quem saiu: religar devolve). A gravação confere a assinatura da prévia.
+- **2026-11-08 · Leitura auditada sem dado pessoal**: abrir a conversa grava o id (id que não é do painel vai como
+  hash), login certo e errado com o IP (nome que não existe fica de fora), exportar com "N linhas".
 
 ## Estoque e Dossiê
 
@@ -343,6 +360,11 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
 - **2026-11-08 · Registro de retomada sem mensagem vale no máximo 1 a cada 3 acertos da semana**; o que passar conta como fora.
 - **2026-11-08 · Em `sombra` o bloco do jogo vai só para `dados/gamificacao_sombra.json`, nunca para o `data.js`.**
   Ligar com `1` só depois de reiniciar o `servidor.py` com o filtro `bloco_da_carteira`.
+- **2026-11-08 · Horário da loja em `dados/horario_loja.json`, por versões que começam numa segunda** (a próxima, nunca
+  a semana em curso: regra nova só na segunda). Cada dia usa a versão que valia nele, então semana passada não muda;
+  domingo fica fechado (a semana do jogo vai de segunda a sábado); horas inteiras. Lido pelo jogo e pela avaliação
+  (`gamificacao.faixa_do_dia`) e entregue à tela (`horario_loja` no `data.js`). O 01 ainda usa o fixo.
+- **2026-11-08 · Folgas pela tela (`/api/folgas`, só gerente), de 60 dias atrás a 1 ano à frente.**
 
 ## Avaliação do atendimento (spec 018)
 

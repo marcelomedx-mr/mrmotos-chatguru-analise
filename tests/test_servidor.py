@@ -1213,6 +1213,9 @@ def test_data_js_sem_gzip_sai_da_memoria(servidor, monkeypatch):
 
     monkeypatch.setattr(m.http.server.SimpleHTTPRequestHandler, "do_GET", nao_usar)
     status, cab, corpo = pedir(porta, 'GET', '/data.js', 'ana')
-    assert status == 200 and corpo.decode('utf-8') == conteudo
-    assert cab['Content-Length'] == str(len(conteudo.encode('utf-8'))) and 'Content-Encoding' not in cab
+    texto = corpo.decode('utf-8')
+    dados = json.loads(texto[len('const DASHBOARD_DATA = '):].rstrip(';'))
+    assert dados.pop('horario_loja')['vigente']   # o servidor acrescenta o horário da loja (spec 019)
+    assert status == 200 and texto.startswith('const DASHBOARD_DATA = ') and dados == {'conversas': [{'id': 'c1', 'nome': 'Cliente Inventado'}]}
+    assert cab['Content-Length'] == str(len(corpo)) and 'Content-Encoding' not in cab
     assert pedir(porta, 'GET', '/mensagens.js', 'ana')[0] == 403   # não sai para ninguém (etapa 7c, spec 016)

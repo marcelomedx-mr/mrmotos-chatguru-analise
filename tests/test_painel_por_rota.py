@@ -41,7 +41,10 @@ def painel(servidor, tmp_path, monkeypatch):  # noqa: F811
 def _objeto(corpo):
     texto = corpo.decode("utf-8")
     assert texto.startswith("const DASHBOARD_DATA = "), "data.js montado pelo servidor, sem o cabeçalho do arquivo"
-    return json.loads(texto[len("const DASHBOARD_DATA = "):].rstrip().rstrip(";"))
+    dados = json.loads(texto[len("const DASHBOARD_DATA = "):].rstrip().rstrip(";"))
+    # o servidor acrescenta o horário da loja (spec 019) para todo papel; o resto é o que veio do arquivo
+    assert dados.pop("horario_loja")["vigente"]["dias"]
+    return dados
 
 
 def _pedir_gzip(porta, caminho, usuario):

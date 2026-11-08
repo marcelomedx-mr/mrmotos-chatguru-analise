@@ -73,6 +73,102 @@ _rodando = threading.Lock()
 _monitor_lock = threading.Lock()
 _monitoramento = {"estado": "parado", "em": None, "monotonic": None}
 
+# "Atualizar agora" da tela do gerente (spec 019): o servidor põe o pedido nesta fila (a vigia roda dentro dele) e a
+# vigia atende quando está livre, com uma rodada leve (atualizar.py --so-conversas). Sem confirmação do lote, a IA só
+# roda com até LIMITE_IA_SEM_CONFIRMAR conversas pendentes (acima disso o 02 manda um lote pago sem perguntar); o
+# gerente confirma com o número que viu, e o limite vira esse número com uma folga (folga_confirmada).
+LIMITE_IA_SEM_CONFIRMAR = 500
+_pedido_lock = threading.Lock()
+_pedido = {"aguardando": None, "rodando": None, "ultimo": None}
+
+
+def folga_confirmada(pendentes):
+    """Limite da IA depois que o gerente confirmou `pendentes`: o número dele mais 10% (no mínimo 50) para o que
+    chegar entre a confirmação e a rodada; acima disso a IA espera de novo."""
+    return pendentes + max(50, pendentes // 10)
+
+
+def estado_pedido():
+    with _pedido_lock:
+        return {k: (dict(v) if isinstance(v, dict) else v) for k, v in _pedido.items()}
+
+
+def pedir_rodada(por, confirmar_lote=False, pendentes=None):
+    """Põe um pedido na fila. (True, estado) ou (False, estado) se já há um esperando ou rodando."""
+    with _pedido_lock:
+        if _pedido["aguardando"] or _pedido["rodando"]:
+            return False, {k: (dict(v) if isinstance(v, dict) else v) for k, v in _pedido.items()}
+        _pedido["aguardando"] = {
+            "pedido_em": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), "por": por, "confirmar_lote": bool(confirmar_lote),
+            "pendentes": pendentes if confirmar_lote else None,
+            "limite_ia": folga_confirmada(pendentes) if confirmar_lote and pendentes is not None else LIMITE_IA_SEM_CONFIRMAR}
+    return True, estado_pedido()
+
+
+def tomar_pedido():
+    """O pedido que esperava passa a rodar (devolve ele) ou None."""
+    with _pedido_lock:
+        pedido = _pedido["aguardando"]
+        if not pedido:
+            return None
+        _pedido["aguardando"] = None
+        _pedido["rodando"] = dict(pedido, iniciado_em=datetime.now().strftime("%Y-%m-%dT%H:%M:%S"))
+        return dict(_pedido["rodando"])
+
+
+def concluir_pedido(pedido, resultado):
+    """Fim da rodada do pedido. Trava do atualizar ocupada (resultado None): o pedido volta para a fila."""
+    with _pedido_lock:
+        _pedido["rodando"] = None
+        if resultado is None:
+            if not _pedido["aguardando"]:
+                _pedido["aguardando"] = {k: v for k, v in pedido.items() if k != "iniciado_em"}
+            return
+        etapas = ler_json(ETAPAS_PATH)
+        _pedido["ultimo"] = dict(pedido, concluido_em=datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), ok=bool(resultado),
+                                 ia=(etapas.get("etapas") or {}).get("ia"), ia_pendentes=etapas.get("ia_pendentes"))
+
+
+def _rodar_pedido(pedido, arquivos, avisar, avisos_entrada=None, so_conversas=True):
+    """A rodada de um pedido. Só a trava ocupada (None) devolve o pedido à fila; erro inesperado conta como falha,
+    para o pedido não voltar sem fim."""
+    resultado = False
+    try:
+        resultado = rodar_atualizacao(arquivos, avisar, avisos_entrada, so_conversas=so_conversas,
+                                      limite_ia=pedido.get("limite_ia"))
+    except Exception as e:   # a vigia não pode morrer por um erro pontual
+        avisar(f"[vigia] erro na atualização pedida pelo painel: {e}")
+    finally:
+        concluir_pedido(pedido, resultado)
+    return resultado
+
+
+def atender_pedido(avisar=print):
+    """Com a vigia livre e sem CSV pronto: atende o pedido da fila (devolve a thread da rodada) ou None. Com o SellFlux
+    ligado, lê antes; se a leitura gravou um CSV novo, o pedido espera a próxima volta, em que esse CSV entra na
+    rodada (prontos) levando o limite do pedido."""
+    global _ultima_sellflux
+    with _pedido_lock:
+        pedido = _pedido["aguardando"]
+        if not pedido:
+            return None
+        ler_sellflux = sellflux_ligado() and not pedido.get("sellflux_lido")
+        if ler_sellflux:
+            pedido["sellflux_lido"] = True
+    if ler_sellflux:
+        _ultima_sellflux = 0.0          # lê agora, sem esperar os 10 minutos
+        codigo = checar_sellflux(avisar)
+        precisa_rodada_leve(codigo)     # mantém o aviso de falha do SellFlux em dia
+        if codigo == 10:                # SAIDA_CSV do 00s: o CSV novo entra na próxima volta
+            return None
+    pedido = tomar_pedido()
+    if not pedido:
+        return None
+    avisar(f"[vigia] {datetime.now():%H:%M:%S} atualização pedida pelo painel ({pedido['por']})")
+    t = threading.Thread(target=_rodar_pedido, args=(pedido, [], avisar), daemon=True)
+    t.start()
+    return t
+
 
 def marcar_monitoramento(estado):
     with _monitor_lock:
@@ -185,14 +281,15 @@ def registrar_log(titulo, proc):
         log.write(proc.stdout + proc.stderr)
 
 
-def rodar_atualizacao(arquivos, avisar=print, avisos_entrada=None, so_conversas=False):
+def rodar_atualizacao(arquivos, avisar=print, avisos_entrada=None, so_conversas=False, limite_ia=None):
     """Roda o atualizar.py uma vez (nunca duas ao mesmo tempo), só com esses arquivos.
     Retorna True se deu certo, False se falhou e None se outra atualização (fora da vigia, ex.: um
     terminal) estava rodando: aí nada foi feito e a vigia tenta de novo na próxima volta.
     avisos_entrada: avisos da vigia (ex.: metade da exportação sem par) que o atualizar.py repassa ao painel.
-    so_conversas: rodada leve (atualizar.py --so-conversas), para as leituras do SellFlux."""
+    so_conversas: rodada leve (atualizar.py --so-conversas), para as leituras do SellFlux.
+    limite_ia: "Atualizar agora" (spec 019): a IA só roda com até esse número de conversas pendentes."""
     if not _rodando.acquire(blocking=False):
-        return False
+        return None if limite_ia is not None else False
     inicio = time.time()
     iniciado_em = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
     nomes = [os.path.basename(a) for a in arquivos]
@@ -201,6 +298,9 @@ def rodar_atualizacao(arquivos, avisar=print, avisos_entrada=None, so_conversas=
         avisar(f"[vigia] {datetime.now():%H:%M:%S} processando {', '.join(nomes) or 'só o histórico'}...")
         env = dict(os.environ, PYTHONIOENCODING="utf-8", MRMOTOS_ARQUIVOS_RAW=json.dumps(nomes),
                    MRMOTOS_AVISOS_ENTRADA=json.dumps(avisos_entrada or []))
+        env.pop(_atualizar.VAR_LIMITE_IA, None)
+        if limite_ia is not None:
+            env[_atualizar.VAR_LIMITE_IA] = str(int(limite_ia))
         proc = executar([sys.executable, os.path.join(BASE, "atualizar.py"), "--sem-abrir"]
                         + (["--so-conversas"] if so_conversas else []), LIMITE_ATUALIZACAO, cwd=BASE, env=env)
         if proc.returncode == _atualizar.OCUPADO:
@@ -467,15 +567,22 @@ def _vigiar(parar=None, avisar=print):
                     capturar_audios(novos, avisar)
             elif prontos:
                 sigs = {c: assinatura(c) for c in prontos}
+                pedido = tomar_pedido()   # "Atualizar agora" pedido pelo painel: esta rodada atende, com o limite dele
 
-                def trabalho(arquivos=prontos, sigs=sigs, avisos=avisos_par):
-                    if rodar_atualizacao(arquivos, avisar, avisos, so_conversas=so_do_sellflux(arquivos)) is False:
+                def trabalho(arquivos=prontos, sigs=sigs, avisos=avisos_par, pedido=pedido):
+                    leve = so_do_sellflux(arquivos)
+                    resultado = (_rodar_pedido(pedido, arquivos, avisar, avisos, so_conversas=leve) if pedido
+                                 else rodar_atualizacao(arquivos, avisar, avisos, so_conversas=leve))
+                    if resultado is False:
                         rodada = frozenset(os.path.basename(c) for c in arquivos)
                         falhas.update({s: rodada for c, s in sigs.items() if os.path.exists(c)})
 
                 atual["arquivos"] = prontos
                 atual["thread"] = threading.Thread(target=trabalho, daemon=True)
                 atual["thread"].start()
+            elif not em_curso and (pedida := atender_pedido(avisar)) is not None:
+                atual["arquivos"] = []
+                atual["thread"] = pedida
             elif not em_curso:
                 checar_estoque_diario(avisar)
                 comparar_banco_diario(avisar)

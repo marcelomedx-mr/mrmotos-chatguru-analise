@@ -78,6 +78,7 @@ ARQUIVOS_COPIADOS = (
     "vendedores_inativos.json",
     "ajustes_leads.json",
     "avaliacao_contestacoes.json",   # spec 018: contestar/decidir no sandbox grava só na cópia
+    "folgas.json", "horario_loja.json",   # spec 019: folgas e horário da loja editados pela tela, só na cópia
 )
 # Logins do sandbox: só de teste, gravados a cada início, sem senha (o sandbox roda sem senha e só em localhost)
 ARQUIVO_USUARIOS = "usuarios_teste.json"
@@ -206,6 +207,14 @@ def configurar(sintetico=None, sellflux=None):
     servidor.REGISTROS_LOG_PATH = os.path.join(SANDBOX_DADOS_DIR, "registros_log.jsonl")
     # contestações da avaliação (spec 018): contestar ou decidir no sandbox não pode gravar no dados/ de produção
     servidor.AVALIACAO_CONTESTACOES_PATH = os.path.join(SANDBOX_DADOS_DIR, "avaliacao_contestacoes.json")
+    # Qualquer outra gravação do servidor (*_PATH: folgas, horário da loja, "copiou a mensagem" da spec 019 e as que
+    # vierem) também vai para a pasta do sandbox, com o mesmo nome: esquecer uma gravava no dados/ de produção
+    pasta = os.path.normcase(os.path.abspath(SANDBOX_DADOS_DIR))
+    for nome in dir(servidor):
+        valor = getattr(servidor, nome)
+        if (nome.endswith("_PATH") and isinstance(valor, str)
+                and not os.path.normcase(os.path.abspath(valor)).startswith(pasta + os.sep)):
+            setattr(servidor, nome, os.path.join(SANDBOX_DADOS_DIR, os.path.basename(valor)))
     servidor.dados_painel = _dados_painel_real
     servidor.conversa = _conversa_real
 

@@ -1,0 +1,247 @@
+# -*- coding: utf-8 -*-
+"""Spec 019, frente E, itens 4 e 5 (decisões do dono de 08/11), com dados inventados.
+
+4. Fila "Sem dono": lead novo (chegou nos últimos 7 dias) sem resposta de ninguém do time, sem transferência e sem
+   venda. O vendedor vê a fila e "Assume": vira transferência registrada (ajustes_leads com responsavel = o vendedor do
+   login e responsavel_em), que já conta na avaliação. Só se ainda estiver sem dono.
+5. "Redistribuir" a carteira de quem saiu (só o gerente): as conversas abertas e quentes do desligado (prioridade média
+   ou alta, mensagem nos últimos 30 dias) divididas em rodízio entre quem trabalha; o resto fica como está (sem dono
+   ativo). Prévia antes de gravar; a gravação confere que a prévia não mudou.
+"""
+
+import json
+
+import pytest
+
+from test_servidor import pedir, servidor  # noqa: F401  (fixture reaproveitada)
+from test_seguranca_painel import mudar_usuarios, novo_login
+
+BETO, CAIO, DUDA = "Beto Vendedor", "Caio Vendedor", "Duda Vendedora"
+SV = "Sem vendedor"
+
+
+def conversa(cid, dono=SV, primeira="2026-11-05T09:00", ultima="2026-11-05T09:00", prioridade="media", **extra):
+    return {"id": cid, "vendedor_principal": dono, "vendedores": [] if dono == SV else [dono], "nome": f"Cliente {cid}",
+            "telefone": "5562900000000", "primeira_msg_iso": primeira, "ultima_msg_iso": ultima, "prioridade": prioridade,
+            "funil": "primeiro_contato", "canal": "Instagram", "marca": "Honda", "modelo": "CG 160", "msgs_lead": 2,
+            "total_msgs": 3, **extra}
+
+
+CONVERSAS = [
+    # fila sem dono (referência 06/11 10h)
+    conversa("novo1", primeira="2026-11-05T09:00", ultima="2026-11-05T09:30"),
+    conversa("novo2", primeira="2026-11-02T08:00", ultima="2026-11-02T08:10"),
+    conversa("velho", primeira="2026-10-20T09:00"),
+    conversa("respondido", dono=BETO),
+    conversa("transferido"),
+    conversa("vendido"),
+    # carteira do Caio (desligado)
+    conversa("c1", dono=CAIO, ultima="2026-11-05T10:00", prioridade="alta", primeira="2026-10-01T09:00"),
+    conversa("c2", dono=CAIO, ultima="2026-11-01T10:00", prioridade="media", primeira="2026-10-01T09:00"),
+    conversa("c3", dono=CAIO, ultima="2026-11-05T10:00", prioridade="baixa", primeira="2026-10-01T09:00"),
+    conversa("c4", dono=CAIO, ultima="2026-09-01T10:00", prioridade="alta", primeira="2026-08-01T09:00"),
+    conversa("c5", dono=CAIO, ultima="2026-11-04T10:00", prioridade="alta", primeira="2026-10-01T09:00"),
+    conversa("c6", dono=BETO, ultima="2026-11-03T10:00", prioridade="media", primeira="2026-10-01T09:00"),
+    conversa("c7", dono=CAIO, ultima="2026-11-04T10:00", prioridade="alta", primeira="2026-10-01T09:00"),
+    conversa("c8", dono=CAIO, ultima="2026-11-02T10:00", prioridade="baixa", primeira="2026-10-01T09:00"),
+    conversa("c9", dono=CAIO, ultima="2026-11-04T10:00", prioridade="alta", primeira="2026-10-01T09:00",
+             gargalo_cod="VENDA_FECHADA"),
+]
+AJUSTES = {
+    "transferido": {"campos": {"responsavel": DUDA}, "por": "ana", "em": "2026-11-05T10:00", "obs": ""},
+    "c6": {"campos": {"responsavel": CAIO}, "por": "ana", "em": "2026-10-10T10:00", "obs": ""},
+    "c8": {"campos": {"prioridade": "alta"}, "por": "caio", "em": "2026-11-02T11:00", "obs": "corrigido"},
+}
+VENDAS = {"vendido": {"status": "confirmada", "moto": "CG", "data": "2026-11-05", "por": "beto", "em": "2026-11-05T12:00"},
+          "c5": {"status": "confirmada", "moto": "CG", "data": "2026-11-05", "por": "caio", "em": "2026-11-05T12:00"}}
+RETOMADAS = {"c7": [{"em": "2026-11-04T11:00", "por": "caio", "resultado": "perdido", "proximo_em": None, "obs": ""}]}
+
+
+@pytest.fixture
+def loja(servidor, tmp_path, monkeypatch):  # noqa: F811
+    m, porta, dados = servidor
+    dash = tmp_path / "dashboard"
+    dash.mkdir()
+    monkeypatch.setattr(m, "DASHBOARD_DIR", str(dash))
+    conteudo = {"meta": {"total_conversas": len(CONVERSAS), "data_referencia_iso": "2026-11-06T10:00"},
+                "templates_retomada": [], "conversas": CONVERSAS}
+    (dash / "data.js").write_text("const DASHBOARD_DATA = " + json.dumps(conteudo) + ";", encoding="utf-8")
+    (dados / "ajustes_leads.json").write_text(json.dumps(AJUSTES), encoding="utf-8")
+    (dados / "vendas.json").write_text(json.dumps(VENDAS), encoding="utf-8")
+    (dados / "retomadas.json").write_text(json.dumps(RETOMADAS), encoding="utf-8")
+    (dados / "vendedores_inativos.json").write_text(json.dumps({CAIO: {"desde": "2026-11-06", "por": "ana"}}),
+                                                     encoding="utf-8")
+    novo_login(m, "carla")                                   # sem vendedor e sem ser gerente
+    novo_login(m, "duda", vendedor=DUDA, escopo="equipe")
+    novo_login(m, "caio", vendedor=CAIO)                     # desligado como vendedor, login ainda existe
+    return m, porta, dados
+
+
+def _registros(dados, tipo):
+    caminho = dados / "registros_log.jsonl"
+    linhas = [json.loads(l) for l in caminho.read_text(encoding="utf-8").splitlines() if l.strip()] if caminho.exists() else []
+    return [r for r in linhas if r["tipo"] == tipo]
+
+
+def _ajustes(dados):
+    return json.loads((dados / "ajustes_leads.json").read_text(encoding="utf-8"))
+
+
+# ── 4. fila "Sem dono" e "Assumir" ───────────────────────────────────────────────────────────────────────────────
+
+def test_regra_da_fila_sem_dono(loja):
+    m, _, _ = loja
+    fila = m.fila_sem_dono(CONVERSAS, AJUSTES, VENDAS, "2026-11-06T10:00")
+    assert [c["id"] for c in fila] == ["novo2", "novo1"]          # quem espera há mais tempo primeiro
+    assert fila[1] == {"id": "novo1", "chegou_em": "2026-11-05T09:00", "ultima_msg_iso": "2026-11-05T09:30",
+                       "canal": "Instagram", "marca": "Honda", "modelo": "CG 160", "prioridade": "media",
+                       "funil": "primeiro_contato", "msgs_lead": 2}
+    # o limite é de 7 dias para trás da referência
+    assert [c["id"] for c in m.fila_sem_dono(CONVERSAS, AJUSTES, VENDAS, "2026-11-12T10:00")] == ["novo1"]
+
+
+@pytest.mark.parametrize("quem", ["beto", "duda", "ana"])
+def test_vendedor_e_gerente_veem_a_fila_sem_dados_do_cliente(loja, quem):
+    _, porta, _ = loja
+    status, _, corpo = pedir(porta, "GET", "/api/sem-dono", quem)
+    assert status == 200 and [c["id"] for c in corpo["itens"]] == ["novo2", "novo1"]
+    assert corpo["total"] == 2 and corpo["dias"] == 7 and corpo["referencia"] == "2026-11-06T10:00"
+    texto = json.dumps(corpo)
+    assert "Cliente" not in texto and "5562900000000" not in texto       # sem nome nem telefone antes de assumir
+
+
+def test_fila_sem_dono_sem_login_e_sem_vendedor(loja):
+    _, porta, _ = loja
+    assert pedir(porta, "GET", "/api/sem-dono", None)[0] == 401
+    assert pedir(porta, "GET", "/api/sem-dono", "carla")[0] == 403
+
+
+def test_vendedor_assume_e_o_lead_entra_na_carteira_dele(loja):
+    m, porta, dados = loja
+    status, _, corpo = pedir(porta, "POST", "/api/sem-dono/assumir", "beto", {"id": "novo1"})
+    assert status == 200
+    gravado = _ajustes(dados)["novo1"]
+    assert gravado["campos"] == {"responsavel": BETO} and gravado["por"] == "beto"
+    assert gravado["responsavel_em"] == gravado["em"] and gravado["assumido"] is True
+    assert gravado["ultima_msg_iso"] == "2026-11-05T09:30" and gravado["total_msgs"] == 3
+    assert corpo["ajuste"] == gravado
+    # saiu da fila e entrou na carteira do Beto (data.js e ficha)
+    assert [c["id"] for c in pedir(porta, "GET", "/api/sem-dono", "duda")[2]["itens"]] == ["novo2"]
+    texto = pedir(porta, "GET", "/data.js", "beto")[2].decode("utf-8")
+    ids = [c["id"] for c in json.loads(texto[texto.index("{"):texto.rstrip().rstrip(";").rindex("}") + 1])["conversas"]]
+    assert "novo1" in ids
+    assert pedir(porta, "GET", "/api/conversa/novo1", "beto")[0] == 200
+    # mais ninguém assume o mesmo lead
+    assert pedir(porta, "POST", "/api/sem-dono/assumir", "duda", {"id": "novo1"})[0] == 409
+    [linha] = _registros(dados, "lead_assumido")
+    assert linha["id"] == "novo1" and linha["por"] == "beto" and linha["antes"] is None and linha["depois"] == gravado
+
+
+def test_assumir_guarda_as_correcoes_que_ja_existiam(loja):
+    _, porta, dados = loja
+    ajustes = dict(AJUSTES, novo2={"campos": {"prioridade": "alta"}, "por": "ana", "em": "2026-11-03T09:00", "obs": "quente"})
+    (dados / "ajustes_leads.json").write_text(json.dumps(ajustes), encoding="utf-8")
+    assert pedir(porta, "POST", "/api/sem-dono/assumir", "duda", {"id": "novo2"})[0] == 200
+    gravado = _ajustes(dados)["novo2"]
+    assert gravado["campos"] == {"prioridade": "alta", "responsavel": DUDA} and gravado["obs"] == "quente"
+
+
+@pytest.mark.parametrize("quem, corpo, codigo", [
+    (None, {"id": "novo1"}, 401),
+    ("carla", {"id": "novo1"}, 403),          # sem vendedor
+    ("ana", {"id": "novo1"}, 403),            # gerente sem vendedor: transfere pela ficha
+    ("caio", {"id": "novo1"}, 403),           # vendedor desligado
+    ("beto", {"id": "velho"}, 409),           # lead antigo sem dono fica com o gerente
+    ("beto", {"id": "respondido"}, 409),
+    ("beto", {"id": "transferido"}, 409),
+    ("beto", {"id": "vendido"}, 409),
+    ("beto", {"id": "nao-existe"}, 404),
+    ("beto", {"id": "../x"}, 400),
+    ("beto", {}, 400),
+])
+def test_assumir_permissoes_e_validacao(loja, quem, corpo, codigo):
+    _, porta, dados = loja
+    assert pedir(porta, "POST", "/api/sem-dono/assumir", quem, corpo)[0] == codigo
+    assert _ajustes(dados) == AJUSTES
+    assert not _registros(dados, "lead_assumido")
+
+
+def test_gerente_ligado_a_vendedor_tambem_assume(loja):
+    m, porta, dados = loja
+    mudar_usuarios(m, ana={"vendedor": DUDA})
+    assert pedir(porta, "POST", "/api/sem-dono/assumir", "ana", {"id": "novo1"})[0] == 200
+    assert _ajustes(dados)["novo1"]["campos"]["responsavel"] == DUDA
+
+
+# ── 5. redistribuir a carteira de quem saiu ──────────────────────────────────────────────────────────────────────
+
+PLANO = [("c1", BETO, "alta"), ("c8", DUDA, "alta"), ("c6", BETO, "media"), ("c2", DUDA, "media")]
+
+
+def test_previa_divide_as_quentes_em_rodizio_entre_quem_trabalha(loja):
+    _, porta, _ = loja
+    status, _, corpo = pedir(porta, "GET", "/api/redistribuir?vendedor=" + CAIO.replace(" ", "%20"), "ana")
+    assert status == 200
+    assert corpo["vendedor"] == CAIO and corpo["candidatos"] == [BETO, DUDA] and corpo["para"] == [BETO, DUDA]
+    assert [(p["id"], p["para"], p["prioridade"]) for p in corpo["plano"]] == PLANO
+    assert corpo["total"] == 4 and corpo["ficam_sem_dono"] == 5            # c3, c4, c5, c7 e c9
+    assert corpo["regra"] == {"prioridades": ["alta", "media"], "dias": 30}
+    assert len(corpo["assinatura"]) == 16
+    assert "Cliente" not in json.dumps(corpo)                             # a tela junta pelo id
+
+
+def test_previa_so_para_quem_o_gerente_escolher(loja):
+    _, porta, _ = loja
+    corpo = pedir(porta, "GET", "/api/redistribuir?vendedor=Caio%20Vendedor&para=Duda%20Vendedora", "ana")[2]
+    assert {p["para"] for p in corpo["plano"]} == {DUDA}
+    assert pedir(porta, "GET", "/api/redistribuir?vendedor=Caio%20Vendedor&para=Caio%20Vendedor", "ana")[0] == 400
+
+
+def test_gerente_grava_a_redistribuicao_da_previa(loja):
+    _, porta, dados = loja
+    previa = pedir(porta, "GET", "/api/redistribuir?vendedor=Caio%20Vendedor", "ana")[2]
+    status, _, corpo = pedir(porta, "POST", "/api/redistribuir", "ana", {"vendedor": CAIO, "assinatura": previa["assinatura"]})
+    assert status == 200 and corpo["transferidas"] == 4 and corpo["ficam_sem_dono"] == 5
+    ajustes = _ajustes(dados)
+    assert {cid: ajustes[cid]["campos"]["responsavel"] for cid, _, _ in PLANO} == {cid: para for cid, para, _ in PLANO}
+    assert ajustes["c8"]["campos"] == {"prioridade": "alta", "responsavel": DUDA} and ajustes["c8"]["obs"] == "corrigido"
+    assert all(ajustes[cid]["responsavel_em"] == ajustes[cid]["em"] and ajustes[cid]["por"] == "ana" for cid, _, _ in PLANO)
+    assert "c3" not in ajustes and "c4" not in ajustes                     # o resto fica como está
+    linhas = _registros(dados, "redistribuicao")
+    assert sorted(l["id"] for l in linhas) == sorted(cid for cid, _, _ in PLANO)
+    assert all(l["depois"]["campos"]["responsavel"] != CAIO for l in linhas)
+    # de novo, nada a redistribuir
+    assert pedir(porta, "GET", "/api/redistribuir?vendedor=Caio%20Vendedor", "ana")[2]["total"] == 0
+
+
+def test_redistribuir_recusa_se_a_carteira_mudou_depois_da_previa(loja):
+    _, porta, dados = loja
+    previa = pedir(porta, "GET", "/api/redistribuir?vendedor=Caio%20Vendedor", "ana")[2]
+    ajustes = _ajustes(dados)
+    ajustes["c1"] = {"campos": {"responsavel": DUDA}, "por": "ana", "em": "2026-11-06T11:00", "obs": ""}
+    (dados / "ajustes_leads.json").write_text(json.dumps(ajustes), encoding="utf-8")
+    status, _, corpo = pedir(porta, "POST", "/api/redistribuir", "ana", {"vendedor": CAIO, "assinatura": previa["assinatura"]})
+    assert status == 409 and corpo["previa"]["total"] == 3
+    assert _ajustes(dados) == ajustes and not _registros(dados, "redistribuicao")
+
+
+@pytest.mark.parametrize("quem", [None, "carla", "beto", "duda"])
+def test_redistribuir_so_o_gerente(loja, quem):
+    _, porta, dados = loja
+    esperado = 401 if quem is None else 403
+    assert pedir(porta, "GET", "/api/redistribuir?vendedor=Caio%20Vendedor", quem)[0] == esperado
+    assert pedir(porta, "POST", "/api/redistribuir", quem, {"vendedor": CAIO, "assinatura": "0" * 16})[0] == esperado
+    assert _ajustes(dados) == AJUSTES
+
+
+def test_redistribuir_so_de_quem_foi_desligado_e_com_quem_receber(loja):
+    m, porta, dados = loja
+    assert pedir(porta, "GET", "/api/redistribuir?vendedor=Beto%20Vendedor", "ana")[0] == 409
+    assert pedir(porta, "GET", "/api/redistribuir", "ana")[0] == 400
+    assert pedir(porta, "POST", "/api/redistribuir", "ana", {"vendedor": CAIO})[0] == 400
+    # ninguém ativo para receber: a prévia diz, a gravação recusa
+    (dados / "vendedores_inativos.json").write_text(json.dumps({CAIO: {}, BETO: {}}), encoding="utf-8")
+    mudar_usuarios(m, duda={"desligado": True})
+    previa = pedir(porta, "GET", "/api/redistribuir?vendedor=Caio%20Vendedor", "ana")[2]
+    assert previa["candidatos"] == [] and previa["total"] == 0 and previa["ficam_sem_dono"] == 9
+    assert pedir(porta, "POST", "/api/redistribuir", "ana", {"vendedor": CAIO, "assinatura": previa["assinatura"]})[0] == 409
