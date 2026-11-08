@@ -437,6 +437,8 @@
                         <button type="button" class="opp-view-btn active" id="btnViewLista" data-opp-view="lista"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg> Lista</button>
                         <button type="button" class="opp-view-btn" id="btnViewKanban" data-opp-view="kanban"><svg class="ic" aria-hidden="true"><use href="#i-table"/></svg> Kanban (Fluxo)</button>
                     </div>
+                    <!-- Atalhos da fila (spec 019 C): a dica fica à vista; some na tela de toque e no Kanban -->
+                    <span class="fila-atalhos" id="filaAtalhos" aria-label="Atalhos do teclado: J e K andam na lista, Enter abre a ficha, R registra o que aconteceu"><span><kbd>J</kbd> <kbd>K</kbd> anda na lista</span> <span><kbd>Enter</kbd> abre</span> <span><kbd>R</kbd> registra</span></span>
                     <div id="oppOvernightBanner" class="opp-overnight-banner" hidden></div>
                 </div>
                 <div class="table-wrapper">
@@ -1130,10 +1132,10 @@
 
     <!-- BUSCA (Ctrl+K ou /) -->
     <div class="busca-overlay" id="busca" hidden>
-        <div class="busca-caixa" role="dialog" aria-modal="true" aria-label="Buscar cliente">
-            <input type="search" id="buscaInput" placeholder="Nome, telefone ou moto…" autocomplete="off" aria-controls="buscaResultados">
+        <div class="busca-caixa" role="dialog" aria-modal="true" aria-label="Buscar cliente ou comando">
+            <input type="search" id="buscaInput" placeholder="Cliente (nome, telefone, moto) ou comando…" autocomplete="off" aria-controls="buscaResultados">
             <ul class="busca-resultados" id="buscaResultados" role="listbox"></ul>
-            <p class="busca-dica">↑ ↓ escolhe • Enter abre a ficha • Esc fecha</p>
+            <p class="busca-dica">↑ ↓ escolhe • Enter abre • Esc fecha • escreva "estoque", "mês" ou "tema" para os comandos</p>
         </div>
     </div>
 

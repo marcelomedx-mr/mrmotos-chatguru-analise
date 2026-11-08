@@ -6994,3 +6994,17 @@ details > summary::-webkit-details-marker { display: none; }
 .semanal-titulo { margin: 0 0 var(--sp-1); font-size: var(--fs-sm); font-weight: 700; color: var(--text-primary); }
 .semanal-titulo span { font-weight: 500; color: var(--text-muted); }
 .chart-container-semanal { position: relative; width: 100%; height: 190px; min-height: 190px; }
+
+/* Ctrl+K: grupos (Clientes, Comandos) e comando com ícone. Sem animação ao abrir (ação de teclado frequente) */
+.busca-resultados .busca-grupo { padding: 8px 12px 4px; font-size: var(--fs-xs); font-weight: 700; letter-spacing: .02em; text-transform: uppercase; color: var(--text-muted); }
+.busca-resultados li.busca-comando { flex-wrap: nowrap; gap: var(--sp-2); }
+.busca-resultados li.busca-comando .ic { width: 18px; height: 18px; flex: 0 0 auto; color: var(--text-secondary); }
+.busca-resultados li.busca-comando.sel .ic { color: #fff; }
+
+/* Atalhos da fila: dica na barra da fila e a linha atual marcada (troca instantânea, sem animação) */
+.fila-atalhos { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: var(--fs-xs); color: var(--text-muted); }
+.fila-atalhos > span { white-space: nowrap; }
+.fila-atalhos[hidden] { display: none; }
+.opp-table tbody tr.fila-atual > td { background: var(--accent-primary-glow); }
+.opp-table tbody tr.fila-atual > td:first-child { box-shadow: inset 3px 0 0 var(--accent-primary); }
+@media (pointer: coarse) { .fila-atalhos { display: none; } }

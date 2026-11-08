@@ -4402,6 +4402,7 @@ function renderOpportunities(R) {
             </td>
         </tr>`;
     }).join('') : '<tr><td colspan="8" class="empty">Nenhum cliente com estes filtros. Amplie o grupo, a prioridade ou a janela para conferir outras pendências. <button type="button" class="btn-secondary vazio-acao" data-fila-ampliar>Ver todas as abertas</button></td></tr>';
+    marcarCursorFila(false);
 
     renderPager('oppPagination', oppPage, pages, p => {
         oppPage = p;
@@ -4417,7 +4418,9 @@ function renderOpportunities(R) {
     const pagin = document.getElementById('oppPagination');
     const kanbanEl = document.getElementById('oppKanban');
 
-    if (oppViewMode === 'kanban' && !matchMedia('(max-width: 768px)').matches) {
+    const noKanban = oppViewMode === 'kanban' && !matchMedia('(max-width: 768px)').matches;
+    document.getElementById('filaAtalhos').hidden = noKanban || !slice.length;   // atalhos só andam na lista
+    if (noKanban) {
         if (tabWrap) tabWrap.hidden = true;
         if (pagin) pagin.hidden = true;
         if (kanbanEl) {
@@ -6736,6 +6739,7 @@ function initModal() {
         }
         if (digitando || e.ctrlKey || e.metaKey || e.altKey || drawerCampanhaAberta() || retomadaAberta() || fichaAberta() || buscaAberta() || dialogosAtivos.at(-1) === 'systemModal') return;
         if (atenderAberto()) return atTecla(e);
+        if (currentTab === 'opportunities' && filaTecla(e)) return;
         if (e.key === '/') { e.preventDefault(); abrirBusca(); }
     });
     document.getElementById('mLinkChatguru').addEventListener('click', onLeadActionClick);
@@ -7550,6 +7554,44 @@ function atualizarBotaoTema() {
     b.title = claro ? 'Usar tema escuro' : 'Usar tema claro';
 }
 
+// ── Atalhos da fila (spec 019 C): J e K andam pelos clientes da lista, Enter abre a ficha, R registra o que aconteceu.
+// Sem animação (troca instantânea, ação de teclado frequente) e com a dica na barra da fila; na tela de toque a dica
+// some (não há teclado). O cursor segue o cliente (pelo id) quando a lista é redesenhada.
+let filaCursorId = null;
+function linhasDaFila() {
+    const corpo = document.getElementById('oppBody');
+    return corpo && corpo.getClientRects().length ? [...corpo.querySelectorAll('tr[data-ficha]')] : [];
+}
+function marcarCursorFila(rolar = true) {
+    const linhas = linhasDaFila();
+    linhas.forEach(tr => {
+        const atual = tr.dataset.ficha === filaCursorId;
+        tr.classList.toggle('fila-atual', atual);
+        if (atual) tr.setAttribute('aria-current', 'true'); else tr.removeAttribute('aria-current');
+        if (atual && rolar) tr.scrollIntoView({ block: 'nearest' });
+    });
+}
+function filaTecla(e) {
+    const k = (e.key || '').toLowerCase();
+    if (!['j', 'k', 'enter', 'r'].includes(k) || e.shiftKey) return false;
+    if (k === 'enter' && e.target !== document.body && !e.target.matches?.('tr[data-ficha]')) return false;
+    const linhas = linhasDaFila();
+    if (!linhas.length) return false;
+    let i = linhas.findIndex(tr => tr.dataset.ficha === filaCursorId);
+    if (k === 'j' || k === 'k') {
+        i = i < 0 ? 0 : Math.max(0, Math.min(linhas.length - 1, i + (k === 'j' ? 1 : -1)));
+        filaCursorId = linhas[i].dataset.ficha;
+        marcarCursorFila();
+        e.preventDefault();
+        return true;
+    }
+    if (i < 0) return false;
+    e.preventDefault();
+    if (k === 'enter') linhas[i].click();
+    else abrirRetomada(linhas[i].dataset.ficha);
+    return true;
+}
+
 // ── Busca (Ctrl+K ou /): qualquer cliente por nome, telefone ou moto, de qualquer aba ──
 let buscaLista = [], buscaSel = 0;
 
@@ -7570,21 +7612,57 @@ function fecharBusca() {
     fecharDialogo('busca');
 }
 
+// Comandos do Ctrl+K (spec 019 C): telas, período, Atender e tema, ao lado da busca de clientes. Sem animação (ação de
+// teclado frequente). As telas saem do menu (só as que a pessoa vê), com o mesmo nome e ícone
+const textoSemAcento = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function comandosDaBusca() {
+    const ICONE_TELA = { overview: 'home', opportunities: 'flame', leads: 'search', bottlenecks: 'pie', stock: 'package',
+        products: 'moto', sellers: 'users', history: 'file-text', saude: 'shield' };
+    const telas = [...document.querySelectorAll('.nav-tab')].filter(t => !t.hidden).map(t => ({
+        rotulo: `Ir para ${nomeDaTela(t)}`, icone: ICONE_TELA[t.dataset.tab] || 'chevron-right',
+        palavras: `tela aba abrir ${t.dataset.tab}`, fazer: () => showTab(t.dataset.tab),
+    }));
+    const periodo = (rotulo, dias, palavras) => ({ rotulo, icone: 'calendar', palavras: `periodo filtro data ${palavras}`,
+        fazer: () => document.querySelector(`.gf-preset[data-dias="${dias}"]`)?.click() });
+    const claro = document.documentElement.dataset.theme === 'light';
+    return [
+        { rotulo: 'Atender a fila', icone: 'play', palavras: 'atender fila proximo cliente modo atendimento', fazer: abrirAtender },
+        ...telas,
+        periodo('Hoje', 'hoje', 'dia hoje'),
+        periodo('Últimos 7 dias', '7', 'semana 7'),
+        periodo('Este mês', 'mes', 'mes mensal'),
+        periodo('Tudo (sem período)', '', 'tudo todos limpar'),
+        { rotulo: claro ? 'Tema escuro' : 'Tema claro', icone: claro ? 'moon' : 'sun', palavras: 'tema cor escuro claro noite dia', fazer: alternarTema },
+        { rotulo: 'Atualizações e pendências', icone: 'refresh', palavras: 'atualizacao sistema dados pendencias', fazer: () => document.getElementById('btnOperacao').click() },
+    ];
+}
+
 function renderBusca() {
     const q = document.getElementById('buscaInput').value.toLowerCase().trim();
     const digitos = q.replace(/\D/g, '');
-    buscaLista = !q ? [] : D.conversas.filter(c => `${c.nome} ${c.marca} ${c.modelo} ${c.cidade_lead || ''}`.toLowerCase().includes(q)
+    const qs = textoSemAcento(q);
+    const comandos = comandosDaBusca().filter(cmd => !qs || qs.split(/\s+/).every(p => textoSemAcento(`${cmd.rotulo} ${cmd.palavras}`).includes(p)))
+        .slice(0, q ? 5 : 20).map(cmd => ({ tipo: 'comando', ...cmd }));
+    const clientes = !q ? [] : D.conversas.filter(c => `${c.nome} ${c.marca} ${c.modelo} ${c.cidade_lead || ''}`.toLowerCase().includes(q)
             || telefoneCasa(c.whatsapp || '', digitos))
-        .sort((a, b) => (b.ultima_msg_iso || '').localeCompare(a.ultima_msg_iso || '')).slice(0, 12);
+        .sort((a, b) => (b.ultima_msg_iso || '').localeCompare(a.ultima_msg_iso || '')).slice(0, 12).map(c => ({ tipo: 'cliente', c }));
+    // Com texto, o cliente vem antes (é o que se busca mais); sem texto, só os comandos
+    buscaLista = [...clientes, ...comandos];
     buscaSel = 0;
-    document.getElementById('buscaResultados').innerHTML = buscaLista.map((c, i) => {
+    const item = (x, i) => {
+        if (x.tipo === 'comando') return `<li role="option" data-i="${i}" class="busca-comando">${ic(x.icone)}<span class="busca-nome">${esc(x.rotulo)}</span></li>`;
+        const c = x.c;
         const moto = [c.marca, c.modelo, c.ano].filter(v => v && v !== 'N/I').join(' ') || 'moto não identificada';
         return `<li role="option" data-i="${i}">
             <span class="busca-nome">${esc(c.nome)}</span>
             <span class="badge badge-funnel-${esc(c.funil)}">${esc(FUNNEL_LABELS[c.funil] || c.funil)}</span>
             <span class="busca-sub">${esc(moto)} • ${esc(c.telefone)} • ${esc(shortName(c.vendedor_principal))} • última ${esc(timeAgo(c.ultima_msg_iso))}</span>
         </li>`;
-    }).join('') || (q ? '<li class="busca-vazio">Nenhum cliente com esse nome, telefone ou moto.</li>' : '');
+    };
+    const grupo = (titulo, de, ate) => de < ate ? `<li class="busca-grupo" role="presentation">${titulo}</li>` + buscaLista.slice(de, ate).map((x, j) => item(x, de + j)).join('') : '';
+    document.getElementById('buscaResultados').innerHTML = grupo('Clientes', 0, clientes.length)
+        + grupo('Comandos', clientes.length, buscaLista.length)
+        || (q ? '<li class="busca-vazio">Nenhum cliente nem comando com esse texto. Tente o nome, o telefone ou a moto.</li>' : '');
     marcarBusca();
 }
 
@@ -7598,10 +7676,11 @@ function marcarBusca() {
 }
 
 function abrirResultadoBusca(i) {
-    const c = buscaLista[i];
-    if (!c) return;
+    const x = buscaLista[i];
+    if (!x) return;
     fecharBusca();
-    openLeadModal(c.id);
+    if (x.tipo === 'comando') return x.fazer();
+    openLeadModal(x.c.id);
 }
 
 // ── Modo atendimento: a fila atual, um cliente por vez, em coluna estreita (cabe ao lado do ChatGuru) ──
