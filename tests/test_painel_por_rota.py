@@ -133,3 +133,24 @@ def test_carteira_ve_so_a_meta_da_loja_e_a_dela(painel):
     assert pedir(porta, "GET", "/api/metas", "ana")[2] == METAS
     mudar_usuarios(m, beto={"escopo": "equipe"})
     assert pedir(porta, "GET", "/api/metas", "beto")[2] == METAS
+
+
+def test_jogo_do_atendimento_na_carteira_so_a_propria_entrada(painel):
+    """gamificacao.bloco_da_carteira no _enviar_data_js: o login de carteira recebe só a própria entrada em
+    `vendedores`, sem a análise do gerente e sem o em_risco das conversas dos colegas; o gerente recebe tudo."""
+    m, porta, dash = painel
+    jogo = {"versao": 1, "semana": {"inicio": "2026-11-16"}, "regras": {"versao": 1},
+            "time": {"no_prazo": {"feitos": 98, "total": 230, "taxa": 0.426}, "membros": 5,
+                     "meta": {"alvo": 0.4, "batida": True}},
+            "vendedores": {"Beto Vendedor": {"semana": {"estrelas": 3}}, "Ana": {"semana": {"estrelas": 5}}},
+            "analise": {"Ana": {"revisao": ["outro"]}}, "risco_por_vendedor": {"Ana": 1}}
+    conteudo = dict(CONTEUDO, gamificacao=jogo, conversas=[
+        dict(CONTEUDO["conversas"][0], em_risco={"desde": "2026-11-18T13:00", "ate": "2026-11-18T17:00", "vendedor": "Beto Vendedor"}),
+        dict(CONTEUDO["conversas"][1], em_risco={"desde": "2026-11-18T12:00", "ate": "2026-11-18T16:00", "vendedor": "Ana"})])
+    (dash / "data.js").write_text("const DASHBOARD_DATA = " + json.dumps(conteudo) + ";\n", encoding="utf-8")
+    carteira = _objeto(pedir(porta, "GET", "/data.js", "beto")[2])
+    assert set(carteira["gamificacao"]["vendedores"]) == {"Beto Vendedor"}
+    assert "analise" not in carteira["gamificacao"] and "risco_por_vendedor" not in carteira["gamificacao"]
+    assert carteira["gamificacao"]["time"]["no_prazo"] == {"taxa": 0.426}
+    assert [c["em_risco"]["vendedor"] for c in carteira["conversas"]] == ["Beto Vendedor"]
+    assert _objeto(pedir(porta, "GET", "/data.js", "ana")[2]) == conteudo

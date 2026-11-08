@@ -95,6 +95,7 @@ import vendas_rm   # vendedor de cada venda do RevendaMais (quadro de metas)
 import dossie_motor
 import acesso_cloudflare   # login único pelo veredus.com.br (specs/011)
 import saude_geral   # tela de Saúde (spec 016, item 1)
+import gamificacao   # jogo do atendimento: o login de carteira recebe só a própria entrada (2026-11-08)
 import armazem   # dados/painel.db, etapa 7a da spec 016 (chave MRMOTOS_PAINEL_BANCO)
 import venda_unica   # venda confirmada com o código MR (spec 016, item 3)
 
@@ -496,6 +497,7 @@ ARQUIVOS_DO_PAINEL = frozenset({
     "apple.css", "apple-shell.js", "cadencia_retomada.js",   # visual Apple e cartão "Quando retomar" (só agregados), 2026-10-22
     "saude.js",   # tela de Saúde (spec 016): o código vai a todos; os dados (/api/saude/geral) só ao gerente
     "apple-touch-icon.png", "favicon.png",   # ícone da tela inicial e da aba, sem dado nenhum (2026-11-04)
+    "gamificacao.js",   # vista Desafio e mini-cartão do jogo: os números vêm do data.js já filtrado (2026-11-08)
 })
 # Sem login: a página de criar a própria senha, a de entrar e o ícone (o Safari busca o ícone ao pôr o atalho)
 ARQUIVOS_PUBLICOS = ("/primeiro-acesso.html", "/primeiro-acesso.js", "/login.html", "/login.js", "/style.css",
@@ -1170,6 +1172,9 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             dados['conversas'] = [c for c in dados.get('conversas', []) if c['id'] in permitidos]
             dados['templates_retomada'] = []
             dados['meta'] = meta_da_carteira(dados.get('meta', {}), dados['conversas'])
+            if 'gamificacao' in dados:   # jogo: só a própria entrada, números do time em percentual, sem a análise
+                dados['gamificacao'] = gamificacao.bloco_da_carteira(
+                    dados['gamificacao'], usuarios_atuais().get(self.usuario, {}).get('vendedor'))
             corpo, gz = corpo_data_js(dados), None
         comprimir = "gzip" in self.headers.get("Accept-Encoding", "")
         if comprimir:

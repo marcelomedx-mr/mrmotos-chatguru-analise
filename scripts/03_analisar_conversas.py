@@ -24,6 +24,7 @@ import revisao_classificacao  # regras dos fatos, revisores e venda registrada s
 import armazem  # conversas, classificação e análise também no dados/painel.db (spec 016, etapa 7b)
 import estoque_central
 import vendas_rm
+import gamificacao  # jogo do atendimento e análise dos vendedores v2 (chave MRMOTOS_GAMIFICACAO, 2026-11-08)
 INPUT_PATH = os.path.join(BASE_DIR, "dados", "conversas_processadas.json")
 OUTPUT_PATH = os.path.join(BASE_DIR, "dados", "analise_completa.json")
 DASHBOARD_DATA_PATH = os.path.join(BASE_DIR, "dashboard", "data.js")
@@ -1249,6 +1250,46 @@ def gerar_mensagens_js(conversas):
     print(f"   [OK] Conversas para a ficha: {MENSAGENS_JS_PATH} ({os.path.getsize(MENSAGENS_JS_PATH) / 1e6:.1f} MB)")
 
 
+def gerar_gamificacao(dashboard_data, conversas):
+    """Jogo do atendimento (gamificacao.py), só com a chave MRMOTOS_GAMIFICACAO: lê registros, configuração e estado,
+    calcula e grava o estado. Ligada: o bloco vai no data.js e a conversa em risco ganha `em_risco`. Sombra: o bloco vai
+    só para dados/gamificacao_sombra.json, fora do painel (o data.js de um servidor ainda sem o filtro de carteira o
+    levaria a qualquer login). Falha aqui não derruba o painel, como o contexto do estoque."""
+    modo = gamificacao.modo_da_chave()
+    if not modo:
+        return
+    try:
+        pasta = os.path.join(BASE_DIR, "dados")
+        ler = lambda nome, padrao=None: armazem.ler(os.path.join(pasta, nome), {} if padrao is None else padrao)
+        arquivo = lambda nome, padrao=None: armazem.ler_arquivo(os.path.join(pasta, nome), padrao)
+        usuarios = arquivo("painel_usuarios.json")   # só o vendedor ligado a cada login: quem joga
+        logins = ({u["vendedor"] for u in usuarios.values() if isinstance(u, dict) and u.get("vendedor")}
+                  if isinstance(usuarios, dict) else None)
+        registros = {"retomadas": ler("retomadas.json"), "vendas": ler("vendas.json"), "ajustes": ler("ajustes_leads.json"),
+                     "inativos": ler("vendedores_inativos.json"), "metas": ler("metas.json"),
+                     "folgas": arquivo("folgas.json", {}), "logins": logins}
+        meta = dashboard_data["meta"]
+        referencia = {**meta, "modo": modo, "instagram_medido": bool(meta.get("sellflux"))
+                      and gamificacao.variavel("MRMOTOS_ZERNIO_RESPOSTAS") == "1"}
+        # MRMOTOS_GAMIFICACAO_AGORA: só nos testes (relógio fixo na base sintética)
+        agora = gamificacao._dt(os.environ.get("MRMOTOS_GAMIFICACAO_AGORA")) or datetime.now()
+        estado_path = os.path.join(pasta, "gamificacao_estado.json")
+        bloco, estado, em_risco = gamificacao.calcular(
+            conversas, {c["id"]: c for c in dashboard_data["conversas"]}, registros, arquivo("gamificacao_estado.json", {}),
+            arquivo("gamificacao_config.json", {}), referencia, agora)
+        armazem.gravar_arquivo(estado_path, estado)
+        if modo == "sombra":
+            armazem.gravar_arquivo(os.path.join(pasta, "gamificacao_sombra.json"), {**bloco, "em_risco": em_risco})
+        else:
+            dashboard_data["gamificacao"] = bloco
+            for c in dashboard_data["conversas"]:
+                if c["id"] in em_risco:
+                    c["em_risco"] = em_risco[c["id"]]
+        print(f"   [OK] Jogo do atendimento ({modo}): {len(bloco['vendedores'])} jogando, {len(em_risco)} cliente(s) em risco")
+    except Exception as e:
+        print(f"   ⚠️  Jogo do atendimento não calculado ({type(e).__name__}: {e}).")
+
+
 # ──────────────────────────────────────────────
 # PROCESSAMENTO PRINCIPAL
 # ──────────────────────────────────────────────
@@ -1583,6 +1624,7 @@ def main():
         'estoque': estoque,
         'conversas': dashboard_conversas,
     }
+    gerar_gamificacao(dashboard_data, conversas)   # só com a chave MRMOTOS_GAMIFICACAO
     
     gravar_js_do_painel(DASHBOARD_DATA_PATH, "// Dados gerados automaticamente - " + datetime.now().strftime("%d/%m/%Y %H:%M:%S") + "\n",
                         "const DASHBOARD_DATA", dashboard_data)
