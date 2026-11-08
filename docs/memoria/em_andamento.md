@@ -41,7 +41,7 @@ celular e etapa 5 do Gestor) já está na `redesign/painel-saas`. O que elas dei
 - Piso de R$ 1.000 para registrar venda (`VALOR_MINIMO_VENDA` em `sandbox_painel/app.js`), no ar desde a publicação de 04/11: confirmar ou mudar.
 - Prazo de guarda das conversas de clientes (LGPD): quanto tempo manter antes de apagar ou anonimizar.
 - Banco do Painel em modo duplo: a semana de comparação termina em 10/11; decidir se o banco vira a fonte.
-- Medir o prompt v3.1 numa amostra do gabarito (reclassificação paga).
+- Prompt v3.1: o dono (08/11) prefere não pagar para medir; acompanhar nas próximas classificações (campo `revisao_prompt`).
 - Pedidos antigos que o git não mostra se foram feitos: criar `MRMOTOS_SAUDE_TOKEN` (spec 016) e `MRMOTOS_METRICAS_TOKEN` (procura no site com dados reais); reiniciar o ig-intel com a rota de respostas e `setx MRMOTOS_ZERNIO_RESPOSTAS 1`; marcar os gerentes com `--gerente`; `python backup.py --adotar-destino` uma vez (E: e secundário).
 - SellFlux: revisar os [VALIDAR] de `sellflux_alimentacao/` e criar a chave "Painel" limitada antes da carga da fase A; preencher `dados/vendedores_alias.json`.
 - token de máquina para o Gestor ler `/api/vendas/confirmadas` (16-14); Estoque no celular (item 7).
