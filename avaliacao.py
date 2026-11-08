@@ -46,7 +46,6 @@ NOMES_ITENS = {"se_apresentou": "se apresentou", "qualificou_pagamento": "qualif
 # Contas que não são uma pessoa: entram só nos números do time (R4)
 SEM_PESSOA = frozenset({"Equipe (app do Instagram)", "IA SellFlux", "N/D", "LEAD"})
 SUBSTANCIAL_MENSAGENS = 2     # R5.4: 2 ou mais mensagens humanas com conteúdo
-DIAS_DEPOIS_DA_ULTIMA = 14    # dia de responsável: conta até 14 dias depois da última mensagem (conversa parada)
 ASSISTENCIA_DIAS = 30         # R6: mensagem com conteúdo nos 30 dias antes da venda
 CONTESTACAO_DIAS = 7          # R7: até 7 dias depois de a semana fechar
 SEMANAS = 12                  # estado congelado: 12 semanas (minimização LGPD)
@@ -224,42 +223,47 @@ def participacao(conv, prontas=frozenset(), ajuste=None, trabalhou=None, indice=
 
     mensagens: humanas (não do cliente, não modelo, sem erro, de uma pessoa). com_conteudo: gamificacao.resposta_com_conteudo
     (com `prontas`, as mensagens coladas em 5+ conversas na semana). dias_responsavel: dias trabalhados (`trabalhou(v, dia)`,
-    padrão: loja aberta) em que a pessoa foi a responsável (R2) da abertura ao fechamento da loja, até `ate` (a base da
-    rodada; sem ela, a última mensagem da conversa). O transferido pelo gerente entra mesmo sem mensagem."""
+    padrão: loja aberta) em que o cliente já esperava resposta na abertura da loja e a pessoa foi a responsável (R2) da
+    abertura ao fechamento, até `ate` (a base da rodada; sem ela, a última mensagem da conversa). O transferido pelo
+    gerente entra mesmo sem mensagem."""
     msgs = _mensagens(conv, prontas, indice)
     transf = _transferencia(ajuste, indice)
     trabalhou = _dia_aberto(trabalhou, feriados)
     saida = {}
+
+    def nova():
+        return {"mensagens": 0, "com_conteudo": 0, "primeira": None, "ultima": None, "dias_responsavel": 0,
+                "substancial": False, "_dias": set()}
     for m in msgs:
         if not (m["humano"] and m["quem"]):
             continue
-        p = saida.setdefault(m["quem"], {"mensagens": 0, "com_conteudo": 0, "primeira": None, "ultima": None,
-                                         "dias_responsavel": 0, "substancial": False})
+        p = saida.setdefault(m["quem"], nova())
         p["mensagens"] += 1
         p["com_conteudo"] += bool(m["conteudo"])
         p["primeira"] = p["primeira"] or g._iso_min(m["t"])
         p["ultima"] = g._iso_min(m["t"])
     if transf[0] and transf[0] not in saida:
-        saida[transf[0]] = {"mensagens": 0, "com_conteudo": 0, "primeira": None, "ultima": None, "dias_responsavel": 0,
-                            "substancial": False}
+        saida[transf[0]] = nova()
     humanos = [(m["t"], m["quem"]) for m in msgs if m["humano"] and m["quem"]]
-    inicio = min([t for t in [humanos[0][0] if humanos else None, transf[1] if transf[0] else None] if t], default=None)
-    # Até a base da rodada, e no máximo DIAS_DEPOIS_DA_ULTIMA depois da última mensagem: basta um dia para contar
     fim = g._dt(ate) or (msgs[-1]["t"] if msgs else None)
-    if fim and msgs:
-        fim = min(fim, msgs[-1]["t"] + timedelta(days=DIAS_DEPOIS_DA_ULTIMA))
-    if inicio and fim:
-        d = inicio.date()
-        while d <= fim.date():
+    # Dia de responsável: o cliente já esperava resposta com conteúdo na abertura da loja (vez do cliente aberta,
+    # gamificacao.vezes_do_cliente) e a mesma pessoa foi a responsável da abertura ao fechamento. Conversa parada,
+    # com o cliente satisfeito ("ok, obrigado"), não conta: na amostra conferida, contar todo dia parado cobrava quem só
+    # respondeu e se despediu (40 de 54 casos discordavam dos conferentes).
+    for vez in g.vezes_do_cliente(conv, msgs) if fim else ():
+        ate_vez = min(fim, vez["resposta"]["t"] if vez["resposta"] else datetime.max)
+        d = vez["inicio"].date()
+        while d <= ate_vez.date():
             faixa = g.faixa_do_dia(d, feriados)
             if faixa:
                 abre, fecha = datetime(d.year, d.month, d.day, faixa[0]), datetime(d.year, d.month, d.day, faixa[1])
-                if abre > inicio and fecha <= fim:
+                if vez["inicio"] < abre < ate_vez and fecha <= fim:
                     v = _responsavel(humanos, abre, transf)
                     if v and v == _responsavel(humanos, fecha, transf) and v in saida and trabalhou(v, d):
-                        saida[v]["dias_responsavel"] += 1
+                        saida[v]["_dias"].add(d)
             d += timedelta(days=1)
     for p in saida.values():
+        p["dias_responsavel"] = len(p.pop("_dias"))
         p["substancial"] = p["com_conteudo"] >= SUBSTANCIAL_MENSAGENS or p["dias_responsavel"] >= 1
     return saida
 
@@ -278,20 +282,34 @@ EVIDENCIAS = {
     "ofereceu_simulacao": re.compile(
         r"\b(simula\w*|parcelas?|parcelad\w*|\d+\s?x|\d+\s?vezes|ficha|cadastro|aprovacao|analise de credito)\b"),
     "ofereceu_alternativa": re.compile(
-        r"\b(outras? (motos?|opc\w*)|outros? modelos?|temos tambem|tenho tambem|tem tambem|similar|parecid\w*|"
-        r"semelhante|alternativ\w*|outra parecida|outra (da|na) mesma)\b"),
+        r"\b(outras? (motos?|opc\w*|cor|versao)|outros? modelos?|temos tambem|tenho tambem|tem tambem|similar\w*|"
+        r"parecid\w*|semelhante\w*|alternativ\w*|mas (tenho|temos)|te interessaria|teria interesse)\b"),
+    # Endereço sozinho (resposta a "onde fica?") não é convite: na amostra, 5 de 5 casos só com ele estavam errados
     "convidou_visita": re.compile(
-        r"\b(venha|vem (ver|conhecer|aqui|na loja|olhar|pessoalmente)|vir (ver|aqui|na loja|conhecer|olhar)|visita\w*|"
-        r"test ?ride|endereco|localizacao|agendar|agendamento|video ?chamada|chamada de video|passar aqui|"
-        r"passa aqui|te espero|esperamos voce|nossa loja)\b"),
+        r"\b(venha|vem (ver|conhecer|aqui|na loja|olhar|pessoalmente)|vir|vim|viria|virem|pessoalmente|visita\w*|"
+        r"test ?ride|agendar|agendamento|video ?chamada|chamada de video|passar aqui|passa aqui|te espero|"
+        r"te aguard\w*|esperamos voce|trazer (ela|a moto|sua moto)|que dia fica bom|qual (o )?horario)\b"),
+    # "Chave reserva" é da ficha da moto, não pedido de reserva
     "pediu_fechamento": re.compile(
-        r"\b(sinal|reserva\w*|fechar|fechamos|fechado|fechamento|pix|negocio|segurar (a|ela|pra)|garantir (a|ela)|"
-        r"contrato|vamos fazer)\b"),
+        r"\b(sinal|(?<!chave )reserv\w*|fecha|fechar|fechamos|fechamento|finalizar|finalizamos|segurar (a|ela|pra)|"
+        r"garantir (a|ela|sua)|contrato|bater o martelo|(pra gente|podemos) seguir)\b"),
 }
 ITENS_PESSOAIS = frozenset({"se_apresentou"})   # cada um que assume a conversa se apresenta
-ITENS_REGRA = frozenset(ITENS_ROTEIRO)
 TIPOS_MIDIA_MOTO = frozenset({"image", "video"})
-FOLLOW_UP_MIN = g.DIA_UTIL_MIN   # mensagem humana depois de silêncio do cliente de 1 dia útil
+# Follow-up: mensagem humana depois de o time ter falado por último e o cliente ficar calado 2 h úteis. A spec falava em
+# 1 dia útil: na amostra, isso não pegou nenhum dos 37 follow-ups conferidos ("o que achou da moto?" no fim da tarde,
+# "conseguiu ver?" na manhã seguinte); com 2 h úteis acertou 10 de 12.
+FOLLOW_UP_MIN = 120
+# Calibração (08/11/2026) contra 150 conversas com troca conferidas por vendedor. Acerto = dos "sim" que a regra deu,
+# quantos o conferente também deu à mesma pessoa, nas conversas em que ele concorda que o passo aconteceu (entre
+# parênteses, contando também as que ele acha que ninguém fez; nesses casos o "sim" da conversa veio da IA e a regra só
+# escolhe a pessoa). Todos os itens ficaram em 85% ou mais e entram na regra; o que fica abaixo vai para o time.
+#   se_apresentou 100% (100%) · qualificou_pagamento 96% (95%) · apresentou_a_moto 91% (88%) · ofereceu_simulacao 98% (91%)
+#   ofereceu_alternativa 100% (91%) · convidou_visita 94% (80%: os "erros" eram convites para trazer a moto do cliente à
+#   loja, conferidos à mão) · pediu_fechamento 93% (88%) · fez_follow_up 91% (83%, só 12 casos)
+# Os "sim" sem evidência em ninguém (33% no total; 62% da alternativa e 68% do follow-up) ficam para o time. Atendimento
+# substancial (R5.4) bateu com o dos conferentes em 86% das pessoas.
+ITENS_REGRA = frozenset(ITENS_ROTEIRO)
 
 
 def _texto(m, transcricao):

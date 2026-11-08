@@ -140,8 +140,18 @@ def test_participacao_responsavel_por_um_dia_trabalhado_e_folga():
     assert av.participacao(cobre, ate=h(TER, 12))[B]["dias_responsavel"] == 0
 
 
+def test_conversa_parada_com_cliente_satisfeito_nao_e_dia_de_responsavel():
+    # A respondeu e o cliente se despediu: os dias seguintes, parados, não cobram A (amostra conferida, 08/11)
+    c = conv("p", L(h(SEG, 10), "Tem a MT-03?"), V(h(SEG, 10, 5), "Já foi vendida, entrando outra te aviso."),
+             L(h(SEG, 10, 6), "ok, obrigado"), L(h(SEX, 10), "Chegou alguma MT-03?"),
+             V(h(SEX, 10, 30), "Ainda não, te aviso assim que chegar.", autor=B))
+    p = av.participacao(c, ate=h(SAB, 11))
+    assert p[A]["dias_responsavel"] == 0 and p[A]["substancial"] is False
+
+
 def test_participacao_transferencia_do_gerente():
-    c = conv("t", L(h(SEG, 10), "Tem a MT-03?"), V(h(SEG, 10, 5), "Está R$ 31.900."), L(h(QUA, 10), "E aí?"))
+    c = conv("t", L(h(SEG, 10), "Tem a MT-03?"), V(h(SEG, 10, 5), "Está R$ 31.900."), L(h(SEG, 10, 30), "Aceita troca?"),
+             L(h(QUA, 10), "E aí?"))
     ajuste = {"campos": {"responsavel": B}, "em": "2026-11-09T12:00", "por": "gerente"}
     p = av.participacao(c, ajuste=ajuste, ate=h(QUA, 12))
     # transferido ao meio-dia de segunda: a terça inteira foi de B, que não escreveu nada
@@ -242,6 +252,19 @@ def test_conversa_so_do_app_do_instagram_fica_para_o_time():
     c = conv("sf_2", L(h(TER, 10), "Tem a MT-03?"), V(h(TER, 10, 5), "Está R$ 31.900.", autor="Equipe (app do Instagram)"))
     r = av.roteiro_por_vendedor(c, {"roteiro": roteiro(apresentou_a_moto="sim")}, ate=h(TER, 12))
     assert r == {"_fonte": "time", "_time": ["apresentou_a_moto"]}
+
+
+def test_evidencias_follow_up_e_falsos_conhecidos():
+    c = conv("f", L(h(TER, 9), "Tem a MT-03?"), V(h(TER, 9, 5), "Está R$ 31.900, com chave reserva e manual."),
+             V(h(TER, 10), "Olá! Conseguiu ver?", tipo="template"),          # automática não é de ninguém
+             V(h(TER, 10, 30), "Ficou alguma dúvida?", autor=B),              # 1h25 calado: ainda não é follow-up
+             V(h(TER, 11, 30), "O que achou da moto?", autor=B),              # 2h25: follow-up de B
+             L(h(TER, 12), "Achei cara"), V(h(TER, 12, 5), "Estamos localizados no Setor Aeroporto."))
+    e = av.evidencias(c)
+    assert [v for _, v in e["fez_follow_up"]] == [B]
+    assert e["pediu_fechamento"] == []                  # "chave reserva" é da ficha da moto
+    assert e["convidou_visita"] == []                   # endereço sozinho não é convite
+    assert [v for _, v in e["apresentou_a_moto"]] == [A]
 
 
 def test_passo_que_a_regra_nao_acerta_vai_para_o_time():
