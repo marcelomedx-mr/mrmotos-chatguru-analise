@@ -12,6 +12,7 @@ Cada execução junta histórico + caixa de entrada, descarta mensagens já regi
 (as exportações se sobrepõem) e, ao final, move os arquivos de raw/ para csv_processados/.
 """
 
+import codecs
 import csv
 import glob
 import gzip
@@ -545,9 +546,12 @@ COLUNAS_OBRIGATORIAS = ['Autor', 'Chat', 'Nº do Chat', 'Chat_ID', 'Tipo', 'Stat
 def detectar_formato(caminho):
     """Aceita o CSV do ChatGuru mesmo depois de passar por Excel/Google Planilhas
     (Excel em português salva com ';' e em Windows-1252)."""
-    bruto = open(caminho, 'rb').read(64 * 1024)
+    limite = 64 * 1024
+    bruto = open(caminho, 'rb').read(limite)
     try:
-        bruto.decode('utf-8')
+        # o corte dos 64 KB pode cair no meio de um caractere acentuado: esse fim incompleto não é erro
+        # (só quando o arquivo continua depois do corte; bytes inválidos no meio seguem levando ao cp1252)
+        codecs.getincrementaldecoder('utf-8')().decode(bruto, final=len(bruto) < limite)
         encoding = 'utf-8-sig'
     except UnicodeDecodeError:
         encoding = 'cp1252'

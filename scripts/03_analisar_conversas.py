@@ -152,7 +152,8 @@ def classify_funnel_stage(conv):
         'venda fechada', 'venda realizada', 'pagamento confirmado',
         'parabéns pela compra', 'parabens pela compra', 'pix recebido',
         'transferência confirmada', 'transferencia confirmada',
-        'nota fiscal', 'nf emitida', 'documentação transferida',
+        # "nota fiscal" sozinha não: "a moto tem nota fiscal?" é pergunta de quem ainda vai comprar (2026-11-08)
+        'nota fiscal emitida', 'nf emitida', 'emiti a nota', 'documentação transferida',
         'pode retirar', 'retirada agendada', 'entrega agendada',
         'faturado', 'vamos faturar',
     ]
@@ -184,11 +185,13 @@ def classify_funnel_stage(conv):
         'condição', 'condicao',
         'x de', 'vezes de', 'mensais',
     ]
+    # "fica" só com valor ("fica 17.900", "fica em R$ ..."): solto, pegava "a loja fica na avenida" e "verificar"
     proposta_vendedor = [
-        'r$', 'valor de', 'fica', 'ficaria', 'parcelas de',
-        'entrada de', 'total de', 'preço:', 'preco:', 
+        'r$', 'valor de', 'ficaria', 'parcelas de',
+        'entrada de', 'total de', 'preço:', 'preco:',
     ]
-    if any(kw in texto_vendedor for kw in proposta_vendedor):
+    if (any(kw in texto_vendedor for kw in proposta_vendedor)
+            or re.search(r'\bfica(?:ria)?\s+(?:em\s+|por\s+)?(?:r\$\s*)?\d', texto_vendedor)):
         return 'proposta'
     
     # Indicadores de SIMULAÇÃO (pediu dados para financiamento)
@@ -559,14 +562,17 @@ def analyze_financing(conv):
     # Detectar financiamento
     fin_kws = ['financ', 'cpf', 'simulação', 'simulacao', 'simular', 'aprovação', 'aprovacao',
                'parcela', 'entrada', 'crédito', 'credito', 'omni', 'bv financeira']
-    if any(kw in texto for kw in fin_kws):
+    # o "crédito" de "cartão de crédito" é cartão, não financiamento (o ramo do cartão, abaixo, olha o texto inteiro)
+    texto_fin = re.sub(r'cart[aã]o de cr[eé]dito', '', texto)
+    if any(kw in texto_fin for kw in fin_kws):
         result['tentou_financiamento'] = True
         
         # Verificar aprovação
         reprovado_kws = ['não aprovado', 'nao aprovado', 'não aprovou', 'nao aprovou',
                         'reprovado', 'não obteve aprovação', 'nao obteve aprovacao',
                         'não passou', 'nao passou', 'não aprova', 'nao aprova']
-        aprovado_kws = ['aprovado', 'aprovação', 'aprovacao', 'passou']
+        # sem "aprovação"/"passou": "aguardando aprovação" e "passou o endereço" não são crédito aprovado
+        aprovado_kws = ['aprovado', 'aprovada', 'aprovou']
         
         if any(kw in texto for kw in reprovado_kws):
             result['aprovado'] = False
