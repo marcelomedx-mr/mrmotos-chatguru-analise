@@ -423,10 +423,11 @@ def test_validar_contestacoes():
 def test_bloco_no_formato_da_spec_10():
     eventos = _semana_base()
     agora = h(SEG + timedelta(days=7), 12, 5)
-    estado = av.congelar({}, eventos, fechar=[SEMANA], agora=agora)
+    extras = {(A, SEMANA): {"t1_p50": 6.0, "ritmo": [3, 4]}}
+    # os informativos da semana fechada são os congelados com ela (como o 03 faz)
+    estado = av.congelar({}, eventos, fechar=[SEMANA], agora=agora, extras=extras, extras_time={SEMANA: {"fila_noite": [1, 2]}})
     semana_atual = [_ev("resposta", A, "ok", chat="n1", semana="2026-11-16", quando="2026-11-16T10:00")]
     semanas = [date(2026, 11, 16) - timedelta(days=7 * k) for k in range(12)]
-    extras = {(A, SEMANA): {"t1_p50": 6.0, "ritmo": [3, 4]}}
     bloco = av.montar_bloco(estado, semana_atual, semanas, agora, pessoas=[A, B, C], extras=extras,
                             extras_time={SEMANA: {"fila_noite": [1, 2]}}, nomes_sem_dono=["Rafael Souza"],
                             faixas={"resposta": [0.25, 0.35, 0.45], "retomada": [0.05, 0.10, 0.20]})

@@ -85,6 +85,21 @@ def test_informativos_da_semana_fechada_ficam_congelados():
     assert estado["semanas"][SEMANA]["vendedores"][A]["corrigida"] and estado["semanas"][SEMANA]["informativos"][A]["ritmo"] == [3, 4]
 
 
+def test_semana_fechada_nao_ganha_informativo_ao_vivo():
+    """Semana congelada sem um informativo (ex.: congelada antes de ele existir) não o ganha da análise ao vivo: a
+    semana fechada só muda por contestação aceita (ou venda que chega depois)."""
+    eventos = [_ev("resposta", A, "ok")]
+    estado = av.congelar({}, eventos, [SEMANA], "2026-11-16T12:30", extras={(A, SEMANA): {"ritmo": [3, 4]}})
+    novos = {(A, SEMANA): {"ritmo": [0, 9], "t1_p50": 60.0, "dias_limpos": 5}, (A, "2026-11-16"): {"t1_p50": 7.0}}
+    bloco = av.montar_bloco(estado, eventos, ["2026-11-16", SEMANA], "2026-11-17T10:00", extras=novos,
+                            extras_time={SEMANA: {"fila_noite": [0, 5]}, "2026-11-16": {"fila_noite": [1, 3]}})
+    linhas = {s["inicio"]: s for s in bloco["vendedores"][A]["semanas"]}
+    assert linhas[SEMANA]["ritmo"] == [3, 4] and "t1_p50" not in linhas[SEMANA] and "dias_limpos" not in linhas[SEMANA]
+    assert linhas["2026-11-16"]["t1_p50"] == 7.0   # a semana aberta segue com o ao vivo
+    time_ = {s["inicio"]: s for s in bloco["time"]["semanas"]}
+    assert "fila_noite" not in time_[SEMANA] and time_["2026-11-16"]["fila_noite"] == [1, 3]
+
+
 def test_conversa_excluida_sai_da_memoria_congelada():
     """LGPD (exclusão a pedido do titular): a conversa que saiu da base perde o chat_id nos eventos congelados; os
     números da semana ficam (são agregados) e o id do evento também (a contestação continua achando o evento)."""

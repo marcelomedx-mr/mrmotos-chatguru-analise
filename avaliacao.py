@@ -1065,8 +1065,9 @@ def montar_bloco(estado, eventos, semanas, agora, contestacoes=None, pessoas=Non
         for s in lista:
             fechada = s in est["semanas"]
             base = (est["semanas"][s].get("vendedores") or {}).get(v) if fechada else ag["vendedores"].get(v, {}).get(s)
-            congelados = ((est["semanas"][s].get("informativos") or {}).get(v) or {}) if fechada else {}
-            linha = {"inicio": s, "fechada": fechada, **(base or _entrada_vazia()), **extras.get((v, s), {}), **congelados}
+            # Semana fechada: só os informativos congelados (sem misturar os da análise ao vivo, que mudam a cada rodada)
+            informativos = ((est["semanas"][s].get("informativos") or {}).get(v) or {}) if fechada else extras.get((v, s), {})
+            linha = {"inicio": s, "fechada": fechada, **(base or _entrada_vazia()), **informativos}
             linha["corrigida"] = bool((base or {}).get("corrigida"))
             linhas.append(linha)
         vendedores[v] = {
@@ -1076,7 +1077,8 @@ def montar_bloco(estado, eventos, semanas, agora, contestacoes=None, pessoas=Non
                              if c["vendedor"] == v]}
     time_ = [{"inicio": s, "fechada": s in est["semanas"],
               **((est["semanas"][s].get("time") if s in est["semanas"] else ag["time"].get(s)) or _time_vazio()),
-              **extras_time.get(s, {}), **((est["semanas"].get(s) or {}).get("informativos_time") or {})} for s in lista]
+              **((est["semanas"][s].get("informativos_time") or {}) if s in est["semanas"] else extras_time.get(s, {}))}
+             for s in lista]
     return {"versao": VERSAO, "gerado_em": g._iso_min(g._dt(agora)), "semanas": lista,
             "regras": {"itens_roteiro": list(ITENS_ROTEIRO), "faixas": faixas or dict(FAIXAS),
                        "textos": textos or dict(TEXTOS), "contestacao_dias": CONTESTACAO_DIAS},
