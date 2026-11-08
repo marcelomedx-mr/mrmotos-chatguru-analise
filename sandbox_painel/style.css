@@ -6506,6 +6506,7 @@ details > summary::-webkit-details-marker { display: none; }
 }
 @media (max-width: 768px) and (prefers-reduced-motion: reduce) {
     @starting-style { .modal-container, #leadModal > .modal-container { opacity: 0; } }
+    .modal-container, #leadModal > .modal-container { transition-duration: var(--dur-menu); }   /* só opacidade: 200 ms, não os 500 da folha */
 }
 
 @media (pointer: coarse) {
@@ -7063,8 +7064,9 @@ details > summary::-webkit-details-marker { display: none; }
         border: 0; border-radius: var(--radius-full); font: inherit; font-size: 1rem; font-weight: 600; cursor: pointer;
     }
     .cel-semana {
-        display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; margin: 16px 0 0; padding: 6px;
+        display: grid; grid-template-columns: repeat(7, minmax(max-content, 1fr)); gap: 2px; margin: 16px 0 0; padding: 6px;
         border-radius: var(--radius-xl); background: var(--bg-card); box-shadow: var(--shadow-1);
+        overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none;   /* letra grande (zoom): a semana rola em vez de vazar */
     }
     .cel-dia {
         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 0; min-height: 64px;
@@ -7119,6 +7121,7 @@ details > summary::-webkit-details-marker { display: none; }
     .agenda-lista { list-style: none; margin: 0; padding: 0 14px; border-radius: var(--radius-xl); background: var(--bg-card); box-shadow: var(--shadow-1); }
     .agenda-dia { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: start; gap: 12px; padding: 12px 0; }
     .agenda-dia + .agenda-dia { border-top: 0.5px solid var(--separator); }
+    .agenda-dia { transition: background-color var(--dur-menu) var(--ease); }
     .agenda-dia.foco { background: var(--fill-3); }
     .agenda-data {
         display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 56px;
@@ -7134,7 +7137,7 @@ details > summary::-webkit-details-marker { display: none; }
         border: 0; background: transparent; color: var(--text-primary); font: inherit; text-align: left; cursor: pointer;
     }
     .agenda-avatar {
-        display: inline-grid; place-items: center; flex-shrink: 0; width: 34px; height: 34px; border-radius: var(--radius-full);
+        display: inline-grid; place-items: center; flex-shrink: 0; width: max(34px, 2.8em); height: max(34px, 2.8em); border-radius: var(--radius-full);
         background: var(--fill-2); color: var(--text-primary); font-size: var(--fs-xs); font-weight: 700;
     }
     .agenda-texto { display: grid; min-width: 0; flex: 1; }
@@ -7150,6 +7153,7 @@ details > summary::-webkit-details-marker { display: none; }
         display: grid; gap: 6px; min-height: 44px; padding: 6px 0 2px; border: 0; background: transparent;
         color: var(--text-muted); font: inherit; font-size: var(--fs-xs); font-weight: 600; text-align: left; cursor: pointer;
     }
+    .at-passos button > span:last-child { overflow-wrap: anywhere; }
     .at-passo-barra { display: block; height: 4px; border-radius: var(--radius-full); background: var(--fill-1); }
     .at-passos button.feito .at-passo-barra, .at-passos button[aria-current="step"] .at-passo-barra { background: var(--cel-forte); }
     .at-passos button[aria-current="step"] { color: var(--text-primary); }
@@ -7202,7 +7206,7 @@ details > summary::-webkit-details-marker { display: none; }
     #mEstoque .estoque-item.pedida { box-shadow: inset 0 0 0 1.5px var(--cel-acao), var(--shadow-1); }
     #mEstoque .estoque-link { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
     #mEstoque .estoque-link img { width: 100%; aspect-ratio: 4 / 3; height: auto; object-fit: cover; border-radius: var(--radius-md); }
-    #mEstoque .estoque-nome { overflow-wrap: anywhere; }
+    #mEstoque :is(.estoque-nome, .estoque-preco, .estoque-km) { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
     .estoque-porque { margin: 0; font-size: var(--fs-xs); line-height: 1.35; color: var(--text-muted); overflow-wrap: anywhere; }
     #leadModal .modal-avatar { font-size: var(--fs-md); font-weight: 700; letter-spacing: 0.02em; }
 
@@ -7238,4 +7242,8 @@ details > summary::-webkit-details-marker { display: none; }
         top: 0; height: 100dvh; max-height: none; border-radius: 0;
         padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom);
     }
+}
+/* Movimento reduzido no celular: sem o afundar do toque (é deslocamento); fica a troca de cor. Depois da seção 19 para vencer */
+@media (max-width: 768px) and (prefers-reduced-motion: reduce) {
+    :is(.cel-botao, .cel-dia, .cel-atencao, .agenda-item, .est-chip, .at-passos button, .at-problemas button, .at-travei button, #atIrRegistro):active { transform: none; }
 }

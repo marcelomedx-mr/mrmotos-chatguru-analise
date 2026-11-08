@@ -101,6 +101,8 @@ const NAO_ARRASTA = 'input, select, textarea, [contenteditable="true"], [data-se
                 g.decidiu = true;
                 soltura++;
                 try { o.zona.setPointerCapture(e.pointerId); } catch (err) { /* evento sintético */ }
+                // A espiada da dica e a entrada do cliente anterior (WAAPI) venceriam o transform do dedo: param aqui
+                if (o.el.getAnimations) o.el.getAnimations().forEach(a => a.cancel());
                 o.el.style.transition = 'none';
             }
             const [min, max] = o.limites();

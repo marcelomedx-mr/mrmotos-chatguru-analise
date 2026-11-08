@@ -308,4 +308,14 @@ caso('hora do evento', () => {
     assert.equal(el.style.transform, 'translateX(0px)');
 });
 
+// 20. A espiada da dica e a entrada do cliente (WAAPI) param quando o dedo pega: senão venceriam o transform do dedo
+caso('para as animações', () => {
+    const { el, zona, registro } = montar();
+    let paradas = 0;
+    el.getAnimations = () => [{ cancel: () => { paradas++; } }];
+    arrastar(zona, 250, 300, 200, 300, { passos: 5, ms: 60 });
+    assert.equal(paradas, 1, 'cancela uma vez, quando o gesto é decidido');
+    assert.ok(registro.moveu.length > 1);
+});
+
 console.log(`Regras dos gestos ok (${casos} casos)`);
