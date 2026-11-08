@@ -56,14 +56,20 @@ NIVEL_RACIOCINIO = "low"        # low | medium | high — classificação rende 
 MAX_BYTES_POR_LOTE = 15_000_000  # lote inline aceita até 20 MB; margem de segurança
 # Tier 1 do Gemini: 3M tokens enfileirados somando os lotes ativos (22/09/2026).
 # Medido na v2: ~1.820 tokens de entrada por conversa (prompt + schema ≈ 1.400 + conversa). A v3 tem
-# prompt + schema 1,77× maior (≈ 2.500): estimativa até medir de novo com resumo_tokens().
+# prompt + schema 1,77× maior (≈ 2.500): estimativa até medir de novo com resumo_tokens(). O texto v3.1
+# (REVISAO_PROMPT) deixou prompt + schema 1,23× maior em caracteres (≈ 3.100 tokens).
 MAX_TOKENS_POR_LOTE = 2_500_000
-TOKENS_FIXOS_POR_REQUISICAO = 2_500
+TOKENS_FIXOS_POR_REQUISICAO = 3_100
 # Até isso, chamadas diretas em paralelo (minutos); o Batch API custa metade, mas a fila pode levar
 # horas: fica para reclassificações grandes (ex.: nova versão do prompt)
 LIMITE_CHAMADA_DIRETA = 500
 CHAMADAS_PARALELAS = 8
 VERSAO_PROMPT = "v3"  # mude ao alterar o prompt/schema para reclassificar tudo
+# Revisão do texto do prompt (SYSTEM_PROMPT e pedido incremental). Fica FORA do hash: um texto melhor vale para as
+# PRÓXIMAS classificações sem reclassificar (pagar de novo) as antigas. O registrar() grava em cada classificação
+# qual texto a fez; as gravadas antes desta constante não têm o campo (foram da "v3").
+# v3.1 (2026-11-08): resposta humana x automática, estágio mais avançado, desempate do gargalo, forma de pagamento.
+REVISAO_PROMPT = "v3.1"
 # Conversa do SellFlux (Chat_ID sf_…) só vai para a IA depois de 30 min sem mensagem nova (spec 010). O leitor roda a
 # cada 10 min: sem a espera, cada mensagem de uma conversa em andamento pagaria uma classificação nova.
 ESPERA_SELLFLUX_MIN = 30
@@ -89,25 +95,30 @@ MENSAGENS_DE_CONTEXTO = 6
 # PROMPT E SCHEMA
 # ──────────────────────────────────────────────
 
-SYSTEM_PROMPT = """Você analisa conversas de WhatsApp da MR Motos, loja de motos seminovas em Goiânia (GO) que vende para todo o Brasil. As conversas vêm do ChatGuru: "LEAD" é o cliente; os demais autores são vendedores da loja. Mensagens automáticas (templates) e mídias aparecem entre colchetes.
+SYSTEM_PROMPT = """Você analisa conversas da MR Motos, loja de motos seminovas em Goiânia (GO) que vende para todo o Brasil. As conversas vêm do WhatsApp (pelo ChatGuru) e do Instagram (pelo SellFlux); o cabeçalho "Nome do chat no ChatGuru" vale para as duas origens. "LEAD" é o cliente; os demais autores são da loja.
 
 Seu trabalho é classificar UMA conversa para um painel gerencial de vendas. Responda só com o JSON pedido, em português.
 
+Como ler a conversa:
+- [mensagem automática] é template, robô (inclusive "IA SellFlux") ou disparo automático: NÃO é resposta humana.
+- Mídia sem texto do vendedor ([imagem], [vídeo], [áudio], [documento] etc.) NÃO conta, sozinha, como resposta humana. [áudio transcrito] traz o que foi falado e vale como fala de quem enviou.
+- [não entregue]: o envio falhou e o cliente não recebeu; NÃO é resposta.
+- Fala humana (ou resposta humana) = mensagem de uma pessoa, o cliente ou um vendedor: texto, áudio transcrito ou, do cliente, também mídia. Não contam: mensagem automática, mídia sem texto do vendedor e mensagem não entregue.
+- No Instagram, as respostas que a equipe digitou no app do Instagram podem não aparecer (quando aparecem, vêm como "Equipe (app do Instagram)"). Se as falas do cliente mostram que ele recebeu uma resposta que não está na conversa, considere que houve atendimento humano, sem inventar o que foi dito.
+
 Regras de classificação:
 
-estagio_funil — o ponto MAIS AVANÇADO que a conversa realmente atingiu:
-- sem_atendimento: nenhum vendedor respondeu.
-- primeiro_contato: só saudação ou mensagem automática; nada foi entendido sobre o cliente.
-- sondagem: o vendedor entendeu o que o cliente quer (modelo, forma de pagamento), mas não apresentou valor.
-- simulacao: houve coleta de dados/CPF ou simulação de financiamento.
-- proposta: a loja apresentou preço, parcela ou condição concreta para uma moto.
-- negociacao: houve contraproposta, pedido de desconto, avaliação de troca ou discussão de condições.
-- fechamento: há evidência clara de venda concluída (sinal/pagamento, "fechado" confirmando negócio, entrega/retirada agendada de moto comprada). Na dúvida, NÃO marque fechamento.
+estagio_funil — o ponto MAIS AVANÇADO que a conversa atingiu em algum momento (não o último assunto):
+- sem_atendimento: nenhum vendedor humano respondeu (só mensagens automáticas, mídia sem texto, mensagens não entregues ou nada).
+- primeiro_contato: um vendedor humano respondeu, mas só com saudação; nada foi entendido sobre o cliente. Só mensagem automática, sem vendedor humano, é sem_atendimento.
+- sondagem: o vendedor entendeu o que o cliente quer (modelo, forma de pagamento), sem apresentar valor.
+- simulacao: houve coleta de dados/CPF ou simulação de financiamento, ainda sem preço ou parcela concretos enviados ao cliente.
+- proposta: a loja enviou preço, parcela ou condição concreta para uma moto (ex.: "fica R$ 32.900", "entrada de 5 mil + 36x de 1.100"). Valor concreto enviado = proposta, mesmo que a conversa tenha parado logo depois; resultado de simulação com parcela enviada também é proposta.
+- negociacao: houve contraproposta, pedido de desconto, avaliação da moto de troca ou discussão de condições (entrada, prazo, parcela). "Vou pensar" ou aceite sem ação concreta também é negociacao.
+- fechamento: evidência clara de venda: sinal, Pix ou pagamento feito; "fechado" confirmando o negócio; documentação/transferência; ou entrega/retirada agendada da moto comprada. Na dúvida entre negociacao e fechamento, use negociacao.
 
-gargalo — o principal motivo de a venda não ter avançado (se fechou, use VENDA_FECHADA):
-- SEM_RESPOSTA_VEND: vendedor nunca respondeu.
-- VEND_NAO_SEGUIU: a última pergunta/pedido do cliente ficou sem retorno, ou o vendedor abandonou a conversa.
-- SEM_RESPOSTA_LEAD: o cliente parou de responder sem dar motivo.
+gargalo — o principal motivo de a venda não ter avançado (venda fechada = VENDA_FECHADA, só com estagio_funil fechamento).
+1) Quando o CLIENTE dá o motivo, o motivo dele vence (mesmo que depois ele tenha sumido ou ficado sem resposta). Vale também a loja dizer que não tem a moto (SEM_ESTOQUE) ou que o crédito foi negado (FIN_REPROVADO):
 - SEM_ESTOQUE: a moto desejada não está disponível / já foi vendida.
 - PRECO_ALTO: cliente achou caro ou o valor ficou fora do orçamento.
 - SEM_ENTRADA: faltou valor de entrada.
@@ -119,12 +130,24 @@ gargalo — o principal motivo de a venda não ter avançado (se fechou, use VEN
 - COMPROU_OUTRO_LUGAR: cliente disse que comprou em outro lugar ou desistiu por outra oferta.
 - APENAS_CONSULTA: cliente só estava pesquisando/sem intenção de compra agora.
 - SEM_INTERESSE: cliente disse que perdeu o interesse.
-- NAO_IDENTIFICADO: nenhum dos anteriores dá para afirmar.
+2) Sem motivo dito, desempate pela ÚLTIMA fala humana da conversa (mensagem automática, mídia sem texto do vendedor e mensagem não entregue não contam):
+- SEM_RESPOSTA_VEND: nenhum vendedor humano respondeu (só mensagens automáticas ou nada).
+- VEND_NAO_SEGUIU: a ÚLTIMA fala humana é do CLIENTE e ficou sem retorno; ou o vendedor deixou sem resposta uma pergunta/pedido do cliente e a conversa parou ali.
+- SEM_RESPOSTA_LEAD: a ÚLTIMA fala humana é do VENDEDOR, que respondeu o que o cliente pediu, e o cliente sumiu sem dar motivo. Falta de follow-up do vendedor NÃO muda o gargalo (é medida à parte, em roteiro.fez_follow_up).
+- NAO_IDENTIFICADO: só quando nada disso dá para afirmar; prefira o desempate acima.
 Se o cliente quer VENDER ou consignar a moto dele para a loja, classifique o funil e o gargalo do mesmo jeito, do ponto de vista dessa negociação.
+
+forma_pagamento — a forma que o CLIENTE quer usar (não a que a loja ofereceu):
+- Financiamento: pediu simulação, parcelas ou financiamento.
+- À vista: à vista, Pix ou dinheiro.
+- Cartão: cartão de crédito ou débito.
+- Consórcio: consórcio ou carta de crédito.
+- Oferece moto ou carro na troca: Financiamento + Troca, À vista + Troca ou Cartão + Troca; Troca quando só a troca foi citada, sem dizer como paga a diferença.
+- Não identificada: só quando a conversa não indica nenhuma forma.
 
 interesse — a moto principal que o cliente quer (ou quer vender, se tipo_negocio for venda_para_loja/consignacao). marca e modelo como escritos normalmente (ex.: "Yamaha", "MT-07"). Use null quando não der para saber. ano: ano/modelo citado (ex.: "2022" ou "2021/2022") ou null.
 
-qualidade do atendimento (notas inteiras de 0 a 10; use 0 nas três se não houve resposta do vendedor):
+qualidade do atendimento (notas inteiras de 0 a 10; use 0 nas três se nenhum vendedor humano respondeu):
 - cordialidade: educação, apresentação, tom.
 - proatividade: fez perguntas de qualificação, mandou fotos/vídeos/detalhes, ofereceu alternativas quando não tinha a moto, fez follow-up, puxou para o fechamento.
 - clareza: respondeu exatamente o que foi perguntado, com valores e condições claros.
@@ -361,6 +384,8 @@ def preparar_requisicao(conv, data_ref, modelo, atual):
         "O estado anterior resume o histórico e pode conter interpretações: não o trate como fala literal. "
         "Mantenha os fatos anteriores que continuam válidos; corrija-os se as novas falas os contradizem. "
         "Avalie o atendimento inteiro, não só as novidades. O estágio é o mais avançado já atingido. "
+        "Reaplique as regras atuais a estagio_funil, gargalo e forma_pagamento: o estado anterior pode ter seguido "
+        "regras antigas, e o gargalo muda quando as novas falas trazem o motivo do cliente ou mudam a última fala humana. "
         "Para evidência e resposta_objecao, use apenas falas literais abaixo ou citações já registradas "
         "nesses campos do estado anterior. Não invente falas. Retorne o JSON completo do schema.\n\n"
         f"Estado anterior (cobre {n} mensagens):\n{estado}\n\n"
@@ -467,7 +492,7 @@ def salvar_json(path, dados):
     armazem.acertar_rodada(path, dados)   # só a classificação vai ao banco (o estado do lote não é da rodada)
 
 
-def registrar(cache, chat_id, h, modelo, dados, tokens, memoria=None, tipo_api='classificacao'):
+def registrar(cache, chat_id, h, modelo, dados, tokens, memoria=None, tipo_api='classificacao', revisao_prompt=None):
     cache[chat_id] = {
         "hash": h,
         "modelo": modelo,
@@ -475,6 +500,7 @@ def registrar(cache, chat_id, h, modelo, dados, tokens, memoria=None, tipo_api='
         "tokens": tokens,
         "classificacao": dados,
         'tipo_api': tipo_api,
+        "revisao_prompt": revisao_prompt or REVISAO_PROMPT,   # qual texto classificou (fora do hash)
     }
     if memoria is not None:
         cache[chat_id]["memoria"] = memoria
@@ -666,6 +692,7 @@ def enviar_lotes(client, pendentes, modelo, memorias=None):
         # grava a cada lote para poder retomar mesmo se cair no meio
         salvar_json(BATCH_STATE_PATH, {
             "modelo": modelo,
+            "revisao_prompt": REVISAO_PROMPT,   # o texto pode mudar enquanto o lote está na fila
             "enviado_em": datetime.now().strftime("%Y-%m-%dT%H:%M"),
             "hashes": {chat_id: h for chat_id, h, _ in pendentes},
             "memorias": memorias or {},  # fotografia no envio; o histórico pode mudar enquanto o lote roda
@@ -750,7 +777,8 @@ def acompanhar_lotes(client, cache, esperar=False):
                 motivos[erro.split(":")[0]] += 1
                 continue
             registrar(cache, chat_id, estado["hashes"].get(chat_id), estado["modelo"], dados, tokens_de(r.response),
-                      memoria=estado.get("memorias", {}).get(chat_id), tipo_api='classificacao_lote')
+                      memoria=estado.get("memorias", {}).get(chat_id), tipo_api='classificacao_lote',
+                      revisao_prompt=estado.get("revisao_prompt", "v3"))   # lote de antes da v3.1: texto v3
     salvar_json(OUTPUT_PATH, cache)
     os.remove(BATCH_STATE_PATH)
     if motivos:
