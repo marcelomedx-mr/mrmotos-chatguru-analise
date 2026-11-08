@@ -20,3 +20,13 @@ def test_restauracao_leva_todo_modulo_da_raiz_que_o_pipeline_importa(projeto):
     assert importados, 'nenhum módulo da raiz encontrado: a busca do teste quebrou'
     assert importados <= set(m.MODULOS_PIPELINE)
     assert set(m.MODULOS_PIPELINE) <= set(m.INCLUIR)
+
+
+def test_backup_leva_todo_modulo_python_da_raiz(projeto):
+    """Em 08/11 o servidor.py importava visitas_site, saude_geral e acesso_cloudflare, e o 00_audios importava
+    midia_segura, mas nenhum deles ia no .7z: um servidor restaurado só do backup não abria. Todo .py da raiz
+    entra no backup."""
+    m = carregar(os.path.join(projeto, 'backup.py'))
+    raiz = {n for n in os.listdir(projeto) if n.endswith('.py')}
+    faltam = sorted(raiz - set(m.INCLUIR))
+    assert not faltam, f'módulos da raiz fora do backup: {faltam}'
