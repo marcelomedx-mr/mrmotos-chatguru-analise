@@ -6871,6 +6871,24 @@ function renderTable() {
     }).join('') : '<tr><td colspan="11" class="empty">Nenhum lead com esses filtros. <button type="button" class="btn-secondary vazio-acao" data-leads-limpar>Limpar filtros</button></td></tr>';
 }
 
+// Camada de revisão da classificação (revisao_classificacao.py, no 03): o campo que a revisão corrigiu ganha o selo
+// "revisado", com o valor original da IA no title. Se a equipe ajustou o campo na ficha (_baseLocal), vale o ajuste
+// e o selo não aparece.
+function seloRevisadoNaFicha(c) {
+    const campos = (c.revisao && c.revisao.campos) || {};
+    const base = c._baseLocal || {};
+    [['estagio_funil', 'funil', 'mFunil', v => FUNNEL_LABELS[v] || v],
+     ['gargalo', 'gargalo_cod', 'mGargalo', v => BOTTLENECK_LABELS[v] || v],
+     ['forma_pagamento', 'forma_pagto', 'mFormaPagto', v => v]].forEach(([campo, chave, id, rotulo]) => {
+        if (!(campo in campos) || (chave in base && base[chave] !== c[chave])) return;
+        const selo = document.createElement('span');
+        selo.className = 'badge badge-neutral selo-revisado';
+        selo.textContent = 'revisado';
+        selo.title = `Antes da revisão: ${rotulo(campos[campo]) || '—'}${c.revisao.motivo ? '. ' + c.revisao.motivo : ''}`;
+        document.getElementById(id).append(' ', selo);
+    });
+}
+
 function openLeadModal(leadId, lista = null, origem = null) {
     const c = D.conversas.find(conv => conv.id === leadId);
     if (!c) return;
@@ -6920,6 +6938,7 @@ function openLeadModal(leadId, lista = null, origem = null) {
     set('mFormaPagto', c.forma_pagto);
     set('mFunil', FUNNEL_LABELS[c.funil] || c.funil);
     set('mGargalo', `${c.gargalo_desc} (${BOTTLENECK_LABELS[c.gargalo_cod] || c.gargalo_cod})`);
+    seloRevisadoNaFicha(c);
     let finStatus = 'Não solicitou financiamento';
     if (c.fin_tentou) {
         finStatus = c.fin_aprovado === true ? 'Aprovado ' : c.fin_aprovado === false ? 'Reprovado ' : 'Pendente / Em análise ';

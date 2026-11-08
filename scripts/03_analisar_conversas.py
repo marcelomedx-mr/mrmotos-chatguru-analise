@@ -20,6 +20,7 @@ from collections import defaultdict, Counter
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, BASE_DIR)
 import operacao_local
+import revisao_classificacao  # regras dos fatos, revisores e venda registrada sobre a classificação (2026-11-07)
 import armazem  # conversas, classificação e análise também no dados/painel.db (spec 016, etapa 7b)
 import estoque_central
 import vendas_rm
@@ -1253,6 +1254,15 @@ def main():
     cache_ia = operacao_local.ler(IA_PATH)
     total_ia = sum(1 for c in conversas if c['chat_id'] in classificacao_ia)
     print(f"   [OK] {total_ia:,} com classificação por IA; {len(conversas) - total_ia:,} usarão as regras")
+    # Revisão da classificação (revisao_classificacao.py), antes de contar: sem dados/revisao_classificacao.json, as
+    # regras dos fatos e a venda registrada valem do mesmo jeito
+    contexto_revisao = {
+        'vendas': revisao_classificacao.ler_vendas(os.path.join(BASE_DIR, "dados", "vendas.json"), armazem.ler),
+        'revisoes': revisao_classificacao.carregar_revisoes(os.path.join(BASE_DIR, "dados", revisao_classificacao.ARQUIVO)),
+        'texto_audio': lambda m: modulo_ia().TRANSCRICOES.get(modulo_ia().chave_audio(m.get('link'))),
+        'mascarar': mascarar_texto_livre,
+    }
+    revisadas = Counter()
 
     # 2. Analisar cada conversa
     print(f"\n[>] Analisando conversas...")
@@ -1302,6 +1312,9 @@ def main():
             summary = sem_placa(ia['resumo'])
         else:
             summary = generate_summary(conv, funnel, bottleneck, interest, financing)
+        funnel, bottleneck, financing, revisao = revisao_classificacao.revisar_analise(
+            conv, funnel, bottleneck, financing, GARGALO_DESCRICOES, **contexto_revisao)
+        revisadas[revisao['fonte'] if revisao else None] += 1
 
         # Contabilizar
         funnel_counter[funnel] += 1
@@ -1361,6 +1374,7 @@ def main():
             'primeiro_contato': first_contact,
             'resumo': summary,
             'fonte_classificacao': 'ia' if ia else 'regras',
+            **({'revisao': revisao} if revisao else {}),   # {fonte, campos: valor original, motivo}
             'ia': {
                 'tipo_negocio': ia['tipo_negocio'],
                 'cidade_lead': ia.get('cidade_lead'),
@@ -1374,6 +1388,9 @@ def main():
         resultados.append(resultado)
     
     print(f"   [OK] {len(resultados):,} conversas analisadas")
+    print(f"   [OK] Revisão da classificação: {len(resultados) - revisadas[None]:,} corrigida(s) "
+          f"(regra {revisadas['regra']}, revisor {revisadas['revisor']}, venda {revisadas['venda']}; "
+          f"{len(contexto_revisao['revisoes']):,} veredito(s) no arquivo)")
     
     # 3. Consolidar estatísticas de vendedores
     seller_summary = {}
@@ -1521,6 +1538,7 @@ def main():
             'dia_semana': r['primeiro_contato']['dia_semana_num'] if r['primeiro_contato'] else None,
             'resumo': r['resumo'],
             'fonte': r['fonte_classificacao'],
+            **({'revisao': r['revisao']} if r.get('revisao') else {}),   # a ficha mostra o valor original da IA
             'tipo_negocio': (r['ia'] or {}).get('tipo_negocio'),
             'cidade_lead': (r['ia'] or {}).get('cidade_lead'),
             'prioridade': (r['ia'] or {}).get('prioridade_retomada'),
