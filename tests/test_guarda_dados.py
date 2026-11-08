@@ -109,6 +109,58 @@ def test_guarda_recusa_gravar_e_deixa_ler(tmp_path):
     open(pasta / "vendas.json", "w").close()   # fora do bloco a pasta não é mais protegida
 
 
+def test_nome_relativo_com_dir_fd_vale_na_pasta_do_dir_fd(tmp_path, monkeypatch):
+    """No Linux o shutil.rmtree apaga por descritor de pasta: os.rmdir("dados", dir_fd=fd). A guarda juntava o nome à
+    pasta atual (a do projeto real) e recusava apagar a sobra .copia-banco-backup/dados de uma cópia em /tmp: o backup
+    engolia o erro e o CI falhava (2026-11-08). O nome vale na pasta do descritor; o Windows não tem dir_fd."""
+    monkeypatch.chdir(RAIZ)
+    copia = tmp_path / "copia"
+    protegida = tmp_path / "protegida"
+    pastas = {7: str(copia), 8: str(protegida)}
+    monkeypatch.setattr(guarda_dados, "_pasta_do_fd", pastas.get, raising=False)
+    with guarda_dados.protegendo(protegida) as recusados:
+        for evento, args in [("os.rmdir", ("dados", 7)), ("os.remove", ("raw", 7)), ("os.mkdir", ("dashboard", 0o777, 7)),
+                             ("os.rename", ("dados", "csv_processados", 7, 7)), ("os.rmdir", ("dados", -1))]:
+            if args[-1] == -1:
+                monkeypatch.chdir(copia.parent)   # sem dir_fd: a pasta atual, agora fora do projeto
+            guarda_dados._auditoria(evento, args)
+        for evento, args in [("os.remove", ("vendas.json", 8)), ("os.rename", ("x", "vendas.json", 7, 8)),
+                             ("os.rmdir", ("audios", 8))]:
+            with pytest.raises(PermissionError, match="projeto real"):
+                guarda_dados._auditoria(evento, args)
+    assert [os.path.basename(alvo) for _, _, alvo in recusados] == ["vendas.json", "vendas.json", "audios"]
+    assert all(os.path.dirname(alvo) == str(protegida) for _, _, alvo in recusados)
+
+
+def test_rmtree_de_copia_com_pastas_de_nome_protegido(tmp_path, monkeypatch):
+    """Cópia do projeto em tmp com dados/, dashboard/, raw/ e csv_processados/, apagada a partir da pasta do projeto."""
+    monkeypatch.chdir(RAIZ)
+    copia = tmp_path / ".copia-banco-backup"
+    for nome in ("dados", "dashboard", "raw", "csv_processados"):
+        (copia / nome / nome).mkdir(parents=True)
+        (copia / nome / nome / "x.json").write_text("{}", encoding="utf-8")
+    shutil.rmtree(copia)
+    assert not copia.exists() and not guarda_dados.bloqueios()
+
+
+@pytest.mark.skipif(os.rmdir not in os.supports_dir_fd or not os.path.isdir("/proc/self/fd"),
+                    reason="sem dir_fd (Windows) ou sem /proc")
+def test_dir_fd_de_verdade_dentro_da_pasta_protegida(tmp_path):
+    pasta = tmp_path / "dados"
+    (pasta / "audios").mkdir(parents=True)
+    fd = os.open(str(pasta), os.O_RDONLY)
+    try:
+        assert guarda_dados._pasta_do_fd(fd) == str(pasta)
+        with guarda_dados.protegendo(pasta) as recusados:
+            with pytest.raises(PermissionError, match="projeto real"):
+                os.rmdir("audios", dir_fd=fd)
+            with pytest.raises(PermissionError, match="projeto real"):
+                os.mkdir("novo", dir_fd=fd)
+    finally:
+        os.close(fd)
+    assert len(recusados) == 2 and sorted(os.listdir(pasta)) == ["audios"]
+
+
 def test_pastas_protegidas_sao_as_da_producao():
     assert guarda_dados.PROTEGIDAS == tuple(os.path.join(RAIZ, p) for p in ("dados", "dashboard", "raw", "csv_processados"))
     assert guarda_dados.no_dados_real(os.path.join(RAIZ, "dados", "uso_tokens.jsonl"))

@@ -278,7 +278,11 @@ body.rolou .header { border-bottom-color: var(--separator); }
     letter-spacing: -0.022em;
     margin-right: 6px;
 }
-.header-tools { gap: 8px; flex-shrink: 0; }
+/* Com fonte mais larga que a do sistema (Linux sem a Segoe UI: o CI, 2026-11-08), a barra passava da tela em 2 a 22 px
+   ("Funil e Gargalos", "Explorar Leads"). Agora quem cede é o texto da conexão, que encurta com reticências; os
+   botões e o título ficam inteiros. Com a fonte do sistema sobra espaço e nada muda. */
+.header-tools { gap: 8px; flex-shrink: 1; min-width: 0; }
+.operation-strip { min-width: 0; }
 .filter-bar { flex-shrink: 0; }
 /* Janela mais estreita: a barra se compacta como no macOS (lupa só, ponto de conexão, sem resumo dos filtros) */
 @media (max-width: 1360px) {
@@ -1736,6 +1740,12 @@ details > summary::-webkit-details-marker { display: none; }
     #leadsTable.mobile-cards tbody td::before { content: none; }
     #leadsTable.mobile-cards tbody td:nth-child(2) { order: 1; flex: 1 1 100%; color: var(--text-primary); font-size: var(--fs-md); }
     #leadsTable.mobile-cards tbody td:nth-child(2) .cell-phone { display: none; }
+    /* Nome numa linha só, com reticências, como no cartão da fila: com fonte mais larga (Linux do CI, 2026-11-08) o nome
+       comprido quebrava em 2 linhas e o cartão passava de 320 px. O nome inteiro fica na ficha. O clip com margem não
+       corta a borda da 1ª letra (o "J" passa 1 px da caixa); navegador antigo fica no hidden */
+    #leadsTable.mobile-cards tbody td:nth-child(2) > div:first-child {
+        overflow: hidden; overflow: clip; overflow-clip-margin: 2px; text-overflow: ellipsis; white-space: nowrap;
+    }
     #leadsTable.mobile-cards tbody td:nth-child(1) { order: 2; flex: 1 1 100%; font-size: var(--fs-xs); color: var(--text-muted); }
     #leadsTable.mobile-cards tbody td:nth-child(1) > div { display: inline; font-size: inherit; color: inherit; }
     #leadsTable.mobile-cards tbody td:nth-child(1) > div + div::before { content: ' · '; }

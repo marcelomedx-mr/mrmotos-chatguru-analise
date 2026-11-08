@@ -9,6 +9,39 @@ window.__verificarSandbox = async function ({ celular = false } = {}) {
     const abrirAba = async aba => { document.getElementById('tab-' + aba).click(); await espera(350); };
     const linhasDaFila = () => [...document.querySelectorAll('#oppBody tr')].map(tr => tr.innerText.replace(/\s+/g, ' '));
     const posicao = (lista, nome) => lista.findIndex(l => l.includes(nome));
+    // Quem passa da largura da tela (o 1º elemento que estoura e cujo pai não estoura), para a falha dizer onde mexer
+    const quemEstoura = () => {
+        const fora = el => el.getClientRects().length && el.getBoundingClientRect().right > innerWidth + 1;
+        const recortado = el => { for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) if (getComputedStyle(p).overflowX !== 'visible') return true; return false; };
+        const el = [...document.querySelectorAll('body *')].find(e => fora(e) && !fora(e.parentElement) && !recortado(e));
+        if (!el) return '';
+        const nome = e => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.classList.length ? '.' + [...e.classList].slice(0, 2).join('.') : '');
+        return ` em ${el.parentElement ? nome(el.parentElement) + ' > ' : ''}${nome(el)}`;
+    };
+    const rolagemLateral = () => document.documentElement.scrollWidth > innerWidth + 1;
+    // Fonte mais larga que a do sistema: o Linux do CI não tem a Segoe UI e desenha com uma fonte da largura da
+    // DejaVu Sans; lá o topo passava da tela em 2 a 22 px e o cartão do Explorar Leads no celular ia a 324 px, e aqui
+    // passava (2026-11-08). Espaça as letras até uma amostra ficar com a largura que tem na DejaVu Sans (ou na Verdana,
+    // parecida, no Windows), no peso normal e no negrito dos botões e títulos (o que mais alarga; vale o maior). Onde a
+    // fonte da página já é larga assim (o CI), não muda nada.
+    const comFonteLarga = async fazer => {
+        const amostra = document.createElement('span');
+        amostra.textContent = 'Conectado • registros compartilhados com o time · Funil e Gargalos · Explorar Leads';
+        amostra.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden;white-space:nowrap;font-size:16px;letter-spacing:0';
+        document.body.appendChild(amostra);
+        const fontePagina = getComputedStyle(document.body).fontFamily;
+        const largura = (familia, peso) => { amostra.style.font = `${peso} 16px ${familia}`; return amostra.getBoundingClientRect().width; };
+        const pesos = [400, 600].map(p => ({ atual: largura(fontePagina, p), larga: largura(`'DejaVu Sans', Verdana, ${fontePagina}`, p) }));
+        const letras = amostra.textContent.length;
+        amostra.remove();
+        if (pesos.every(p => p.larga < p.atual * 1.05)) return fazer();   // a fonte da página já é larga
+        const em = Math.max(...pesos.map(p => (p.larga - p.atual) / letras / 16));
+        const estilo = document.createElement('style');
+        estilo.textContent = `*, *::before, *::after { letter-spacing: ${em.toFixed(4)}em !important; }`;
+        document.head.appendChild(estilo);
+        await espera(150);
+        try { return await fazer(); } finally { estilo.remove(); await espera(150); }
+    };
 
     // 1. Visual Apple carregado
     if (!/apple-system/.test(getComputedStyle(document.body).fontFamily)) problemas.push('apple.css não carregou (sem a fonte do sistema)');
@@ -64,7 +97,16 @@ window.__verificarSandbox = async function ({ celular = false } = {}) {
     // 3. Todas as telas abrem sem rolagem lateral
     for (const aba of ['overview', 'opportunities', 'stock', 'sellers', 'products', 'bottlenecks', 'leads']) {
         await abrirAba(aba);
-        if (document.documentElement.scrollWidth > innerWidth + 1) problemas.push(`${aba}: rolagem lateral (${document.documentElement.scrollWidth} > ${innerWidth})`);
+        if (rolagemLateral()) problemas.push(`${aba}: rolagem lateral (${document.documentElement.scrollWidth} > ${innerWidth})${quemEstoura()}`);
+    }
+    // 3b. ... e com a fonte mais larga do Linux do CI: quem cede é o texto da conexão no topo, não a tela
+    if (!celular) {
+        await comFonteLarga(async () => {
+            for (const aba of ['overview', 'opportunities', 'stock', 'sellers', 'products', 'bottlenecks', 'leads']) {
+                await abrirAba(aba);
+                if (rolagemLateral()) problemas.push(`${aba}: rolagem lateral com fonte mais larga (${document.documentElement.scrollWidth} > ${innerWidth})${quemEstoura()}`);
+            }
+        });
     }
 
     // 4. Grupos novos da fila, com os casos fixos e na ordem da regra
@@ -689,8 +731,12 @@ window.__verificarSandbox = async function ({ celular = false } = {}) {
         if (document.querySelector('[data-tip-foot*="explorar leads"]')) problemas.push('balão com "Clique para explorar leads detalhados" num cartão que não abre leads');
         // g. Explorar Leads em cartão compacto, sem a planilha e o link do ChatGuru no celular
         await abrirAba('leads');
-        const alturasLeads = [...document.querySelectorAll('#leadsTableBody tr')].slice(0, 5).map(t => Math.round(t.getBoundingClientRect().height));
+        const alturasDosLeads = () => [...document.querySelectorAll('#leadsTableBody tr')].slice(0, 5).map(t => Math.round(t.getBoundingClientRect().height));
+        const alturasLeads = alturasDosLeads();
         if (alturasLeads.some(a => a > 320)) problemas.push(`cartão do Explorar Leads alto demais no celular: ${alturasLeads.join(', ')} px`);
+        // ... também com a fonte mais larga do Linux do CI (o nome comprido quebrava em 2 linhas: 324 px)
+        const alturasLargas = await comFonteLarga(async () => alturasDosLeads());
+        if (alturasLargas.some(a => a > 320)) problemas.push(`cartão do Explorar Leads alto demais no celular com fonte mais larga: ${alturasLargas.join(', ')} px`);
         if (getComputedStyle(document.getElementById('btnExportCSV')).display !== 'none') problemas.push('Exportar CSV aparece no celular');
         // h. Rótulos da barra de baixo com 12 px, o mínimo do painel
         const rotuloBarra = parseFloat(getComputedStyle(document.querySelector('.tabbar-item')).fontSize);

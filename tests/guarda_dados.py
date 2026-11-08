@@ -66,12 +66,32 @@ def no_dados_real(caminho):
 
 
 # ── 2. Auditoria: gravação neste processo ────────────────────────────────────────────────────────────────────────
-# evento -> posições dos argumentos que são o caminho gravado
-_EVENTOS = {"open": (0,), "os.rename": (0, 1), "os.remove": (0,), "os.rmdir": (0,), "os.mkdir": (0,),
-            "os.truncate": (0,), "os.utime": (0,), "os.chmod": (0,), "os.link": (1,), "os.symlink": (1,),
-            "shutil.copyfile": (1,), "shutil.copytree": (1,), "shutil.move": (0, 1), "shutil.rmtree": (0,),
-            "sqlite3.connect": (0,)}
+# evento -> (posição do caminho gravado, posição do dir_fd dele ou None). Com dir_fd (-1 = sem), um nome relativo vale
+# na pasta do descritor, não na pasta atual: no Linux o shutil.rmtree apaga com os.rmdir("dados", dir_fd=fd).
+_EVENTOS = {"open": ((0, None),), "os.rename": ((0, 2), (1, 3)), "os.remove": ((0, 1),), "os.rmdir": ((0, 1),),
+            "os.mkdir": ((0, 2),), "os.truncate": ((0, None),), "os.utime": ((0, 3),), "os.chmod": ((0, 2),),
+            "os.link": ((1, 3),), "os.symlink": ((1, 2),), "shutil.copyfile": ((1, None),),
+            "shutil.copytree": ((1, None),), "shutil.move": ((0, None), (1, None)), "shutil.rmtree": ((0, 1),),
+            "sqlite3.connect": ((0, None),)}
 _ESCRITA = os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC
+
+
+def _pasta_do_fd(fd):
+    """Pasta aberta no descritor (Linux: /proc/self/fd), ou None se não dá para saber."""
+    try:
+        pasta = os.readlink(f"/proc/self/fd/{fd}")
+    except (OSError, ValueError):
+        return None
+    return pasta if os.path.isabs(pasta) else None
+
+
+def _absoluto(alvo, dir_fd):
+    """O caminho gravado, absoluto: nome relativo com dir_fd vale na pasta do descritor. Sem saber a pasta do
+    descritor, fica a pasta atual (como sem dir_fd), que é a do projeto quando os testes rodam dele."""
+    if os.path.isabs(alvo) or not isinstance(dir_fd, int) or dir_fd < 0:
+        return alvo
+    pasta = _pasta_do_fd(dir_fd)
+    return os.path.join(pasta, alvo) if pasta else alvo
 
 
 def _caminho(valor):
@@ -105,12 +125,14 @@ def _auditoria(evento, args):
         flags = args[2] if len(args) > 2 else 0
         if not isinstance(flags, int) or not flags & _ESCRITA:
             return
-    for i in posicoes:
+    for i, i_fd in posicoes:
         if i >= len(args):
             continue
         alvo = _caminho_sqlite(args[i]) if evento == "sqlite3.connect" else _caminho(args[i])
         if not alvo:
             continue
+        if i_fd is not None and i_fd < len(args):
+            alvo = _absoluto(alvo, args[i_fd])
         alvo_n = _norm(alvo)
         if not any(_dentro(alvo_n, pasta) for pasta in _estado["pastas"]):
             continue
