@@ -159,6 +159,30 @@ def test_equipe_sem_ser_gerente_ve_as_conversas_mas_so_a_propria_avaliacao(servi
     assert meu["venda_credito"] == {"fechou": None, "fechou_colega": True, "assistencias": []}
 
 
+def test_transferencia_guarda_quando_o_responsavel_mudou(servidor):
+    """`em` muda a cada correção; `responsavel_em` só quando o responsável muda (a avaliação e o jogo contam a
+    transferência dele). Ajuste antigo, sem o campo: a primeira correção guarda o `em` antigo."""
+    m, porta, dados_dir, dash = servidor
+    _montar(m, dash)
+    ajustes = dados_dir / "ajustes_leads.json"
+    ajustes.write_text(json.dumps({"meu": {"campos": {"responsavel": CAIO}, "por": "ana", "em": "2026-11-01T10:00",
+                                           "obs": ""}}), encoding="utf-8")
+    assert pedir(porta, "POST", "/api/ajustes", "ana", {"id": "meu", "campos": {"responsavel": CAIO, "prioridade": "alta"}})[0] == 200
+    gravado = json.loads(ajustes.read_text(encoding="utf-8"))["meu"]
+    assert gravado["responsavel_em"] == "2026-11-01T10:00" and gravado["em"] > "2026-11-01T10:00"
+    # o vendedor (agora responsável) corrige outro campo: a transferência e a data dela ficam
+    assert pedir(porta, "POST", "/api/ajustes", "caio", {"id": "meu", "campos": {"prioridade": "media"}})[0] == 200
+    gravado = json.loads(ajustes.read_text(encoding="utf-8"))["meu"]
+    assert gravado["campos"]["responsavel"] == CAIO and gravado["responsavel_em"] == "2026-11-01T10:00"
+    # o gerente transfere de novo: a data passa a ser a de agora
+    assert pedir(porta, "POST", "/api/ajustes", "ana", {"id": "meu", "campos": {"responsavel": BETO}})[0] == 200
+    gravado = json.loads(ajustes.read_text(encoding="utf-8"))["meu"]
+    assert gravado["responsavel_em"] == gravado["em"] > "2026-11-01T10:00"
+    # sem responsável, sem a data
+    assert pedir(porta, "POST", "/api/ajustes", "ana", {"id": "meu", "campos": {"prioridade": "alta"}})[0] == 200
+    assert "responsavel_em" not in json.loads(ajustes.read_text(encoding="utf-8"))["meu"]
+
+
 def test_contestar_so_o_proprio_evento_com_falta_no_prazo_e_uma_vez(servidor):
     m, porta, dados_dir, dash = servidor
     eventos = _montar(m, dash)

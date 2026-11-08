@@ -116,6 +116,20 @@ def test_transferencia_do_gerente_muda_o_responsavel():
     assert [e["vendedor"] for e in de(eventos, "troca", "resposta")] == [A]   # o ato de A continua de A
 
 
+def test_transferencia_conta_de_quando_o_responsavel_mudou_nao_da_ultima_correcao():
+    """O `em` do ajuste muda a cada correção (prioridade, funil...); a transferência começa em `responsavel_em`, gravado
+    só quando o responsável muda. Ajuste antigo, sem o campo: vale o `em`."""
+    ajuste = {"troca": {"campos": {"responsavel": B, "prioridade": "alta"}, "responsavel_em": "2026-11-10T10:10",
+                        "em": "2026-11-12T09:00", "por": "gerente", "obs": ""}}
+    eventos, _, _ = ocorrencias([troca()], registros={"ajustes": ajuste})
+    assert [(e["vendedor"], e["resultado"]) for e in de(eventos, "troca", "esquecido")] == [(B, "fora")]
+    assert av._transferencia(ajuste["troca"], None) == (B, datetime(2026, 11, 10, 10, 10))
+    assert g.responsavel_em(troca(), h(TER, 11), ajuste["troca"]) == B
+    antigo = {"campos": {"responsavel": B}, "em": "2026-11-10T10:10"}
+    assert av._transferencia(antigo, None) == (B, datetime(2026, 11, 10, 10, 10))
+    assert g.responsavel_em(troca(), h(TER, 11), antigo) == B and g.responsavel_em(troca(), h(TER, 10, 9), antigo) == A
+
+
 def test_lead_fora_do_prazo_divide_entre_quem_atendia_e_sem_ninguem_vai_para_o_time():
     convs = [conv("fora", L(h(TER, 11), "Tem MT-07?"), V(h(TER, 11, 16), "Tem sim, R$ 47.900.")),
              conv("b_ativo", L(h(TER, 11, 25), "Tem XRE?"), V(h(TER, 11, 30), "Tem sim, R$ 23.900.", autor=B)),

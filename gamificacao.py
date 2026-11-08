@@ -455,6 +455,12 @@ def _ajuste_campos(ajuste):
     return (ajuste or {}).get("campos") or {}
 
 
+def inicio_transferencia(ajuste):
+    """Desde quando vale a transferência do gerente: `responsavel_em` (servidor.py grava só quando o responsável muda;
+    o `em` muda a cada correção) e, em ajuste antigo sem o campo, o `em`."""
+    return _dt((ajuste or {}).get("responsavel_em") or (ajuste or {}).get("em"))
+
+
 def prioridade_do_jogo(res, ajuste=None, ate=None):
     """A maior entre a da IA e a de uma correção (feita até `ate`): corrigir para baixo não tira o cliente da conta."""
     ia = PRIORIDADE.get(str((res or {}).get("prioridade") or "").lower(), 0)
@@ -466,9 +472,9 @@ def prioridade_do_jogo(res, ajuste=None, ate=None):
 
 def responsavel_em(conv, t, ajuste=None, msgs=None):
     """Autor da última mensagem humana antes de t; com transferência do gerente (ajustes_leads.json, campo
-    responsavel, que só o gerente grava), o transferido a partir do `em` do ajuste."""
+    responsavel, que só o gerente grava), o transferido a partir de quando ela foi feita (inicio_transferencia)."""
     resp = _ajuste_campos(ajuste).get("responsavel")
-    em = _dt((ajuste or {}).get("em"))
+    em = inicio_transferencia(ajuste)
     if resp and em and em <= t:
         return resp
     msgs = _mensagens(conv) if msgs is None else msgs
@@ -843,7 +849,7 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
 
         def resp_em(t, _h=humanos, _th=tempos_h, _aj=ajuste):
             r = _ajuste_campos(_aj).get("responsavel")
-            em = _dt((_aj or {}).get("em"))
+            em = inicio_transferencia(_aj)
             if r and em and em <= t:
                 return r
             k = bisect_left(_th, t)

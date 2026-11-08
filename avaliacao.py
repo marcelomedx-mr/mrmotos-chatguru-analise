@@ -214,7 +214,7 @@ def _mensagens(conv, prontas, indice):
 
 def _transferencia(ajuste, indice):
     resp = g._ajuste_campos(ajuste).get("responsavel")
-    em = g._dt((ajuste or {}).get("em"))
+    em = g.inicio_transferencia(ajuste)   # responsavel_em (só muda quando o responsável muda); ajuste antigo: em
     return (_quem(resp, indice), em) if resp and em else (None, None)
 
 

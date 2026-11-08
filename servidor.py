@@ -1627,6 +1627,11 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             depois = {'campos': campos, 'por': self.usuario, 'em': agora,
                       'obs': texto(req.get('obs'), 300), 'total_msgs': conversa_atual.get('total_msgs'),
                       'ultima_msg_iso': conversa_atual.get('ultima_msg_iso')} if campos else None
+            # Desde quando vale a transferência (a avaliação e o jogo contam dela): só muda quando o responsável muda.
+            # O `em` muda a cada correção; ajuste antigo, sem o campo, guarda o `em` de antes
+            if depois and campos.get('responsavel'):
+                mesmo = (antes or {}).get('campos', {}).get('responsavel') == campos['responsavel']
+                depois['responsavel_em'] = ((antes.get('responsavel_em') or antes.get('em')) if mesmo else None) or agora
             # Nada mudou: não regrava o arquivo nem o registro de auditoria
             if (antes is None and depois is None) or (antes and depois and antes.get('campos') == depois['campos']
                                                       and antes.get('obs') == depois['obs']):
