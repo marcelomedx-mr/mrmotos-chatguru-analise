@@ -31,6 +31,8 @@ celular e etapa 5 do Gestor) já está na `redesign/painel-saas`. O que elas dei
 - 2026-11-08 · prompt v3.1 · medir contra o gabarito da auditoria (pago); a revisão e o painel ainda não leem `revisao_prompt`.
 - 2026-11-08 · tela · rolagem lateral de Oportunidades em 1440 px com o Chromium 158 (2 px); `extract_seller_name` (código
   morto do 01) numa rodada do 01.
+- 2026-11-08 · testes · `test_refino_comportamento_no_navegador` deu "Page crashed" duas vezes na bateria cheia rodada
+  na pasta da produção com o painel no ar (etapas diferentes); sozinho passa. Investigar memória do Chromium.
 
 ## Pendências para decidir (dono)
 
