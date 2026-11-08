@@ -54,6 +54,23 @@ function prioridadeLocal(c, r, hoje) {
     return { valor: base, motivo: c._prioridadeManual ? 'Referência definida pelo time' : 'Intenção da IA ainda recente' };
 }
 
+// 0. Vendas confirmadas pela DATA DA VENDA (spec 019 A, decisão do dono de 08/11/2026): uma regra só em todo o painel
+// (Visão Geral, "No mês", meta, Análises e o gráfico do resultado), dita no rótulo. Venda confirmada sem data não entra em
+// período nenhum: antes caía no dia do 1º contato, e a venda de outubro de um contato de setembro contava em setembro.
+// `dataDaVenda(c)` é a do app.js (registro do time ou RevendaMais); `de`/`ate` vazios = sem limite.
+const ROTULO_DATA_DA_VENDA = 'pela data da venda';
+function vendasPelaData(conversas, de, ate, dataDaVenda) {
+    return (conversas || []).filter(c => {
+        if (!c || c._vendaStatus !== 'confirmada') return false;
+        const d = String(dataDaVenda(c) || '').slice(0, 10);
+        return !!d && (!de || d >= de) && (!ate || d <= ate);
+    });
+}
+function vendasDoMes(conversas, mes, dataDaVenda) {
+    return (conversas || []).filter(c => c && c._vendaStatus === 'confirmada'
+        && !!mes && String(dataDaVenda(c) || '').slice(0, 7) === mes).length;
+}
+
 // 1. Meta mensal (Decisão a): só mostra percentual quando há meta cadastrada para o mês
 function resumoMetaMes(vendasExibidas, metasObj, mesRef, pendentes = 0) {
     const meta = Number((metasObj && metasObj[mesRef] && metasObj[mesRef].loja) || 0);
@@ -1080,6 +1097,8 @@ if (typeof module !== 'undefined' && module.exports) {
         statusVendaLocal,
         prioridadeLocal,
         resumoMetaMes,
+        vendasPelaData,
+        vendasDoMes,
         filtrarVendasRM,
         filtrarDevolucoesRM,
         calcularTarefasFilaDia,

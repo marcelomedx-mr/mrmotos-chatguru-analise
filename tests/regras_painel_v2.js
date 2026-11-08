@@ -856,5 +856,30 @@ vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), contexto);
     assert.equal(resumo.velocidade.pctRapido15m, 50);
 }
 
+// "Vendas do mês" (spec 019 A, decisão do dono de 08/11/2026): uma regra só em todo o painel, pela DATA DA VENDA. Venda
+// confirmada sem data não entra em período nenhum (antes caía no dia do 1º contato: a venda de outubro ia para setembro)
+{
+    assert.equal(typeof contexto.vendasPelaData, 'function', 'vendasPelaData deve existir em operacao.js');
+    assert.equal(typeof contexto.vendasDoMes, 'function', 'vendasDoMes deve existir em operacao.js');
+    assert.equal(vm.runInContext('ROTULO_DATA_DA_VENDA', contexto), 'pela data da venda');
+    const datas = { a: '2026-10-03', b: '2026-10-31T18:00:00', c: '2026-11-01', d: null, e: '2026-10-10' };
+    const conv = (id, status, primeira) => ({ id, _vendaStatus: status, _dia: primeira });
+    const base = [
+        conv('a', 'confirmada', '2026-09-20'),   // contato em setembro, venda em outubro: conta em outubro
+        conv('b', 'confirmada', '2026-10-30'),   // data com hora
+        conv('c', 'confirmada', '2026-10-25'),   // contato em outubro, venda em novembro: fora de outubro
+        conv('d', 'confirmada', '2026-10-05'),   // confirmada sem data: fora de qualquer mês
+        conv('e', 'sugerida', '2026-10-01'),     // sugestão da IA não é venda
+    ];
+    const dataDaVenda = c => datas[c.id];
+    assert.equal(contexto.vendasDoMes(base, '2026-10', dataDaVenda), 2);
+    assert.equal(contexto.vendasDoMes(base, '2026-11', dataDaVenda), 1);
+    assert.equal(contexto.vendasDoMes(base, '2026-09', dataDaVenda), 0, 'o mês do 1º contato não conta');
+    assert.deepEqual(Array.from(contexto.vendasPelaData(base, '2026-10-01', '2026-10-31', dataDaVenda), c => c.id), ['a', 'b']);
+    assert.deepEqual(Array.from(contexto.vendasPelaData(base, '2026-10-31', '', dataDaVenda), c => c.id), ['b', 'c'], 'sem fim: até hoje');
+    assert.equal(contexto.vendasPelaData(base, '', '', dataDaVenda).length, 3, 'sem período: toda venda confirmada com data');
+    assert.equal(contexto.vendasPelaData(null, '', '', dataDaVenda).length, 0);
+}
+
 console.log('Regras do painel v2: meta, carteira s/ RM, tarefas do dia, vendas a conferir, Kanban, setas, atendimento, produtos, navegação do Modo atendimento, baixou o preço, aviso de quentes, pós-venda, recontato, onde investir e estoque em dinheiro verificados.');
 

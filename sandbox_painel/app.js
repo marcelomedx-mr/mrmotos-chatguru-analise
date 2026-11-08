@@ -1431,7 +1431,7 @@ function renderHeader() {
     const rows = baseRows();
     const quentes = quentesAguardando().length;
     document.getElementById('headerTotalConversas').textContent = fmt(rows.length);
-    document.getElementById('headerVendas').textContent = fmt(rows.filter(c => c._vendaStatus === 'confirmada').length);
+    document.getElementById('headerVendas').textContent = fmt(vendasPelaData(baseRows('', ''), G.de, G.ate, dataDaVenda).length);
     document.getElementById('headerPendentes').textContent = fmt(quentes);
     document.getElementById('tabCountOpp').textContent = quentes ? quentes : '';
     renderAlertaQuentes();
@@ -1472,10 +1472,11 @@ function onChartClick(fn) {
 // DRILL-DOWN: de qualquer número para as conversas
 // ═══════════════════════════════════════════════
 
-function drillTo(label, fn, localFilters = {}) {
+// semPeriodo: a lista não se limita ao período do topo pelo 1º contato (ex.: vendas, que vão pela data da venda)
+function drillTo(label, fn, localFilters = {}, { semPeriodo = false } = {}) {
     resetLeadFilters();
     Object.entries(localFilters).forEach(([id, v]) => { document.getElementById(id).value = v; });
-    drill = fn ? { label, fn } : null;
+    drill = fn ? { label, fn, semPeriodo } : null;
     dirtyTabs.add('leads');
     showTab('leads');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1691,10 +1692,10 @@ function renderCommandDeckOverview(R) {
 
         // Período do filtro do topo (7, 30, 90 dias, datas ou Tudo); sem data inicial, desde a primeira venda
         const baseConversasVendas = escopoCarteira ? filaRows() : D.conversas;   // respeita escopoCarteira
-        const dataConf = c => dataDaVenda(c) || c._dia;
         const noIntervalo = (d, a, b) => Boolean(d) && d >= a && d <= b;
         const fimPer = G.ate || (refAte > refDiaRM ? refAte : refDiaRM);   // o fim do filtro, igual ao das conversas
-        const primeiraData = (usarRM ? listaRM.map(v => v.data) : baseConversasVendas.filter(c => c._vendaStatus === 'confirmada').map(dataConf))
+        // Vendas do time pela data da venda (vendasPelaData, operacao.js; spec 019 A): sem data, fora de qualquer período
+        const primeiraData = (usarRM ? listaRM.map(v => v.data) : vendasPelaData(baseConversasVendas, '', '', dataDaVenda).map(dataDaVenda))
             .filter(Boolean).sort()[0];
         const iniPer = G.de || (primeiraData && primeiraData < fimPer ? primeiraData : fimPer);
         const nDias = Math.round((new Date(fimPer + 'T12:00:00') - new Date(iniPer + 'T12:00:00')) / 86400000) + 1;
@@ -1702,7 +1703,7 @@ function renderCommandDeckOverview(R) {
         const antIni = anterior.ini, antFim = anterior.fim;
         const temAnterior = Boolean(G.de);   // em "Tudo" não há período anterior para comparar
         const rotuloPeriodo = rotuloPeriodoG();
-        const confirmadasEm = (a, b) => baseConversasVendas.filter(c => c._vendaStatus === 'confirmada' && noIntervalo(dataConf(c), a, b)).length;
+        const confirmadasEm = (a, b) => vendasPelaData(baseConversasVendas, a, b, dataDaVenda).length;
         const vendasPerRM = listaRM.filter(v => noIntervalo(v.data, iniPer, fimPer)).length;
         const vendasAntRM = listaRM.filter(v => noIntervalo(v.data, antIni, antFim)).length;
         const confirmadasPer = confirmadasEm(iniPer, fimPer);
@@ -1712,7 +1713,7 @@ function renderCommandDeckOverview(R) {
         const mRef = (refDiaRM || '').slice(0, 7) || mAtual;
         const vendasMesRM = listaRM.filter(v => (v.data || '').startsWith(mRef)).length;
         const devolucoesMesRM = devolucoesRM.filter(d => (d.data || '').startsWith(mRef)).length;
-        const confirmadasMes = baseConversasVendas.filter(c => c._vendaStatus === 'confirmada' && (dataConf(c) || '').startsWith(mRef)).length;
+        const confirmadasMes = vendasDoMes(baseConversasVendas, mRef, dataDaVenda);
 
         const pendentes = contarVendasAConferir(filaRows(), vendaAConferir);
         const vendasPerExibidas = usarRM ? vendasPerRM : confirmadasPer;
@@ -1723,8 +1724,8 @@ function renderCommandDeckOverview(R) {
         let tickHtml = '';
         if (infoMeta.temMeta) {
             const rowsTipMeta = usarRM
-                ? `No mês (RevendaMais): ${vendasMesRM} | Vendas confirmadas (time): ${confirmadasMes} | Sugeridas (IA) pendentes: ${pendentes} | Faltam para meta: ${infoMeta.faltam}`
-                : `Vendas confirmadas pelo time no mês: ${confirmadasMes} | Sugeridas (IA) pendentes: ${pendentes} | Faltam para meta: ${infoMeta.faltam}`;
+                ? `No mês (RevendaMais), ${ROTULO_DATA_DA_VENDA}: ${vendasMesRM} | Vendas confirmadas (time): ${confirmadasMes} | Sugeridas (IA) pendentes: ${pendentes} | Faltam para meta: ${infoMeta.faltam}`
+                : `Vendas confirmadas pelo time no mês, ${ROTULO_DATA_DA_VENDA}: ${confirmadasMes} | Sugeridas (IA) pendentes: ${pendentes} | Faltam para meta: ${infoMeta.faltam}`;
             const footTipMeta = usarRM ? 'Fonte: RevendaMais + confirmações do time' : 'Fonte: confirmações do time no painel';
             tickHtml = `<div class="tick-bar" role="meter" aria-valuenow="${totalVendasExibidas}" aria-valuemin="0" aria-valuemax="${infoMeta.meta}"
                 data-tip-title="Meta Mensal de Vendas"
@@ -1799,11 +1800,12 @@ function renderCommandDeckOverview(R) {
         const rotuloMesFonte = usarRM
             ? `No mês (RevendaMais): ${fmt(vendasMesRM)}${infoMeta.temMeta ? `/${fmt(infoMeta.meta)}` : ''}`
             : `No mês (time): ${fmt(confirmadasMes)}${infoMeta.temMeta ? `/${fmt(infoMeta.meta)}` : ''}`;
+        // "Definir meta" só para quem pode gravar a meta (spec 019 C); o vendedor vê só o aviso
         const blocoMetaHtml = infoMeta.temMeta
-            ? `<div class="cmd-sub-note">${infoMeta.percentual}% da meta${usarRM && devolucoesMesRM > 0 ? ` · ${devolucoesMesRM} dev.` : ''}</div>`
+            ? `<div class="cmd-sub-note">${infoMeta.percentual}% da meta · ${ROTULO_DATA_DA_VENDA}${usarRM && devolucoesMesRM > 0 ? ` · ${devolucoesMesRM} dev.` : ''}</div>`
             : `<div class="cmd-sub-note">
-                <span>${esc(infoMeta.rotulo)}${usarRM && devolucoesMesRM > 0 ? ` · ${devolucoesMesRM} dev.` : ''}</span>
-                <button type="button" class="btn-link cmd-foot-cta" id="cmdBtnDefinirMeta">${esc(infoMeta.acao)} →</button>
+                <span>${esc(infoMeta.rotulo)} · ${ROTULO_DATA_DA_VENDA}${usarRM && devolucoesMesRM > 0 ? ` · ${devolucoesMesRM} dev.` : ''}</span>
+                ${podeEditarMetas() ? `<button type="button" class="btn-link cmd-foot-cta" id="cmdBtnDefinirMeta">${esc(infoMeta.acao)} →</button>` : ''}
                </div>`;
 
         elVendas.innerHTML = `
@@ -2130,7 +2132,8 @@ function renderOverview(R) {
     if (typeof renderMinhaSemana === 'function') renderMinhaSemana();   // jogo do atendimento (gamificacao.js)
     renderVendasLoja();
     renderCommandDeckOverview(R);
-    const vendidos = R.filter(c => c._vendaStatus === 'confirmada');
+    // Vendas do período pela data da venda (spec 019 A): a conversa pode ter começado antes do período
+    const vendidos = vendasPelaData(baseRows('', ''), G.de, G.ate, dataDaVenda);
     const confirmadas = vendidos.length;
     const sugeridas = R.filter(c => c._vendaStatus === 'sugerida').length;
     const compradores = R.filter(c => c.tipo_negocio === 'compra' || c.tipo_negocio === 'troca');
@@ -2148,16 +2151,17 @@ function renderOverview(R) {
     const medT1R = rows => { const t = rows.map(c => c.tempo_1a_resposta).filter(x => x != null && x >= 0); return t.length ? median(t) : null; };
 
     const vendasRMPeriodo = obterVendasReaisRM().filter(v => (!G.de || v.data >= G.de) && (!G.ate || v.data <= G.ate));
-    const cobTexto = vendasRMPeriodo.length ? ` • ${fmt(confirmadas)} de ${fmt(vendasRMPeriodo.length)} vendas da loja (${pct(confirmadas, vendasRMPeriodo.length)} no WhatsApp)` : '';
+    // Mais vendas do time que da loja (RevendaMais ainda sem a venda lançada): a cobertura em % não faz sentido
+    const cobTexto = vendasRMPeriodo.length && confirmadas <= vendasRMPeriodo.length ? ` • ${fmt(confirmadas)} de ${fmt(vendasRMPeriodo.length)} vendas da loja (${pct(confirmadas, vendasRMPeriodo.length)} no WhatsApp)` : '';
 
     document.getElementById('kpiGrid').innerHTML = [
         kpi('message', fmt(R.length) + delta(R.length, A && A.length, {}, ant), 'Leads no período', `${fmt(Math.round(R.length / nDias))} por dia com atividade`, 'kpi-primary',
             'Explorar todos', () => drillTo('todos os leads do filtro', null)),
-        kpi('check-circle', fmt(confirmadas) + delta(confirmadas, A && A.filter(c => c._vendaStatus === 'confirmada').length, {}, ant), 'Vendas confirmadas (time)',
-            `${fmt(sugeridas)} indicações da IA aguardam conferência`
+        kpi('check-circle', fmt(confirmadas) + delta(confirmadas, ant && vendasPelaData(baseRows('', ''), ant.de, ant.ate, dataDaVenda).length, {}, ant), 'Vendas confirmadas (time)',
+            `Pela data da venda • ${fmt(sugeridas)} indicações da IA aguardam conferência`
                 + (compradores.length && !vendasRMPeriodo.length ? ` • ${pct(confirmadas, compradores.length)} dos compradores` : '')
                 + cobTexto, 'kpi-success',
-            'Ver confirmadas', () => drillTo('vendas confirmadas pelo time', c => c._vendaStatus === 'confirmada')),
+            'Ver confirmadas', () => { const ids = new Set(vendidos.map(c => c.id)); drillTo(`vendas confirmadas pelo time no período (${ROTULO_DATA_DA_VENDA})`, c => ids.has(c.id), {}, { semPeriodo: true }); }),
         kpi('file-text', pct(R.filter(c => c._proposta).length, R.length) + delta(taxaProp(R), A && taxaProp(A), { pontos: true, fmtAnt: pctN }, ant), 'Chegaram a proposta',
             `${fmt(R.filter(c => c._proposta).length)} leads receberam valor/condição`, 'kpi-warning',
             'Ver', () => drillTo('leads que chegaram a proposta ou além', c => c._proposta)),
@@ -3079,7 +3083,7 @@ function renderCanais(R) {
         { key: 'leads', label: 'Leads', num: true, fmt: fmt },
         { key: 'share', label: '% do total', num: true, fmt: v => pctN(v) },
         { key: 'proposta', label: 'Chegou a proposta', num: true, html: r => pctComN(r.proposta, r.leads), title: '% dos leads do canal que receberam valor/condição ou foram além (entre parênteses, quantos leads)' },
-        { key: 'vendas', label: 'Vendas', num: true, fmt: fmt },
+        { key: 'vendas', label: 'Vendas destes leads', num: true, fmt: fmt, title: 'Vendas confirmadas dos leads que chegaram por este canal no período (a conversão do canal). O total de vendas do período, pela data da venda, está no cartão Vendas confirmadas.' },
         { key: 'semAtend', label: 'Sem atendimento humano', num: true, fmt: v => pctN(v), bad: v => v > 0.1 },
         { key: 't1r', label: 'Mediana 1ª resposta', num: true, fmt: v => v == null ? '—' : formatMinutes(v) },
     ], linhas, { sort: 'leads', onRow: r => drillTo(`canal ${r.canal}`, c => c.canal === r.canal) });
@@ -4709,8 +4713,8 @@ function renderMetas() {
     document.getElementById('metasInfo').textContent = (escopoCarteira
         ? 'As vendas do RevendaMais não aparecem para login de carteira.'
         : jan.comparaMeta
-            ? `Vendas do RevendaMais ${periodo}.` + (mes === mesAtual() ? ` Dia ${jan.dia} de ${jan.diasMes}.` : '')
-            : `Vendas do RevendaMais ${periodo}. Para ver ritmo e % da meta, escolha "Este mês".`)
+            ? `Vendas do RevendaMais ${periodo}, ${ROTULO_DATA_DA_VENDA}.` + (mes === mesAtual() ? ` Dia ${jan.dia} de ${jan.diasMes}.` : '')
+            : `Vendas do RevendaMais ${periodo}, ${ROTULO_DATA_DA_VENDA}. Para ver ritmo e % da meta, escolha "Este mês".`)
         + (temMeta ? '' : ` Sem meta para ${nomeMes}.`)
         + (filtrado ? ` Só ${shortName(G.vendedor)}; a linha Loja soma todos.` : '')
         + (extras.some(l => l.rotulo.endsWith('(só no RevendaMais)')) ? ' "Só no RevendaMais": nome sem vendedor no painel.' : '')
@@ -4726,7 +4730,7 @@ function renderMetas() {
         <td class="num ${l.meta && l.ritmo != null && l.ritmo >= l.meta ? 'cell-good' : l.meta && l.ritmo != null ? 'cell-bad' : ''}">${l.ritmo == null ? '—' : fmt(l.ritmo)}</td>
         <td class="num">${l.pct == null ? '—' : pctN(l.pct)}</td></tr>`;
     document.getElementById('tblMetas').innerHTML = `<thead><tr><th>Vendedor</th><th class="num" title="Meta de ${esc(nomeMes)}">Meta</th>
-        <th class="num" title="Vendas lançadas no RevendaMais no período do filtro do topo">Vendas (RevendaMais)</th>
+        <th class="num" title="Vendas lançadas no RevendaMais no período do filtro do topo, pela data da venda">Vendas (RevendaMais)</th>
         <th class="num" title="Projeção para o fim do mês no ritmo atual">Ritmo</th>
         <th class="num">% da meta</th></tr></thead><tbody>${linhas.map(l => tr(l, shortName(l.nome))).join('')}${extras.map(l => tr(l, l.rotulo)).join('')}</tbody>
         <tfoot>${tr(loja, 'Loja')}</tfoot>`;
@@ -5125,6 +5129,8 @@ function renderSellers(R) {
     const doDia = (a, campo) => (ativ.temDados ? (a ? a[campo] : 0) : null);
     // No placar entra também quem só atendeu cliente antigo no período (sem lead novo)
     const noPlacar = [...new Set([...vendedores, ...ativ.porVendedor.keys()])].sort();
+    // Vendas do período pela data da venda (spec 019 A), não pelo dia do 1º contato do lead
+    const vendasDoPeriodo = vendasPelaData(baseRows('', '', { semVendedor: true }), G.de, G.ate, dataDaVenda);
     const linhas = noPlacar.map(v => ({
         vendedor: v,
         desligado: desligado(v),
@@ -5132,6 +5138,7 @@ function renderSellers(R) {
         // O checklist do colega fica em branco para quem não é gerente: a coluna não vira ranking
         ...passosDe(checklistConversas(verChecklistDe(v) ? R : [], v, { porVendedor })),
         quentes: quentes.filter(c => c.vendedor_principal === v).length,
+        vendas: vendasDoPeriodo.filter(c => c.vendedor_principal === v).length,
         atendidas: doDia(ativ.porVendedor.get(v), 'conversas'),
         soModelo: doDia(ativ.porVendedor.get(v), 'soModelo'),
         mensagens: doDia(ativ.porVendedor.get(v), 'mensagens'),
@@ -5140,6 +5147,7 @@ function renderSellers(R) {
         ...statsVendedor(R.filter(c => naEquipe(c.vendedor_principal))),
         ...passosDe(checklistConversas(R.filter(c => naEquipe(c.vendedor_principal)))),
         quentes: quentes.filter(c => naEquipe(c.vendedor_principal)).length,
+        vendas: vendasDoPeriodo.filter(c => naEquipe(c.vendedor_principal) && (!G.vendedor || c.vendedor_principal === G.vendedor)).length,
         atendidas: doDia(ativ.time, 'conversas'),
         soModelo: doDia(ativ.time, 'soModelo'),
         mensagens: doDia(ativ.time, 'mensagens'),
@@ -5161,7 +5169,7 @@ function renderSellers(R) {
         { key: 't1rUtil', label: '1ª resp. (útil)', num: true, fmt: v => v == null ? '—' : formatMinutes(v), bad: v => v != null && v > 30, good: v => v != null && v <= 10, title: 'Mediana contando só o tempo dentro do horário comercial: lead das 22h respondido às 8h05 conta 5 min. É a comparação justa entre vendedores.' },
         { key: 'naoSeguiu', label: 'Sem seguimento', num: true, html: r => pctComBarra(r.naoSeguiu, r.leads, 'danger'), bad: v => v > time.naoSeguiu * 1.3, title: '% dos leads em que a IA apontou que o vendedor abandonou a conversa' },
         { key: 'proposta', label: 'Chegou a proposta', num: true, html: r => pctComBarra(r.proposta, r.leads, 'primary'), good: v => v > time.proposta * 1.15, title: '% dos leads que receberam valor/condição ou foram além (entre parênteses, quantos leads)' },
-        { key: 'vendas', label: 'Vendas', num: true, fmt: fmt },
+        { key: 'vendas', label: 'Vendas', num: true, fmt: fmt, title: 'Vendas confirmadas no período, pela data da venda (a conversa pode ter começado antes)' },
         { key: 'passos', label: 'Atendimento', num: true, html: r => pctComBarra(r.passos, r.passosAplicaveis, 'info'), title: 'Passos do checklist que o vendedor fez ÷ os que se aplicavam nas conversas que ele atendeu (entre parênteses, quantos passos). Cada passo conta para quem fez; o que faltou só pesa para quem atendeu de verdade.' + (gerenteDoChecklist() ? '' : ' Você vê o seu e o do time; o de cada colega, só o gerente.') },
         { key: 'quentes', label: 'Quentes', num: true, html: r => {
             const num = fmt(r.quentes);
@@ -6736,7 +6744,7 @@ function applyFilters() {
     const search = v('filterSearch').toLowerCase().trim();
     const searchDigits = search.replace(/\D/g, '');
 
-    filteredLeads = baseRows().filter(c => {
+    filteredLeads = (drill?.semPeriodo ? baseRows('', '') : baseRows()).filter(c => {
         if (drill && !drill.fn(c)) return false;
         if (funnel && c.funil !== funnel) return false;
         if (bottleneck && c.gargalo_cod !== bottleneck) return false;
