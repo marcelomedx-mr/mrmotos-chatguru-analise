@@ -59,11 +59,11 @@ SOBRA_VIVA_HORAS = 24
 
 # Módulos da raiz que o 01 e o 03 importam: entram no backup e na reconstrução isolada
 MODULOS_PIPELINE = ('operacao_local.py', 'estoque_central.py', 'vendas_rm.py', 'armazem.py', 'revisao_classificacao.py',
-                    'gamificacao.py', 'avaliacao.py')
+                    'gamificacao.py', 'avaliacao.py', 'inteligencia.py', 'historico_ia.py', 'custos_ia.py')
 
 # Caminhos relativos à pasta do projeto
 INCLUIR = [
-    'scripts', 'dashboard', 'atualizar.py', 'vigiar.py', 'servidor.py', *MODULOS_PIPELINE, 'dossie_motor.py', 'historico_ia.py', 'custos_ia.py',
+    'scripts', 'dashboard', 'atualizar.py', 'vigiar.py', 'servidor.py', *MODULOS_PIPELINE, 'dossie_motor.py',
     'backup.py', 'iniciar_com_windows.py', 'COMO_USAR.md', 'requirements.txt',
     # módulos da raiz que o servidor.py e os scripts importam (sem eles, um servidor restaurado só do .7z não abre)
     'acesso_cloudflare.py', 'instagram_estoque.py', 'midia_segura.py', 'saude_geral.py', 'venda_unica.py',
@@ -98,6 +98,10 @@ INCLUIR = [
     os.path.join('dados', 'avaliacao_estado.json'),
     os.path.join('dados', 'avaliacao_contestacoes.json'),
     os.path.join('dados', 'vendedores_nomes.json'),
+    # inteligência comercial (spec 019, frente G): a foto das 8h da fila (não se refaz: a fila muda) e o registro de
+    # mensagens copiadas no painel (gravado pelo servidor)
+    os.path.join('dados', 'inteligencia_estado.json'),
+    os.path.join('dados', 'mensagens_copiadas.json'),
 ]
 
 
