@@ -46,6 +46,32 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   IGSID (`from` "ig_<conta>_<IGSID>" do atendimento = `participantId` do Zernio; 61 de 61 em 01/11). Sem duplicar o
   envio do próprio SellFlux: mesma conversa, ±2 min, texto igual. Falha do ig-intel não derruba a leitura do SellFlux.
   Resposta antes do primeiro atendimento no SellFlux ou de quem não tem conversa lá fica fora. Detalhe no `00s`.
+- **2026-11-03 · Banco do Painel (`armazem.py`, spec 016) em modo duplo.** `MRMOTOS_PAINEL_BANCO=duplo` e
+  `MRMOTOS_PAINEL_RODADA=duplo` gravam no banco e nos JSON; a vigia compara uma vez por dia e a aba Saúde mostra.
+  Semana de comparação até 10/11. Voltar atrás: apagar as chaves (os JSON têm tudo).
+- **2026-11-07 · Prompt v3.1 sem reclassificar: `VERSAO_PROMPT` fica `v3`; `REVISAO_PROMPT` marca o texto novo**
+  (`scripts/02_classificar_ia.py`, fora do hash). O texto melhorado vale só para as próximas classificações, e cada
+  uma grava `revisao_prompt` (sem o campo, foi a v3). Por quê: o hash cobre só `VERSAO_PROMPT|modelo|conversa
+  formatada`, e reclassificar a base é pago.
+- **2026-11-08 · Regras do prompt v3.1** (auditoria às cegas de 166 conversas e revisão de 2.800). Mensagem automática,
+  mídia sem texto do vendedor e mensagem não entregue não são resposta humana. Estágio é o mais avançado: valor concreto
+  enviado é proposta; contraproposta, desconto ou troca é negociação; na dúvida entre negociação e fechamento,
+  negociação. Gargalo: o motivo dito pelo cliente vence; sem motivo, desempata a última fala humana, e follow-up não
+  muda o gargalo. `forma_pagamento` é a que o cliente quer usar.
+- **2026-11-07 · Camada de revisão da classificação** (`revisao_classificacao.py`, no 03 antes de contar funil,
+  gargalos e vendedores): IA < regras dos fatos < revisor válido < venda registrada. A conversa corrigida leva
+  `revisao` {fonte, campos com o valor original, motivo} ao `data.js`; a ficha do sandbox mostra o selo "revisado".
+  Por quê: corrigir a IA sem chamar a API.
+- **2026-11-07 · As regras dos fatos só corrigem contradição provada** (sem_atendimento ou SEM_RESPOSTA_VEND com
+  resposta humana; SEM_RESPOSTA_LEAD com o cliente por último; só mensagens automáticas → SEM_RESPOSTA_VEND). Motivo
+  dado pelo cliente, VENDA_FECHADA e forma de pagamento nunca mudam por regra; o que pede leitura fica para os revisores.
+- **2026-11-07 · Veredito de revisor (`dados/revisao_classificacao.json`) só vale com confiança alta ou média e com a
+  conversa igual à revisada** (mesma `ultima_mensagem_iso` e mesmo total de mensagens). Se a conversa mudou, vale a IA nova.
+- **2026-11-07 · Venda confirmada no painel vira fechamento/VENDA_FECHADA**, salvo se for de mais de 3 dias antes do
+  1º contato (pós-venda, mesma regra do RevendaMais). Venda negada pelo time desfaz o fechamento da IA (volta para negociação).
+- **2026-11-08 · Regras de texto do 03 (conversas sem IA):** "nota fiscal" sozinha não é fechamento; "fica" só é
+  proposta seguido de valor; "cartão de crédito" é Cartão, não financiamento; só "aprovado/aprovada/aprovou" contam
+  como crédito aprovado. Por quê: frases comuns tiravam leads ativos da fila ou inflavam proposta e aprovação.
 
 ## Vendas e indicadores
 
@@ -57,6 +83,20 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   vendas para importar. Ficam em `dados/vendas.json`; resultados de retomada em `dados/retomadas.json`.
 - **Venda = compra ou troca confirmada por uma pessoa.** Consignação e venda para a loja não contam.
   O que a IA indica fica em "Vendas a confirmar" até alguém confirmar (`COMO_USAR.md`).
+- **2026-11-07 · Venda do RevendaMais ligada à conversa em cascata:** telefone → certo; nome do comprador parecido com
+  o do contato e conversa ativa na janela → forte; moto citada + vendedor da venda + janela de 30 dias antes a 3
+  depois, candidata única → provável; várias → ambígua (conferir); nenhuma → salão. **Só certo, forte e revisado
+  contam como venda; provável aparece à parte, fora das contas** (`vendas_rm.ligar_conversas`, `scripts/ligar_vendas_rm.py`).
+- **2026-11-07 · Telefone vale nas variações dos dois lados** (contato, número digitado pelo cliente, número do
+  e-mail): com e sem DDD (sem DDD, completa com o da conversa e com o 62) e com e sem o 9. Número digitado em mais de 3
+  conversas é da loja ou da equipe e não conta.
+- **2026-11-07 · No Painel a venda ligada entra só como `venda_rm`** {data, vendedor, veículo, ano, método, confiança},
+  nunca nome, telefone, placa ou `rm_id`; a venda tem id opaco (HMAC do `rm_id` e do dia com a chave local).
+- **2026-11-04 · Canal "Instagram" é só a conversa no direct (SellFlux, `sf_`)**; quem chamou no WhatsApp vindo do
+  Instagram vira "WhatsApp via Instagram" (`classify_channel` no 03). Por quê: o direct tem atendimento e respostas
+  próprios (SellFlux e Zernio).
+- **2026-11-08 · Barra de modalidades da Visão geral:** "Outros / Não informado" = leads fora de Fin, Troca e À vista
+  (a união; `contarModalidades`). As três continuam se sobrepondo.
 - **2026-10-19 · A fila de oportunidades segue o período do topo pela data da última mensagem** (no
   redesign; substitui a de 23/09, que ignorava o período). "7 dias" mostra quem conversou nos últimos 7 dias,
   mesmo com primeiro contato antigo; "Tudo" mostra a fila inteira. Os cartões da Visão Geral que abrem a
@@ -147,8 +187,8 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   vazio para ele (testado em `tests/test_servidor.py`).
 - **2026-10-16 · Vendas e devoluções lançadas no RevendaMais são série própria nos gráficos** (semanal,
   tabela de modelos, movimentação da loja): pela data da operação, sem depender da IA nem dos filtros
-  de leads, e escondidas para o login de carteira. O RevendaMais não diz o comprador: o cruzamento com
-  as conversas é por modelo e data e só aponta candidatos.
+  de leads, e escondidas para o login de carteira. A ligação de cada venda com a conversa segue a cascata
+  de 2026-11-07 (em Vendas e indicadores).
 - **2026-10-16 · Venda do RevendaMais com o telefone da conversa conta como venda confirmada** (pelo
   WhatsApp), se a compra foi a partir de 3 dias antes do 1º contato; antes disso é pós-venda e não conta.
   A decisão do time na ficha prevalece. Do alerta por e-mail fica só dia, vendedor, veículo, ano e o HMAC
@@ -202,6 +242,8 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   enquanto.** Exige CPF do cliente e as credenciais da loja em cada banco, e o painel não guarda CPF.
   No máximo um piloto pequeno no ambiente de testes. Alternativa preferida: um pré-simulador de parcela
   próprio (tabela Price com taxas definidas pela loja), sem CPF nem terceiros.
+- **2026-10-16 · Teste de nova interface (UX v2, páginas `*_teste` e `preview_ux_v2`) descartado pelo dono.** Está em
+  `_obsoletos/dashboard/` e `_obsoletos/tests/`. Não retomar sem o dono pedir.
 
 ## Backup
 
@@ -251,10 +293,62 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   e 30 dias) e todos os posts do Instagram. O botão "Post" do card virou "Posts (N)" e abre a ficha nessa parte. O "mais
   visto" é o post de maior alcance (pessoas diferentes; dá para comparar reels com carrossel), não o de maior lift: em
   28/10, o lift apontava um carrossel em 7 das 21 motos com post. Posts e capas lidos do ig-intel só quando a ficha abre.
+- **2026-11-04 · Celular, duas rodadas aprovadas pelo dono** (c61db86 e 7ec7a18, publicadas em 04/11; no computador nada
+  muda): só a linha do título fica presa no topo; fila com busca e "Ajustar" numa linha e cartão compacto; Atender em uma
+  coluna com o botão fixo "O que aconteceu?"; botões com nome; balão só com mouse; Kanban só fora do celular. O item 7
+  (Estoque no celular) espera o dono.
+- **2026-11-08 · Busca por telefone (lista de Leads e Ctrl+K) compara também DDD + 8 últimos dígitos**
+  (`digitosTelefone`/`telefoneCasa` em `app.js`, mesma regra de `vendas_rm.normalizar_telefone`): o formato antigo do
+  WhatsApp, sem o 9, e o novo se acham. A comparação crua continua.
+- **2026-11-08 · O estoque do lead aceita também a moto cuja chave de `cruzarEstoque` é a do lead** (`motoServeAoLead`,
+  recalculado em `aplicarVendas`); pela chave vale a marca do modelo (`MODELOS`), como no lado da moto. Por quê: o lead
+  de "CB600F" perdia a "CB 600F Hornet" do site.
+- **2026-11-08 · Card e ficha da moto mostram quantos buscam moto parecida ao todo**
+  (`clustersCompradoresMoto().totalCategoria`); o Radar segue listando os 5 mais recentes.
+
+## Jogo do atendimento (sandbox)
+
+- **2026-11-08 · Jogo do atendimento v1, piloto, chave `MRMOTOS_GAMIFICACAO` (vazio, `sombra` ou `1`).** Meta do time
+  em degraus (base 37% + 3 pontos na 1ª semana, + 2 por semana; início padrão 23/11); estrela só em "resposta" (conteúdo
+  em até 15 min úteis, lead com a loja aberta) e "retomada" (chamar de novo até o 2º dia trabalhado). Ritmo e roteiro só
+  informam o gerente. XP, níveis e mural ficaram para depois (complexidade e piloto curto).
+- **2026-11-08 · O item individual conta só o lead que chegou com a loja aberta**; a fila da noite fica com o time.
+  Por quê: quem faz plantão ganharia de graça.
+- **2026-11-08 · Lead fora do prazo é falta dividida entre quem estava atendendo na hora** (mandou mensagem até 60 min
+  antes ou depois). Por quê: tira o incentivo de deixar o lead de 14 min para o colega sem punir quem estava fora do
+  WhatsApp; dividir entre todos do dia deixava o vendedor de pouco volume com 0% em todas as semanas.
+- **2026-11-08 · Escala do jogo: todo vendedor trabalha nos dias de loja aberta, menos as folgas de `dados/folgas.json`**
+  (registradas pelo gerente). Sem mensagem no dia não é folga: dava para salvar a sequência ficando calado.
+- **2026-11-08 · Registro de retomada sem mensagem vale no máximo 1 a cada 3 acertos da semana**; o que passar conta como fora.
+- **2026-11-08 · Em `sombra` o bloco do jogo vai só para `dados/gamificacao_sombra.json`, nunca para o `data.js`.**
+  Ligar com `1` só depois de reiniciar o `servidor.py` com o filtro `bloco_da_carteira`.
+
+## Testes
+
+- **2026-11-07 · Teste nunca grava no `dados/` real.** `tests/guarda_dados.py` (ligado pelo conftest) desvia para tmp os
+  caminhos do `dados/` dos módulos da raiz, inclusive valores padrão de funções; recusa com `PermissionError` gravar em
+  `dados/`, `dashboard/`, `raw/` e `csv_processados/` do projeto (o teste falha mesmo se o erro for engolido) e compara o
+  retrato do `dados/` no começo e no fim. Por quê: 887 linhas de teste no `uso_tokens.jsonl` distorciam a tela de custos.
+- **2026-11-07 · Com o painel no ar (a porta 8080 local responde), mudança no `dados/` no fim da sessão vira aviso**,
+  porque servidor e vigia gravam lá sozinhos. Linha de teste nova no `uso_tokens.jsonl` e gravação recusada falham sempre.
+- **2026-11-07 · Linha de teste no `uso_tokens.jsonl` = modelo que não é o `MODELO_PADRAO` do 02, nem o `MODELO` do
+  00_audios, nem `gemini-*`.** Linha sem modelo ou que não é JSON fica. Limpeza: `python -P scripts/limpar_uso_de_teste.py`
+  (simula; `--confirmar` faz cópia datada e usa a trava do `atualizar.py`).
+- **2026-11-08 · Portas sorteadas pelos testes de navegador ficam fora de 8700-8799** (Dossiê 8765, ig-intel 8787,
+  previews 8766-8768). Por quê: no Windows o `http.server` divide a porta sem erro. `tests/test_portas_dos_testes.py` confere.
+- **2026-11-08 · O playwright do CI fica fixo na versão do `node_modules` da loja (1.64.1, Chromium 156).** Ao atualizar
+  um, atualize o outro (`.github/workflows/testes.yml`).
 
 ## Forma de trabalhar com agentes
 
 - **2026-10-05 · Implementar e revisar no próprio agente, sem workflows de vários agentes.** Duas
   vezes eles estouraram o limite mensal de uso relendo os arquivos grandes.
+- **2026-11-07 · Time de agentes nesta rodada, a pedido do dono** (exceção à decisão de 05/10; o limite de uso estourou
+  uma vez: dividir em rodadas menores). Cada agente num worktree e numa branch `time/*`; o coordenador junta, roda a
+  bateria inteira e publica.
+- **2026-11-07 · O dono autorizou ler os dados de clientes para análise (os clientes consentiram)**; relatórios,
+  commits e testes seguem sem dado pessoal.
 - **2026-10-16 · Regras e memória compartilhadas ficam no repositório** (`AGENTS.md` e esta pasta),
   para Claude e Codex enxergarem o mesmo contexto.
+- **2026-11-08 · O que sai de uso vai para `_obsoletos/AAAA-MM-DD/`.** Worktree juntado sai por `git worktree remove`,
+  depois de guardar um patch; a branch sai só com `git branch -d`.
