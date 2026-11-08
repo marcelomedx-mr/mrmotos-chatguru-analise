@@ -421,6 +421,27 @@ body {
 
 small { font-size: var(--fs-xs); }   /* o padrão do navegador (0,83em) cairia abaixo de 12 px */
 
+/* Utilitários: estados que o JS liga e que precisam vencer qualquer componente. O único lugar com !important
+   (fora do movimento reduzido e do canvas do Chart.js, que recebe largura inline). */
+[hidden] { display: none !important; }
+.cell-bad { color: var(--accent-danger-light) !important; font-weight: 600; }
+.cell-good { color: var(--accent-success-light) !important; font-weight: 600; }
+.score-badge-high {
+    background: var(--accent-success) !important;
+    color: #ffffff !important;
+}
+.score-badge-mid {
+    background: var(--accent-warning) !important;
+    color: #ffffff !important;
+}
+.score-badge-low {
+    background: var(--accent-danger) !important;
+    color: #ffffff !important;
+}
+.insight-card.insight-hidden {
+    display: none !important;
+}
+
 /* ── Componentes base: ícone, ponto de status, posição no ranking ─────────────── */
 .icon-sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
@@ -994,9 +1015,6 @@ button.funil-linha:focus-visible { background: var(--bg-card-hover); }
 
 
 /* Exportar continua no mesmo lugar, com menos ênfase que Atender e Salvar. */
-#btnExportCSV {
-    border: 1px solid var(--border-color);
-}
 #btnExportCSV:focus-visible {
     color: var(--text-primary);
     border-color: var(--accent-primary);
@@ -1643,8 +1661,6 @@ button.funil-linha:focus-visible { background: var(--bg-card-hover); }
     border-top: 1px solid var(--border-color);
     background: var(--bg-secondary);
 }
-.cell-bad { color: var(--accent-danger-light) !important; font-weight: 600; }
-.cell-good { color: var(--accent-success-light) !important; font-weight: 600; }
 .table-scroll { max-height: 520px; overflow-y: auto; }
 .table-scroll thead th { position: sticky; top: 0; z-index: 1; }
 
@@ -2432,8 +2448,7 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
     .attention-list { grid-template-columns: minmax(0, 1fr); }
     .insight-card { overflow-wrap: anywhere; }
     #leadModal { padding: 0; }
-    #leadModal > .modal-container { width: 100%; height: 100dvh; max-height: 100dvh; border-radius: 0; }
-    #leadModal .modal-header { border-radius: 0; }
+    #leadModal > .modal-container { width: 100%; height: 100dvh; max-height: 100dvh; }
     #leadModal .modal-body { padding: 1rem; }
     .history-table td { font-size: var(--fs-md); }
 }
@@ -2787,15 +2802,15 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
     font-size: var(--fs-xs);
 }
 #content-overview .chart-text {
-    position: absolute !important;
-    width: 1px !important;
-    height: 1px !important;
-    padding: 0 !important;
-    margin: -1px !important;
-    overflow: hidden !important;
-    clip: rect(0, 0, 0, 0) !important;
-    white-space: nowrap !important;
-    border: 0 !important;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
 }
 
 /* 2. Command Deck (Linha 1 — 4 Cards Executivos de Pulso Operacional) */
@@ -3243,9 +3258,6 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
     min-width: 0;
     flex: 1;
 }
-.bento-pane[hidden] {
-    display: none !important;
-}
 
 /* Containers de Gráficos Harmonizados por Linha */
 .chart-container-bento-lg {
@@ -3631,9 +3643,6 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
     transition: opacity var(--dur-toque) var(--ease), transform var(--dur-toque) var(--ease);
     will-change: transform, opacity;
 }
-.saas-hover-tooltip[hidden] {
-    display: none !important;
-}
 
 .sht-head {
     display: flex;
@@ -3734,31 +3743,26 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
 .badge-success {
     background: var(--badge-success-bg);
     color: var(--accent-success-light);
-    border: 1px solid rgba(48,209,88, 0.3);
 }
 .badge.badge-warning,
 .badge-warning {
     background: var(--badge-warning-bg);
     color: var(--badge-warning-text);
-    border: 1px solid rgba(255,204,0, 0.3);
 }
 .badge.badge-danger,
 .badge-danger {
     background: var(--badge-danger-bg);
     color: var(--accent-danger-light);
-    border: 1px solid rgba(255,69,58, 0.32);
 }
 .badge.badge-primary,
 .badge-primary {
     background: var(--badge-primary-bg);
     color: var(--accent-primary-light);
-    border: 1px solid rgba(10,132,255, 0.32);
 }
 .badge.badge-info,
 .badge-info {
     background: var(--badge-info-bg);
     color: var(--accent-info-light);
-    border: 1px solid rgba(100,210,255, 0.3);
 }
 .badge.badge-neutral,
 .badge.badge-sub,
@@ -3766,7 +3770,6 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
 .badge-sub {
     background: var(--badge-neutral-bg);
     color: var(--badge-neutral-text);
-    border: 1px solid var(--border-color);
 }
 .badge-interactive {
     cursor: pointer;
@@ -4035,9 +4038,6 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
 }
 
 /* 5. Insights Cards */
-.insight-card.insight-hidden {
-    display: none !important;
-}
 .insight-stripe {
     width: 4px;
     flex-shrink: 0;
@@ -4731,28 +4731,10 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
     line-height: 1.4;
     color: var(--text-primary);
 }
-.score-badge-high {
-    background: var(--accent-success) !important;
-    color: #ffffff !important;
-}
-.score-badge-mid {
-    background: var(--accent-warning) !important;
-    color: #ffffff !important;
-}
-.score-badge-low {
-    background: var(--accent-danger) !important;
-    color: #ffffff !important;
-}
 
 /* 15. Ajustes Finos de Contraste no Tema Claro para Heatmap e Cards Bento */
 
 /* 16. Complementos Estruturais Fase 3 (Remoção de estilos inline estáticos do app.js) */
-.header-stats[hidden],
-.table-wrapper[hidden],
-.pagination[hidden],
-#mIaExtra[hidden] {
-    display: none !important;
-}
 .tick-bar--empty {
     opacity: 0.45;
 }
@@ -5258,12 +5240,12 @@ body.rolou .header { border-bottom-color: var(--separator); background: var(--he
     justify-content: flex-start;
     gap: 6px;
     padding: 0 8px 0 10px;
-    border-radius: 9px !important;
-    background: var(--fill-2) !important;
-    color: var(--text-muted) !important;
-    font-weight: 400 !important;
+    border-radius: 9px;
+    background: var(--fill-2);
+    color: var(--text-muted);
+    font-weight: 400;
 }
-@media (hover: hover) and (pointer: fine) { #btnBusca:hover { background: var(--fill-1) !important; } }
+@media (hover: hover) and (pointer: fine) { #btnBusca:hover { background: var(--fill-1); } }
 #btnBusca .ic { width: 15px; height: 15px; }
 #btnBusca kbd { margin-left: auto; }
 kbd {
@@ -5273,7 +5255,7 @@ kbd {
     font-family: var(--font); font-size: 0.6875rem; font-weight: 500; line-height: 1.6;
 }
 @media (max-width: 1240px) {
-    #btnBusca { min-width: 0; width: 32px; padding: 0; justify-content: center; border-radius: 50% !important; }
+    #btnBusca { min-width: 0; width: 32px; padding: 0; justify-content: center; border-radius: 50%; }
     #btnBusca span, #btnBusca kbd { display: none; }
 }
 
@@ -5359,7 +5341,7 @@ kbd {
 .status-botao .status-dot { flex-shrink: 0; }
 .status-botao #connectionState { min-width: 0; }
 .status-botao:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 1px; }
-.page-meta:not(.aberta) > :not(.header-freshness.stale) { display: none !important; }
+.page-meta:not(.aberta) > :not(.header-freshness.stale) { display: none; }
 .page-meta:not(.aberta):not(:has(> .header-freshness.stale:not([hidden]))) { display: none; }
 .page-meta.aberta {
     position: fixed; z-index: 80; width: min(420px, calc(100vw - 32px));
@@ -5552,24 +5534,24 @@ kbd {
     outline: none;
     transition: box-shadow var(--dur-menu) var(--ease), background-color var(--dur-menu) var(--ease);
 }
-textarea { padding: 8px 10px !important; line-height: 1.45; }
-select { padding-right: 28px !important; appearance: none; -webkit-appearance: none;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='14' viewBox='0 0 10 14' fill='none' stroke='%238e8e93' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 5l3-3 3 3M2 9l3 3 3-3'/%3E%3C/svg%3E") !important;
-    background-repeat: no-repeat !important; background-position: right 10px center !important; }
-:is(select, input, textarea):focus { box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--accent-primary) 40%, transparent) !important; }
+textarea, :is(.main-content, .modal-container, .global-filters, .stock-drawer, .atender, .busca-caixa) textarea[rows] { padding: 8px 10px; line-height: 1.45; }
+select, :is(.main-content, .modal-container, .global-filters, .stock-drawer, .atender, .busca-caixa) select:not([multiple]) { padding-right: 28px; appearance: none; -webkit-appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='14' viewBox='0 0 10 14' fill='none' stroke='%238e8e93' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 5l3-3 3 3M2 9l3 3 3-3'/%3E%3C/svg%3E");
+    background-repeat: no-repeat; background-position: right 10px center; }
+:is(select, input, textarea):focus, :is(.main-content, .modal-container, .global-filters, .stock-drawer, .atender, .busca-caixa) :is(select, input, textarea):focus { box-shadow: 0 0 0 3.5px color-mix(in srgb, var(--accent-primary) 40%, transparent); }
 input::placeholder, textarea::placeholder { color: var(--text-muted); opacity: 1; }
 input[type="date"] { color-scheme: inherit; }
 .filter-group label { font-size: var(--fs-sm); font-weight: 500; letter-spacing: 0; color: var(--text-secondary); }
 .filters-bar { padding: 14px 16px; gap: 12px; }
 .leads-busca { border-radius: 10px; background: var(--fill-3); border: 0; }
-.leads-busca input { background: transparent !important; box-shadow: none !important; }
+.leads-busca input, :is(.main-content, .modal-container, .global-filters, .stock-drawer, .atender, .busca-caixa) .leads-busca input { background: transparent; box-shadow: none; }
 .est-campo span { font-size: var(--fs-sm); color: var(--text-secondary); font-weight: 500; }
 
 /* Interruptor do iOS para as opções de liga/desliga */
 .filter-check input[type="checkbox"], .gerenciar-opcao input[type="checkbox"] {
     appearance: none; -webkit-appearance: none;
     position: relative; flex-shrink: 0;
-    width: 40px !important; height: 24px !important; margin: 0;
+    width: 40px; height: 24px; margin: 0;
     border-radius: var(--radius-full);
     background: var(--fill-1);
     cursor: pointer;
@@ -5623,8 +5605,8 @@ details > summary::-webkit-details-marker { display: none; }
     color: var(--text-primary);
 }
 .leads-table tbody tr:last-child td { border-bottom: 0; }
-.leads-table tbody tr:focus-within { background: var(--row-hover) !important; }
-@media (hover: hover) and (pointer: fine) { .leads-table tbody tr:hover { background: var(--row-hover) !important; } }
+.leads-table tbody tr:focus-within { background: var(--row-hover); }
+@media (hover: hover) and (pointer: fine) { .leads-table tbody tr:hover { background: var(--row-hover); } }
 .leads-table td:last-child { color: var(--text-secondary); }
 /* No celular cada linha vira um cartão (td em bloco): a altura fixa cortava a célula e o texto da "Situação" cobria o
    "Vendedor" (e o botão de baixo deixava de receber o toque). Lá a célula cresce com o conteúdo. */
@@ -5670,8 +5652,8 @@ details > summary::-webkit-details-marker { display: none; }
 /* Atalhos das filas: fichas em cápsula, a escolhida em azul */
 /* Todos os atalhos à vista, em mais de uma linha se for preciso (antes rolavam de lado). No celular voltam a ser uma
    faixa que rola de lado, como no iPhone: em linhas, os 14 atalhos ocupavam 364 px e empurravam a lista para fora da tela */
-.opp-pills-bar { gap: 8px; padding: 2px 0 6px; flex-wrap: wrap; overflow: visible !important; }
-@media (max-width: 768px) { .opp-pills-bar { flex-wrap: nowrap; overflow-x: auto !important; scrollbar-width: none; } }
+.opp-pills-bar { gap: 8px; padding: 2px 0 6px; flex-wrap: wrap; overflow: visible; }
+@media (max-width: 768px) { .opp-pills-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; } }
 .opp-pills-bar::-webkit-scrollbar { display: none; }
 .opp-pill {
     gap: 6px; min-height: 32px; padding: 0 12px;
@@ -5837,15 +5819,15 @@ details > summary::-webkit-details-marker { display: none; }
     box-shadow: var(--shadow-2);
 }
 .busca-caixa input, .busca-caixa input[type="search"] {
-    min-height: 56px !important;
-    padding: 0 20px !important;
-    border-radius: 0 !important;
-    background: transparent !important;
-    border-bottom: 0.5px solid var(--separator) !important;
-    font-family: var(--font-display) !important;
-    font-size: 1.375rem !important;
+    min-height: 56px;
+    padding: 0 20px;
+    border-radius: 0;
+    background: transparent;
+    border-bottom: 0.5px solid var(--separator);
+    font-family: var(--font-display);
+    font-size: 1.375rem;
     font-weight: 400;
-    box-shadow: none !important;
+    box-shadow: none;
 }
 /* Resultado escolhido: faixa azul com texto branco (Spotlight); passar o mouse só acende de leve */
 .busca-resultados li[data-i] { border-radius: 10px; padding: 8px 12px; }
@@ -5959,7 +5941,7 @@ details > summary::-webkit-details-marker { display: none; }
 .at-contexto { gap: 10px; }
 .atender .at-contexto > .at-secao-titulo { margin: 6px 4px 0; }
 .at-contexto :is(.raiox-card, .smart-battlecard, .roteiro-section, .downsell-box) {
-    border: 0 !important; border-radius: var(--radius-lg); background: var(--bg-card); box-shadow: var(--shadow-1);
+    border: 0; border-radius: var(--radius-lg); background: var(--bg-card); box-shadow: var(--shadow-1);
 }
 
 /* "O que aconteceu?": lista agrupada, uma linha de 44 px por resultado */
@@ -5979,7 +5961,7 @@ details > summary::-webkit-details-marker { display: none; }
 }
 .at-resultado + .at-resultado::before { content: ''; position: absolute; top: 0; left: 50px; right: 0; border-top: 0.5px solid var(--separator); }
 /* A tecla vai para o fim da linha; o ícone vira o quadradinho colorido do Ajustes */
-.at-resultado kbd { grid-column: 3; grid-row: 1; background: var(--fill-1) !important; color: var(--text-muted) !important; }
+.at-resultado kbd, .atender .at-resultado kbd { grid-column: 3; grid-row: 1; background: var(--fill-1); color: var(--text-muted); }
 .at-resultado .ic {
     grid-column: 1; grid-row: 1;
     width: 28px; height: 28px; padding: 6px; box-sizing: border-box;
@@ -6009,8 +5991,8 @@ details > summary::-webkit-details-marker { display: none; }
 .atender #atObs, .atender .at-data input { min-height: 36px; border: 0; border-radius: 10px; background: var(--fill-3); }
 .atender #atObs { background: var(--fill-control); }
 .at-ultimo-registro { padding: 0 4px; color: var(--text-muted); }
-.at-pular { min-height: 40px; background: transparent !important; color: var(--accent-primary-light) !important; font-weight: 500; }
-@media (hover: hover) and (pointer: fine) { .at-pular:hover { background: var(--fill-3) !important; } }
+.at-pular { min-height: 40px; background: transparent; color: var(--accent-primary-light); font-weight: 500; }
+@media (hover: hover) and (pointer: fine) { .at-pular:hover { background: var(--fill-3); } }
 .at-pular kbd { background: var(--fill-1); color: var(--text-muted); }
 .at-fim { padding: 72px 16px; }
 .at-fim h2 { font-family: var(--font-display); font-size: var(--fs-xl); font-weight: 700; letter-spacing: -0.02em; }
@@ -6058,27 +6040,27 @@ details > summary::-webkit-details-marker { display: none; }
 
 /* ── 13b. Achados da auditoria: contornos que sobravam do visual antigo ───── */
 /* Selos: cápsula sem contorno, em qualquer contexto */
-.badge, .cmd-badge, .radar-cluster-badge, .badge-interactive { border: 0 !important; }
+.badge, .cmd-badge, .radar-cluster-badge, .badge-interactive { border: 0; }
 @media (hover: hover) and (pointer: fine) { .badge-interactive:hover { transform: none; box-shadow: none; filter: brightness(1.08); } }
 .radar-cluster-badge { border-radius: var(--radius-full); padding: 2px 9px; font-size: var(--fs-xs); font-weight: 600; }
 .badge-categoria { background: color-mix(in srgb, var(--accent-info) 18%, transparent); color: var(--accent-info-light); }
 /* Linhas dentro de cartões: lista agrupada (fundo cinza leve, sem contorno) */
 .task-prog-item, .bento-funnel-row, .bento-desfecho-item, .bento-moto-row, .bento-gargalo-row, .bento-fin-item,
 .resposta-item, .captacao-top-match-card, .radar-lead-card, .drawer-lead-card, .drawer-c2b-card, .sla-faixa-row {
-    border: 0 !important;
+    border: 0;
     border-radius: 12px;
     background: var(--fill-3);
     box-shadow: none;
 }
 .task-prog-item, .sla-faixa-row, .bento-funnel-row, .bento-desfecho-item, .bento-moto-row, .bento-gargalo-row, .bento-fin-item { background: var(--list-row-bg); }
-.radar-lead-actions { border-top: 0.5px solid var(--separator) !important; border-left: 0; border-right: 0; border-bottom: 0; }
-.tick-seg { border: 0 !important; }
-.insight-action { border: 0 !important; background: var(--accent-primary-glow); color: var(--accent-primary-light); border-radius: var(--radius-full); }
+.radar-lead-actions { border-top: 0.5px solid var(--separator); border-left: 0; border-right: 0; border-bottom: 0; }
+.tick-seg { border: 0; }
+.insight-action { border: 0; background: var(--accent-primary-glow); color: var(--accent-primary-light); border-radius: var(--radius-full); }
 /* Ação primária em qualquer botão marcado como tal */
-.btn-primary, .btn-action.btn-primary, .radar-atender-todos-btn { background: var(--accent-fill) !important; color: #fff !important; border: 0 !important; }
-@media (hover: hover) and (pointer: fine) { .btn-primary:hover, .radar-atender-todos-btn:hover { background: var(--accent-fill-hover) !important; } }
+.btn-primary, .btn-action.btn-primary, .radar-atender-todos-btn, :is(.login-card, .local-ajustes) .btn-primary { background: var(--accent-fill); color: #fff; border: 0; }
+@media (hover: hover) and (pointer: fine) { .btn-primary:hover, .radar-atender-todos-btn:hover, :is(.login-card, .local-ajustes) .btn-primary:hover { background: var(--accent-fill-hover); } }
 /* Botões de ícone (WhatsApp, ChatGuru, copiar) sem contorno */
-.btn-icon, .btn-export { border: 0 !important; }
+.btn-icon, .btn-export { border: 0; }
 .btn-whatsapp { color: #25d366; }
 /* Tabelas que viram cartões no celular */
 @media (max-width: 768px) {
@@ -6111,7 +6093,6 @@ details > summary::-webkit-details-marker { display: none; }
 
 /* ── 13d. Revisão do dono (2026-10-21) ─────────────────────────────────────── */
 /* "hidden" sempre esconde. O Kanban (display: grid) continuava na tela ao voltar para a Lista. */
-[hidden] { display: none !important; }
 
 /* Barras do cartão de vendas: com 13 semanas (90 dias) as colunas encolhem e os rótulos não estouram o cartão */
 .mini-day-bars { gap: 4px; }
@@ -6238,7 +6219,7 @@ details > summary::-webkit-details-marker { display: none; }
 }
 .insight-linha .insight-action {
     justify-self: end; display: inline-flex; align-items: center; gap: 2px; min-height: 32px; padding: 0 4px 0 10px;
-    border: 0 !important; border-radius: var(--radius-full); background: transparent;
+    border: 0; border-radius: var(--radius-full); background: transparent;
     color: var(--accent-primary-light); font-size: var(--fs-sm); font-weight: 500; white-space: nowrap; cursor: pointer;
 }
 @media (hover: hover) and (pointer: fine) { .insight-linha .insight-action:hover { background: var(--fill-3); text-decoration: none; } }
@@ -6375,7 +6356,7 @@ details > summary::-webkit-details-marker { display: none; }
     .gf-toggle[aria-expanded="true"] { background: var(--gf-toggle-open-bg); }
     .global-filters { position: fixed; left: 8px; right: 8px; top: auto; bottom: calc(8px + env(safe-area-inset-bottom)); width: auto; z-index: 1100; border-radius: var(--radius-xl); padding: 26px 16px 16px; }
     .global-filters::before { content: ''; position: absolute; top: 8px; left: 50%; width: 36px; height: 5px; margin-left: -18px; border-radius: 3px; background: var(--fill-1); }
-    #btnBusca { min-width: 0; width: 36px; padding: 0; justify-content: center; border-radius: 50% !important; }
+    #btnBusca { min-width: 0; width: 36px; padding: 0; justify-content: center; border-radius: 50%; }
     #btnBusca span, #btnBusca kbd { display: none; }
     .btn-tool, .btn-icone { min-height: 36px; }
     .btn-icone { width: 36px; min-width: 36px; }
@@ -6405,11 +6386,11 @@ details > summary::-webkit-details-marker { display: none; }
     }
 
     /* Folhas sobem de baixo, com a alça de arrastar */
-    .modal-overlay { align-items: flex-end; padding: 0 !important; }
+    .modal-overlay { align-items: flex-end; padding: 0; }
     .modal-container, #leadModal > .modal-container {
         width: 100%; max-width: none;
         height: auto; max-height: calc(100dvh - 12px - env(safe-area-inset-top));
-        border-radius: var(--radius-xl) var(--radius-xl) 0 0 !important;
+        border-radius: var(--radius-xl) var(--radius-xl) 0 0;
         padding-bottom: env(safe-area-inset-bottom);
         animation: apple-sheet-up var(--dur-folha) var(--ease-drawer);
         position: relative;
@@ -6418,7 +6399,7 @@ details > summary::-webkit-details-marker { display: none; }
         content: ''; position: absolute; top: 6px; left: 50%; z-index: 20;
         width: 36px; height: 5px; margin-left: -18px; border-radius: 3px; background: var(--sheet-handle);
     }
-    .modal-header { padding: var(--sheet-header-padding); border-radius: var(--radius-xl) var(--radius-xl) 0 0 !important; }
+    .modal-header { padding: var(--sheet-header-padding); border-radius: var(--radius-xl) var(--radius-xl) 0 0; }
     .modal-body, #leadModal .modal-body { padding: 14px 16px 20px; }
     .stock-drawer {
         top: auto; max-width: none; height: min(86dvh, 720px);
@@ -6519,7 +6500,7 @@ details > summary::-webkit-details-marker { display: none; }
     box-shadow: var(--wa-sombra);
     font-size: 0.75rem; font-weight: 500;
 }
-.wa-dia + .msg { margin-top: 0 !important; }
+.wa-dia + .msg { margin-top: 0; }
 /* No modo Atender o cartão "Últimas mensagens" vira a tela de conversa */
 .at-ultimas { gap: 0; }
 .at-ultimas .wa-chat { margin: 0 -6px -4px; }

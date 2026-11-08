@@ -154,6 +154,19 @@ def test_tema_claro_so_por_tokens(regras):
     assert not soltas, soltas
 
 
+UTILITARIOS = {"[hidden]", ".sr-only", ".cell-good", ".cell-bad", ".score-badge-high", ".score-badge-mid", ".score-badge-low",
+               ".insight-card.insight-hidden",
+               ".canais-donut-wrap canvas"}   # o Chart.js põe largura e altura inline no canvas: só !important vence
+
+
+def test_important_so_em_utilitarios(regras):
+    """Eram 82; agora só os estados que o JS liga (seção Utilitários), o movimento reduzido e o canvas do Chart.js."""
+    def utilitario(sel, ctx):
+        return any("prefers-reduced-motion" in c for c in ctx) or sel in UTILITARIOS
+    fora = [f"{sel} {{{p}: {v} !important}}" for sel, ctx, p, v, imp in _decls(regras) if imp and not utilitario(sel, ctx)]
+    assert not fora, fora
+
+
 # ── Movimento ─────────────────────────────────────────────────────────────────────────────────────────────────────
 def _tokens(regras, seletor=":root"):
     return {p: v for sel, ds in _blocos_de_tokens(regras) if sel == seletor for p, v, imp in ds}
