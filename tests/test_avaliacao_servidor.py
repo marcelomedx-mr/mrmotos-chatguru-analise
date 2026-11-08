@@ -231,6 +231,26 @@ def test_so_o_gerente_decide_e_cada_um_ve_as_suas(servidor):
     assert corrigido["resultado"] == "time" and corrigido["contestacao"]["status"] == "aceita"
 
 
+def test_auditoria_da_contestacao_sem_o_texto_livre(servidor):
+    """LGPD: o registros_log.jsonl fica para sempre; o motivo e a nota (texto livre, pode trazer dado de cliente por
+    engano) ficam só no arquivo de contestações, que guarda 13 semanas. No log, o tamanho e um hash curto."""
+    m, porta, dados_dir, dash = servidor
+    eventos = _montar(m, dash)
+    motivo, nota = "estava atendendo um cliente na loja (teste)", "conferido na escala da semana (teste)"
+    _, r = pedir(porta, "POST", "/api/avaliacao/contestar", "beto", {"evento": eventos[BETO][0]["id"], "motivo": motivo})
+    assert pedir(porta, "POST", "/api/avaliacao/decidir", "ana", {"id": r["id"], "decisao": "recusada", "nota": nota})[0] == 200
+    texto = (dados_dir / "registros_log.jsonl").read_text(encoding="utf-8")
+    assert "atendendo" not in texto and "escala" not in texto
+    contestou, decidiu = [json.loads(x) for x in texto.splitlines()][-2:]
+    assert contestou["tipo"] == "avaliacao_contestacao" and contestou["depois"]["vendedor"] == BETO
+    assert contestou["depois"]["motivo_tamanho"] == len(motivo) and len(contestou["depois"]["motivo_hash"]) == 12
+    assert decidiu["tipo"] == "avaliacao_decisao" and decidiu["antes"]["status"] == "pendente"
+    assert decidiu["depois"]["status"] == "recusada" and decidiu["depois"]["nota_tamanho"] == len(nota)
+    assert decidiu["depois"]["motivo_hash"] == contestou["depois"]["motivo_hash"]
+    gravado = json.loads((dados_dir / "avaliacao_contestacoes.json").read_text(encoding="utf-8"))[r["id"]]
+    assert gravado["motivo"] == motivo and gravado["nota"] == nota   # o texto fica só aqui
+
+
 def test_gerente_ligado_a_vendedor_nao_decide_a_propria_contestacao(servidor):
     """Revisão humana (LGPD art. 20) é de outra pessoa: o gerente que também atende não decide o pedido dele."""
     m, porta, dados_dir, dash = servidor

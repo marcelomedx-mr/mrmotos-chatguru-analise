@@ -408,6 +408,19 @@ def texto(valor, limite):
     return ("" if valor is None else str(valor)).strip()[:limite]
 
 
+def contestacao_para_auditoria(contestacao):
+    """A contestação no registros_log.jsonl, que não tem poda: o motivo e a nota (texto livre, pode trazer dado de
+    cliente por engano) viram tamanho e um hash curto (para conferir que não mudaram); o texto fica só em
+    dados/avaliacao_contestacoes.json, que guarda 13 semanas (LGPD)."""
+    saida = {k: v for k, v in (contestacao or {}).items() if k not in ("motivo", "nota")}
+    for campo in ("motivo", "nota"):
+        valor = (contestacao or {}).get(campo) or ""
+        saida[campo + "_tamanho"] = len(valor)
+        if valor:
+            saida[campo + "_hash"] = hashlib.sha256(valor.encode("utf-8")).hexdigest()[:12]
+    return saida
+
+
 _cache_mensagens = {"mtime": None, "dados": {}}
 _cache_painel = {"assinatura": None, "dados": {"conversas": []}}
 # Trava própria: ler ~10 MB do disco não pode segurar o login e as gravações, que usam a _lock
@@ -1781,7 +1794,7 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
                         "criado_em": agora.strftime("%Y-%m-%dT%H:%M"), "status": "pendente", "decidido_por": None,
                         "decidido_em": None, "nota": ""}
             dados[cid] = registro
-            auditar("avaliacao_contestacao", evento_id, self.usuario, None, {"id": cid, **registro})
+            auditar("avaliacao_contestacao", evento_id, self.usuario, None, contestacao_para_auditoria({"id": cid, **registro}))
             salvar(AVALIACAO_CONTESTACOES_PATH, dados)
         self._json(200, {"ok": True, "id": cid, "contestacao": registro})
 
@@ -1807,7 +1820,8 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
                 return self._json(403, {"erro": "a contestação é sua: outro gerente decide"})
             depois = dict(antes, status=decisao, decidido_por=self.usuario, decidido_em=agora, nota=(nota or "").strip())
             dados[cid] = depois
-            auditar("avaliacao_decisao", antes["evento"], self.usuario, {"id": cid, **antes}, {"id": cid, **depois})
+            auditar("avaliacao_decisao", antes["evento"], self.usuario, contestacao_para_auditoria({"id": cid, **antes}),
+                    contestacao_para_auditoria({"id": cid, **depois}))
             salvar(AVALIACAO_CONTESTACOES_PATH, dados)
         self._json(200, {"ok": True, "contestacao": depois,
                          "aviso": "vale na próxima atualização do painel (a semana corrigida fica marcada)"})
