@@ -337,6 +337,18 @@ function checklistVisivel(vendedor, { gerente = false, eu = '' } = {}) {
     return !!gerente || (!!eu && vendedor === eu);
 }
 
+// 7a. "% até 15 min" (spec 019 A, decisão do dono de 08/11/2026): em minutos ÚTEIS, como o cartão diz, sobre as 1ªs
+// respostas humanas. Uma conta só para o velocímetro da Visão Geral, o cartão e o placar do Atendimento (antes o placar
+// usava o tempo corrido e o velocímetro o útil, cada um com uma base). Quem ficou sem resposta humana aparece à parte,
+// nunca no meio da taxa. `taxa` é null sem nenhuma resposta: não inventa 0%.
+const RESPOSTA_RAPIDA_MIN = 15;
+function respostaRapidaUtil(conversas, limite = RESPOSTA_RAPIDA_MIN) {
+    const t = (conversas || []).map(c => c && c.tempo_1a_resposta_util).filter(x => x != null && x >= 0);
+    const rapidas = t.filter(x => x <= limite).length;
+    const ate1h = t.filter(x => x > limite && x <= 60).length;
+    return { respondidas: t.length, rapidas, ate1h, depois1h: t.length - rapidas - ate1h, taxa: t.length ? rapidas / t.length : null };
+}
+
 // 7. Resumo executivo da aba Atendimento (Command Deck dos vendedores). O 1º cartão é o checklist do time (spec 018:
 // a nota da IA saiu da tela), sem "líder": nada de ranking por pessoa
 function resumoAtendimentoTime(linhasVendedores = [], timeStats = {}, checklistTime = null) {
@@ -1078,6 +1090,7 @@ if (typeof module !== 'undefined' && module.exports) {
         distribuirFilaKanban,
         formatarVariacaoSeta,
         checklistVisivel,
+        respostaRapidaUtil,
         resumoAtendimentoTime,
         resumoProdutosEstoque,
     };

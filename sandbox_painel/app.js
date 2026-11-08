@@ -1938,14 +1938,14 @@ function renderCommandDeckOverview(R) {
         const t1rUtil = R.map(c => c.tempo_1a_resposta_util).filter(t => t != null && t >= 0);
         const t1rFora = R.filter(c => c._fora === true).map(c => c.tempo_1a_resposta).filter(t => t != null && t >= 0);
 
-        // 4 faixas de tempo de 1ª resposta útil
-        const n15 = t1rUtil.filter(x => x <= 15).length;
-        const n60 = t1rUtil.filter(x => x > 15 && x <= 60).length;
-        const nMais1h = t1rUtil.filter(x => x > 60).length;
+        // 4 faixas de tempo de 1ª resposta útil: a mesma conta do Atendimento (respostaRapidaUtil, spec 019 A). As três
+        // primeiras são % das 1ªs respostas; quem ficou sem atendimento humano aparece só como número
+        const faixas = respostaRapidaUtil(R);
+        const n15 = faixas.rapidas, n60 = faixas.ate1h, nMais1h = faixas.depois1h;
         const nSemHumano = semAtend.length;
-        const totLeads = R.length || 1;
+        const totLeads = faixas.respondidas || 1;
 
-        const pctRapido = t1rUtil.length ? Math.round((n15 / t1rUtil.length) * 100) : 0;
+        const pctRapido = faixas.taxa == null ? 0 : Math.round(faixas.taxa * 100);
         const corGauge = pctRapido >= 70 ? 'var(--accent-success)' : pctRapido >= 40 ? 'var(--accent-warning)' : 'var(--accent-danger)';
         const nAbandonos = R.filter(c => c.gargalo_cod === 'VEND_NAO_SEGUIU' || c.gargalo_cod === 'SEM_RESPOSTA_VEND').length;
 
@@ -1955,10 +1955,10 @@ function renderCommandDeckOverview(R) {
                 <span class="cmd-sub-note">Útil: <strong>${t1rUtil.length ? formatMinutes(median(t1rUtil)) : '—'}</strong></span>
             </div>
             <div class="sla-gauge-row">
-                <div class="sla-gauge-svg-wrap" tabindex="0" aria-label="${pctRapido}% respondidos em até 15 minutos de expediente útil"
+                <div class="sla-gauge-svg-wrap" tabindex="0" aria-label="${pctRapido}% das 1ªs respostas em até 15 minutos úteis"
                     data-tip-title="1ª resposta do vendedor"
-                    data-tip-hero="${pctRapido}% em até 15 min"
-                    data-tip-badge="SLA"
+                    data-tip-hero="${pctRapido}% em até 15 min úteis"
+                    data-tip-badge="Base: ${fmt(faixas.respondidas)} 1ªs respostas"
                     data-tip-rows="Conta só o expediente útil | Mediana no expediente: ${t1rUtil.length ? formatMinutes(median(t1rUtil)) : '—'} | Fora de hora (mediana): ${t1rFora.length ? formatMinutes(median(t1rFora)) : '—'}">
                     <svg viewBox="0 0 120 68" class="sla-gauge-svg">
                         <path d="M 15,60 A 45,45 0 0 1 105,60" fill="none" stroke="var(--border-color)" stroke-width="9" stroke-linecap="round"/>
@@ -1969,7 +1969,7 @@ function renderCommandDeckOverview(R) {
                 </div>
                 <div class="sla-gauge-copy">
                     <div class="cmd-sub-note">
-                        <strong>${pctRapido}%</strong> respondidos em até 15 min de expediente útil.
+                        <strong>${pctRapido}%</strong> das 1ªs respostas em até 15 min úteis (só o horário da loja).
                     </div>
                     <div class="cmd-sub-note text-tone-muted">
                         Fora de hora: <strong>${t1rFora.length ? formatMinutes(median(t1rFora)) : '—'}</strong>
@@ -1981,9 +1981,9 @@ function renderCommandDeckOverview(R) {
             <div class="sla-bar-section">
                 <div class="sla-stacked-bar" role="meter" aria-label="Distribuição do tempo de resposta"
                     data-tip-title="Distribuição do Tempo de 1ª Resposta"
-                    data-tip-hero="${fmt(totLeads)} leads analisados"
-                    data-tip-badge="SLA Comercial"
-                    data-tip-rows="≤15 min: ${fmt(n15)} (${pct(n15, totLeads)}) | 15–60 min: ${fmt(n60)} (${pct(n60, totLeads)}) | >1h útil: ${fmt(nMais1h)} (${pct(nMais1h, totLeads)}) | Sem atendimento humano: ${fmt(nSemHumano)} (${pct(nSemHumano, totLeads)})"
+                    data-tip-hero="${fmt(faixas.respondidas)} 1ªs respostas"
+                    data-tip-badge="Minutos úteis"
+                    data-tip-rows="Até 15 min úteis: ${fmt(n15)} (${pct(n15, totLeads)}) | 15–60 min úteis: ${fmt(n60)} (${pct(n60, totLeads)}) | Mais de 1 h útil: ${fmt(nMais1h)} (${pct(nMais1h, totLeads)}) | Sem atendimento humano: ${fmt(nSemHumano)} (fora da conta)"
                     data-tip-foot="Clique nas opções abaixo para filtrar a lista">`
                     + `<div class="sla-seg-fast" style="flex:${Math.max(1, n15)}"></div>` // estilo inline dinâmico: proporção flex calculada em tempo real
                     + `<div class="sla-seg-mid" style="flex:${Math.max(1, n60)}"></div>` // estilo inline dinâmico: proporção flex calculada em tempo real
@@ -2000,7 +2000,7 @@ function renderCommandDeckOverview(R) {
                     data-tip-badge="Excelente"
                     data-tip-rows="Critério: 1ª resposta humana em até 15 min úteis | Performance: Alta chance de conversão"
                     data-tip-foot="Clique para ver estes leads na lista">
-                    <span class="sla-faixa-label"><span class="dot dot-success"></span> ≤15 min</span>
+                    <span class="sla-faixa-label"><span class="dot dot-success"></span> ≤15 min úteis</span>
                     <strong class="sla-faixa-val">${fmt(n15)}</strong>
                 </div>
                 <div class="sla-faixa-row" id="cmdSla60" role="button" tabindex="0"
@@ -2023,9 +2023,9 @@ function renderCommandDeckOverview(R) {
                 </div>
                 <div class="sla-faixa-row" id="cmdSlaSemHumano" role="button" tabindex="0"
                     data-tip-title="Sem Atendimento Humano"
-                    data-tip-hero="${fmt(nSemHumano)} leads (${pct(nSemHumano, totLeads)})"
+                    data-tip-hero="${fmt(nSemHumano)} leads"
                     data-tip-badge="Crítico"
-                    data-tip-rows="Critério: Apenas mensagem do robô ou lead abandonado"
+                    data-tip-rows="Critério: Apenas mensagem do robô ou lead abandonado | Fica fora da conta dos 15 min (não houve resposta para medir)"
                     data-tip-foot="Clique para ver leads sem atendimento humano">
                     <span class="sla-faixa-label"><span class="dot dot-danger"></span> S/ humano</span>
                     <strong class="sla-faixa-val text-tone-danger">${fmt(nSemHumano)}</strong>
@@ -4555,8 +4555,9 @@ function renderResultadoRetomadas(R) {
 // ATENDIMENTO (vendedores)
 // ═══════════════════════════════════════════════
 
+// Faixas da 1ª resposta por vendedor, em minutos úteis (spec 019 A: o rótulo diz o que a conta usa)
 const T1R_FAIXAS = [
-    { label: 'até 15 min', test: t => t != null && t <= 15, color: '#30d158' },
+    { label: 'até 15 min úteis', test: t => t != null && t <= RESPOSTA_RAPIDA_MIN, color: '#30d158' },
     { label: '15–60 min', test: t => t > 15 && t <= 60, color: '#00c7be' },
     { label: '1–4 h', test: t => t > 60 && t <= 240, color: '#ffcc00' },
     { label: '4–24 h', test: t => t > 240 && t <= 1440, color: '#ff9500' },
@@ -4568,11 +4569,14 @@ function statsVendedor(rows, primeiras = rows) {
     const t = primeiras.map(c => c.tempo_1a_resposta).filter(x => x != null && x >= 0);
     const tUtil = primeiras.map(c => c.tempo_1a_resposta_util).filter(x => x != null && x >= 0);
     const n = rows.length;
+    // "% até 15 min" em minutos úteis, sobre as 1ªs respostas (spec 019 A): a mesma conta do velocímetro e do cartão
+    const rapida = respostaRapidaUtil(primeiras);
     return {
         leads: n,
         primeiras: primeiras.length,
+        respondidas: rapida.respondidas,
         t1r: t.length ? median(t) : null,
-        rapido: t.length ? t.filter(x => x <= 15).length / primeiras.length : 0,
+        rapido: rapida.taxa,
         t1rUtil: tUtil.length ? median(tUtil) : null,
         naoSeguiu: rows.filter(c => c.gargalo_cod === 'VEND_NAO_SEGUIU').length / (n || 1),
         proposta: rows.filter(c => c._proposta).length / (n || 1),
@@ -4886,13 +4890,13 @@ function renderSellersCommandDeck(resumo, R, vendedores) {
     if (elVel) {
         const v = resumo.velocidade;
         const rowsAtivas = R.filter(c => naEquipe(c.primeiro_responsavel) && !desligado(c.primeiro_responsavel));
-        const tot = rowsAtivas.length || 1;
-        const nFast = rowsAtivas.filter(c => c.tempo_1a_resposta != null && c.tempo_1a_resposta <= 15).length;
-        const nMid = rowsAtivas.filter(c => c.tempo_1a_resposta > 15 && c.tempo_1a_resposta <= 60).length;
-        const nSlow = Math.max(0, rowsAtivas.length - nFast - nMid);
+        // Minutos úteis, sobre as 1ªs respostas (spec 019 A): a mesma conta do selo, do velocímetro e do placar
+        const faixas = respostaRapidaUtil(rowsAtivas);
+        const tot = faixas.respondidas || 1;
+        const nFast = faixas.rapidas, nMid = faixas.ate1h, nSlow = faixas.depois1h;
         const pFast = Math.round((nFast / tot) * 100);
         const pMid = Math.round((nMid / tot) * 100);
-        const pSlow = Math.max(0, 100 - pFast - pMid);
+        const pSlow = faixas.respondidas ? Math.max(0, 100 - pFast - pMid) : 0;
 
         elVel.innerHTML = `
             <div class="cmd-card-head">
@@ -4903,17 +4907,17 @@ function renderSellersCommandDeck(resumo, R, vendedores) {
                         <span class="cmd-hero-unit">mediana útil</span>
                     </div>
                 </div>
-                <span class="badge ${v.pctRapido15m >= 50 ? 'badge-success' : v.pctRapido15m >= 30 ? 'badge-warning' : 'badge-danger'}">${v.pctRapido15m}% ≤ 15 min</span>
+                <span class="badge badge-neutral">${faixas.respondidas ? `${pFast}% até 15 min úteis` : 'Sem 1ª resposta no período'}</span>
             </div>
             <div class="sla-bar-section"
                  data-tip-title="Distribuição da 1ª Resposta"
-                 data-tip-hero="${v.pctRapido15m}% até 15 min"
-                 data-tip-rows="Até 15 min: ${fmt(nFast)} (${pFast}%) | 15 a 60 min: ${fmt(nMid)} (${pMid}%) | Acima de 1h ou s/ resp.: ${fmt(nSlow)} (${pSlow}%) | Mediana corrida: ${v.t1rCorrido == null ? '—' : formatMinutes(v.t1rCorrido)}"
-                 data-tip-foot="Base: ${fmt(rowsAtivas.length)} lead(s) novo(s) do período respondido(s) pelo time">
+                 data-tip-hero="${pFast}% até 15 min úteis"
+                 data-tip-rows="Até 15 min úteis: ${fmt(nFast)} (${pFast}%) | 15 a 60 min úteis: ${fmt(nMid)} (${pMid}%) | Mais de 1 h útil: ${fmt(nSlow)} (${pSlow}%) | Mediana corrida: ${v.t1rCorrido == null ? '—' : formatMinutes(v.t1rCorrido)}"
+                 data-tip-foot="Base: ${fmt(faixas.respondidas)} 1ª(s) resposta(s) do time no período, contando só o horário da loja">
                 <div class="sla-bar-meta">
-                    <span>Rápido ≤15m (${pFast}%)</span>
-                    <span>15–60m (${pMid}%)</span>
-                    <span>>1h (${pSlow}%)</span>
+                    <span>Até 15 min (${pFast}%)</span>
+                    <span>15–60 min (${pMid}%)</span>
+                    <span>Mais de 1 h (${pSlow}%)</span>
                 </div>
                 <div class="sla-stacked-bar">
                     <div class="sla-seg-fast" style="width:${pFast}%"></div>` + // estilo inline dinâmico: largura calculada em tempo real
@@ -5152,8 +5156,8 @@ function renderSellers(R) {
           title: 'Conversas em que o vendedor mandou mensagem no período, pela data da mensagem: entra o cliente que já tinha conversado antes. "Só modelo": conversas em que ele só mandou mensagem de modelo (retomada). No Time, cada conversa conta uma vez.' },
         { key: 'mensagens', label: 'Mensagens', num: true, fmt: fmt, title: 'Mensagens que o vendedor mandou no período, contadas como no relatório do ChatGuru (Mensagens enviadas por usuário): inclui mensagem de modelo, sem as que falharam.' },
         { key: 'leads', label: 'Leads novos', num: true, fmt: fmt, title: 'Leads com 1º contato no período, na carteira do vendedor (responsável definido pelo gerente ou último atendimento humano entregue). As colunas à direita falam desses leads.' },
-        { key: 't1r', label: '1ª resp. (med.)', num: true, fmt: v => v == null ? '—' : formatMinutes(v), bad: v => v != null && v > 60, good: v => v != null && v <= 15, title: 'Tempo corrido entre a 1ª mensagem do cliente e a 1ª resposta humana do vendedor (mensagens automáticas e com erro não contam)' },
-        { key: 'rapido', label: 'Resp. ≤ 15 min', num: true, html: r => pctComBarra(r.rapido, r.primeiras, 'success'), good: v => v >= 0.5, title: '% dos atendimentos iniciados por esse vendedor respondidos em até 15 minutos' },
+        { key: 't1r', label: '1ª resp. (corrido)', num: true, fmt: v => v == null ? '—' : formatMinutes(v), bad: v => v != null && v > 60, good: v => v != null && v <= 15, title: 'Tempo corrido entre a 1ª mensagem do cliente e a 1ª resposta humana do vendedor (mensagens automáticas e com erro não contam)' },
+        { key: 'rapido', label: 'Até 15 min úteis', num: true, html: r => pctComBarra(r.rapido, r.respondidas, 'success'), title: '% das 1ªs respostas desse vendedor dadas em até 15 minutos de horário útil (entre parênteses, quantas 1ªs respostas). Cliente sem resposta não entra nesta conta.' },
         { key: 't1rUtil', label: '1ª resp. (útil)', num: true, fmt: v => v == null ? '—' : formatMinutes(v), bad: v => v != null && v > 30, good: v => v != null && v <= 10, title: 'Mediana contando só o tempo dentro do horário comercial: lead das 22h respondido às 8h05 conta 5 min. É a comparação justa entre vendedores.' },
         { key: 'naoSeguiu', label: 'Sem seguimento', num: true, html: r => pctComBarra(r.naoSeguiu, r.leads, 'danger'), bad: v => v > time.naoSeguiu * 1.3, title: '% dos leads em que a IA apontou que o vendedor abandonou a conversa' },
         { key: 'proposta', label: 'Chegou a proposta', num: true, html: r => pctComBarra(r.proposta, r.leads, 'primary'), good: v => v > time.proposta * 1.15, title: '% dos leads que receberam valor/condição ou foram além (entre parênteses, quantos leads)' },
@@ -5195,7 +5199,7 @@ function renderSellers(R) {
                 label: f.label,
                 data: vendedores.map(v => {
                     const rows = R.filter(c => c.primeiro_responsavel === v);
-                    return Math.round(rows.filter(c => f.test(c.tempo_1a_resposta)).length / (rows.length || 1) * 1000) / 10;
+                    return Math.round(rows.filter(c => f.test(c.tempo_1a_resposta_util)).length / (rows.length || 1) * 1000) / 10;
                 }),
                 backgroundColor: f.color,
             })),

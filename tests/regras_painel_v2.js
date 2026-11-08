@@ -829,5 +829,32 @@ vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), contexto);
     assert.equal(contexto.atividadeNoPeriodo([{ id: 'x' }], '', '').temDados, false, 'data.js antigo, sem o campo');
 }
 
+// "% até 15 min" (spec 019 A, decisão do dono de 08/11/2026): em minutos ÚTEIS, sobre as 1ªs respostas humanas. Uma conta
+// só para o velocímetro da Visão Geral, o cartão e o placar do Atendimento; quem ficou sem resposta não entra na base
+{
+    assert.equal(typeof contexto.respostaRapidaUtil, 'function', 'respostaRapidaUtil deve existir em operacao.js');
+    assert.equal(vm.runInContext('RESPOSTA_RAPIDA_MIN', contexto), 15, 'o limite do cartão: 15 min úteis');
+    const conv = (corrido, util) => ({ tempo_1a_resposta: corrido, tempo_1a_resposta_util: util });
+    const base = [
+        conv(600, 5),      // chegou às 22h, respondido 8h05: 10 h corridas, 5 min úteis -> rápido
+        conv(10, 10),      // rápido nos dois
+        conv(12, 40),      // corrido parece rápido, mas foram 40 min úteis (o cálculo antigo contava como rápido)
+        conv(90, 90),
+        conv(null, null),  // sem resposta humana: fica fora da base
+        conv(5, -1),       // tempo negativo (relógio torto) não conta
+    ];
+    const r = contexto.respostaRapidaUtil(base);
+    assert.equal(r.respondidas, 4);
+    assert.equal(r.rapidas, 2, 'conta pelo tempo útil: 5 e 10 min');
+    assert.equal(r.ate1h, 1);
+    assert.equal(r.depois1h, 1);
+    assert.equal(r.taxa, 0.5);
+    assert.equal(contexto.respostaRapidaUtil([conv(null, null)]).taxa, null, 'sem resposta nenhuma não inventa 0%');
+    assert.equal(contexto.respostaRapidaUtil([]).respondidas, 0);
+    // O cartão do Atendimento usa a mesma conta (era o tempo corrido do statsVendedor)
+    const resumo = contexto.resumoAtendimentoTime([], { rapido: r.taxa });
+    assert.equal(resumo.velocidade.pctRapido15m, 50);
+}
+
 console.log('Regras do painel v2: meta, carteira s/ RM, tarefas do dia, vendas a conferir, Kanban, setas, atendimento, produtos, navegação do Modo atendimento, baixou o preço, aviso de quentes, pós-venda, recontato, onde investir e estoque em dinheiro verificados.');
 
