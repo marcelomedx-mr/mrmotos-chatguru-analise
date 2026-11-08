@@ -4,6 +4,166 @@
 function ic(nome, extra = '') {
     return `<svg class="ic${extra ? ' ' + extra : ''}" aria-hidden="true"><use href="#i-${nome}"/></svg>`;
 }
+// ── Avisos (toast) com Desfazer, em JS puro (spec 019 C: o comportamento do Sonner, sem a biblioteca) ──
+// toast(texto, { id, acao: { rotulo, fazer }, tipo: 'erro', duracao }) devolve o id. Regras:
+// - até 3 na tela: o 4º tira o mais antigo; cada um some em 4 s (erro em 6 s, para dar tempo de ler);
+// - o relógio para com a aba escondida e com o mouse ou o foco em cima dos avisos;
+// - o mesmo id atualiza o aviso que já está na tela (texto e ação), sem entrar de novo, e o relógio recomeça;
+// - entra pela borda de baixo e sai pela mesma borda; deslizar para o lado ou para baixo fecha (toque);
+// - ação e fechar são <button> de verdade; Alt+T leva o foco aos avisos; o leitor de tela ouve pelo aria-live.
+// O botão "Desfazer" substitui o confirm() das ações que dá para desfazer (desfazer venda, registrar retomada).
+const TOAST_MAX = 3, TOAST_DURACAO = 4000, TOAST_DURACAO_ERRO = 6000;
+const toastsVivos = new Map();   // id → { el, restante, inicio, timer, saindo }
+let toastSeq = 0, toastPausa = { aba: false, mouse: false, foco: false };
+
+function toastPausado() { return toastPausa.aba || toastPausa.mouse || toastPausa.foco; }
+
+function toastArmar(t) {
+    clearTimeout(t.timer);
+    t.timer = null;
+    if (t.saindo || toastPausado() || !(t.restante > 0)) return;
+    t.inicio = performance.now();
+    t.timer = setTimeout(() => fecharToast(t.id), t.restante);
+}
+
+function toastPausar(motivo, pausar) {
+    const antes = toastPausado();
+    toastPausa[motivo] = pausar;
+    const depois = toastPausado();
+    if (antes === depois) return;
+    toastsVivos.forEach(t => {
+        if (depois) {
+            if (t.timer) t.restante = Math.max(0, t.restante - (performance.now() - t.inicio));
+            clearTimeout(t.timer);
+            t.timer = null;
+        } else toastArmar(t);
+    });
+}
+
+function regiaoToasts() {
+    const regiao = document.getElementById('aviso');
+    if (regiao && !regiao.dataset.pronto) {
+        regiao.dataset.pronto = '1';
+        regiao.addEventListener('mouseenter', () => { if (matchMedia('(hover: hover)').matches) toastPausar('mouse', true); });
+        regiao.addEventListener('mouseleave', () => toastPausar('mouse', false));
+        regiao.addEventListener('focusin', () => toastPausar('foco', true));
+        regiao.addEventListener('focusout', e => { if (!regiao.contains(e.relatedTarget)) toastPausar('foco', false); });
+        document.addEventListener('visibilitychange', () => toastPausar('aba', document.hidden));
+        document.addEventListener('keydown', e => {
+            if (!e.altKey || e.ctrlKey || e.metaKey || (e.key || '').toLowerCase() !== 't') return;
+            const alvo = regiao.querySelector('.toast:not(.toast-saindo) button');
+            if (alvo) { e.preventDefault(); alvo.focus(); }
+        });
+    }
+    return regiao;
+}
+
+function toast(texto, { id, acao = null, tipo = '', duracao } = {}) {
+    const regiao = regiaoToasts();
+    if (!regiao) return null;
+    id = String(id || `aviso-${++toastSeq}`);
+    let t = toastsVivos.get(id);
+    if (t && t.saindo) { t.el.remove(); toastsVivos.delete(id); t = null; }
+    if (!t) {
+        const el = document.createElement('li');
+        el.className = 'toast';
+        el.dataset.toastId = id;
+        el.innerHTML = '<p class="toast-texto"></p><span class="toast-acoes"></span>'
+            + `<button type="button" class="toast-fechar" aria-label="Fechar aviso">${ic('x')}</button>`;
+        t = { id, el, restante: 0, inicio: 0, timer: null, saindo: false };
+        toastsVivos.set(id, t);
+        el.querySelector('.toast-fechar').addEventListener('click', () => fecharToast(id));
+        arrastarParaFechar(t);
+        regiao.appendChild(el);
+        const vivos = [...toastsVivos.values()].filter(x => !x.saindo);
+        if (vivos.length > TOAST_MAX) fecharToast(vivos[0].id);
+    }
+    t.el.classList.toggle('toast-erro', tipo === 'erro');
+    t.el.querySelector('.toast-texto').textContent = texto;
+    const acoes = t.el.querySelector('.toast-acoes');
+    acoes.textContent = '';
+    if (acao && acao.rotulo && typeof acao.fazer === 'function') {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'toast-acao';
+        b.textContent = acao.rotulo;
+        b.addEventListener('click', () => { fecharToast(id); acao.fazer(); });
+        acoes.appendChild(b);
+    }
+    regiao.hidden = false;
+    // Leitor de tela: uma região sempre presente (a lista de avisos aparece e some, e o anúncio se perderia)
+    const leitor = document.getElementById(tipo === 'erro' ? 'avisoLeitorUrgente' : 'avisoLeitor');
+    if (leitor) { leitor.textContent = ''; setTimeout(() => { leitor.textContent = texto + (acao && acao.rotulo ? `. ${acao.rotulo}: Alt+T` : ''); }, 30); }
+    t.restante = duracao || (tipo === 'erro' ? TOAST_DURACAO_ERRO : TOAST_DURACAO);
+    toastArmar(t);
+    return id;
+}
+
+// Sai pela mesma borda por onde entrou (a de baixo); arrastado, sai para o lado do arraste
+function fecharToast(id, saida = '') {
+    const t = toastsVivos.get(String(id));
+    if (!t || t.saindo) return;
+    t.saindo = true;
+    clearTimeout(t.timer);
+    const el = t.el;
+    if (saida) el.style.setProperty('--toast-saida', saida);
+    el.classList.add('toast-saindo');
+    let feito = false;
+    const tirar = () => {
+        if (feito) return;
+        feito = true;
+        el.remove();
+        if (toastsVivos.get(t.id) === t) toastsVivos.delete(t.id);
+        const regiao = document.getElementById('aviso');
+        if (regiao && ![...toastsVivos.values()].some(x => !x.saindo)) {
+            toastPausar('foco', false);
+            toastPausar('mouse', false);
+            if (!regiao.querySelector('.toast')) regiao.hidden = true;
+        }
+    };
+    el.addEventListener('transitionend', e => { if (e.target === el && e.propertyName === 'opacity') tirar(); });
+    setTimeout(tirar, 400);   // movimento reduzido ou aba escondida: a transição pode não terminar
+}
+
+// Deslizar fecha (só toque e caneta: o mouse tem o botão de fechar). Rastreia 1:1, decide a direção depois de
+// 10 px e fecha passando de 45 px ou com um movimento rápido; senão volta ao lugar
+function arrastarParaFechar(t) {
+    const el = t.el;
+    let g = null;
+    el.addEventListener('pointerdown', e => {
+        if (e.pointerType === 'mouse' || e.target.closest('button, a') || t.saindo) return;
+        g = { id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: performance.now(), eixo: '' };
+    });
+    el.addEventListener('pointermove', e => {
+        if (!g || e.pointerId !== g.id) return;
+        const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
+        if (!g.eixo) {
+            if (Math.hypot(dx, dy) < 10) return;
+            g.eixo = Math.abs(dx) > Math.abs(dy) ? 'x' : (dy > 0 ? 'y' : '');
+            if (!g.eixo) { g = null; return; }
+            el.setPointerCapture(e.pointerId);
+            el.classList.add('toast-arrastando');
+            toastPausar('foco', true);
+        }
+        g.d = g.eixo === 'x' ? dx : Math.max(0, dy);
+        el.style.transform = g.eixo === 'x' ? `translateX(${g.d}px)` : `translateY(${g.d}px)`;
+    });
+    const soltar = e => {
+        if (!g || e.pointerId !== g.id) return;
+        const a = g; g = null;
+        if (!a.eixo) return;
+        el.classList.remove('toast-arrastando');
+        toastPausar('foco', false);
+        const rapido = Math.abs(a.d || 0) / Math.max(1, performance.now() - a.t0) > 0.11;
+        if (e.type === 'pointerup' && (Math.abs(a.d || 0) > 45 || rapido)) {
+            el.style.transform = '';
+            fecharToast(t.id, a.eixo === 'x' ? `translateX(${a.d > 0 ? '' : '-'}110%)` : 'translateY(100%)');
+        } else el.style.transform = '';
+    };
+    el.addEventListener('pointerup', soltar);
+    el.addEventListener('pointercancel', soltar);
+}
+
 const dialogosAtivos = [], origemDialogos = new Map();
 let estadoConexao = location.protocol.startsWith('http') ? 'conectando' : 'local';
 function definirConexao(estado) {
@@ -39,7 +199,7 @@ function orientarAviso(texto) {
     if (/áudio|audio|links vencidos|links expir/i.test(texto)) return 'Os textos foram importados, mas parte dos áudios pode estar fora da análise. Faça uma nova exportação do mesmo período e salve os novos CSVs em raw imediatamente. Reenviar o arquivo antigo não renova os links.';
     if (/rejeitad|não é o relatório|vazio/i.test(texto)) return 'Confira se a exportação é o relatório de Mensagens do ChatGuru e contém mensagens no período. Gere um novo arquivo; o rejeitado foi separado e não entrou na base.';
     if (/backup|disco|senha/i.test(texto)) return 'Confira o disco de backup e a configuração de senha no computador do painel. A atualização pode estar pronta, mas a cópia de segurança precisa ser conferida.';
-    if (/IA|crédito|lote|classifica/i.test(texto)) return 'Parte das conversas pode conservar a análise anterior ou usar regras. Confira a data da análise na ficha. A próxima atualização normal tenta completar; novas análises podem consumir tokens.';
+    if (/IA|crédito|lote|classifica/i.test(texto)) return 'Parte das conversas pode conservar a análise anterior ou usar regras. Confira a data da análise na ficha. A próxima atualização normal tenta completar; novas análises da IA têm custo.';
     if (/estoque/i.test(texto)) return 'O estoque pode estar com a leitura anterior. Confira no site da loja antes de prometer disponibilidade ao cliente.';
     return 'Confira os arquivos e etapas abaixo. As informações anteriores continuam disponíveis; procure o responsável pelo painel caso a próxima atualização não resolva.';
 }

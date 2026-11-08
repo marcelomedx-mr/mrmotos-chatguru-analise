@@ -6947,3 +6947,43 @@ details > summary::-webkit-details-marker { display: none; }
     .jogo-estrela .ic { width: 28px; height: 28px; }
     .jogo-mini { margin-bottom: 12px; }
 }
+
+/* ── 19. Acabamento premium (spec 019 C): avisos, esqueleto, estado vazio, comandos e atalhos ─────────────── */
+/* Avisos (toast, interface.js): até 3 empilhados embaixo, no meio. Entram e saem pela borda de baixo (o arraste sai
+   para o lado do dedo). A lista não pega clique: só os avisos. Sem quique (abre sozinho, não por arraste). */
+.toasts {
+    position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 1200;
+    width: min(440px, calc(100% - 32px)); transform: translateX(-50%);
+    display: flex; flex-direction: column; gap: var(--sp-2); margin: 0; padding: 0; list-style: none;
+    pointer-events: none;
+}
+.toast {
+    --toast-saida: translateY(calc(100% + 24px));
+    display: flex; align-items: center; gap: var(--sp-2); min-height: 48px; padding: 6px 6px 6px 16px;
+    border-radius: var(--radius-md); background: var(--toast-bg); color: var(--toast-text); box-shadow: var(--shadow-2);
+    font-size: var(--fs-md); font-weight: 600; pointer-events: auto; touch-action: pan-y;
+    user-select: none; -webkit-user-select: none;
+    transition: transform var(--dur-modal) var(--ease-out), opacity var(--dur-modal) var(--ease-out);
+}
+@starting-style { .toast { opacity: 0; transform: translateY(calc(100% + 24px)); } }
+.toast.toast-saindo { opacity: 0; transform: var(--toast-saida); transition-duration: var(--dur-menu); pointer-events: none; }
+.toast.toast-arrastando { transition: none; }
+.toast-erro { box-shadow: var(--shadow-2), inset 3px 0 0 var(--accent-danger); }
+.toast-texto { flex: 1 1 auto; min-width: 0; margin: 0; padding: 6px 0; line-height: 1.35; overflow-wrap: anywhere; }
+.toast-acoes { display: contents; }
+.toast-acao, .toast-fechar {
+    flex: 0 0 auto; min-height: 36px; border: 0; border-radius: var(--radius-sm); font: inherit; cursor: pointer;
+    touch-action: manipulation; transition: background-color var(--dur-hover) var(--ease), transform var(--dur-toque) var(--ease-out);
+}
+.toast-acao { padding: 0 12px; background: var(--fill-1); color: var(--accent-primary-light); font-weight: 700; }
+.toast-fechar { width: 36px; display: inline-flex; align-items: center; justify-content: center; padding: 0; background: transparent; color: inherit; opacity: .7; }
+.toast-fechar .ic { width: 16px; height: 16px; }
+.toast :is(.toast-acao, .toast-fechar):active { transform: scale(0.97); }
+.toast :is(.toast-acao, .toast-fechar):focus-visible { outline: none; box-shadow: var(--anel-foco); }
+@media (hover: hover) and (pointer: fine) {
+    .toast-acao:hover { background: var(--fill-2); }
+    .toast-fechar:hover { background: var(--fill-3); opacity: 1; }
+}
+@media (max-width: 768px) {
+    .toasts { bottom: calc(var(--tabbar-h) + 14px + env(safe-area-inset-bottom)); }
+}

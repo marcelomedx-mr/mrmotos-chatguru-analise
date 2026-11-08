@@ -60,7 +60,7 @@ def test_scripts_do_painel_nao_repetem_nomes(pasta, tmp_path):
 def test_icones_do_sandbox_so_do_sprite():
     """Ícone só do sprite de index.html (ic()), nunca símbolo ou emoji (decisão de 2026-10-19). A bateria de
     usabilidade de 2026-11-04 achou ✔, ▶ e ⊞ em botões, cabeçalhos e avisos, e o histórico de retomadas chegava a
-    desenhar ic('✔'), um ícone que não existe no sprite."""
+    desenhar ic('✔'), um ícone que não existe no sprite. A spec 019 (C) tirou os ↩️ das devoluções e os ✗/✕/✅ restantes."""
     import glob
     import re
     pasta = os.path.join(RAIZ, "sandbox_painel")
@@ -71,7 +71,7 @@ def test_icones_do_sandbox_so_do_sprite():
         nome = os.path.basename(caminho)
         with open(caminho, encoding="utf-8") as f:
             texto = f.read()
-        simbolos += [f"{nome}: {s}" for s in re.findall(r"[✔✓▶⊞]", texto)]
+        simbolos += [f"{nome}: {s}" for s in re.findall(r"[✔✓▶⊞↩✗✕✅]", texto)]
         usados = re.findall(r"\bic\('([^']*)'", texto) + re.findall(r"icone:\s*'([^']*)'", texto) \
             + re.findall(r'href="#i-([^"]*)"', texto)
         faltam += [f"{nome}: {n}" for n in usados

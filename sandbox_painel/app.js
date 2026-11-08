@@ -458,7 +458,7 @@ const ESTOQUE = [];
 const SAIDAS = [];
 // Giro: devolução não conta (a moto saiu sem ser vendida), nem anúncio-fantasma do começo do histórico
 const GIRO = [];
-const MOTIVO_SAIDA = { venda: 'Vendida', devolucao: '↩️ Devolvida' };
+const MOTIVO_SAIDA = { venda: 'Vendida', devolucao: 'Devolvida' };
 const MARCAS_SITE = ['HARLEYDAVIDSON', 'ROYALENFIELD', 'HONDA', 'YAMAHA', 'BMW', 'TRIUMPH', 'KAWASAKI', 'SUZUKI', 'DUCATI', 'KTM', 'SHINERAY', 'ZONTES', 'BAJAJ', 'CFMOTO', 'DAFRA', 'HAOJUE'];
 // Dia da leitura do estoque: referência para "há quantos dias está no site"
 let DIA_ESTOQUE = '';
@@ -1487,7 +1487,7 @@ function renderDrillBar() {
     if (!drill) { bar.hidden = true; bar.innerHTML = ''; return; }
     bar.hidden = false;
     bar.innerHTML = `<span>Mostrando: <strong>${esc(drill.label)}</strong></span>
-        <button type="button" class="btn-secondary" id="drillClear">✕ Remover este filtro</button>`;
+        <button type="button" class="btn-secondary" id="drillClear">${ic('x')} Remover este filtro</button>`;
     document.getElementById('drillClear').addEventListener('click', () => { drill = null; applyFilters(); });
 }
 
@@ -2380,7 +2380,7 @@ function renderInsights(R) {
     if (devComInteressados.length) {
         const totalLeads = devComInteressados.reduce((s, d) => s + d._candidatos.length, 0);
         out.push({
-            type: 'warning', title: '↩️ Motos devolvidas tinham clientes procurando', metric: `${fmt(devComInteressados.length)} moto(s)`,
+            type: 'warning', title: 'Motos devolvidas tinham clientes procurando', metric: `${fmt(devComInteressados.length)} moto(s)`,
             body: `motos consignadas voltaram ao proprietário sem venda, mas somaram ${fmt(totalLeads)} lead(s) interessados no WhatsApp. Confira a lista para recalibrar a pedida com os proprietários ou atender esses clientes com opções similares.`,
             action: ['Ver movimentação da loja', () => {
                 const loja = document.getElementById('cardVendasLoja');
@@ -3666,6 +3666,7 @@ function lerCamposVenda(box) {
     const g = n => (box.querySelector(`[name="${n}"]`)?.value || '').trim();
     if (!g('moto')) return { erro: 'Informe a moto vendida.' };
     if (!/^\d{4}-\d{2}-\d{2}$/.test(g('data'))) return { erro: 'Informe a data da venda.' };
+    if (g('data') > hojeISO()) return { erro: 'A data da venda não pode ser depois de hoje. Confira o dia.' };   // spec 019 C
     const valor = g('valor') ? parseValor(g('valor')) : null;
     if (g('valor') && valor == null) return { erro: 'Valor inválido. Use números, ex.: 45.900, 45.900,00 ou 45,9 mil.' };
     if (valor != null && valor < VALOR_MINIMO_VENDA) return { erro: `Confira o valor: ${fmtReais(valor)} é baixo para uma moto. Escreva o valor inteiro, ex.: 47.900 ou 47,9 mil.` };
@@ -3694,6 +3695,8 @@ function historicoHTML(c, limite = 0) {
 
 // ── Janela "Registrar retomada" ──
 let retomadaLeadId = null, retomadaSalvando = false;
+// Observação escrita e janela fechada sem salvar: volta na próxima vez que abrir este cliente (spec 019 C; antes sumia)
+const rascunhosRetomada = {};
 
 function abrirRetomada(id) {
     if (retomadaSalvando) return mostrarAviso('Aguarde a confirmação do registro em andamento.');
@@ -3704,7 +3707,7 @@ function abrirRetomada(id) {
     document.getElementById('rSub').textContent = `${sugestaoMoto(c) || 'Moto não identificada'} • última mensagem ${c.ultima_msg || '—'} (${c.ultimo_autor === 'lead' ? 'do cliente' : 'do vendedor'})`;
     document.getElementById('rOpcoes').innerHTML = '<legend>O que aconteceu?</legend>' + resultadosDe(c).map(k => [k, RESULTADOS[k]]).map(([k, o]) => `
         <label class="retomada-opcao"><input type="radio" name="resultado" value="${k}"><span>${ic(o.icone)} ${esc(o.label)}</span></label>`).join('');
-    document.getElementById('rObs').value = '';
+    document.getElementById('rObs').value = rascunhosRetomada[id] || '';
     document.getElementById('rData').value = '';
     document.getElementById('rDataCampo').hidden = true;
     const venda = document.getElementById('rVendaCampos');
@@ -3721,6 +3724,8 @@ function abrirRetomada(id) {
 
 function fecharRetomada() {
     if (retomadaSalvando) return mostrarAviso('Aguarde a confirmação do registro em andamento.');
+    const obs = document.getElementById('rObs').value;
+    if (retomadaLeadId && obs.trim()) rascunhosRetomada[retomadaLeadId] = obs; else if (retomadaLeadId) delete rascunhosRetomada[retomadaLeadId];
     document.getElementById('retomadaModal').style.display = 'none';
     fecharDialogo('retomadaModal');
     retomadaLeadId = null;
@@ -3786,12 +3791,17 @@ async function salvarRetomada(e) {
     const botao = document.getElementById('rSalvar');
     botao.textContent = 'Salvando…';
     let vendaSalva = false;
+    const vendaAntes = venda ? (vendas[c.id] ? { ...vendas[c.id] } : null) : undefined;
     try {
         if (venda) {
             await gravarVenda(c, { status: 'confirmada', ...venda });
             vendaSalva = true;
         }
         await gravarRetomada(c, { resultado: k, proximo_em: proximo, obs });
+        delete rascunhosRetomada[c.id];
+        document.getElementById('rObs').value = '';   // salvo: fechar a janela não guarda rascunho
+        mostrarAviso(`${c.nome}: ${o.label.toLowerCase()}${proximo ? ` • volta em ${formatDia(proximo)}` : ''}`,
+            { id: `retomada-${c.id}`, acao: { rotulo: 'Desfazer', fazer: () => voltarRetomada(c, vendaAntes) } });
         const naFila = atenderAberto() && atAtual()?.id === c.id;
         if (naFila) {
             atRascunhos.delete(c.id);
@@ -3878,7 +3888,7 @@ function renderVendaFicha(c, editando = false) {
             </div>`;
     } else if (st === 'negada') {
         box.className = 'venda-box negada';
-        box.innerHTML = `<div class="venda-titulo">✗ Não comprou</div>
+        box.innerHTML = `<div class="venda-titulo">${ic('x-circle')} Não comprou</div>
             <p class="venda-quem">Havia indicação de venda; ${esc(v.por || '—')} marcou que não houve, em ${esc(formatDate(v.em))}.</p>
             <div class="form-acoes">
                 <button type="button" class="btn-secondary" data-venda="editar">Na verdade comprou</button>
@@ -3890,7 +3900,7 @@ function renderVendaFicha(c, editando = false) {
             <p>Confirme com moto, valor e data para contar como venda, ou marque que não comprou.</p>
             <div class="form-acoes">
                 <button type="button" class="btn-export" data-venda="editar">${ic('check-circle')} Confirmar venda</button>
-                <button type="button" class="btn-secondary" data-venda="negar">✗ Não comprou</button>
+                <button type="button" class="btn-secondary" data-venda="negar">${ic('x-circle')} Não comprou</button>
             </div>`;
     } else if (c._vendaRM) {
         box.className = 'venda-box sugerida';
@@ -3898,7 +3908,7 @@ function renderVendaFicha(c, editando = false) {
             <p>Este cliente negociava esse modelo perto da data. Se foi ele quem comprou, confirme com valor e vendedor; se não foi, marque para ele sair da lista.</p>
             <div class="form-acoes">
                 <button type="button" class="btn-export" data-venda="editar">${ic('check-circle')} Foi este cliente</button>
-                <button type="button" class="btn-secondary" data-venda="negar">✗ Não foi este cliente</button>
+                <button type="button" class="btn-secondary" data-venda="negar">${ic('x-circle')} Não foi este cliente</button>
             </div>`;
     } else {
         const antes = c.compra_rm && c.compra_rm.pos_venda
@@ -3917,15 +3927,48 @@ async function onVendaClick(e) {
     const acao = b.dataset.venda;
     if (acao === 'editar') return renderVendaFicha(c, true);
     if (acao === 'cancelar') return renderVendaFicha(c);
-    if (acao === 'desfazer' && !confirm('Desfazer o registro de venda deste cliente?')) return;
+    // Dá para voltar atrás: grava na hora e o aviso oferece "Desfazer" (spec 019 C; era um confirm do navegador)
+    const antes = vendas[c.id] ? { ...vendas[c.id] } : null;
     b.disabled = true;
     try {
         await gravarVenda(c, acao === 'negar' ? { status: 'negada' } : { status: null });
         aoMudarRegistros();
         renderVendaFicha(c);
+        const texto = acao === 'negar' ? `${c.nome}: marcado que não comprou.`
+            : antes && antes.status === 'negada' ? `${c.nome}: voltou a ser indicação de venda.` : `${c.nome}: confirmação de venda desfeita.`;
+        mostrarAviso(texto, { id: `venda-${c.id}`, acao: { rotulo: 'Desfazer', fazer: () => voltarVenda(c, antes) } });
     } catch (err) {
-        alert(`Não foi possível salvar: ${err.message}.`);
+        mostrarAviso(`Não foi possível salvar: ${String(err.message).replace(/\.$/, '')}.`, { tipo: 'erro' });
         b.disabled = false;
+    }
+}
+
+// "Desfazer" do aviso: devolve a venda como estava antes (o mesmo registro: moto, valor, data, vendedor e observação)
+async function voltarVenda(c, antes) {
+    const campos = antes ? Object.fromEntries(['status', 'moto', 'codigo', 'valor', 'data', 'vendedor', 'obs']
+        .filter(k => antes[k] !== undefined).map(k => [k, antes[k]])) : { status: null };
+    try {
+        await gravarVenda(c, campos);
+        aoMudarRegistros();
+        if (modalLeadId === c.id) renderVendaFicha(c);
+        mostrarAviso(`${c.nome}: venda como estava antes.`, { id: `venda-${c.id}` });
+    } catch (err) {
+        mostrarAviso(`Não foi possível desfazer: ${String(err.message).replace(/\.$/, '')}.`, { id: `venda-${c.id}`, tipo: 'erro' });
+    }
+}
+
+// "Desfazer" do aviso de um registro de retomada: apaga o registro que a pessoa acabou de fazer (o mesmo do botão
+// "Apagar o meu último registro") e, se o registro confirmou uma venda, devolve a venda como estava
+async function voltarRetomada(c, vendaAntes) {
+    try {
+        await gravarRetomada(c, { desfazer: true });
+        if (vendaAntes !== undefined) await gravarVenda(c, vendaAntes ? Object.fromEntries(['status', 'moto', 'codigo', 'valor', 'data', 'vendedor', 'obs']
+            .filter(k => vendaAntes[k] !== undefined).map(k => [k, vendaAntes[k]])) : { status: null });
+        aoMudarRegistros();
+        if (modalLeadId === c.id) renderRegistrosFicha(c);
+        mostrarAviso(`${c.nome}: registro desfeito.`, { id: `retomada-${c.id}` });
+    } catch (err) {
+        mostrarAviso(`Não foi possível desfazer: ${String(err.message).replace(/\.$/, '')}.`, { id: `retomada-${c.id}`, tipo: 'erro' });
     }
 }
 
@@ -4662,7 +4705,7 @@ async function onGerenciarChange(e) {
         ABAS_DADOS.forEach(t => dirtyTabs.add(t));
         renderTab(currentTab);
     } catch (err) {
-        alert(`Não foi possível ${ativo ? 'religar' : 'desligar'} ${shortName(vendedor)}: ${err.message}.`);
+        mostrarAviso(`Não foi possível ${ativo ? 'religar' : 'desligar'} ${shortName(vendedor)}: ${String(err.message).replace(/\.$/, '')}.`, { tipo: 'erro' });
         caixa.checked = !ativo;
         caixa.disabled = false;
     }
@@ -5372,7 +5415,7 @@ function renderRespostas(com) {
         <button type="button" class="resposta-item ${c.objecao_ok ? 'ok' : ''}" data-ficha="${esc(c.id)}">
             <span class="resposta-texto">“${esc(c.resposta_objecao)}”</span>
             <span class="resposta-meta">${esc(shortName(c.vendedor_principal))} • ${esc(c.nome)} • chegou a ${esc(FUNNEL_LABELS[c.funil] || c.funil)}
-                • ${c.objecao_ok ? 'cliente seguiu' : '✗ cliente parou'}</span>
+                • ${c.objecao_ok ? 'cliente seguiu' : 'cliente parou'}</span>
         </button>`).join('');
 }
 
@@ -5495,7 +5538,7 @@ function initProductsControls() {
 function renderEstoque(R) {
     const info = document.getElementById('estoqueInfo');
     if (!ESTOQUE.length) {
-        info.textContent = 'Estoque ainda não lido. Rode o atualizar.py (ele lê mrmotos.com.br/produtos).';
+        info.textContent = 'O estoque ainda não foi lido. Ele aparece depois da próxima atualização do painel (o gerente pode pedir em Atualizações e pendências).';
         ['tblEstoque', 'tblSaidas', 'tblGiro', 'estoqueKpis'].forEach(id => { document.getElementById(id).innerHTML = ''; });
         return;
     }
@@ -5593,11 +5636,11 @@ function renderSaidas(R) {
     document.getElementById('saidasInfo').textContent = !SAIDAS.length
         ? 'Nenhuma saída registrada ainda: o histórico começa a contar a partir das próximas leituras do site.'
         : D.estoque.saidas_conferidas_em
-            ? `${SAIDAS.length} moto(s) saíram nos últimos 180 dias: ${conta('venda')} vendida(s), ${conta('devolucao')} devolvida(s) e ${conta(null)} sem registro (o anúncio saiu do site, sem venda nem devolução no sistema de Dossiê)${antigos ? `, mais ${antigos} anúncio(s) antigo(s) que já não existiam quando o histórico começou` : ''}. Motivo conferido em ${formatDate(D.estoque.saidas_conferidas_em)}. Devoluções e anúncios antigos não entram no giro.`
+            ? `${SAIDAS.length} moto(s) saíram nos últimos 180 dias: ${conta('venda')} vendida(s), ${conta('devolucao')} devolvida(s) e ${conta(null)} sem registro (o anúncio saiu do site, sem venda nem devolução lançada no sistema da loja)${antigos ? `, mais ${antigos} anúncio(s) antigo(s) que já não existiam quando o histórico começou` : ''}. Motivo conferido em ${formatDate(D.estoque.saidas_conferidas_em)}. Devoluções e anúncios antigos não entram no giro.`
             : `${SAIDAS.length} moto(s) saíram do site nos últimos 180 dias. Sair do site não prova venda (pode ter sido retirada do anúncio), mas é o melhor sinal de giro que existe sem o sistema da loja.`;
     renderDataTable('tblSaidas', [
         { key: 'nome', label: 'Moto' },
-        { key: 'motivo', label: 'Motivo', title: 'Venda ou devolução registrada no sistema de Dossiê (alertas do RevendaMais ou marcação da equipe). Anúncio antigo: só existia na listagem em cache do site quando o histórico começou' },
+        { key: 'motivo', label: 'Motivo', title: 'Venda ou devolução lançada no RevendaMais ou marcada pela equipe. Anúncio antigo: já estava fora do site quando o painel começou a guardar o histórico' },
         { key: 'saiu', label: 'Saiu em', fmt: formatDia },
         { key: 'dias', label: 'Tempo até sair', num: true, fmt: (v, l) => l ? tempoNaLojaTexto(l.it) : v, good: v => v != null && v <= 30,
           title: 'Da entrada no estoque (RevendaMais) até a saída. Sem a data de entrada, desde que o anúncio apareceu no site' },
@@ -6883,6 +6926,11 @@ function openLeadModal(leadId, lista = null, origem = null) {
     cp.dataset.id = c.id;
     cp.dataset.action = 'copy';
     cp.hidden = !c.telefone;
+    const ligar = document.getElementById('mLigar');
+    const tel = c.telefone && telaDeToque() ? telUrl(c) : '';
+    ligar.hidden = !tel;
+    ligar.href = tel || '#';
+    ligar.setAttribute('aria-label', `Ligar para ${c.nome}`);
 
     const bFunil = document.getElementById('mBadgeFunil');
     bFunil.className = `badge badge-funnel-${c.funil}`;
@@ -7345,7 +7393,7 @@ function configureChatguru() {
     if (!tpl.includes('{id}')) {
         const ids = tpl.match(/[0-9a-f]{24}/gi);
         if (!ids) {
-            alert('Não encontrei o ID da conversa nesse link. Abra uma conversa no ChatGuru e copie o endereço completo.');
+            mostrarAviso('Esse link não é de uma conversa do ChatGuru. Abra uma conversa no ChatGuru e copie o endereço completo.', { tipo: 'erro' });
             return false;
         }
         const last = ids[ids.length - 1];
@@ -7355,11 +7403,26 @@ function configureChatguru() {
     try {
         localStorage.setItem(CHATGURU_STORAGE_KEY, tpl);
     } catch (e) {
-        alert('Não foi possível salvar no navegador. Defina CHATGURU_URL_TEMPLATE_PADRAO no app.js.');
+        mostrarAviso('Este navegador não deixou guardar o link. Peça ao gerente para ajustar o link do ChatGuru do painel.', { tipo: 'erro' });
         return false;
     }
     renderTable();
     return true;
+}
+
+// Ligar pelo celular (spec 019 C): na tela de toque o botão do telefone disca (tel:); no computador ele copia o número.
+// O whatsapp é o número cru do ChatGuru (com ou sem o 55); o lead do Instagram não tem telefone
+const telaDeToque = () => matchMedia('(pointer: coarse)').matches;
+function telUrl(c) {
+    const d = String(c.whatsapp || '').replace(/\D/g, '');
+    if (d.length < 10) return '';
+    return 'tel:+' + (d.length <= 11 ? '55' + d : d);
+}
+function botaoTelefoneHTML(c) {
+    if (!c.telefone) return '';
+    const tel = telaDeToque() && telUrl(c);
+    return tel ? `<a class="btn-action" href="${esc(tel)}" aria-label="Ligar para ${esc(c.nome)}">${ic('phone')} Ligar</a>`
+        : `<button type="button" class="btn-action" data-action="copy" data-id="${esc(c.id)}">${ic('clipboard')} Telefone</button>`;
 }
 
 function whatsappUrl(c) {
@@ -7698,7 +7761,7 @@ function renderAtender() {
                 <div class="at-acoes">
                     <a class="btn-action btn-chatguru" data-action="chatguru" data-id="${esc(c.id)}" href="${esc(chatguruUrl(c.id) || '#')}" target="_blank" rel="noopener">${ic('message')} ${sistemaDaConversa(c.id)} <kbd>O</kbd></a>
                     ${c.whatsapp ? `<a class="btn-action btn-whatsapp" href="${esc(whatsappUrl(c))}" target="_blank" rel="noopener">${ic('phone')} WhatsApp</a>` : ''}
-                    ${c.telefone ? `<button type="button" class="btn-action" data-action="copy" data-id="${esc(c.id)}">${ic('clipboard')} Telefone</button>` : ''}
+                    ${botaoTelefoneHTML(c)}
                     <button type="button" class="btn-action" data-ficha="${esc(c.id)}">${ic('file-text')} Ficha</button>
                 </div>
             </section>
@@ -7807,7 +7870,8 @@ async function atRegistrar(k, proximo) {
         atRascunhos.delete(c.id);
         document.getElementById('atObs').value = '';
         atConcluidos++;
-        mostrarAviso(`${c.nome}: ${o.label.toLowerCase()}${proximoEm ? ` • volta em ${formatDia(proximoEm)}` : ''}`);
+        mostrarAviso(`${c.nome}: ${o.label.toLowerCase()}${proximoEm ? ` • volta em ${formatDia(proximoEm)}` : ''}`,
+            { id: `retomada-${c.id}`, acao: { rotulo: 'Desfazer', fazer: () => voltarRetomada(c) } });
         aoMudarRegistros();   // tira o cliente da lista e mostra o próximo (atSincronizar)
         if (atAtual()?.id === c.id) atSincronizar(true);
         const titulo = document.getElementById('atNome');
@@ -7844,13 +7908,9 @@ function vigiarRegistroAtender() {
     atObservador.observe(alvo);
 }
 
-let avisoTimer = null;
-function mostrarAviso(texto) {
-    const el = document.getElementById('aviso');
-    el.textContent = texto;
-    el.hidden = false;
-    clearTimeout(avisoTimer);
-    avisoTimer = setTimeout(() => { el.hidden = true; }, 3500);
+// Aviso rápido: o toast de interface.js (até 3, 4 s, com Desfazer quando der). O nome fica para estoque.js e gamificacao.js
+function mostrarAviso(texto, opcoes) {
+    return toast(texto, opcoes);
 }
 
 
