@@ -203,6 +203,12 @@ def so_carteira(nome, u):
     return u.get("escopo") != "equipe"
 
 
+def so_time(nome, u):
+    """Login sem vendedor e sem ser gerente (decisão do dono, spec 019): não recebe as conversas da loja, só os números
+    do time, até o gerente ligar o login a um vendedor. Antes ele via a loja toda, como a equipe."""
+    return isinstance(u, dict) and not u.get("vendedor") and not eh_gerente(nome, u)
+
+
 def vendedores_conhecidos():
     """Nomes dos vendedores como aparecem no painel (dashboard/data.js)."""
     caminho = os.path.join(DASHBOARD_DIR, "data.js")
@@ -295,7 +301,7 @@ def vincular(nome, vendedor):
     else:
         usuarios[nome]["vendedor"] = resolver_vendedor(vendedor)
     salvar(USUARIOS_PATH, usuarios)
-    print(f"'{nome}' → {usuarios[nome].get('vendedor') or 'sem vendedor (vê a equipe; gerente só com --gerente)'}")
+    print(f"'{nome}' → {usuarios[nome].get('vendedor') or 'sem vendedor (só os números do time; gerente só com --gerente)'}")
 
 
 def listar_usuarios():
@@ -304,7 +310,8 @@ def listar_usuarios():
         print("Nenhum usuário cadastrado.")
     for nome, u in usuarios.items():
         pendente = " — convite pendente (ainda sem senha)" if not u.get("hash") else ""
-        papel = "gerente" if eh_gerente(nome, u) else ("só a carteira" if so_carteira(nome, u) else "vê a equipe")
+        papel = ("gerente" if eh_gerente(nome, u) else "só a carteira" if so_carteira(nome, u)
+                 else "só os números do time (sem vendedor)" if so_time(nome, u) else "vê a equipe")
         print(f"  {nome:<16} {u.get('vendedor') or '(sem vendedor)'} — {papel}{pendente}")
 
 
@@ -406,6 +413,46 @@ def auditar(tipo, chat_id, usuario, antes, depois):
 
 def texto(valor, limite):
     return ("" if valor is None else str(valor)).strip()[:limite]
+
+
+# Auditoria de leitura (spec 019, F): abrir a conversa vai para o registros_log.jsonl só com o id opaco da conversa do
+# painel (um id que não é do painel pode ser um telefone digitado no endereço: vai só um hash curto). A mesma pessoa
+# reabrindo a mesma conversa em LEITURA_REPETIDA_SEGUNDOS não gera outra linha (a ficha pede de novo ao navegar).
+LEITURA_REPETIDA_SEGUNDOS = 10 * 60
+_leituras = {}
+
+
+def hash_curto(valor):
+    return hashlib.sha256(str(valor).encode("utf-8")).hexdigest()[:16]
+
+
+def auditar_leitura(tipo, chat_id, usuario, conhecida, depois):
+    """Uma linha por leitura (fora da _lock: esta função a usa). Devolve False quando a linha foi poupada (repetida)."""
+    agora = time.monotonic()
+    chave = (tipo, usuario, chat_id)
+    with _lock:
+        if agora - _leituras.get(chave, -LEITURA_REPETIDA_SEGUNDOS) < LEITURA_REPETIDA_SEGUNDOS:
+            return False
+        if len(_leituras) > 5000:
+            for k in [k for k, t in _leituras.items() if agora - t >= LEITURA_REPETIDA_SEGUNDOS]:
+                _leituras.pop(k, None)
+        _leituras[chave] = agora
+        auditar(tipo, chat_id if conhecida else None, usuario, None,
+                dict(depois, **({} if conhecida else {"id_hash": hash_curto(chat_id)})))
+    return True
+
+
+TELAS_EXPORTACAO = ("fila", "analise", "retomadas", "estoque", "vendas")   # POST /api/registro/exportou
+FORMATOS_EXPORTACAO = ("csv", "xlsx", "copiar", "imprimir")
+
+
+def resumo_da_loja(conversas):
+    """Números do time para o login sem vendedor (spec 019): só contagens, nenhuma conversa."""
+    funil = {}
+    for c in conversas or []:
+        if c.get("funil"):
+            funil[c["funil"]] = funil.get(c["funil"], 0) + 1
+    return {"conversas": len(conversas or []), "funil": funil}
 
 
 def contestacao_para_auditoria(contestacao):
@@ -926,6 +973,11 @@ CONSULTAS_ROTINA = ("/api/status", "/api/retomadas", "/api/vendas", "/api/eu", "
                     "/api/visitas-site", "/api/instagram-estoque", "/api/saude/geral")
 # A ficha da moto pede os posts e uma capa por post: também não vão para o log quando dão certo
 CONSULTAS_ROTINA_PREFIXOS = ("/api/instagram-estoque/",)
+# Rotas de gravação da spec 019 (autonomia do gerente, auditoria): caminho → método do PainelHandler. Todas exigem
+# login, corpo JSON (CSRF) de até 10 kB e passam pela mesma trava e auditoria das outras gravações
+ROTAS_POST_019 = {
+    "/api/registro/exportou": "_post_exportou",
+}
 
 
 class ServidorPainel(http.server.ThreadingHTTPServer):
@@ -1003,6 +1055,11 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
     def handle_one_request(self):
         self.connection.settimeout(self.timeout)
         super().handle_one_request()
+
+    def version_string(self):
+        """Cabeçalho Server sem o nome e a versão do Python ("SimpleHTTP/0.6 Python/3.x" ajudava quem procura falha
+        conhecida de uma versão, spec 019 F)."""
+        return "Painel"
 
     def parse_request(self):
         self._inicio = time.monotonic()   # a partir daqui o pedido chegou: o que vier é demora do servidor
@@ -1192,7 +1249,8 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             return
         if self.path == "/api/eu":
             vendedor = usuarios_atuais().get(self.usuario, {}).get("vendedor")
-            return self._json(200, {"usuario": self.usuario, "vendedor": vendedor, "gerente": self._eh_gerente(), 'escopo': 'carteira' if self._carteira() else 'equipe'})
+            return self._json(200, {"usuario": self.usuario, "vendedor": vendedor, "gerente": self._eh_gerente(),
+                                    "escopo": self._escopo()})
         if caminho == '/api/ajustes':
             return self._json(200, self._filtrar_registros(carregar(AJUSTES_PATH, {})))
         if caminho == '/api/uso-tokens':
@@ -1237,9 +1295,13 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             chat_id = self.path[len("/api/conversa/"):]
             if not RE_ID.match(chat_id):
                 return self._json(400, {"erro": "conversa inválida"})
+            conhecida = any(c.get("id") == chat_id for c in self._dados_painel().get("conversas") or [])
             if not self._pode_lead(chat_id):
+                auditar_leitura("conversa_negada", chat_id, self.usuario, conhecida, {})
                 return self._json(403, {'erro': 'conversa fora da sua carteira'})
-            return self._json(200, {"mensagens": conversa(chat_id)})
+            mensagens = conversa(chat_id)
+            auditar_leitura("conversa_aberta", chat_id, self.usuario, conhecida, {"mensagens": len(mensagens)})
+            return self._json(200, {"mensagens": mensagens})
         if caminho == "/api/estoque":
             return self._json(200, dict(estoque_ao_vivo(), painel_dossie=self._painel_dossie()))
         if caminho == "/api/visitas-site":
@@ -1288,7 +1350,14 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         assinatura = antes if antes == _cache_painel["assinatura"] else None
         permitidos = self._ids_carteira(dados)
         vendedor = usuarios_atuais().get(self.usuario, {}).get('vendedor')
-        if permitidos is None and (self._eh_gerente() or not ('avaliacao' in dados or 'gamificacao' in dados)):
+        if self._so_time():
+            # Login sem vendedor e sem ser gerente (spec 019): nenhuma conversa, só os números do time e o estoque
+            resumo = resumo_da_loja(dados.get('conversas'))
+            dados['conversas'], dados['templates_retomada'] = [], []
+            dados = dados_sem_avaliacao_alheia(dados, None)
+            dados.update(acesso={'escopo': 'time', 'conversas': False}, resumo_loja=resumo)
+            corpo, gz = corpo_data_js(dados), None
+        elif permitidos is None and (self._eh_gerente() or not ('avaliacao' in dados or 'gamificacao' in dados)):
             corpo, gz = data_js_da_equipe(dados, assinatura)
         elif permitidos is None:
             # Vê a loja sem ser gerente: as conversas da loja, mas a avaliação e o jogo só com a própria entrada
@@ -1434,7 +1503,22 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             super().do_HEAD()
 
     def _carteira(self):
-        return so_carteira(self.usuario, usuarios_atuais().get(self.usuario, {}))
+        """Acesso restrito: a carteira do vendedor ou, sem vendedor e sem ser gerente, só os números do time. Os dois
+        recebem só a lista fechada de arquivos do painel e as metas da loja (e a própria, se tiver vendedor)."""
+        u = usuarios_atuais().get(self.usuario, {})
+        return so_carteira(self.usuario, u) or self._so_time(u)
+
+    def _so_time(self, u=None):
+        """Sem vendedor e sem ser gerente (so_time). --sem-senha (testes locais) vê tudo, como gerente."""
+        if self.sem_senha:
+            return False
+        return so_time(self.usuario, usuarios_atuais().get(self.usuario, {}) if u is None else u)
+
+    def _escopo(self):
+        """Para a tela (/api/eu): "carteira", "equipe" (gerente também) ou "time" (sem vendedor: só os números)."""
+        if self._so_time():
+            return "time"
+        return "carteira" if so_carteira(self.usuario, usuarios_atuais().get(self.usuario, {})) else "equipe"
 
     def _eh_gerente(self, u=None):
         """Gerente: marcado como gerente ou o login do dono, mesmo ligado a um vendedor (eh_gerente)."""
@@ -1449,6 +1533,8 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
 
     def _ids_carteira(self, dados=None):
         u = usuarios_atuais().get(self.usuario, {})
+        if self._so_time(u):
+            return set()       # sem vendedor e sem ser gerente: nenhuma conversa (spec 019)
         if not so_carteira(self.usuario, u):
             return None
         ajustes = carregar(AJUSTES_PATH, {})
@@ -1477,7 +1563,7 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
 
     def do_POST(self):
         if self.path not in ("/api/retomadas", "/api/vendas", "/api/metas", "/api/vendedores", "/api/primeiro-acesso", '/api/ajustes', '/api/login', '/api/sair',
-                             "/api/saude/backup", "/api/avaliacao/contestar", "/api/avaliacao/decidir"):
+                             "/api/saude/backup", "/api/avaliacao/contestar", "/api/avaliacao/decidir") + tuple(ROTAS_POST_019):
             return self.send_error(404)
         # Criar a própria senha é o único POST que não exige login (a pessoa ainda não tem um)
         publico = self.path in ("/api/primeiro-acesso", '/api/login')
@@ -1546,6 +1632,8 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             return self._post_contestar(req)
         if self.path == "/api/avaliacao/decidir":
             return self._post_decidir(req)
+        if self.path in ROTAS_POST_019:
+            return getattr(self, ROTAS_POST_019[self.path])(req)
         if not RE_ID.match(str(req.get("id", ""))):
             return self._json(400, {"erro": "requisição inválida"})
         chat_id = str(req["id"])
@@ -1578,7 +1666,26 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             return False
         return True
 
+    def _pedido_de_outro_site(self):
+        """O POST veio de uma página de outro site? Vale o Sec-Fetch-Site do navegador (same-origin ou none); sem ele
+        (navegador antigo), o Origin tem de ser este endereço: o Host ou, atrás do Tailscale ou do túnel (conexão
+        local), o X-Forwarded-Host que eles repassam. Sem Origin nenhum não é navegador: segue (spec 019, F)."""
+        sec = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+        if sec:
+            return sec not in ("same-origin", "none")
+        origem = (self.headers.get("Origin") or "").strip()
+        if not origem:
+            return False
+        if origem.lower() == "null":
+            return True
+        aceitos = {(self.headers.get("Host") or "").strip().lower()}
+        if self.client_address[0] in ("127.0.0.1", "::1"):
+            aceitos.add((self.headers.get("X-Forwarded-Host") or "").split(",")[-1].strip().lower())
+        return urlparse(origem).netloc.lower() not in aceitos - {""}
+
     def _post_login(self, req):
+        if self._pedido_de_outro_site():
+            return self._json(403, {'erro': 'Pedido de outro site recusado. Entre pela página do painel.'})
         if ip_bloqueado(self.origem()):
             return self._json(429, {'erro': 'Muitas tentativas. Aguarde alguns minutos.'})
         nome, senha = req.get('usuario'), req.get('senha')
@@ -1594,6 +1701,12 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             usuario = autenticar(cabecalho, usuarios)
         finally:
             encerrar_tentativa(ip, falhou=not usuario)
+        # Auditoria do login com o IP (spec 019, F). Nome que não existe pode ser a senha digitada no campo errado:
+        # fica de fora do registro
+        existe = isinstance(usuarios.get(nome), dict)
+        with _lock:
+            auditar("login", None, nome if existe else None, None,
+                    {"ok": bool(usuario), "ip": ip, **({} if existe else {"usuario_existe": False})})
         if not usuario:
             return self._json(401, {'erro': 'Usuário ou senha inválidos.'})
         token = secrets.token_urlsafe(32)
@@ -1608,6 +1721,17 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         self.send_header('Set-Cookie', self.cookie_da_sessao(token))
         self.send_header('Content-Length', '0')
         self.end_headers()
+
+    def _post_exportou(self, req):
+        """A tela avisa que exportou uma lista (spec 019, F): fica no registro quem, de que tela e quantas linhas,
+        sem o conteúdo."""
+        tela, linhas, formato = req.get("tela"), req.get("linhas"), req.get("formato", "csv")
+        if (tela not in TELAS_EXPORTACAO or formato not in FORMATOS_EXPORTACAO or isinstance(linhas, bool)
+                or not isinstance(linhas, int) or not 0 <= linhas <= 1_000_000):
+            return self._json(400, {"erro": "registro de exportação inválido"})
+        with _lock:
+            auditar("exportou", None, self.usuario, None, {"tela": tela, "linhas": linhas, "formato": formato})
+        self._json(200, {"ok": True})
 
     def _post_ajustes(self, cid, req, agora):
         campos = req.get('campos')
