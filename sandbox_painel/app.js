@@ -1337,6 +1337,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initModal();
     initFerramentas();
     initInterface();
+    if (typeof initGerente === 'function') initGerente();   // gestão do gerente e inteligência (gerente.js), depois das vistas
     initAlertaQuentes();
 
     const dias = D.conversas.map(c => c._dia).filter(Boolean).sort();
@@ -2138,6 +2139,7 @@ function renderCommandDeckOverview(R) {
 
 function renderOverview(R) {
     if (typeof renderMinhaSemana === 'function') renderMinhaSemana();   // jogo do atendimento (gamificacao.js)
+    if (typeof renderHoje8h === 'function') { renderHoje8h(); renderInteligencia(); }   // "Hoje às 8h" e Inteligência (gerente.js)
     renderVendasLoja();
     renderCommandDeckOverview(R);
     const vendidos = R.filter(c => c._vendaStatus === 'confirmada');
@@ -3379,6 +3381,7 @@ async function sincronizar() {
             renderHeader();
         }
         acompanharAtualizacao();
+        if (typeof gerAoConectar === 'function') gerAoConectar();   // vistas do gerente, fila Sem dono e "Hoje às 8h" (gerente.js)
         if (gerenteNoPainel()) {
             // Consumo da IA é extra: se demorar ou falhar, o painel segue conectado (sem prazo, o pedido podia
             // ficar preso e ocupar uma das poucas conexões do navegador)
@@ -4260,6 +4263,7 @@ function renderOpportunities(R) {
     const registradas = R.filter(c => retomadaAtiva(c));
     const agendadas = registradas.filter(c => isRetomado(c) && !RESULTADOS[retomadaAtiva(c).resultado]?.encerra).length;
     document.getElementById('oppPeriodoNota').hidden = !(G.de || G.ate);
+    if (typeof gerDesenharFaixasFila === 'function') gerDesenharFaixasFila();   // "Sem dono" e "Voltar a chamar" (gerente.js)
 
     // Segmented Queue Pills
     const pillsBar = document.getElementById('oppPillsBar');
@@ -4640,7 +4644,8 @@ function renderGerenciarVendedores() {
     };
     const etiqueta = v => {
         const i = vendedoresInativos[v];
-        return i ? ` <span class="tag-mini tag-parada" title="${esc(`Desligado em ${formatDia(i.desde)}${i.por ? ' por ' + i.por : ''}`)}">desligado</span>` : '';
+        return i ? ` <span class="tag-mini tag-parada" title="${esc(`Desligado em ${formatDia(i.desde)}${i.por ? ' por ' + i.por : ''}`)}">desligado</span>`
+            + (pode && modoServidor ? ` <button type="button" class="btn-link" data-ger-redistribuir="${esc(v)}">Dividir os clientes</button>` : '') : '';
     };
     document.getElementById('tblGerenciar').innerHTML = `<thead><tr><th>Vendedor</th><th class="num">Conversas</th><th>Última conversa</th>
         <th title="Desmarque quando o vendedor sair da loja">Está na loja</th></tr></thead><tbody>${nomes.map(v => `<tr class="${desligado(v) ? 'rank-fora' : ''}">
@@ -4670,9 +4675,13 @@ async function onGerenciarChange(e) {
                 || !Array.isArray(r.logins_ligados)) throw erroGravacaoIncerta();
             vendedoresInativos = r.inativos;
             assinaturaRegistros = '';   // a próxima consulta ao servidor não estranha a lista nova
-            if (r.logins_ligados.length) {
-                aviso.textContent = `${shortName(vendedor)} continua com login de acesso ao painel (${r.logins_ligados.join(', ')}). `
-                    + 'Para tirar o acesso, no computador do servidor: ' + r.logins_ligados.map(n => `python servidor.py --remover-usuario ${n}`).join('  ·  ');
+            // Spec 019: o gerente tira o acesso e divide os clientes pela tela (antes: um comando no computador do servidor)
+            if (r.logins_ligados.length || !ativo) {
+                aviso.innerHTML = (r.logins_ligados.length
+                    ? `${esc(shortName(vendedor))} ainda entra no painel com o login ${esc(r.logins_ligados.join(', '))}. `
+                        + r.logins_ligados.map(n => `<button type="button" class="btn-link" data-ger-desligar-login="${esc(n)}" data-ativo="nao">Desligar o login ${esc(n)}</button>`).join(' ')
+                    : '')
+                    + (!ativo ? ` <button type="button" class="btn-link" data-ger-redistribuir="${esc(vendedor)}">Dividir os clientes de ${esc(shortName(vendedor))}</button>` : '');
                 aviso.hidden = false;
             }
         } else {
@@ -5135,6 +5144,7 @@ function passosDe(ck) {
 
 function renderSellers(R) {
     if (typeof renderDesafio === 'function') renderDesafio();   // vista Desafio (gamificacao.js)
+    if (typeof renderGestao === 'function') renderGestao();     // vista Gestão do gerente (gerente.js)
     if (MOSTRAR_METAS && !editandoMetas) renderMetas();
     if (typeof renderAvaliacao === 'function') renderAvaliacao();   // Avaliação do atendimento (gamificacao.js)
     renderGerenciarVendedores();
