@@ -1134,7 +1134,8 @@ PERMISSIONS_POLICY = "camera=(), microphone=(), geolocation=(), payment=(), usb=
 LENTO_SEGUNDOS = 2.0   # resposta que demora isso ou mais vai para o log com o tempo (log_request)
 # Consultas que cada aba aberta faz a cada minuto: com resposta normal, não vão para o log
 CONSULTAS_ROTINA = ("/api/status", "/api/retomadas", "/api/vendas", "/api/eu", "/api/metas", "/api/vendedores", "/api/estoque",
-                    "/api/visitas-site", "/api/instagram-estoque", "/api/saude/geral")
+                    "/api/visitas-site", "/api/instagram-estoque", "/api/saude/geral",
+                    "/api/sem-dono", "/api/horario-loja", "/api/atualizar-agora")   # spec 019: a tela consulta de tempo em tempo
 # A ficha da moto pede os posts e uma capa por post: também não vão para o log quando dão certo
 CONSULTAS_ROTINA_PREFIXOS = ("/api/instagram-estoque/",)
 # Rotas de gravação da spec 019 (autonomia do gerente, auditoria): caminho → método do PainelHandler. Todas exigem
