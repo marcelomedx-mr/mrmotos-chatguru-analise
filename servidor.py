@@ -306,19 +306,21 @@ def remover_usuario(nome):
     print(f"Usuário '{nome}' removido.")
 
 
-_usuarios = {"mtime": None, "dados": {}}
+_usuarios = {"assinatura": None, "dados": {}}
 
 
 def usuarios_atuais():
-    """Relê painel_usuarios.json quando ele muda: --criar-usuario / --remover-usuario valem na hora."""
+    """Relê painel_usuarios.json quando ele muda: --criar-usuario / --remover-usuario valem na hora. A assinatura
+    leva o tamanho junto da hora: no Windows, duas gravações seguidas podem sair com a mesma hora de modificação."""
     try:
-        mtime = os.path.getmtime(USUARIOS_PATH)
+        st = os.stat(USUARIOS_PATH)
+        assinatura = (st.st_mtime_ns, st.st_size)
     except OSError:
-        mtime = None
+        assinatura = None
     with _lock:
-        if mtime != _usuarios["mtime"]:
-            _usuarios["mtime"] = mtime
-            _usuarios["dados"] = carregar(USUARIOS_PATH, {}) if mtime else {}
+        if assinatura != _usuarios["assinatura"]:
+            _usuarios["assinatura"] = assinatura
+            _usuarios["dados"] = carregar(USUARIOS_PATH, {}) if assinatura else {}
         return _usuarios["dados"]
 
 

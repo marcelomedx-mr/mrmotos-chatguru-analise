@@ -127,6 +127,22 @@ def test_marcar_e_desmarcar_gerente_pela_linha_de_comando(servidor, monkeypatch)
         m.main()
 
 
+
+def test_usuarios_relidos_mesmo_com_a_mesma_hora_de_gravacao(servidor):  # noqa: F811
+    """No Windows, duas gravações a menos de ~15 ms uma da outra podem sair com a mesma hora de modificação: o
+    cache dos logins tem de olhar também o tamanho, senão a troca de gerente de um --gerente seguido não vale."""
+    m, _, _ = servidor
+    usuarios = m.carregar(m.USUARIOS_PATH, {})
+    usuarios["beto"]["gerente"] = True
+    m.salvar(m.USUARIOS_PATH, usuarios)
+    os.utime(m.USUARIOS_PATH, ns=(1_700_000_000_000_000_000, 1_700_000_000_000_000_000))
+    assert m.usuarios_atuais()["beto"].get("gerente") is True
+    usuarios["beto"]["gerente"] = False
+    m.salvar(m.USUARIOS_PATH, usuarios)
+    os.utime(m.USUARIOS_PATH, ns=(1_700_000_000_000_000_000, 1_700_000_000_000_000_000))
+    assert m.usuarios_atuais()["beto"].get("gerente") is False
+
+
 # ---------------------------------------------------------------- P-07: AUD por variável; JWT só pelo túnel
 
 def test_aud_aceitos_vem_da_variavel(unico, monkeypatch):
