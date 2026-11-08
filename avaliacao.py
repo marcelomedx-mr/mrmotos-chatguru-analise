@@ -478,3 +478,471 @@ def credito_vendas(resultados, vendas=None, conversas=None, indice=None, prontas
 
 def nomes_sem_dono(credito):
     return sorted({c["sem_dono"] for c in (credito or {}).values() if c.get("sem_dono")})
+
+
+# ── eventos (spec 4) ─────────────────────────────────────────────────────────────────────────────────────────────
+# Evento: {"id", "semana", "vendedor", "tipo", "chat_id", "quando", "resultado", "motivo", "peso", "individual"} e, por
+# tipo, "como" (retomada), "itens"/"feitos"/"aplicaveis"/"contestavel_itens"/"fonte" (roteiro) ou "conferir"/"fonte"
+# (venda). "individual": conta na linha da pessoa (False: fora do jogo, inativo, app ou sem pessoa; só no time).
+# Resultado "time": a falta não é de ninguém (folga, ninguém atendendo, contestação aceita) e só entra no total do time.
+# O motivo é gerado aqui, com horário e contagens: nunca texto da conversa nem dado do cliente.
+TIPOS_EVENTO = ("resposta", "resposta_fora", "retomada", "retomada_fora", "esquecido", "abandonado", "roteiro", "venda",
+                "assistencia")
+RESULTADOS = ("ok", "fora", "time")
+STATUS_CONTESTACAO = ("pendente", "aceita", "recusada")
+_RE_ID = re.compile(r"^[0-9a-f]{12}$")
+FAIXAS = {"resposta": [0.25, 0.35, 0.45], "retomada": [0.05, 0.10, 0.20], "atendimento": [0.30, 0.35, 0.40]}
+TEXTOS = {
+    "resposta": "Lead novo com a loja aberta respondido com conteúdo (preço, foto, pergunta que qualifica) em até 15 min "
+                "úteis. Conta para quem mandou a resposta; lead que passou do prazo é falta dividida entre quem estava "
+                "atendendo na hora.",
+    "retomada": "Cliente que parou de responder chamado de novo até o 2º dia trabalhado. Conta para quem era o responsável "
+                "no fim do dia em que ele sumiu; de folga, fica com o time.",
+    "atendimento": "Passos do roteiro feitos ÷ passos que se aplicavam, de cada um: cada passo feito conta para quem fez; "
+                   "o que faltou só pesa para quem atendeu de verdade (2 mensagens com conteúdo ou um dia como responsável).",
+    "vendas": "Venda confirmada (RevendaMais ou painel) conta para quem fechou; quem atendeu o cliente nos 30 dias antes "
+              "ganha uma assistência. Vai para a meta do time, sem estrela individual.",
+}
+
+
+def _iso_semana(semana):
+    return (semana if isinstance(semana, date) and not isinstance(semana, datetime) else g._dia(semana)).isoformat()
+
+
+def _iso_quando(quando):
+    if isinstance(quando, datetime):
+        return g._iso_min(quando)
+    if isinstance(quando, date):
+        return quando.isoformat()
+    return str(quando or "")
+
+
+def id_evento(semana, tipo, chat_id, quando, vendedor):
+    """sha1(semana|tipo|chat_id|quando|vendedor)[:12]: o mesmo ato dá o mesmo id em toda rodada."""
+    chave = f"{_iso_semana(semana)}|{tipo}|{chat_id}|{_iso_quando(quando)}|{vendedor or ''}"
+    return hashlib.sha1(chave.encode("utf-8")).hexdigest()[:12]
+
+
+def evento(semana, vendedor, tipo, chat_id, quando, resultado, motivo, peso=1, individual=True, **extra):
+    s, q = _iso_semana(semana), _iso_quando(quando)
+    peso = 1 if peso == 1 else round(float(peso), 4)
+    e = {"id": id_evento(s, tipo, chat_id, q, vendedor), "semana": s, "vendedor": vendedor, "tipo": tipo,
+         "chat_id": chat_id, "quando": q, "resultado": resultado, "motivo": motivo, "peso": peso,
+         "individual": bool(individual and vendedor)}
+    e.update(extra)
+    return e
+
+
+def _dm(t):
+    return t.strftime("%d/%m %H:%M") if isinstance(t, datetime) else str(t or "")
+
+
+def _dia_mes(valor):
+    d = g._dia(valor)
+    return d.strftime("%d/%m") if d else ""
+
+
+def _pessoas(n):
+    return f"{n} pessoa" if n == 1 else f"{n} pessoas"
+
+
+def _motivo_do_jogo(oc):
+    tipo, q, esp = oc.get("tipo"), g._dt(oc.get("quando")), oc.get("espera")
+    if tipo == "resposta":
+        com = "foto ou vídeo" if oc.get("midia") else "conteúdo"
+        return f"respondeu o lead das {_dm(q)} com {com} em {esp:.0f} min úteis" if esp is not None else \
+            f"respondeu o lead das {_dm(q)} com {com} no prazo"
+    if tipo == "resposta_fora":
+        como = f"resposta com conteúdo em {esp:.0f} min úteis" if esp is not None else "sem resposta com conteúdo"
+        if oc.get("pessoas"):
+            return f"lead das {_dm(q)} passou de 15 min úteis ({como}); dividido entre {_pessoas(oc['pessoas'])} atendendo"
+        return f"lead das {_dm(q)} passou de 15 min úteis ({como}); ninguém atendendo na hora: fica com o time"
+    if tipo == "retomada":
+        if oc.get("como") == "registro":
+            return f"registrou o resultado do cliente que parou de responder em {_dia_mes(q)}"
+        return f"chamou de novo o cliente que parou de responder em {_dia_mes(q)}"
+    if tipo == "retomada_fora":
+        return f"o cliente parou de responder em {_dia_mes(q)} e não foi chamado de novo em 2 dias trabalhados"
+    if tipo == "esquecido":
+        return f"cliente esperando resposta desde {_dm(q)} passou de 4 h úteis"
+    if tipo == "abandonado":
+        return f"cliente que escreveu em {_dm(q)} ficou mais de 1 dia útil sem resposta com conteúdo"
+    return tipo or ""
+
+
+def eventos_do_jogo(ocorrencias, fora=()):
+    """Eventos a partir do que o gamificacao.calcular(..., anotar=lista.append) anotou. R4: fora do jogo, inativo e o
+    app do Instagram não contam na linha da pessoa (o acerto fica só no time, a falta vira "time"). R2: a falta de
+    quem não trabalhou no dia da omissão vai para o time (e aparece para a pessoa, com o motivo)."""
+    fora = set(fora or ())
+    saida = []
+    for oc in ocorrencias or ():
+        v = oc.get("vendedor")
+        pessoa = v if v and v not in SEM_PESSOA else None
+        resultado, motivo = oc.get("resultado"), _motivo_do_jogo(oc)
+        individual = bool(pessoa) and pessoa not in fora
+        if resultado == "fora" and pessoa and not individual:
+            resultado, motivo = "time", motivo + "; fora da conta individual: só no número do time"
+        elif resultado == "fora" and pessoa and oc.get("trabalhou") is False:
+            resultado, motivo = "time", motivo + "; estava de folga no dia: fica com o time"
+        extra = {"como": oc["como"]} if oc.get("como") else {}
+        saida.append(evento(oc.get("semana") or g.semana_de(oc.get("quando")), pessoa, oc.get("tipo"), oc.get("chat_id"),
+                            oc.get("quando"), resultado, motivo, oc.get("peso", 1), individual, **extra))
+    return saida
+
+
+def _contar_itens(itens):
+    feitos = sum(1 for x in itens.values() if x == "sim")
+    return feitos, sum(1 for x in itens.values() if x in ("sim", "nao"))
+
+
+def _motivo_roteiro(itens, fonte):
+    feitos, aplic = _contar_itens(itens)
+    sims = [NOMES_ITENS[i] for i in ITENS_ROTEIRO if itens.get(i) == "sim"]
+    naos = [NOMES_ITENS[i] for i in ITENS_ROTEIRO if itens.get(i) == "nao"]
+    texto = f"fez {feitos} de {aplic} passos" + (f" ({', '.join(sims)})" if sims else "")
+    texto += f"; faltou: {', '.join(naos)}" if naos else ""
+    return texto + {"ia": "; marcado pela IA", "unico": "; conversa só sua", "regra": "; pelas suas mensagens"}.get(fonte, "")
+
+
+def _completar_roteiro(e):
+    itens = e.get("itens") or {}
+    e["feitos"], e["aplicaveis"] = _contar_itens(itens)
+    e["contestavel_itens"] = [i for i in ITENS_ROTEIRO if itens.get(i) == "nao"]
+    if e["vendedor"]:
+        e["resultado"] = "ok" if e["feitos"] == e["aplicaveis"] else "fora"
+    return e
+
+
+def eventos_roteiro(chat_id, rpv, participacao_, fora=(), roteiro_conversa=None, quando_conversa=None):
+    """Um evento "roteiro" por pessoa com passo que se aplicava (itens "sim"/"nao" da roteiro_por_vendedor), na semana da
+    última mensagem dela na conversa, e um do time (vendedor None) com o checklist da conversa inteira, que é o que o
+    time e a Visão Geral somam."""
+    fora = set(fora or ())
+    fonte = (rpv or {}).get("_fonte")
+    ultimas = [p.get("ultima") for p in (participacao_ or {}).values() if p.get("ultima")]
+    fim = max(ultimas) if ultimas else _iso_quando(quando_conversa) if quando_conversa else None
+    saida = []
+    for v in sorted(k for k in (rpv or {}) if not k.startswith("_")):
+        itens = {i: x for i, x in rpv[v].items() if i in ITENS_ROTEIRO and x in ("sim", "nao")}
+        p = (participacao_ or {}).get(v) or {}
+        quando = p.get("ultima") or p.get("primeira") or fim
+        if not itens or not quando:
+            continue
+        e = evento(g.semana_de(quando), v, "roteiro", chat_id, quando, "ok", _motivo_roteiro(itens, fonte), 1,
+                   v not in fora, itens=itens, fonte=fonte)
+        saida.append(_completar_roteiro(e))
+    conversa = {i: x for i, x in _valores_validos(roteiro_conversa or {}).items() if x in ("sim", "nao")}
+    if conversa and fim:
+        feitos, aplic = _contar_itens(conversa)
+        e = evento(g.semana_de(fim), None, "roteiro", chat_id, fim, "time",
+                   f"checklist da conversa: {feitos} de {aplic} passos", 1, False, itens=conversa, fonte="conversa")
+        saida.append(_completar_roteiro(e))
+    return saida
+
+
+def eventos_vendas(credito, fora=()):
+    """"venda" para quem fechou (sem dono: vendedor None e resultado "time") e "assistencia" para quem atendeu antes, na
+    semana da data da venda."""
+    fora = set(fora or ())
+    saida = []
+    for cid in sorted(credito or {}):
+        c = credito[cid]
+        dia = g._dia(c.get("data"))
+        if not dia:
+            continue
+        semana = g.semana_de(dia)
+        if c.get("fechou"):
+            motivo = f"venda de {_dia_mes(dia)} " + ("pelo RevendaMais" if c.get("fonte") == "revendamais" else "registrada no painel")
+            motivo += "; conferir: o RevendaMais e o painel trazem vendedores diferentes" if c.get("conferir") else ""
+            saida.append(evento(semana, c["fechou"], "venda", cid, dia, "ok", motivo, 1, c["fechou"] not in fora,
+                                conferir=bool(c.get("conferir")), fonte=c.get("fonte")))
+        else:
+            motivo = f"venda de {_dia_mes(dia)} sem dono: " + (
+                "o nome do vendedor no RevendaMais casa com mais de uma pessoa (mapa de nomes)" if c.get("sem_dono")
+                else "sem vendedor informado")
+            saida.append(evento(semana, None, "venda", cid, dia, "time", motivo, 1, False, fonte=c.get("fonte")))
+        for a in c.get("assistencias") or []:
+            saida.append(evento(semana, a, "assistencia", cid, dia, "ok",
+                                f"atendeu o cliente nos 30 dias antes da venda de {_dia_mes(dia)}", 1, a not in fora))
+    return saida
+
+
+# ── contestação (R7) ─────────────────────────────────────────────────────────────────────────────────────────────
+
+def _curto(texto):
+    return str(texto or "").strip()[:TEXTO_MAX] if isinstance(texto, str) else ""
+
+
+def validar_contestacoes(dados):
+    """dados/avaliacao_contestacoes.json: {"<id>": {"evento", "vendedor", "motivo", "criado_em", "status", "decidido_por",
+    "decidido_em", "nota"}}. Motivo e nota com no máximo 300 caracteres; o que não é do formato sai."""
+    saida = {}
+    for k, c in (dados or {}).items() if isinstance(dados, dict) else ():
+        if not isinstance(k, str) or not isinstance(c, dict):
+            continue
+        ev, vend, st = c.get("evento"), c.get("vendedor"), c.get("status")
+        if not (isinstance(ev, str) and _RE_ID.match(ev) and isinstance(vend, str) and vend.strip()
+                and st in STATUS_CONTESTACAO):
+            continue
+        saida[k] = {"evento": ev, "vendedor": vend, "motivo": _curto(c.get("motivo")),
+                    "criado_em": str(c.get("criado_em") or "")[:19], "status": st,
+                    "decidido_por": str(c.get("decidido_por") or "")[:80] or None,
+                    "decidido_em": str(c.get("decidido_em") or "")[:19] or None, "nota": _curto(c.get("nota"))}
+    return saida
+
+
+def _aceitar(e):
+    """Contestação aceita: a falta sai da pessoa (vai para o time); no checklist, saem os passos "nao"."""
+    e["motivo"] = e.get("motivo", "") + "; corrigido por contestação aceita"
+    if e["tipo"] == "roteiro":
+        e["itens_original"] = dict(e.get("itens") or {})
+        e["itens"] = {i: x for i, x in e["itens_original"].items() if x == "sim"}
+        _completar_roteiro(e)
+    elif e["resultado"] == "fora":
+        e["resultado_original"], e["resultado"] = "fora", "time"
+    return e
+
+
+def aplicar_contestacoes(eventos, contestacoes):
+    """Cópia dos eventos com a contestação de cada um ({"id", "status"}). Só vale a do próprio vendedor do evento; a
+    aceita corrige o evento (uma vez só)."""
+    cont = validar_contestacoes(contestacoes)
+    por_evento = {}
+    for k, c in sorted(cont.items(), key=lambda kc: (kc[1]["criado_em"], kc[0])):
+        por_evento.setdefault(c["evento"], []).append((k, c))
+    saida = []
+    for e in eventos or ():
+        e2 = dict(e)
+        pedidos = [(k, c) for k, c in por_evento.get(e.get("id"), []) if c["vendedor"] == e.get("vendedor")]
+        if pedidos and (e.get("contestacao") or {}).get("status") != "aceita":
+            aceita = next(((k, c) for k, c in pedidos if c["status"] == "aceita"), None)
+            k, c = aceita or pedidos[-1]
+            e2["contestacao"] = {"id": k, "status": c["status"]}
+            if aceita:
+                _aceitar(e2)
+        saida.append(e2)
+    return saida
+
+
+def prazo_contestacao(semana):
+    """Até 7 dias depois de a semana fechar (a semana fecha na segunda seguinte, às 12h)."""
+    return datetime.combine(g._dia(semana) + timedelta(days=7 + CONTESTACAO_DIAS), datetime.min.time()) + timedelta(hours=12)
+
+
+def contestavel(e, agora):
+    """Evento da própria pessoa, com falta (resultado "fora" ou passo "nao"), sem pedido feito e dentro do prazo."""
+    if not e.get("vendedor") or not e.get("individual", True) or e.get("contestacao"):
+        return False
+    falta = e.get("resultado") == "fora" or (e.get("tipo") == "roteiro" and "nao" in (e.get("itens") or {}).values())
+    agora = g._dt(agora)
+    return bool(falta and agora and agora <= prazo_contestacao(e["semana"]))
+
+
+# ── agregação semanal (spec 10) ──────────────────────────────────────────────────────────────────────────────────
+
+def _atendimento_vazio():
+    return {"feitos": 0, "aplicaveis": 0, "itens": {i: [0, 0] for i in ITENS_ROTEIRO}}
+
+
+def _entrada_vazia():
+    return {"resposta": [0, 0], "retomada": [0, 0], "atendimento": _atendimento_vazio(),
+            "vendas": {"fechadas": 0, "assistencias": 0}, "esquecidos": 0, "abandonados": 0, "corrigida": False}
+
+
+def _time_vazio():
+    return {"resposta": [0, 0], "retomada": [0, 0], "atendimento": _atendimento_vazio(), "vendas": 0, "sem_dono": 0,
+            "esquecidos": 0, "abandonados": 0}
+
+
+def _somar_itens(at, itens):
+    for i, x in (itens or {}).items():
+        if i in at["itens"] and x in ("sim", "nao"):
+            at["itens"][i][0] += x == "sim"
+            at["itens"][i][1] += 1
+            at["feitos"] += x == "sim"
+            at["aplicaveis"] += 1
+
+
+def _arredondar(par):
+    return [round(x, 2) if isinstance(x, float) else x for x in par]
+
+
+def entrada_da_pessoa(eventos):
+    """Os itens de uma pessoa numa semana, a partir dos eventos dela (os "time" não contam)."""
+    e = _entrada_vazia()
+    msg = reg = 0
+    for ev in eventos:
+        if (ev.get("contestacao") or {}).get("status") == "aceita":
+            e["corrigida"] = True
+        tipo, peso = ev.get("tipo"), ev.get("peso", 1)
+        if ev.get("resultado") == "time":
+            continue
+        if tipo == "resposta":
+            e["resposta"][0] += peso
+            e["resposta"][1] += peso
+        elif tipo == "resposta_fora":
+            e["resposta"][1] += peso
+        elif tipo == "retomada":
+            msg += ev.get("como") != "registro"
+            reg += ev.get("como") == "registro"
+            e["retomada"][1] += 1
+        elif tipo == "retomada_fora":
+            e["retomada"][1] += 1
+        elif tipo == "esquecido":
+            e["esquecidos"] += 1
+        elif tipo == "abandonado":
+            e["abandonados"] += 1
+        elif tipo == "roteiro":
+            _somar_itens(e["atendimento"], ev.get("itens"))
+        elif tipo == "venda":
+            e["vendas"]["fechadas"] += 1
+        elif tipo == "assistencia":
+            e["vendas"]["assistencias"] += 1
+    e["retomada"][0] = msg + min(reg, msg // 2)   # registro sem mensagem: no máximo 1 a cada 2 (como no jogo)
+    e["resposta"] = _arredondar(e["resposta"])
+    return e
+
+
+def entrada_do_time(eventos):
+    """Os números do time numa semana: todos os eventos, de qualquer pessoa ou de ninguém (contestação não muda o time)."""
+    e = _time_vazio()
+    for ev in eventos:
+        tipo, peso, ok = ev.get("tipo"), ev.get("peso", 1), ev.get("resultado") == "ok"
+        if tipo in ("resposta", "resposta_fora"):
+            e["resposta"][1] += peso
+            e["resposta"][0] += peso if tipo == "resposta" and ok else 0
+        elif tipo in ("retomada", "retomada_fora"):
+            e["retomada"][1] += 1
+            e["retomada"][0] += tipo == "retomada" and ok
+        elif tipo == "esquecido":
+            e["esquecidos"] += 1
+        elif tipo == "abandonado":
+            e["abandonados"] += 1
+        elif tipo == "roteiro" and not ev.get("vendedor"):
+            _somar_itens(e["atendimento"], ev.get("itens"))
+        elif tipo == "venda":
+            e["vendas"] += 1
+            e["sem_dono"] += not ev.get("vendedor")
+    e["resposta"] = _arredondar(e["resposta"])
+    return e
+
+
+def agregar(eventos):
+    """{"vendedores": {nome: {semana: itens}}, "time": {semana: itens}} (formato da spec 10, sem os informativos que vêm
+    da análise do jogo: ritmo, tempos da 1ª resposta, dias limpos etc. entram por `extras` no montar_bloco)."""
+    por_pessoa, por_semana = {}, {}
+    for ev in eventos or ():
+        por_semana.setdefault(ev["semana"], []).append(ev)
+        if ev.get("individual") and ev.get("vendedor"):
+            por_pessoa.setdefault(ev["vendedor"], {}).setdefault(ev["semana"], []).append(ev)
+    return {"vendedores": {v: {s: entrada_da_pessoa(evs) for s, evs in sem.items()} for v, sem in por_pessoa.items()},
+            "time": {s: entrada_do_time(evs) for s, evs in por_semana.items()}}
+
+
+# ── estado congelado (dados/avaliacao_estado.json) ───────────────────────────────────────────────────────────────
+
+def _estado_valido(estado):
+    semanas = (estado or {}).get("semanas") if isinstance(estado, dict) else None
+    return {"versao": VERSAO, "semanas": {k: dict(v) for k, v in (semanas or {}).items()
+                                          if isinstance(k, str) and isinstance(v, dict)}}
+
+
+def descontar_roteiro_congelado(eventos, estado):
+    """Conversa que continua depois de uma semana fechada não conta o mesmo passo duas vezes: no evento "roteiro" de
+    semana aberta saem os passos com o mesmo valor já contado (para a mesma pessoa e conversa) numa semana fechada."""
+    est = _estado_valido(estado)
+    contados = {}
+    for reg in est["semanas"].values():
+        for e in reg.get("eventos") or []:
+            if e.get("tipo") == "roteiro":
+                par = contados.setdefault((e.get("chat_id"), e.get("vendedor")), {})
+                for i, x in (e.get("itens") or {}).items():
+                    par.setdefault(i, set()).add(x)
+    saida = []
+    for e in eventos or ():
+        par = contados.get((e.get("chat_id"), e.get("vendedor"))) if e.get("tipo") == "roteiro" else None
+        if par and e["semana"] not in est["semanas"]:
+            itens = {i: x for i, x in (e.get("itens") or {}).items() if x not in par.get(i, ())}
+            if not itens:
+                continue
+            e = _completar_roteiro(dict(e, itens=itens))
+        saida.append(e)
+    return saida
+
+
+def congelar(estado, eventos, fechar, agora, contestacoes=None, semanas=SEMANAS):
+    """Estado novo (puro: quem grava é o 03, com armazem.gravar_arquivo). `fechar`: as semanas que já podem fechar
+    (gamificacao.semana_fechavel); semana fechada guarda itens e eventos e não muda mais. Contestação aceita de evento
+    numa semana fechada recalcula só aquela pessoa e marca "corrigida". Fica com as 12 semanas mais novas."""
+    est = _estado_valido(estado)
+    agora = g._dt(agora) or datetime.now()
+    aceitas = {k: c for k, c in validar_contestacoes(contestacoes).items() if c["status"] == "aceita"}
+    atuais = descontar_roteiro_congelado(aplicar_contestacoes(eventos, aceitas), est)
+    por_semana = {}
+    for e in atuais:
+        por_semana.setdefault(e["semana"], []).append(e)
+    for s in sorted({_iso_semana(x) for x in fechar or ()}):
+        if s in est["semanas"]:
+            continue
+        evs = por_semana.get(s, [])
+        ag = agregar(evs)
+        est["semanas"][s] = {"fechada_em": g._iso_min(agora), "vendedores": {v: sem[s] for v, sem in sorted(ag["vendedores"].items())},
+                             "time": ag["time"].get(s) or _time_vazio(), "eventos": evs}
+    for s, reg in est["semanas"].items():
+        evs = reg.get("eventos") or []
+        novos = aplicar_contestacoes(evs, aceitas)
+        mudaram = sorted({b["vendedor"] for a, b in zip(evs, novos) if a != b and b.get("vendedor")})
+        if not mudaram:
+            continue
+        reg = est["semanas"][s] = {**reg, "eventos": novos, "vendedores": dict(reg.get("vendedores") or {})}
+        for v in mudaram:
+            reg["vendedores"][v] = entrada_da_pessoa([e for e in novos if e.get("vendedor") == v and e.get("individual")])
+        reg["correcoes"] = list(reg.get("correcoes") or []) + [{"vendedores": mudaram, "em": g._iso_min(agora)}]
+    limite = (g.semana_de(agora) - timedelta(days=7 * semanas)).isoformat()
+    manter = sorted(k for k in est["semanas"] if k >= limite)[-semanas:]
+    est["semanas"] = {k: est["semanas"][k] for k in manter}
+    return est
+
+
+def montar_bloco(estado, eventos, semanas, agora, contestacoes=None, pessoas=None, extras=None, extras_time=None,
+                 nomes_sem_dono=(), faixas=None, textos=None, semanas_eventos=SEMANAS_EVENTOS_NO_PAINEL):
+    """O bloco `avaliacao` do data.js (spec 10). `semanas`: as 12 segundas mostradas (a atual primeiro). Semana fechada
+    vem do estado (congelada); a aberta, dos eventos desta rodada. `pessoas`: quem aparece (os membros do time, sem quem
+    está fora do jogo); sem a lista, todo mundo com evento. `extras`: {(nome, semana): {...}} e `extras_time`:
+    {semana: {...}} com os informativos da análise do jogo (ritmo, t1_p50, dias_limpos, fila_noite...). Os eventos vão só
+    das últimas `semanas_eventos` semanas, com "contestavel" e a contestação de cada um."""
+    est = _estado_valido(estado)
+    cont = validar_contestacoes(contestacoes)
+    aceitas = {k: c for k, c in cont.items() if c["status"] == "aceita"}
+    atuais = descontar_roteiro_congelado(aplicar_contestacoes(eventos, aceitas), est)
+    ag = agregar(atuais)
+    lista = [_iso_semana(s) for s in semanas]
+    extras, extras_time = extras or {}, extras_time or {}
+    if pessoas is None:
+        pessoas = set(ag["vendedores"]) | {v for s in lista if s in est["semanas"] for v in est["semanas"][s].get("vendedores") or {}}
+    eventos_vistos = []
+    for s in lista[:semanas_eventos]:
+        eventos_vistos += est["semanas"][s].get("eventos") or [] if s in est["semanas"] else [e for e in atuais if e["semana"] == s]
+    eventos_vistos = aplicar_contestacoes(eventos_vistos, cont)
+    vendedores = {}
+    for v in sorted(pessoas):
+        linhas = []
+        for s in lista:
+            fechada = s in est["semanas"]
+            base = (est["semanas"][s].get("vendedores") or {}).get(v) if fechada else ag["vendedores"].get(v, {}).get(s)
+            linha = {"inicio": s, "fechada": fechada, **(base or _entrada_vazia()), **extras.get((v, s), {})}
+            linha["corrigida"] = bool((base or {}).get("corrigida"))
+            linhas.append(linha)
+        vendedores[v] = {
+            "semanas": linhas,
+            "eventos": [{**e, "contestavel": contestavel(e, agora)} for e in eventos_vistos if e.get("vendedor") == v],
+            "contestacoes": [{"id": k, "evento": c["evento"], "status": c["status"]} for k, c in sorted(cont.items())
+                             if c["vendedor"] == v]}
+    time_ = [{"inicio": s, "fechada": s in est["semanas"],
+              **((est["semanas"][s].get("time") if s in est["semanas"] else ag["time"].get(s)) or _time_vazio()),
+              **extras_time.get(s, {})} for s in lista]
+    return {"versao": VERSAO, "gerado_em": g._iso_min(g._dt(agora)), "semanas": lista,
+            "regras": {"itens_roteiro": list(ITENS_ROTEIRO), "faixas": faixas or dict(FAIXAS),
+                       "textos": textos or dict(TEXTOS), "contestacao_dias": CONTESTACAO_DIAS},
+            "time": {"semanas": time_}, "vendedores": vendedores, "nomes_sem_dono": sorted(nomes_sem_dono or ())}

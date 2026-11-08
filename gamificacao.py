@@ -579,14 +579,24 @@ def _item_retomada(c):
     return [c["retomada_msg"] + reg, c["retomada_total"]]
 
 
-def calcular(conversas, resultados, registros, estado, config, referencia, agora):
+def calcular(conversas, resultados, registros, estado, config, referencia, agora, anotar=None):
     """Monta o bloco `gamificacao` do data.js, o estado novo e {chat_id: em_risco}.
 
     conversas: as de dados/conversas_processadas.json (com `mensagens`). resultados: {chat_id: conversa do painel}
     (tipo_negocio, prioridade, roteiro, vendedor_principal, notas, venda_rm/revisao quando houver). registros:
     {retomadas, vendas, ajustes, inativos, metas, folgas, logins (vendedores com login; None = todos jogam)}.
     referencia: o `meta` do data.js (data_referencia_iso, chatguru_ate, sellflux_ate, chatguru_csv) mais
-    instagram_medido e modo. agora: datetime da rodada."""
+    instagram_medido e modo. agora: datetime da rodada.
+
+    anotar: função opcional que recebe cada ocorrência que conta para alguém, com as mesmas regras dos contadores
+    (avaliacao.eventos_do_jogo transforma em eventos): {"tipo" (resposta, resposta_fora, retomada, retomada_fora,
+    esquecido, abandonado), "chat_id", "vendedor" (autor ou None), "quando", "semana", "resultado" (ok, fora, time),
+    "peso", "trabalhou" (o responsável trabalhou no dia da omissão) e detalhes para o motivo (espera, pessoas, como)}.
+    Também anota quem está fora do jogo ou inativo (os contadores do jogo continuam sem eles): a avaliação os põe só
+    no número do time (R4)."""
+    def _anota(**oc):
+        if anotar:
+            anotar(oc)
     cfg = _config(config)
     feriados = cfg["feriados"]
     agora = _dt(agora) or datetime.now()
@@ -715,6 +725,8 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
                     cd["resposta"][0] += 1
                     cd["resposta"][1] += 1
                     cd["revisao"].add(cid)
+                    _anota(tipo="resposta", chat_id=cid, vendedor=dono, quando=t0, semana=semana, resultado="ok",
+                           peso=1, trabalhou=True, espera=espera, midia=conteudo["midia"])
                 else:
                     # Passou do prazo: fora para quem estava atendendo na hora (mensagem até 60 min antes ou depois),
                     # dividido entre eles. Crítica: ninguém ganha deixando o lead de 14 min para o colega; e quem não
@@ -722,6 +734,11 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
                     equipe = [v for v in escala.no_dia(t0.date()) if ativo_em(v, t0)]
                     for v in equipe:
                         c_de(semana, v)["resposta"][1] += 1 / len(equipe)
+                        _anota(tipo="resposta_fora", chat_id=cid, vendedor=v, quando=t0, semana=semana,
+                               resultado="fora", peso=1 / len(equipe), trabalhou=True, espera=espera, pessoas=len(equipe))
+                    if not equipe:
+                        _anota(tipo="resposta_fora", chat_id=cid, vendedor=None, quando=t0, semana=semana,
+                               resultado="time", peso=1, trabalhou=True, espera=espera, pessoas=0)
                     if conteudo:
                         c_de(semana, conteudo["autor"])["atrasado"] += 1
                 if conteudo:
@@ -779,6 +796,11 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
             semana = semana_de(ini)
             if espera > DIA_UTIL_MIN:
                 c_de(semana, dono)["esperas"] += 1
+                if anotar:
+                    # R2: vale o dia em que a vez passou de 1 dia útil sem resposta (folga nesse dia → time)
+                    passou = somar_minutos_uteis(ini, DIA_UTIL_MIN, feriados) or ini
+                    _anota(tipo="abandonado", chat_id=cid, vendedor=dono, quando=ini, semana=semana, resultado="fora",
+                           peso=1, trabalhou=escala.trabalhou(dono, passou.date()))
             if not loja_aberta(ini, feriados) or not escala.trabalhou(dono, ini.date()):
                 continue
             if fecha is None and espera <= PRAZO_ABERTA:
@@ -809,7 +831,7 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
                     continue   # o cliente voltou no mesmo dia: não sumiu
                 fim_d = datetime.combine(d, datetime.max.time())
                 s = resp_em(fim_d)
-                if not s or s in fora:
+                if not s or (s in fora and not anotar):
                     continue
                 if prioridade_do_jogo(res, ajuste, fim_d) < PRIORIDADE["media"]:
                     continue
@@ -832,6 +854,12 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
                     if min(base, agora) < fechar:
                         continue   # prazo ainda correndo
                 semana = semana_de(dias_prazo[-1])
+                como = "mensagem" if toque_msg and toque_msg == primeiro_toque else "registro" if toque_reg else None
+                _anota(tipo="retomada" if como else "retomada_fora", chat_id=cid, vendedor=s, quando=hum[0]["t"],
+                       semana=semana, resultado="ok" if como else "fora", peso=1, trabalhou=True, como=como,
+                       toque=primeiro_toque if como else None)
+                if s in fora:
+                    continue   # fora do jogo ou inativo: só a avaliação anota (número do time)
                 cs = c_de(semana, s)
                 cs["retomada_total"] += 1
                 tm = t_de(semana)
@@ -857,7 +885,7 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
     esperas_abertas.sort()
     inicios_esp = [e[0] for e in esperas_abertas]
 
-    def esquecidos_em(T, minimo=ESQUECIDO_MIN, so_quem=None):
+    def esquecidos_em(T, minimo=ESQUECIDO_MIN, so_quem=None, com_fora=False):
         """{vendedor: [(cid, inicio)]} com cliente esperando desde inicio (até 7 dias) e sem resposta em T."""
         saida = {}
         k0 = bisect_left(inicios_esp, T - timedelta(days=ESQUECIDO_DIAS))
@@ -869,7 +897,7 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
             if not p:
                 continue
             quem = p["resp_em"](T)
-            if not quem or quem in fora or (so_quem and quem != so_quem):
+            if not quem or (quem in fora and not com_fora) or (so_quem and quem != so_quem):
                 continue
             if prioridade_do_jogo(p["res"], p["ajuste"], T) < PRIORIDADE["media"]:
                 continue
@@ -883,6 +911,7 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
         return saida
 
     dias_estado = {d: dict(v) for d, v in estado["dias"].items()}
+    esquecidos_anotados = set()
     d = semanas[-1]
     hoje = agora.date()
     while d <= ref.date():
@@ -893,6 +922,15 @@ def calcular(conversas, resultados, registros, estado, config, referencia, agora
         equipe = escala.membros(semana_de(d))
         avaliavel = T <= base_dia and T <= agora
         esquecidos = esquecidos_em(T) if avaliavel else {}
+        if anotar and avaliavel:
+            # Avaliação: cada cliente esquecido conta uma vez, no dia em que passou de 4 h úteis esperando (calibração
+            # de 08/11: a recontagem diária cobrava a mesma espera até 5 dias seguidos); folga nesse dia → time (R2)
+            for quem, lista in sorted(esquecidos_em(T, com_fora=True).items()):
+                for cid_e, ini_e in lista:
+                    if (cid_e, ini_e) not in esquecidos_anotados:
+                        esquecidos_anotados.add((cid_e, ini_e))
+                        _anota(tipo="esquecido", chat_id=cid_e, vendedor=quem, quando=ini_e, semana=semana_de(d),
+                               resultado="fora", peso=1, trabalhou=escala.trabalhou(quem, d))
         chave = d.isoformat()
         for v in equipe:
             if not escala.trabalhou(v, d):
