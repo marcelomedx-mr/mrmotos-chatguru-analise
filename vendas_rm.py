@@ -89,6 +89,74 @@ def impressao(telefone, chave_bytes):
     return hmac.new(chave_bytes, numero.encode("ascii"), hashlib.sha256).hexdigest()[:24]
 
 
+# Variações de um número escrito à mão (pedido do dono em 2026-11-07: com DDD, sem DDD, com o 9 a mais e sem o 9).
+# Valem dos dois lados: no telefone do e-mail da venda e nos números que o cliente digita na conversa.
+DDDS_VALIDOS = frozenset((
+    "11 12 13 14 15 16 17 18 19 21 22 24 27 28 31 32 33 34 35 37 38 41 42 43 44 45 46 47 48 49 51 53 54 55 "
+    "61 62 63 64 65 66 67 68 69 71 73 74 75 77 79 81 82 83 84 85 86 87 88 89 91 92 93 94 95 96 97 98 99").split())
+DDD_DA_LOJA = "62"   # número sem DDD é completado com o DDD da conversa e com o da loja (Goiânia)
+
+
+def variacoes_telefone(texto, ddds=()):
+    """Formas DDD + 8 últimos dígitos com que o número pode bater com outro: com DDD (com ou sem 55, com 0 de longa
+    distância), sem DDD (completado com cada DDD de `ddds` e com o da loja), sem o 9, com o 9 e com um 9 a mais. Como a
+    forma guarda só os 8 últimos dígitos, "acrescenta o 9" e "tira o 9" já dão o mesmo valor. O que não tem cara de
+    telefone brasileiro (CPF, valor, protocolo) não gera forma nenhuma."""
+    digitos = re.sub(r"\D", "", str(texto or ""))
+    formas = {normalizar_telefone(digitos)} - {None}
+    d = digitos.lstrip("0")
+    if len(d) in (12, 13) and d.startswith("55") and d[2:4] in DDDS_VALIDOS:
+        d = d[2:]
+    if d[:2] in DDDS_VALIDOS and (len(d) == 10 or (len(d) in (11, 12) and d[2] == "9")):
+        formas.add(d[:2] + d[-8:])        # com DDD; 12 dígitos = um 9 a mais
+    elif len(d) == 8 or (len(d) == 9 and d[0] == "9"):
+        for ddd in (*ddds, DDD_DA_LOJA):  # sem DDD
+            if ddd in DDDS_VALIDOS:
+                formas.add(ddd + d[-8:])
+    return formas
+
+
+def impressoes(texto, chave_bytes, ddds=()):
+    """Impressões de todas as variações do número (variacoes_telefone)."""
+    return {impressao(forma, chave_bytes) for forma in variacoes_telefone(texto, ddds)}
+
+
+RE_CPF_ESCRITO = re.compile(r"\b\d{3}\.\d{3}\.\d{3}-\d{2}\b")
+RE_NUMERO_DIGITADO = re.compile(
+    r"(?<!\d)(?:\+?55[\s.-]*)?(?:\(?0?\d{2}\)?[\s.-]*)?(?:9[\s.-]*)?\d{4}[\s.-]?\d{4}(?!\d)")
+
+
+def numeros_digitados(texto):
+    """Números com cara de telefone escritos numa mensagem ("meu outro número é 9 9876-5432", vCard de contato)."""
+    return RE_NUMERO_DIGITADO.findall(RE_CPF_ESCRITO.sub(" ", str(texto or "")[:CORPO_MAX]))
+
+
+def textos_do_cliente(mensagens, transcricao=None):
+    """O que o cliente escreveu (e falou, com `transcricao(link)` → texto) numa conversa: onde ele passa outro número."""
+    for m in mensagens or []:
+        if not m.get("is_lead"):
+            continue
+        if m.get("texto"):
+            yield m["texto"]
+        if transcricao and m.get("tipo") == "audio":
+            falado = transcricao(m.get("link"))
+            if falado:
+                yield falado
+
+
+def ficha_de_telefones(chat_id, telefone, textos, primeiro_dia, chave_bytes):
+    """O que a cascata precisa de uma conversa para o nível "telefone": as impressões do contato e as dos números que o
+    cliente digitou (sem DDD, completados com o DDD do contato e com o da loja)."""
+    contato = normalizar_telefone(telefone) or min(variacoes_telefone(telefone), default=None)
+    ddds = (contato[:2],) if contato else ()
+    digitados = set()
+    for texto in textos or ():
+        for numero in numeros_digitados(texto):
+            digitados |= impressoes(numero, chave_bytes, ddds)
+    return {"chat_id": chat_id, "tels": impressoes(telefone, chave_bytes), "digitados": digitados,
+            "primeiro_dia": primeiro_dia or ""}
+
+
 # ---------------------------------------------------------------- leitura do e-mail
 
 CORPO_MAX = 200_000   # caracteres lidos de cada e-mail; um alerta real tem poucos KB
@@ -109,8 +177,10 @@ def _campo(texto, padrao):
     return m.group(1).strip() if m else ""
 
 
-def ler_venda(assunto, corpo, chave_bytes):
-    """Alerta de venda → {rm_id, data, vendedor, veiculo, ano, tel}. Outro tipo de alerta → None."""
+def ler_alerta(assunto, corpo):
+    """Alerta de venda inteiro, com o telefone e o nome do comprador em claro: só para uso em memória (ler_venda reduz
+    ao que fica guardado; scripts/ligar_vendas_rm.py compara o nome e as variações do número sem gravar nenhum dos dois).
+    Outro tipo de alerta → None."""
     m = ASSUNTO_VENDA.match(assunto or "")
     if not m:
         return None
@@ -123,15 +193,25 @@ def ler_venda(assunto, corpo, chave_bytes):
     # Campos com tamanho máximo: um nome de vendedor ou de moto tem dezenas de caracteres, não milhares
     vendedor = _campo(texto, r"Vendedor:\s*(.{0,200}?)\s*-\s*Ve[ií]culo:")
     cliente = texto.split("Cliente", 1)[1] if "Cliente" in texto else ""
-    telefone = _campo(cliente, r"Telefone:\s*([+\d()\s.-]*)")
     return {
         "rm_id": m.group(1),
         "data": data,
         "vendedor": None if vendedor.casefold() in VENDEDORES_GENERICOS else vendedor,
         "veiculo": _campo(texto, r"Ve[ií]culo:\s*(.{1,200}?)\s*-\s*Ano:") or None,
         "ano": _campo(texto, r"\bAno:\s*(\d{4}(?:/\d{4})?)") or None,
-        "tel": impressao(telefone, chave_bytes),
+        "telefone": _campo(cliente, r"Telefone:\s*([+\d()\s.-]*)"),
+        "nome": _campo(cliente, r"Nome:\s*(.{1,120}?)\s*-\s*Telefone:"),
     }
+
+
+def ler_venda(assunto, corpo, chave_bytes):
+    """Alerta de venda → {rm_id, data, vendedor, veiculo, ano, tel}. Outro tipo de alerta → None."""
+    alerta = ler_alerta(assunto, corpo)
+    if not alerta:
+        return None
+    telefone = alerta.pop("telefone")
+    alerta.pop("nome")
+    return dict(alerta, tel=impressao(telefone, chave_bytes))
 
 
 def credenciais():
@@ -188,8 +268,9 @@ def autenticado_pelo_gmail(mensagem):
     return False
 
 
-def buscar(usuario, senha, desde, chave_bytes, conectar=None, ignoradas=None):
-    """Alertas de venda recebidos desde o dia `desde`, já reduzidos ao que fica guardado.
+def buscar(usuario, senha, desde, chave_bytes, conectar=None, ignoradas=None, ler=None):
+    """Alertas de venda recebidos desde o dia `desde`, já reduzidos ao que fica guardado (`ler`, padrão ler_venda:
+    scripts/ligar_vendas_rm.py passa ler_alerta e fica com o alerta inteiro, só em memória).
 
     A busca do Gmail por FROM aceita o endereço em qualquer parte do cabeçalho; aqui o From de cada mensagem é
     conferido de novo (do_remetente) e o DMARC tem de ter passado no Gmail (autenticado_pelo_gmail). Uma mensagem que não dá para ler é pulada e contada em `ignoradas`, sem
@@ -212,7 +293,8 @@ def buscar(usuario, senha, desde, chave_bytes, conectar=None, ignoradas=None):
                 if not do_remetente(mensagem) or not autenticado_pelo_gmail(mensagem):
                     continue
                 corpo = mensagem.get_body(preferencelist=("plain", "html"))
-                venda = ler_venda(str(mensagem["subject"] or ""), corpo.get_content() if corpo else "", chave_bytes)
+                assunto, texto = str(mensagem["subject"] or ""), corpo.get_content() if corpo else ""
+                venda = ler(assunto, texto) if ler else ler_venda(assunto, texto, chave_bytes)
             except Exception as e:  # noqa: BLE001 - mensagem malformada (charset desconhecido, estrutura quebrada)
                 if ignoradas is not None:
                     ignoradas.append(type(e).__name__)
@@ -352,24 +434,176 @@ def inicio_da_leitura(anteriores, hoje=None):
 
 # ---------------------------------------------------------------- cruzamento com as conversas
 
-def cruzar(conversas, vendas):
-    """{chat_id: compra} para cada conversa cujo telefone é o de um comprador.
+def _impressoes_de(valor):
+    """Uma impressão (str) ou várias (lista, conjunto) → conjunto."""
+    if not valor:
+        return set()
+    return {valor} if isinstance(valor, str) else {t for t in valor if t}
 
-    `conversas`: (chat_id, impressão do telefone, dia do 1º contato AAAA-MM-DD). Vale a 1ª compra a partir de
-    3 dias antes do 1º contato (venda feita pelo WhatsApp). Sem ela, mas com compra anterior, a conversa é de
-    quem já comprou e voltou a escrever (pos_venda): não conta como venda do WhatsApp."""
+
+def _cruzar(conversas, vendas):
+    """{chat_id: (venda, pos_venda)}: o caminho do telefone, com uma ou várias impressões de cada lado (o contato, os
+    números digitados e as variações; na venda, "tel" e as variações em "tels")."""
     por_tel = {}
     for v in vendas:
-        if v.get("tel"):
-            por_tel.setdefault(v["tel"], []).append(v)
+        for tel in _impressoes_de(v.get("tel")) | _impressoes_de(v.get("tels")):
+            por_tel.setdefault(tel, []).append(v)
     resultado = {}
-    for chat_id, tel, primeiro_dia in conversas:
-        compras = sorted(por_tel.get(tel) or [], key=lambda v: v["data"])
-        if not tel or not compras:
+    for chat_id, tels, primeiro_dia in conversas:
+        achadas = {id(v): v for tel in _impressoes_de(tels) for v in por_tel.get(tel, ())}
+        compras = sorted(achadas.values(), key=lambda v: v["data"])
+        if not compras:
             continue
         limite = (date.fromisoformat(primeiro_dia) - timedelta(days=FOLGA_PRIMEIRO_CONTATO_DIAS)).isoformat() if primeiro_dia else ""
         depois = [v for v in compras if v["data"] >= limite]
-        venda, pos_venda = (depois[0], False) if depois else (compras[-1], True)
-        resultado[chat_id] = {"data": venda["data"], "vendedor": venda.get("vendedor"), "veiculo": venda.get("veiculo"),
-                              "ano": venda.get("ano"), "pos_venda": pos_venda}
+        resultado[chat_id] = (depois[0], False) if depois else (compras[-1], True)
     return resultado
+
+
+def _resumo_da_venda(venda):
+    return {"data": venda["data"], "vendedor": venda.get("vendedor"), "veiculo": venda.get("veiculo"), "ano": venda.get("ano")}
+
+
+def cruzar(conversas, vendas):
+    """{chat_id: compra} para cada conversa cujo telefone é o de um comprador.
+
+    `conversas`: (chat_id, impressão do telefone (ou conjunto de impressões), dia do 1º contato AAAA-MM-DD). Vale a 1ª
+    compra a partir de 3 dias antes do 1º contato (venda feita pelo WhatsApp). Sem ela, mas com compra anterior, a
+    conversa é de quem já comprou e voltou a escrever (pos_venda): não conta como venda do WhatsApp."""
+    return {chat_id: dict(_resumo_da_venda(venda), pos_venda=pos_venda)
+            for chat_id, (venda, pos_venda) in _cruzar(conversas, vendas).items()}
+
+
+# ---------------------------------------------------------------- cascata venda ↔ conversa (2026-11-07)
+#
+# Para medir a conversão real por vendedor e por canal, cada venda do RevendaMais é ligada à conversa que a gerou:
+#   telefone  a impressão de um número da conversa (contato ou digitado pelo cliente, com as variações) é a do
+#             comprador (ou uma variação do número do e-mail, em dados/vendas_rm_variantes.json)  → certo
+#   nome      o nome do comprador no e-mail parece o do contato, e a conversa estava ativa perto da data → forte
+#   moto      a conversa cita a moto vendida, o vendedor da venda é o responsável e a conversa estava ativa entre 30
+#             dias antes e 3 dias depois da venda, e é o único candidato → provável
+#   revisado  alguém conferiu (o caso era ambíguo, ou corrigiu um provável)                          → certo
+# Sem nenhum: venda de salão (o cliente foi direto à loja). Nome, moto e revisado vêm de dados/vendas_ligadas.json,
+# gravado por scripts/ligar_vendas_rm.py (o nome do comprador só existe no e-mail, que a rodada não lê); o telefone é
+# refeito a cada rodada. Conta como venda confirmada (regra de 16/10) só certo, forte e revisado; provável aparece
+# como provável e fica fora das contas.
+
+VARIANTES_PATH = os.path.join(DADOS, "vendas_rm_variantes.json")
+LIGADAS_PATH = os.path.join(DADOS, "vendas_ligadas.json")
+VERSAO_LIGACOES = 1
+CONFIANCA_DO_METODO = {"revisado": "certo", "telefone": "certo", "nome": "forte", "moto": "provavel"}
+ORDEM_DOS_METODOS = ("revisado", "telefone", "nome", "moto")   # na mesma conversa, vale o primeiro
+CONTAM_COMO_VENDA = frozenset({"certo", "forte"})              # e o revisado
+# Número digitado em mais conversas que isto é da loja ou de alguém da equipe, não de um cliente
+MAX_CONVERSAS_POR_NUMERO_DIGITADO = 3
+RE_ID_VENDA = re.compile(r"^v[0-9a-f]{12}$")
+
+
+def id_venda(venda, chave_bytes):
+    """Identificador opaco e estável de uma venda, sem o número do RevendaMais: HMAC (com a chave local) do número ou
+    do id do Dossiê e do dia. É o que liga dados/vendas_ligadas.json e os lotes de revisão à venda."""
+    base = venda.get("rm_id") or venda.get("id") or f"{venda.get('veiculo')}|{venda.get('ano')}"
+    texto = f"venda|{base}|{venda.get('data') or ''}"
+    return "v" + hmac.new(chave_bytes, texto.encode("utf-8"), hashlib.sha256).hexdigest()[:12]
+
+
+def conta_como_venda(ligacao):
+    """Regra de 16/10 estendida: só certo, forte e revisado contam como venda confirmada."""
+    return bool(ligacao) and not ligacao.get("pos_venda") and (
+        ligacao.get("metodo") == "revisado" or ligacao.get("confianca") in CONTAM_COMO_VENDA)
+
+
+def ler_variantes(caminho=None):
+    """{id_venda: {impressões}} de dados/vendas_rm_variantes.json (só impressões, nada em claro). Sem o arquivo: {}."""
+    dados = ler_arquivo(caminho or VARIANTES_PATH) or {}
+    saida = {}
+    for venda, tels in (dados.get("vendas") or {}).items() if isinstance(dados, dict) else ():
+        if RE_ID_VENDA.match(str(venda)) and isinstance(tels, list):
+            saida[venda] = {t for t in tels if isinstance(t, str) and RE_IMPRESSAO.match(t)}
+    return saida
+
+
+def ler_ligadas(caminho=None):
+    """{id_venda: {"chat_id", "metodo"}} de dados/vendas_ligadas.json: nome, moto e revisado. A confiança sai do método
+    (o arquivo não promove um provável a certo); revisado sem chat_id é venda de salão conferida. Linha estranha: fora."""
+    dados = ler_arquivo(caminho or LIGADAS_PATH) or {}
+    saida = {}
+    linhas = dados.get("ligacoes") if isinstance(dados, dict) else None
+    for e in linhas if isinstance(linhas, list) else ():
+        if not isinstance(e, dict) or not RE_ID_VENDA.match(str(e.get("venda"))):
+            continue
+        metodo, chat_id = e.get("metodo"), e.get("chat_id")
+        if metodo not in ("nome", "moto", "revisado") or not (isinstance(chat_id, str) and chat_id or
+                                                              chat_id is None and metodo == "revisado"):
+            continue
+        atual = saida.get(e["venda"])
+        if atual is None or ORDEM_DOS_METODOS.index(metodo) < ORDEM_DOS_METODOS.index(atual["metodo"]):
+            saida[e["venda"]] = {"chat_id": chat_id, "metodo": metodo}
+    return saida
+
+
+def ligar_conversas(fichas, vendas, chave_bytes, variantes=None, ligadas=None):
+    """A cascata (veja acima) sobre as conversas da rodada.
+
+    `fichas`: ficha_de_telefones de cada conversa. `variantes` e `ligadas`: ler_variantes e ler_ligadas.
+    Devolve (compras, ligacoes, por_venda):
+      compras   {chat_id: compra_rm}: o do telefone como antes ({data, vendedor, veiculo, ano, pos_venda}), mais as
+                ligações que contam como venda (nome e revisado, com "metodo" e "confianca"); o provável não entra;
+      ligacoes  {chat_id: venda_rm}: a venda que a conversa gerou, {data, vendedor, veiculo, ano, metodo, confianca}
+                (quem já tinha comprado antes de escrever não ganha);
+      por_venda {id_venda: {"metodo", "confianca", "chats"}} das vendas ligadas a alguma conversa."""
+    variantes, ligadas = variantes or {}, ligadas or {}
+    com_id = []
+    for v in vendas or []:
+        i = id_venda(v, chave_bytes)
+        com_id.append(dict(v, _id=i, tels=_impressoes_de(v.get("tel")) | set(variantes.get(i, ()))))
+    vezes = {}
+    for f in fichas:
+        for tel in set(f.get("digitados") or ()):
+            vezes[tel] = vezes.get(tel, 0) + 1
+    entradas = [(f["chat_id"], _impressoes_de(f.get("tels")) | {t for t in f.get("digitados") or () if
+                                                                  vezes[t] <= MAX_CONVERSAS_POR_NUMERO_DIGITADO},
+                 f.get("primeiro_dia")) for f in fichas]
+
+    compras, ligacoes, por_venda = {}, {}, {}
+
+    def ligar(chat_id, venda, metodo):
+        item = dict(_resumo_da_venda(venda), metodo=metodo, confianca=CONFIANCA_DO_METODO[metodo])
+        atual = ligacoes.get(chat_id)
+        if atual is None or ORDEM_DOS_METODOS.index(metodo) < ORDEM_DOS_METODOS.index(atual["metodo"]):
+            ligacoes[chat_id] = item
+            if conta_como_venda(item) and (chat_id not in compras or compras[chat_id]["pos_venda"]
+                                           or metodo == "revisado"):
+                compras[chat_id] = dict(_resumo_da_venda(venda), pos_venda=False, metodo=metodo,
+                                        confianca=item["confianca"])
+        registro = por_venda.setdefault(venda["_id"], {"metodo": metodo, "confianca": item["confianca"], "chats": []})
+        if chat_id not in registro["chats"]:
+            registro["chats"].append(chat_id)
+
+    for chat_id, (venda, pos_venda) in _cruzar(entradas, com_id).items():
+        # compra_rm do telefone: o mesmo formato de antes da cascata (sem método nem confiança: é a certa)
+        compras[chat_id] = dict(_resumo_da_venda(venda), pos_venda=pos_venda)
+        if not pos_venda:
+            ligar(chat_id, venda, "telefone")
+    conhecidas = {f["chat_id"] for f in fichas}
+    for venda in com_id:
+        e = ligadas.get(venda["_id"])
+        if not e or e["chat_id"] not in conhecidas:
+            continue
+        # O telefone é certo: nome e moto só valem para a venda que ele não ligou e para a conversa sem outra venda
+        if e["metodo"] != "revisado" and (venda["_id"] in por_venda or e["chat_id"] in ligacoes):
+            continue
+        ligar(e["chat_id"], venda, e["metodo"])
+    return compras, ligacoes, por_venda
+
+
+def resumo_das_ligacoes(vendas, por_venda, chave_bytes):
+    """Contagem por método e salão (sem dado pessoal): {"vendas", "telefone", "nome", "moto", "revisado", "salao"}."""
+    r = {"vendas": len(vendas or []), "telefone": 0, "nome": 0, "moto": 0, "revisado": 0, "salao": 0}
+    for v in vendas or []:
+        i = id_venda(v, chave_bytes)
+        if i in por_venda:
+            r[por_venda[i]["metodo"]] += 1
+        else:
+            r["salao"] += 1
+    return r

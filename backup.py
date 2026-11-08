@@ -79,6 +79,8 @@ INCLUIR = [
     os.path.join("dados", "registros_log.jsonl"),       # auditoria de vendas, retomadas e metas
     os.path.join("dados", "vendas_rm.json"),            # vendas do RevendaMais (o Gmail só é relido nos últimos meses)
     os.path.join("dados", "chave_telefones.bin"),       # sem ela, as impressões de telefone acima não servem mais
+    os.path.join("dados", "vendas_ligadas.json"),       # vendas ligadas pelo nome e revisadas (scripts/ligar_vendas_rm.py)
+    os.path.join("dados", "vendas_rm_variantes.json"),  # variações do número do e-mail (só se refazem relendo o Gmail)
     os.path.join("dados", "metas.json"),
     os.path.join("dados", "vendedores_inativos.json"),
     os.path.join('dados', 'ajustes_leads.json'),
