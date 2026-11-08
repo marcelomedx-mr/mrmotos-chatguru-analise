@@ -176,7 +176,7 @@ def test_classificacao_v3_antiga_continua_valida_e_fora_da_fila(ia, tmp_path, mo
 def test_registrar_grava_a_revisao_do_prompt(ia):
     cache = {}
     ia.registrar(cache, "a", "h", "m", resposta_valida(), {})
-    assert cache["a"]["revisao_prompt"] == ia.REVISAO_PROMPT == "v3.1"
+    assert cache["a"]["revisao_prompt"] == ia.REVISAO_PROMPT == "v3.2"
     assert cache["a"]["hash"] == "h"   # a revisão não entra no hash
 
 
@@ -192,11 +192,11 @@ def test_lote_grava_a_revisao_do_envio(ia, tmp_path, monkeypatch):
                               metadata={"chat_id": "a"}, error=None, response=resposta_api(resposta_valida()))]))
     cliente = SimpleNamespace(batches=SimpleNamespace(create=lambda **kw: job, get=lambda **kw: job))
     ia.enviar_lotes(cliente, [("a", "h", "texto")], "m")
-    assert ia.carregar_json(ia.BATCH_STATE_PATH, {})["revisao_prompt"] == "v3.1"
-    monkeypatch.setattr(ia, "REVISAO_PROMPT", "v3.2")   # o texto mudou enquanto o lote estava na fila
+    assert ia.carregar_json(ia.BATCH_STATE_PATH, {})["revisao_prompt"] == "v3.2"
+    monkeypatch.setattr(ia, "REVISAO_PROMPT", "v3.3")   # o texto mudou enquanto o lote estava na fila
     cache = {}
     assert ia.acompanhar_lotes(cliente, cache) == (True, 0)
-    assert cache["a"]["revisao_prompt"] == "v3.1"
+    assert cache["a"]["revisao_prompt"] == "v3.2"
 
     estado = {"modelo": "m", "hashes": {"a": "h"}, "jobs": [{"nome": "lote-1", "chat_ids": ["a"]}]}
     ia.salvar_json(ia.BATCH_STATE_PATH, estado)   # lote enviado antes da revisão: sem a chave
@@ -237,3 +237,44 @@ def test_pedido_incremental_reaplica_as_regras_atuais(ia):
     texto, memoria = ia.preparar_requisicao(conv, "02/10", "m", atual)
     assert memoria["atualizacoes"] == 1
     assert "regras atuais" in texto and "Estado anterior" in texto
+    assert "roteiro_por_vendedor" in texto   # v3.2: o checklist por vendedor segue o estado anterior
+
+
+# ── v3.2 (spec 018): checklist por vendedor e régua de cordialidade e clareza ─────────────────────────────────
+
+def _linha(ia, comeco):
+    return next(l for l in ia.SYSTEM_PROMPT.splitlines() if l.startswith(comeco))
+
+
+@pytest.mark.parametrize("nota", ["- cordialidade:", "- clareza:"])
+def test_prompt_tem_regua_com_exemplos(ia, nota):
+    """Cordialidade e clareza ficam (só informação do gerente), com régua: o que é 3, 6, 8 e 10."""
+    linha = _linha(ia, nota)
+    for ponto in ("3 =", "6 =", "8 =", "10 ="):
+        assert ponto in linha, (nota, ponto)
+    assert linha.index("3 =") < linha.index("6 =") < linha.index("8 =") < linha.index("10 =")
+
+
+def test_proatividade_continua_no_schema_e_no_prompt(ia):
+    assert "proatividade" in ia.OUTPUT_SCHEMA["required"] and _linha(ia, "- proatividade:")
+
+
+@pytest.mark.parametrize("trecho", [
+    "roteiro_por_vendedor", "exatamente como aparece", "AQUELE vendedor", "Mensagem automática não conta para ninguém",
+])
+def test_prompt_pede_o_checklist_por_vendedor(ia, trecho):
+    assert trecho in ia.SYSTEM_PROMPT
+
+
+def test_prompt_lista_os_mesmos_itens_do_roteiro(ia):
+    bloco = ia.SYSTEM_PROMPT.split("roteiro_por_vendedor", 1)[0].rsplit("roteiro —", 1)[1]
+    assert all(f"- {k}:" in bloco for k in ia.ITENS_ROTEIRO)
+    assert "os mesmos 8 itens" in ia.SYSTEM_PROMPT and len(ia.ITENS_ROTEIRO) == 8
+
+
+def test_tokens_fixos_acompanham_o_tamanho_do_prompt(ia):
+    """O lote é dividido por TOKENS_FIXOS_POR_REQUISICAO (prompt + schema repetidos em cada conversa). Medida da v3.1:
+    14.083 caracteres ≈ 3.100 tokens. Prompt maior sem ajustar a constante estoura a cota do lote (429)."""
+    import json
+    tamanho = len(ia.SYSTEM_PROMPT) + len(json.dumps(ia.OUTPUT_SCHEMA, ensure_ascii=False))
+    assert abs(ia.TOKENS_FIXOS_POR_REQUISICAO - tamanho * 3_100 / 14_083) <= 100

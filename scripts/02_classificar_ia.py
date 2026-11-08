@@ -58,9 +58,10 @@ MAX_BYTES_POR_LOTE = 15_000_000  # lote inline aceita até 20 MB; margem de segu
 # Tier 1 do Gemini: 3M tokens enfileirados somando os lotes ativos (22/09/2026).
 # Medido na v2: ~1.820 tokens de entrada por conversa (prompt + schema ≈ 1.400 + conversa). A v3 tem
 # prompt + schema 1,77× maior (≈ 2.500): estimativa até medir de novo com resumo_tokens(). O texto v3.1
-# (REVISAO_PROMPT) deixou prompt + schema 1,23× maior em caracteres (≈ 3.100 tokens).
+# (REVISAO_PROMPT) deixou prompt + schema 1,23× maior em caracteres (14.083 caracteres ≈ 3.100 tokens). A v3.2
+# (checklist por vendedor e régua) foi a 16.581 caracteres, 1,18× (≈ 3.650; arredondado para cima). Um teste confere.
 MAX_TOKENS_POR_LOTE = 2_500_000
-TOKENS_FIXOS_POR_REQUISICAO = 3_100
+TOKENS_FIXOS_POR_REQUISICAO = 3_700
 # Até isso, chamadas diretas em paralelo (minutos); o Batch API custa metade, mas a fila pode levar
 # horas: fica para reclassificações grandes (ex.: nova versão do prompt)
 LIMITE_CHAMADA_DIRETA = 500
@@ -70,8 +71,9 @@ VERSAO_PROMPT = "v3"  # mude ao alterar o prompt/schema para reclassificar tudo
 # PRÓXIMAS classificações sem reclassificar (pagar de novo) as antigas. O registrar() grava em cada classificação
 # qual texto a fez; as gravadas antes desta constante não têm o campo (foram da "v3").
 # v3.1 (2026-11-08): resposta humana x automática, estágio mais avançado, desempate do gargalo, forma de pagamento.
-REVISAO_PROMPT = "v3.1"
-
+# v3.2 (2026-11-08, spec 018): checklist por vendedor (roteiro_por_vendedor, campo OPCIONAL: as antigas sem ele seguem
+# válidas) e régua com exemplos (3, 6, 8, 10) para cordialidade e clareza.
+REVISAO_PROMPT = "v3.2"
 # Conversa do SellFlux (Chat_ID sf_…) só vai para a IA depois de 30 min sem mensagem nova (spec 010). O leitor roda a
 # cada 10 min: sem a espera, cada mensagem de uma conversa em andamento pagaria uma classificação nova.
 ESPERA_SELLFLUX_MIN = 30
@@ -149,11 +151,11 @@ forma_pagamento — a forma que o CLIENTE quer usar (não a que a loja ofereceu)
 
 interesse — a moto principal que o cliente quer (ou quer vender, se tipo_negocio for venda_para_loja/consignacao). marca e modelo como escritos normalmente (ex.: "Yamaha", "MT-07"). Use null quando não der para saber. ano: ano/modelo citado (ex.: "2022" ou "2021/2022") ou null.
 
-qualidade do atendimento (notas inteiras de 0 a 10; use 0 nas três se nenhum vendedor humano respondeu):
-- cordialidade: educação, apresentação, tom.
+qualidade do atendimento (notas inteiras de 0 a 10; use 0 nas três se nenhum vendedor humano respondeu; com troca de vendedor, avalie o atendimento inteiro):
+- cordialidade: educação, apresentação, tom. Régua: 3 = seco ou ríspido, sem cumprimento, ignora o que o cliente disse; 6 = educado, mas frio: só responde, sem cumprimento nem nome; 8 = cumprimenta, trata o cliente pelo nome ou com gentileza, agradece, tom amistoso do começo ao fim; 10 = tudo do 8 e ainda acolhe a dúvida, a pressa ou a reclamação do cliente com empatia, sem exagero.
 - proatividade: fez perguntas de qualificação, mandou fotos/vídeos/detalhes, ofereceu alternativas quando não tinha a moto, fez follow-up, puxou para o fechamento.
-- clareza: respondeu exatamente o que foi perguntado, com valores e condições claros.
-Não avalie tempo de resposta — ele é medido à parte.
+- clareza: respondeu exatamente o que foi perguntado, com valores e condições claros. Régua: 3 = não responde o que foi perguntado, ou responde confuso ou contraditório; 6 = responde em parte ou vago ("tem sim", "depende"), sem o valor ou a condição pedidos; 8 = responde o que foi perguntado, com o preço ou a condição pedidos, em poucas mensagens; 10 = tudo do 8, completo e organizado (valor, entrada, parcelas, ano/km ou próximo passo), sem deixar pergunta sem resposta.
+Nota entre dois pontos da régua fica entre eles. Não avalie tempo de resposta — ele é medido à parte.
 
 prioridade_retomada — vale a pena o vendedor voltar a chamar esse cliente hoje?
 - alta: cliente com intenção clara de compra que ficou sem retorno ou parou perto de fechar.
