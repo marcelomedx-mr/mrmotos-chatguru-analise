@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
     <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
     <title>MR Motos — Análise de Atendimento WhatsApp</title>
@@ -253,6 +253,8 @@
         <section class="tab-content active" id="content-overview">
             <!-- Vistas (pedido do dono em 2026-10-21 e 22): o seletor e o submenu do menu lateral saem destes grupos (interface.js) -->
             <div class="visao-grupo" id="visaoHoje" data-visao-grupo="hoje" data-visao-nome="Hoje" data-visao-icone="zap" role="tabpanel">
+                <!-- Celular (spec 019, frente D): "Fila de hoje" herói, próximos 7 dias e cartões de atenção (app.js, renderHojeCelular). Some no computador -->
+                <section class="cel-hoje" id="celHoje" aria-label="Hoje"></section>
                 <!-- LINHA 1: COMMAND DECK (4 Cards Gráficos de Pulso: Vendas RM 7d/Mês, Tarefas Hoje, Velocímetro SLA, Pulso do Estoque) -->
                 <div class="overview-command-deck" id="overviewCommandDeck">
                     <div class="cmd-card" id="bentoVendasSemana"></div>
@@ -432,12 +434,18 @@
                     </div></details>
                     <div class="filter-group filter-search">
                         <label for="oppBusca">Buscar</label>
-                        <input type="text" id="oppBusca" placeholder="Cliente, moto, próximo passo...">
+                        <input type="text" id="oppBusca" placeholder="Cliente, moto, próximo passo..." enterkeyhint="search" autocomplete="off">
                     </div>
                     <!-- Celular: grupo, prioridade e janela ficam recolhidos atrás deste botão (os atalhos da fila já trocam o grupo) -->
                     <button type="button" class="btn-secondary opp-ajustar" id="oppAjustar" aria-expanded="false" aria-controls="oppControles" title="Grupo, prioridade e janela da fila"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg> Ajustar</button>
                 </div>
 
+                <!-- Celular: a fila em lista ou por dia (as retomadas da semana, como uma agenda). Some no computador -->
+                <div class="cel-fila-modo" id="celFilaModo" role="group" aria-label="Ver a fila">
+                    <button type="button" data-cel-modo="lista" aria-pressed="true"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg> Lista</button>
+                    <button type="button" data-cel-modo="agenda" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg> Por dia <span class="cel-contagem"></span></button>
+                </div>
+                <section class="cel-agenda" id="celAgenda" aria-label="Retomadas por dia"></section>
                 <p class="opp-nota" id="oppPeriodoNota" hidden>O período do topo vale pela última mensagem: aparece quem conversou no período, mesmo que o primeiro contato seja antigo. Em "Tudo", a fila inteira.</p>
                 <div class="results-bar">
                     <span id="oppCount">—</span>
@@ -512,9 +520,12 @@
                 <div class="kpi-grid kpi-grid-5" id="estKpis"></div>
 
                 <!-- Barra de ferramentas do estoque: busca, o que mostrar, marca, ordem e contagem -->
+                <!-- Celular: o que mostrar em chips (estoque.js, renderChipsEstoque); marca e ordem atrás do "Ajustar" -->
+                <div class="est-chips" id="estChips" role="group" aria-label="O que mostrar no estoque"></div>
                 <div class="chart-card leads-ferramentas est-ferramentas">
                     <div class="leads-barra">
-                        <label class="leads-busca"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="estBusca" placeholder="Buscar por modelo, marca, cor ou código…" aria-label="Buscar no estoque"></label>
+                        <label class="leads-busca"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="estBusca" enterkeyhint="search" autocomplete="off" placeholder="Buscar por modelo, marca, cor ou código…" aria-label="Buscar no estoque"></label>
+                        <button type="button" class="btn-secondary est-ajustar" id="estAjustar" aria-expanded="false" title="Marca e ordem da lista"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg> Ajustar</button>
                         <label class="est-campo"><span>Mostrar</span>
                         <select id="estSituacao">
                             <option value="todas" selected>Todas as disponíveis</option>
@@ -953,7 +964,7 @@
             <!-- Barra de ferramentas: busca, filtros num painel (com a contagem dos ativos), ações -->
             <div class="chart-card leads-ferramentas">
                 <div class="leads-barra">
-                    <label class="leads-busca"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="filterSearch" placeholder="Buscar por nome, modelo, cidade ou telefone…" aria-label="Buscar leads"></label>
+                    <label class="leads-busca"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="filterSearch" enterkeyhint="search" autocomplete="off" placeholder="Buscar por nome, modelo, cidade ou telefone…" aria-label="Buscar leads"></label>
                     <button type="button" class="btn-secondary leads-btn-filtros" id="btnLeadsFiltros" aria-expanded="false" aria-controls="leadsFiltros"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg> Filtros da lista <span class="leads-filtros-n" id="leadsFiltrosN"></span></button>
                     <div class="leads-acoes">
                         <button id="btnClearFilters" class="btn-link">Limpar filtros</button>
@@ -1142,12 +1153,23 @@
         </div>
         <!-- Celular e tablet (uma coluna): leva até o "O que aconteceu?", que fica no fim; some quando ele aparece -->
         <button type="button" class="at-ir-registro" id="atIrRegistro" hidden><svg class="ic" aria-hidden="true"><use href="#i-check-circle"/></svg> O que aconteceu?</button>
+        <!-- Celular (Atender em passos): saídas para quem travou. Nada grava aqui; o registro continua no passo 3 -->
+        <button type="button" class="at-travei-botao" id="atTravei" aria-expanded="false" aria-controls="atTraveiPainel" hidden>Travei</button>
+        <div class="at-travei" id="atTraveiPainel" role="group" aria-labelledby="atTraveiTitulo" hidden>
+            <p class="cel-rotulo" id="atTraveiTitulo">Travou? Escolha um caminho</p>
+            <button type="button" data-travei="ficha">Ver a ficha completa do cliente</button>
+            <button type="button" data-travei="passo1">Voltar ao passo 1 (ler o resumo)</button>
+            <button type="button" data-travei="pular">Pular este cliente por agora</button>
+            <button type="button" data-travei="sair">Sair do atendimento</button>
+            <p class="at-travei-nota">Nada é gravado até você tocar numa resposta do passo 3.</p>
+            <button type="button" class="at-travei-fechar" data-travei="fechar">Fechar</button>
+        </div>
     </div>
 
     <!-- BUSCA (Ctrl+K ou /) -->
     <div class="busca-overlay" id="busca" hidden>
         <div class="busca-caixa" role="dialog" aria-modal="true" aria-label="Buscar cliente ou comando">
-            <input type="search" id="buscaInput" placeholder="Cliente (nome, telefone, moto) ou comando…" autocomplete="off" aria-controls="buscaResultados">
+            <input type="search" id="buscaInput" placeholder="Cliente (nome, telefone, moto) ou comando…" autocomplete="off" enterkeyhint="search" aria-controls="buscaResultados">
             <ul class="busca-resultados" id="buscaResultados" role="listbox"></ul>
             <p class="busca-dica">↑ ↓ escolhe • Enter abre • Esc fecha • escreva "estoque", "mês" ou "tema" para os comandos</p>
         </div>
@@ -1174,7 +1196,7 @@
                 <div class="campos">
                     <label class="campo" id="rDataCampo" hidden><span id="rDataLabel">Próximo contato em</span><input type="date" id="rData"></label>
                     <label class="campo campo-largo"><span>Observação (opcional)</span>
-                        <input type="text" id="rObs" maxlength="300" placeholder="Ex.: vai ver com a esposa; quer parcela até R$ 900"></label>
+                        <input type="text" id="rObs" maxlength="300" enterkeyhint="done" placeholder="Ex.: vai ver com a esposa; quer parcela até R$ 900"></label>
                 </div>
                 <div class="venda-campos" id="rVendaCampos" hidden></div>
                 <p class="form-erro" id="rErro" role="alert" hidden></p>
@@ -1265,7 +1287,8 @@
                         <span class="pillar-icon"><svg class="ic" aria-hidden="true"><use href="#i-moto"/></svg></span>
                         <h4 id="mEstoqueTitulo">No estoque agora</h4>
                     </div>
-                    <div class="estoque-lista" id="mEstoque"></div>
+                    <div class="estoque-lista" id="mEstoque" data-sem-arrasto></div>
+                    <div id="mEstoqueCredito"></div>
                 </div>
 
                 <div class="conversation-box">
@@ -1452,5 +1475,6 @@
     <script src="gamificacao.js"></script>
     <script src="app.js"></script>
     <script src="apple-shell.js"></script>
+    <script src="gestos.js"></script>
 </body>
 </html>

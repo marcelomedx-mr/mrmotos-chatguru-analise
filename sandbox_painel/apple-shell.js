@@ -97,6 +97,25 @@
             window.addEventListener('scroll', function () { if (meta.classList.contains('aberta')) fecharMeta(); }, { passive: true });
         }
 
+        // Barra do navegador (theme-color) na cor do fundo do tema em uso. As duas metas do index.html seguem o tema do
+        // sistema; quem escolheu o tema à mão (data-theme no html, botão do tema) ficava com a barra do outro tema
+        function pintarBarraDoNavegador() {
+            var raiz = getComputedStyle(document.documentElement).getPropertyValue('--canvas').trim();
+            var cor = /^#[0-9a-f]{6}$/i.test(raiz) ? raiz.toLowerCase() : null;
+            if (!cor) {
+                var m = getComputedStyle(corpo).backgroundColor.match(/\d+(\.\d+)?/g);
+                if (!m) return;
+                cor = '#' + m.slice(0, 3).map(function (n) { return ('0' + (Math.round(+n)).toString(16)).slice(-2); }).join('');
+            }
+            Array.prototype.forEach.call(document.querySelectorAll('meta[name="theme-color"]'), function (meta) {
+                if (meta.content !== cor) meta.content = cor;
+            });
+        }
+        if (window.MutationObserver) {
+            new MutationObserver(pintarBarraDoNavegador).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+        }
+        pintarBarraDoNavegador();
+
         // Barra do topo: transparente no alto da página, com fio e fundo sólido depois de rolar (padrão iOS/macOS)
         var rolou = false;
         function aoRolar() {

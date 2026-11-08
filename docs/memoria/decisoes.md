@@ -341,6 +341,16 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   muda): só a linha do título fica presa no topo; fila com busca e "Ajustar" numa linha e cartão compacto; Atender em uma
   coluna com o botão fixo "O que aconteceu?"; botões com nome; balão só com mouse; Kanban só fora do celular. O item 7
   (Estoque no celular) espera o dono.
+- **2026-11-08 · Celular premium (spec 019, frente D):** até 768 px, uma cor só de atenção (`--cel-acao`, a laranja da marca)
+  para "precisa de ação"; seleção e botão principal em `--cel-forte` (preto no claro, branco no escuro). Hoje com a "Fila
+  de hoje" herói (o mesmo número do Atender), os próximos 7 dias com as retomadas e 4 cartões de atenção; "Por dia" na
+  fila (agenda da semana, iniciais e nunca foto); Atender em passos (1 ler, 2 responder, 3 registrar), problemas comuns
+  e "Travei" que não gravam nada; motos da ficha lado a lado com o "por que"; Estoque com chips, "Ajustar" e ficha em
+  tela cheia. No computador nada muda (`app.js`, seção CELULAR; `style.css`, seção 19).
+- **2026-11-08 · Gestos (`gestos.js`):** só atalho de botão visível (o motor clica nele); arrasto pode começar em botão
+  (no Atender eles cobrem metade do cartão), não em campo nem em faixa com `data-sem-arrasto`; a hora vem do
+  `timeStamp` do evento. Card da fila que revela ações fica atrás de `Gestos.chaves.cardDaFila`: ligar só depois do
+  aviso com Desfazer (toast) da frente C.
 - **2026-11-08 · Busca por telefone (lista de Leads e Ctrl+K) compara também DDD + 8 últimos dígitos**
   (`digitosTelefone`/`telefoneCasa` em `app.js`, mesma regra de `vendas_rm.normalizar_telefone`): o formato antigo do
   WhatsApp, sem o 9, e o novo se acham. A comparação crua continua.

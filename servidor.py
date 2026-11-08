@@ -838,6 +838,7 @@ ARQUIVOS_DO_PAINEL = frozenset({
     "saude.js",   # tela de Saúde (spec 016): o código vai a todos; os dados (/api/saude/geral) só ao gerente
     "apple-touch-icon.png", "favicon.png",   # ícone da tela inicial e da aba, sem dado nenhum (2026-11-04)
     "gamificacao.js",   # vista Desafio e mini-cartão do jogo: os números vêm do data.js já filtrado (2026-11-08)
+    "gestos.js",   # gestos de toque do celular (spec 019, frente D): só código, sem dado nenhum
 })
 # Sem login: a página de criar a própria senha, a de entrar e o ícone (o Safari busca o ícone ao pôr o atalho)
 ARQUIVOS_PUBLICOS = ("/primeiro-acesso.html", "/primeiro-acesso.js", "/login.html", "/login.js", "/style.css",
