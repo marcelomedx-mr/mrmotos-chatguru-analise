@@ -125,6 +125,8 @@ foi descoberta.
   Repetiu em 2026-11-04 (o "Ajustar" do celular escondeu `#oppGrupo` dos smokes). Para pegar antes: monte uma base com
   `sintetico.montar_base`, copie a tela do sandbox para o `dashboard/` dela e rode `painel_smoke.js` e `ux_smoke.js`
   com `PYTHON` definido. Nunca teste gravando no `dashboard/` real.
+- **2026-11-08 · `page.hover` num aviso que some sozinho espera 30 s se o aviso sair antes:** o Playwright aguarda o aviso
+  parar de entrar (250 ms) e, com duração curta, ele já foi embora. Teste de pausa com o mouse usa 1,5 s ou mais.
 - **2026-10-22 · `page.clock` do Playwright esvazia o `performance` da página** (`getEntriesByType` volta vazio). Para
   medir a ordem dos pedidos, use `page.on('request')` no script do teste.
 - **2026-10-21 · A base sintética do pytest é uma só para a sessão** (`base_pronta`) e os testes de navegador

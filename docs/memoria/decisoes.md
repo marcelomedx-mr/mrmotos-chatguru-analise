@@ -195,6 +195,13 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
 - **2026-10-17 · No Kanban da fila, cada lead entra em uma única coluna, com colunas iguais aos botões da fila e as mesmas regras de `filtrarOportunidades`**, para a lista e o Kanban nunca discordarem.
 - **2026-10-17 · O tema padrão do painel segue o sistema operacional (`prefers-color-scheme`)** quando o usuário ainda não escolheu manualmente.
 
+- **2026-11-08 · "% até 15 min" em minutos úteis, sobre as 1ªs respostas humanas (spec 019 A)** (`respostaRapidaUtil`,
+  `operacao.js`): uma conta só para o velocímetro, o cartão e o placar. Quem ficou sem resposta aparece à parte, fora da
+  taxa (o placar contava o tempo corrido e o velocímetro misturava duas bases).
+- **2026-11-08 · Vendas do time pela data da venda em todo o painel (spec 019 A)** (`vendasPelaData`/`vendasDoMes`): venda
+  confirmada sem data não entra em período nenhum (antes caía no dia do 1º contato). "Vendas destes leads" dos canais
+  continua sendo a conversão dos leads do período. No gráfico semanal, venda de antes do eixo conta no selo e não estica o eixo.
+
 ## Acesso e equipe
 
 - **2026-09-22 · Acesso remoto só pela Tailscale**, com login por usuário (PBKDF2). Não há
@@ -342,6 +349,11 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   de "CB600F" perdia a "CB 600F Hornet" do site.
 - **2026-11-08 · Card e ficha da moto mostram quantos buscam moto parecida ao todo**
   (`clustersCompradoresMoto().totalCategoria`); o Radar segue listando os 5 mais recentes.
+
+- **2026-11-08 · Acabamento da tela (spec 019 C):** aviso (toast) com Desfazer substitui `mostrarAviso` e o `confirm()` do
+  que dá para desfazer (venda, registro de retomada); "Apagar o meu último registro" continua com `confirm()`. Sem ranking:
+  placar, boas práticas, metas e retomadas em ordem alfabética sem cor por pessoa; o vendedor vê a própria linha e o login
+  sem vendedor e sem gerente só o time (`verLinhaDe`). Ctrl+K com comandos; J/K/Enter/R na fila; sem animação nos dois.
 
 ## Jogo do atendimento (sandbox)
 
