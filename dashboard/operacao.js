@@ -54,6 +54,23 @@ function prioridadeLocal(c, r, hoje) {
     return { valor: base, motivo: c._prioridadeManual ? 'Referência definida pelo time' : 'Intenção da IA ainda recente' };
 }
 
+// 0. Vendas confirmadas pela DATA DA VENDA (spec 019 A, decisão do dono de 08/11/2026): uma regra só em todo o painel
+// (Visão Geral, "No mês", meta, Análises e o gráfico do resultado), dita no rótulo. Venda confirmada sem data não entra em
+// período nenhum: antes caía no dia do 1º contato, e a venda de outubro de um contato de setembro contava em setembro.
+// `dataDaVenda(c)` é a do visao.js (registro do time ou RevendaMais); `de`/`ate` vazios = sem limite.
+const ROTULO_DATA_DA_VENDA = 'pela data da venda';
+function vendasPelaData(conversas, de, ate, dataDaVenda) {
+    return (conversas || []).filter(c => {
+        if (!c || c._vendaStatus !== 'confirmada') return false;
+        const d = String(dataDaVenda(c) || '').slice(0, 10);
+        return !!d && (!de || d >= de) && (!ate || d <= ate);
+    });
+}
+function vendasDoMes(conversas, mes, dataDaVenda) {
+    return (conversas || []).filter(c => c && c._vendaStatus === 'confirmada'
+        && !!mes && String(dataDaVenda(c) || '').slice(0, 7) === mes).length;
+}
+
 // 1. Meta mensal (Decisão a): só mostra percentual quando há meta cadastrada para o mês
 function resumoMetaMes(vendasExibidas, metasObj, mesRef, pendentes = 0) {
     const meta = Number((metasObj && metasObj[mesRef] && metasObj[mesRef].loja) || 0);
@@ -337,12 +354,22 @@ function checklistVisivel(vendedor, { gerente = false, eu = '' } = {}) {
     return !!gerente || (!!eu && vendedor === eu);
 }
 
+// 7a. "% até 15 min" (spec 019 A, decisão do dono de 08/11/2026): em minutos ÚTEIS, como o cartão diz, sobre as 1ªs
+// respostas humanas. Uma conta só para o velocímetro da Visão Geral, o cartão e o placar do Atendimento (antes o placar
+// usava o tempo corrido e o velocímetro o útil, cada um com uma base). Quem ficou sem resposta humana aparece à parte,
+// nunca no meio da taxa. `taxa` é null sem nenhuma resposta: não inventa 0%.
+const RESPOSTA_RAPIDA_MIN = 15;
+function respostaRapidaUtil(conversas, limite = RESPOSTA_RAPIDA_MIN) {
+    const t = (conversas || []).map(c => c && c.tempo_1a_resposta_util).filter(x => x != null && x >= 0);
+    const rapidas = t.filter(x => x <= limite).length;
+    const ate1h = t.filter(x => x > limite && x <= 60).length;
+    return { respondidas: t.length, rapidas, ate1h, depois1h: t.length - rapidas - ate1h, taxa: t.length ? rapidas / t.length : null };
+}
+
 // 7. Resumo executivo da aba Atendimento (Command Deck dos vendedores). O 1º cartão é o checklist do time (spec 018:
 // a nota da IA saiu da tela), sem "líder": nada de ranking por pessoa
 function resumoAtendimentoTime(linhasVendedores = [], timeStats = {}, checklistTime = null) {
     const ativos = (linhasVendedores || []).filter(l => !l.desligado);
-    const comMinLeads = ativos.filter(l => (l.leads || 0) >= 3);
-    const baseComp = comMinLeads.length ? comMinLeads : ativos;
 
     // 1. Atendimento: passos do checklist feitos pelo time, e os que mais ficam para trás
     const ck = checklistTime || {};
@@ -350,19 +377,15 @@ function resumoAtendimentoTime(linhasVendedores = [], timeStats = {}, checklistT
         .map(([item, [sim, aplic]]) => ({ item, sim, aplicaveis: aplic, taxa: sim / aplic }));
     const faltam = [...itensCk].sort((a, b) => a.taxa - b.taxa || b.aplicaveis - a.aplicaveis).slice(0, 3);
 
-    // 2. Velocidade 1ª resposta
-    const comT1rUtil = baseComp.filter(l => l.t1rUtil != null && l.t1rUtil >= 0).sort((a, b) => a.t1rUtil - b.t1rUtil);
-    const maisRapido = comT1rUtil[0] || null;
+    // 2. Velocidade 1ª resposta (do time; sem "mais ágil": nada de destaque por pessoa, decisão do dono de 08/11/2026)
     const pctRapido15m = Math.round(((timeStats.rapido || 0) * 100));
 
     // 3. Conversão & Seguimento
     const pctProposta = Math.round(((timeStats.proposta || 0) * 100));
     const pctNaoSeguiu = Math.round(((timeStats.naoSeguiu || 0) * 100));
-    const porProposta = [...baseComp].sort((a, b) => (b.proposta || 0) - (a.proposta || 0));
-    const liderProposta = porProposta[0] || null;
 
-    // 4. Carga & Fila Quente
-    const comQuentes = ativos.filter(l => (l.quentes || 0) > 0).sort((a, b) => b.quentes - a.quentes || (b.leads || 0) - (a.leads || 0));
+    // 4. Carga & Fila Quente: quem tem cliente quente esperando, em ordem alfabética (sem "mais carregado")
+    const comQuentes = ativos.filter(l => (l.quentes || 0) > 0).sort((a, b) => String(a.vendedor).localeCompare(String(b.vendedor)));
     const quentesTotal = comQuentes.reduce((s, l) => s + (l.quentes || 0), 0);
 
     return {
@@ -379,19 +402,17 @@ function resumoAtendimentoTime(linhasVendedores = [], timeStats = {}, checklistT
             t1rCorrido: timeStats.t1r ?? null,
             pctRapido15m,
             primeiras: timeStats.primeiras || 0,
-            maisRapido: maisRapido ? { vendedor: maisRapido.vendedor, t1rUtil: maisRapido.t1rUtil } : null,
+            respondidas: timeStats.respondidas || 0,
         },
         conversao: {
             leads: timeStats.leads || 0,
             pctProposta,
             pctNaoSeguiu,
             vendas: timeStats.vendas || 0,
-            liderProposta: liderProposta ? { vendedor: liderProposta.vendedor, pct: Math.round((liderProposta.proposta || 0) * 100) } : null,
         },
         carga: {
             quentesTotal,
             vendedoresComQuentes: comQuentes.map(l => ({ vendedor: l.vendedor, quentes: l.quentes, leads: l.leads || 0 })),
-            maiorFila: comQuentes[0] ? { vendedor: comQuentes[0].vendedor, quentes: comQuentes[0].quentes } : null,
         },
     };
 }
@@ -812,7 +833,8 @@ function alertasQuentes(lista, agora, { refISO = '', horario = { semana: [8, 18]
     let baseISO = porConversa ? '' : refISO;
     let baseMin = porConversa ? null : idade(refISO);
     const dia = (agora.getDay() + 6) % 7;   // 0 = segunda
-    const faixa = dia <= 4 ? horario.semana : dia === 5 ? horario.sabado : null;
+    // Horário de cada dia (spec 019: o gerente edita; gerHorarioDaTela manda `dias`); sem ele, semana e sábado
+    const faixa = horario.dias ? horario.dias[dia] || null : dia <= 4 ? horario.semana : dia === 5 ? horario.sabado : null;
     const horaAgora = agora.getHours() + agora.getMinutes() / 60;
     const aberta = !!faixa && horaAgora >= faixa[0] && horaAgora < faixa[1];
     if (!aberta) return { aberta, itens: [], baseMin, baseISO };
@@ -986,7 +1008,7 @@ function sugestaoAnuncioMoto(v, media) {
 // "sem estoque". ref: { precoModelo(k), naLoja(k), oferecendo(k), giro(k) } vêm do painel. O valor de cada lead é o
 // preço de referência do modelo (mediana do que passou pela loja) ou, sem ele, o que o cliente disse que pode pagar.
 // É o valor das motos pedidas, não faturamento perdido: nem todo interessado compraria.
-// As mesmas faixas da tabela "Procura × oferta × giro" (app.js usa esta lista)
+// As mesmas faixas da tabela "Procura × oferta × giro" (motos.js usa esta lista)
 const FAIXAS_PRECO = [[0, 20000, 'até R$ 20 mil'], [20000, 35000, 'R$ 20–35 mil'], [35000, 50000, 'R$ 35–50 mil'],
     [50000, 80000, 'R$ 50–80 mil'], [80000, Infinity, 'acima de R$ 80 mil']];
 function faixaDePreco(v) {
@@ -1068,6 +1090,8 @@ if (typeof module !== 'undefined' && module.exports) {
         statusVendaLocal,
         prioridadeLocal,
         resumoMetaMes,
+        vendasPelaData,
+        vendasDoMes,
         filtrarVendasRM,
         filtrarDevolucoesRM,
         calcularTarefasFilaDia,
@@ -1078,6 +1102,7 @@ if (typeof module !== 'undefined' && module.exports) {
         distribuirFilaKanban,
         formatarVariacaoSeta,
         checklistVisivel,
+        respostaRapidaUtil,
         resumoAtendimentoTime,
         resumoProdutosEstoque,
     };

@@ -1,7 +1,7 @@
 // Aba Estoque: o que a loja tem para oferecer agora, com foto, e o que pede ação no site.
 // Os dados são os de D.estoque, montados pela central de estoque (site + sistema de Dossiê/RevendaMais) e
 // atualizados ao vivo por buscarEstoque() quando o painel roda pelo servidor. As listas e funções usadas
-// aqui (ESTOQUE, SAIDAS, kpi, renderDataTable, drillTo, copyText...) são as do app.js.
+// aqui (ESTOQUE, SAIDAS, kpi, renderDataTable, drillTo, copyText...) são as do app.js e das telas que saíram dele.
 
 const EST_POR_PAGINA = 24;
 let estPagina = 1;
@@ -158,14 +158,14 @@ function colunaInstagram(it) {
     const dias = g.dias_sem_post;
     if (!g.posts) {
         const atrasada = dias != null && dias >= INSTAGRAM_SEM_POST_DIAS;
-        const titulo = 'Nenhum post do Instagram ligado a esta moto pelo ig-intel'
+        const titulo = 'Nenhum post do Instagram da loja ligado a esta moto'
             + (dias != null ? `; ${comPlural(dias, 'dia', 'dias')} no estoque` : '') + '.';
         // Os dias do ig-intel contam de quando ele conheceu o código da moto, que pode ser bem depois da entrada
         // na loja: no card só o "vale postar"; a contagem fica no título
         return colunaQuadro('estoque-instagram', titulo, `${ic('camera')} Instagram`, 'sem post', '',
             [atrasada ? 'vale postar' : ''], atrasada);
     }
-    const titulo = `Posts do Instagram ligados a esta moto pelo ig-intel: ${comPlural(g.posts, 'post', 'posts')}`
+    const titulo = `Posts do Instagram da loja com esta moto: ${comPlural(g.posts, 'post', 'posts')}`
         + (g.views != null ? `, ${comPlural(g.views, 'visualização', 'visualizações')} somadas` : '')
         + (g.alcance != null ? `, alcance somado de ${fmt(g.alcance)}` : '')
         + (g.ultimo_post ? `; último post em ${formatDia(g.ultimo_post)}` : '') + '.';
@@ -805,7 +805,7 @@ function parteProcuraFicha(it) {
 function parteInstagramFicha(it) {
     const g = instagramDa(it);
     if (!g) return secaoFicha('fichaInstagram', 'camera', 'Instagram',
-        `<p class="ficha-nota">${INSTAGRAM_ESTOQUE ? 'O ig-intel ainda não conhece esta moto.' : 'Sem leitura do Instagram agora.'}</p>`);
+        `<p class="ficha-nota">${INSTAGRAM_ESTOQUE ? 'Esta moto ainda não tem post ligado no Instagram da loja.' : 'Sem leitura do Instagram agora.'}</p>`);
     if (!g.posts) {
         const atrasada = g.dias_sem_post != null && g.dias_sem_post >= INSTAGRAM_SEM_POST_DIAS;
         return secaoFicha('fichaInstagram', 'camera', 'Instagram', `<p class="ficha-nota${atrasada ? ' ficha-alerta' : ''}">Nenhum post ainda${atrasada
@@ -851,7 +851,7 @@ function itemPostFicha(p) {
 
 function listaPostsFicha(dados) {
     const posts = (dados && dados.posts) || [];
-    if (!posts.length) return '<p class="ficha-nota">O ig-intel não tem posts ligados a esta moto.</p>';
+    if (!posts.length) return '<p class="ficha-nota">Esta moto ainda não tem post no Instagram da loja.</p>';
     return `<ul class="ficha-posts">${posts.map(itemPostFicha).join('')}</ul>`;
 }
 
@@ -1223,6 +1223,16 @@ document.addEventListener('DOMContentLoaded', () => {
         filtrarEstoque('todas');
     });
     document.getElementById('estArquivoPeriodo').addEventListener('change', e => { estArquivoDias = +e.target.value; renderArquivoEstoque(); });
+    // Celular: chips do "Mostrar" e o "Ajustar" (marca e ordem)
+    document.getElementById('estChips')?.addEventListener('click', e => {
+        const chip = e.target.closest('[data-situacao]');
+        if (chip) filtrarEstoque(chip.dataset.situacao);
+    });
+    document.getElementById('estAjustar')?.addEventListener('click', e => {
+        const caixa = document.querySelector('#content-stock .est-ferramentas');
+        const aberto = caixa.classList.toggle('ajustes-abertos');
+        e.currentTarget.setAttribute('aria-expanded', String(aberto));
+    });
 });
 
 
@@ -1268,9 +1278,9 @@ function renderFonteEstoque() {
     }
     let alerta = '';
     const conferido = [f.site_listado_em, f.ultima_rodada_em].filter(Boolean).sort().pop();
-    if (est.fontes && f.dossie === 'ausente') alerta = 'Sistema de Dossiê não encontrado neste computador: sem vendas, devoluções e dossiês aprovados.';
+    if (est.fontes && f.dossie === 'ausente') alerta = 'O painel está sem ligação com o sistema da loja agora: vendas, devoluções e dossiês aprovados não aparecem. Avise o gerente.';
     else if (f.dossie === 'erro') alerta = 'O Dossiê não pôde ser lido agora: valem os dados da última leitura dele.';
-    else if (est.painel_dossie && !est.painel_dossie.no_ar) alerta = 'O painel do Dossiê está fora do ar: sem ele o site e o RevendaMais não são conferidos.';
+    else if (est.painel_dossie && !est.painel_dossie.no_ar) alerta = 'O sistema dos dossiês está fora do ar: o site e o RevendaMais não estão sendo conferidos. Avise o gerente.';
     else if (conferido && Date.now() - new Date(conferido).getTime() > 24 * 3600000) {
         alerta = `O Dossiê não confere o site nem o RevendaMais desde ${formatDate(conferido.slice(0, 16))}: vendas e entradas mais recentes podem não aparecer.`;
     }
@@ -1312,10 +1322,10 @@ function renderKpisEstoque() {
         kpi('moto', fmt(ESTOQUE.length), 'Disponíveis agora', `${fmt(comInteresse)} com clientes interessados`,
             'kpi-primary', null, () => filtrarEstoque('todas')),
         kpi('file-text', comDossie ? `${fmt(ESTOQUE.filter(dossieAprovado).length)} de ${fmt(ESTOQUE.length)}` : '—', 'Com dossiê aprovado',
-            comDossie ? 'PDF pronto para enviar ao cliente' : 'aparece com o sistema de Dossiê',
+            comDossie ? 'PDF pronto para enviar ao cliente' : 'aparece quando o painel estiver ligado ao sistema da loja',
             'kpi-success', null, comDossie ? () => filtrarEstoque('dossie') : null, situacao === 'dossie'),
         kpi('pen', comDossie ? fmt(faltam.length) : '—', 'Em estoque, sem anúncio',
-            faltam.length ? `${fmt(esperando)} cliente(s) esperando • a mais antiga entrou há ${espera} dia(s)` : comDossie ? 'tudo o que entrou está no site' : 'aparece com o sistema de Dossiê',
+            faltam.length ? `${fmt(esperando)} cliente(s) esperando • a mais antiga entrou há ${espera} dia(s)` : comDossie ? 'tudo o que entrou está no site' : 'aparece quando o painel estiver ligado ao sistema da loja',
             'kpi-warning', null, faltam.length ? () => irParaPainelEstoque('tblFaltamSite') : null),
         kpi('ban', fmt(retirar.length), 'Vendidas ainda anunciadas', retirar.length ? 'pedir para retirar do site' : 'nenhuma no momento',
             'kpi-danger', null, retirar.length ? () => irParaPainelEstoque('tblRetirarSite') : null),
@@ -1329,6 +1339,24 @@ function renderKpisEstoque() {
             }),
     ].join('');
     bindKpiActions('estKpis');
+    renderChipsEstoque();
+}
+
+// Celular (spec 019, frente D): o "Mostrar" em chips que rolam de lado, cada um com a sua contagem (a conta à vista);
+// marca e ordem ficam atrás do "Ajustar". No computador os chips não aparecem (CSS) e o "Mostrar" continua igual
+const CHIPS_ESTOQUE = [['todas', 'Todas'], ['interessados', 'Com interessados'], ['chegaram', 'Chegaram'], ['reduzidas', 'Baixou o preço'],
+    ['dossie', 'Com dossiê'], ['paradas', 'Paradas'], ['vistasemcontato', 'Vistas, sem contato'], ['sempost', 'Sem post']];
+function renderChipsEstoque() {
+    const el = document.getElementById('estChips');
+    if (!el) return;
+    const atual = document.getElementById('estSituacao').value;
+    el.innerHTML = CHIPS_ESTOQUE.map(([k, nome]) => {
+        const n = k === 'todas' ? ESTOQUE.length : ESTOQUE.filter(SITUACOES_ESTOQUE[k]).length;
+        if (!n && k !== atual && k !== 'todas') return '';   // chip que daria lista vazia não aparece
+        return `<button type="button" class="est-chip" data-situacao="${k}" aria-pressed="${k === atual}">${esc(nome)} <span class="est-chip-n">${fmt(n)}</span></button>`;
+    }).join('');
+    const marcaOuOrdem = document.getElementById('estMarca').value !== '' || document.getElementById('estOrdem').value !== 'interessados';
+    document.getElementById('estAjustar')?.classList.toggle('com-ajuste', marcaOuOrdem);
 }
 
 // Nome da marca para mostrar: sigla em maiúsculas e as outras palavras com a 1ª letra maiúscula, também depois de
@@ -1491,7 +1519,7 @@ function desenharGradeEstoque() {
         ? `${fmt(itens.length)} moto(s)${filtrado ? ` de ${fmt(ESTOQUE.length)} disponíveis` : ' disponíveis'}` : '';
     document.getElementById('estLimpar').hidden = !filtrado;
     grade.innerHTML = !ESTOQUE.length
-        ? '<p class="empty">Estoque ainda não lido. A próxima atualização do painel lê o site e o sistema de Dossiê.</p>'
+        ? '<p class="empty">O estoque ainda não foi lido. Ele aparece depois da próxima atualização do painel.</p>'
         : !itens.length ? '<p class="empty">Nenhuma moto neste filtro. <button type="button" class="btn-secondary vazio-acao" data-est-limpar>Limpar filtros</button></p>'
         : itens.slice((estPagina - 1) * EST_POR_PAGINA, estPagina * EST_POR_PAGINA).map(cardMotoEstoque).join('');
     renderPager('estPaginacao', estPagina, paginas, p => {
@@ -1512,7 +1540,7 @@ function renderFaltamNoSite() {
     }));
     const atePublicar = ESTOQUE.concat(SAIDAS).map(diasAtePublicar).filter(x => x != null);
     document.getElementById('estFaltamInfo').textContent = (!est.cobertura_dossie
-        ? 'Aparece quando o sistema de Dossiê (que lê os alertas do RevendaMais) está neste computador.'
+        ? 'Aparece quando o painel estiver ligado ao sistema da loja (que lê as vendas do RevendaMais).'
         : linhas.length ? `${linhas.length} moto(s) entraram no estoque pelo RevendaMais e ainda não têm anúncio no site. Dá para oferecer (confirme a disponibilidade na loja) e falta publicar: comece pelas que têm clientes esperando. Clique na moto para ver quem avisar.`
         : 'Tudo o que entrou no estoque pelo RevendaMais já está anunciado no site.')
         + (atePublicar.length >= 3 ? ` Nas ${atePublicar.length} motos com as duas datas conhecidas, o anúncio foi ao ar em mediana ${Math.round(median(atePublicar))} dia(s) depois da entrada.` : '');
@@ -1610,7 +1638,7 @@ function renderArquivoEstoque() {
     });
     document.getElementById('estArquivoInfo').textContent = !saidas.length ? `Nenhuma saída nos últimos ${estArquivoDias} dias.`
         : `${saidas.length} moto(s) saíram nos últimos ${estArquivoDias} dias: ${conta('venda')} vendida(s), ${conta('devolucao')} devolvida(s) e ${conta(null)} sem registro (o anúncio saiu do site sem venda nem devolução lançada). `
-            + ((D.estoque || {}).saidas_conferidas_em ? 'Venda e devolução lançadas no RevendaMais tiram a moto do estoque sozinhas.' : 'Sem o sistema de Dossiê, saída é o anúncio que deixou o site.')
+            + ((D.estoque || {}).saidas_conferidas_em ? 'Venda e devolução lançadas no RevendaMais tiram a moto do estoque sozinhas.' : 'Sem ligação com o sistema da loja, saída é o anúncio que deixou o site.')
             + ' Clique numa linha para ver os clientes que procuravam a moto.';
     renderDataTable('tblArquivo', [
         { key: 'moto', label: 'Moto', html: l => `<span class="arquivo-moto">${fotoDoSite(l.s.imagem) ? `<img src="${esc(l.s.imagem)}" alt="" loading="lazy">` : ''}${esc(l.moto)}</span>` },
@@ -1669,9 +1697,9 @@ function renderVendasLoja() {
         const nc = (d._candidatos || []).length;
         return {
             tipo: 'devolucao',
-            tipoLabel: '↩️ Devolução',
+            tipoLabel: 'Devolução',
             v: d, moto: d.nome, data: d.data,
-            situacao: nc ? `↩️ Devolvida ao proprietário • ${nc} lead(s) procuravam no WhatsApp` : '↩️ Devolvida ao proprietário (sem procura identificada)',
+            situacao: nc ? `Devolvida ao proprietário • ${nc} lead(s) procuravam no WhatsApp` : 'Devolvida ao proprietário (sem procura identificada)',
         };
     });
     const linhas = [...linhasVendas, ...linhasDevolucoes].sort((a, b) => (b.data || '').localeCompare(a.data || ''));
@@ -1685,7 +1713,7 @@ function renderVendasLoja() {
     if (badgesEl) {
         let bHtml = `<span class="badge badge-success" style="font-size:var(--fs-xs);">${ic('cart')} ${VENDAS_RM.length} vendas RM</span>`;
         if (DEVOLUCOES_RM.length > 0) {
-            bHtml += ` <span class="badge badge-warning" style="font-size:var(--fs-xs);">↩️ ${DEVOLUCOES_RM.length} devoluções RM</span>`;
+            bHtml += ` <span class="badge badge-warning" style="font-size:var(--fs-xs);">${ic('undo')} ${DEVOLUCOES_RM.length} devoluções RM</span>`;
         }
         bHtml += ` <span class="badge badge-primary" style="font-size:var(--fs-xs);">${ic('target')} ${confirmadas} conciliadas</span>`;
         if (aConferir > 0) {
@@ -1703,7 +1731,7 @@ function renderVendasLoja() {
     document.getElementById('vendasLojaInfo').textContent = texto;
 
     renderDataTable('tblVendasLoja', [
-        { key: 'tipoLabel', label: 'Operação' },
+        { key: 'tipoLabel', label: 'Operação', html: r => `${ic(r.tipo === 'devolucao' ? 'undo' : 'cart')} ${esc(r.tipoLabel)}` },
         { key: 'moto', label: 'Veículo' },
         { key: 'data', label: 'Data', fmt: formatDia },
         { key: 'situacao', label: 'Situação no painel' },

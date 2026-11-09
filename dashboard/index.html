@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
     <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
     <title>MR Motos — Análise de Atendimento WhatsApp</title>
@@ -12,7 +12,6 @@
     <meta name="apple-mobile-web-app-title" content="Painel">
     <script src="tema.js"></script>
     <link rel="stylesheet" href="style.css">
-    <link rel="stylesheet" href="apple.css">
 </head>
 <body>
     <!-- Ícones (traço 24×24, estilo Lucide). Use com ic('nome') no JS ou <svg class="ic"><use href="#i-nome"/></svg> -->
@@ -51,6 +50,7 @@
         <symbol id="i-pin" viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></symbol>
         <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8M12 17.5v-11"/></symbol>
         <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></symbol>
+        <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
         <symbol id="i-repeat" viewBox="0 0 24 24"><path d="m17 1 4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></symbol>
         <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></symbol>
         <symbol id="i-send" viewBox="0 0 24 24"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></symbol>
@@ -232,13 +232,31 @@
     <!-- MAIN CONTENT -->
     <main class="main-content">
         <!-- Aparece já com a página e some quando o painel termina de desenhar (app.js): sem ele, a tela parecia
-             travada enquanto os dados (~2 MB) baixavam e a pessoa recarregava, começando tudo de novo (2026-10-23) -->
-        <p class="carregando-dados" id="carregandoDados" role="status" aria-live="polite"><span class="carregando-roda" aria-hidden="true"></span> Carregando os dados do painel…</p>
+             travada enquanto os dados (~2 MB) baixavam e a pessoa recarregava, começando tudo de novo (2026-10-23).
+             Esqueleto da tela Hoje (spec 019 C): só aparece depois de 300 ms (carga rápida não pisca) e tem o tamanho
+             dos cartões de verdade (mesmas classes da grade). O leitor de tela ouve o texto escondido. -->
+        <div class="carregando-dados" id="carregandoDados" role="status" aria-live="polite">
+            <span class="sr-only">Carregando os dados do painel…</span>
+            <div class="esqueleto-pagina" aria-hidden="true">
+                <span class="esqueleto esqueleto-seletor"></span>
+                <div class="overview-command-deck">
+                    <div class="cmd-card esqueleto-cartao"><span class="esqueleto esqueleto-linha esqueleto-curta"></span><span class="esqueleto esqueleto-heroi"></span><span class="esqueleto esqueleto-linha esqueleto-media"></span><span class="esqueleto esqueleto-faixa"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span></div>
+                    <div class="cmd-card esqueleto-cartao"><span class="esqueleto esqueleto-linha esqueleto-curta"></span><span class="esqueleto esqueleto-heroi"></span><span class="esqueleto esqueleto-linha esqueleto-media"></span><span class="esqueleto esqueleto-faixa"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span></div>
+                    <div class="cmd-card esqueleto-cartao"><span class="esqueleto esqueleto-linha esqueleto-curta"></span><span class="esqueleto esqueleto-heroi"></span><span class="esqueleto esqueleto-linha esqueleto-media"></span><span class="esqueleto esqueleto-faixa"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span></div>
+                    <div class="cmd-card esqueleto-cartao"><span class="esqueleto esqueleto-linha esqueleto-curta"></span><span class="esqueleto esqueleto-heroi"></span><span class="esqueleto esqueleto-linha esqueleto-media"></span><span class="esqueleto esqueleto-faixa"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span></div>
+                </div>
+                <span class="esqueleto esqueleto-painel"></span>
+            </div>
+        </div>
 
         <!-- TAB: VISÃO GERAL (BENTO GRID EXECUTIVO V2) -->
         <section class="tab-content active" id="content-overview">
+            <!-- Login sem vendedor e sem ser gerente (spec 019): só os números do time, até o gerente ligar o login a um vendedor (app.js, aplicarSemConversas) -->
+            <section class="chart-card so-time" id="cardSoTime" aria-labelledby="soTimeTitulo" hidden></section>
             <!-- Vistas (pedido do dono em 2026-10-21 e 22): o seletor e o submenu do menu lateral saem destes grupos (interface.js) -->
             <div class="visao-grupo" id="visaoHoje" data-visao-grupo="hoje" data-visao-nome="Hoje" data-visao-icone="zap" role="tabpanel">
+                <!-- Celular (spec 019, frente D): "Fila de hoje" herói, próximos 7 dias e cartões de atenção (celular.js, renderHojeCelular). Some no computador -->
+                <section class="cel-hoje" id="celHoje" aria-label="Hoje"></section>
                 <!-- LINHA 1: COMMAND DECK (4 Cards Gráficos de Pulso: Vendas RM 7d/Mês, Tarefas Hoje, Velocímetro SLA, Pulso do Estoque) -->
                 <div class="overview-command-deck" id="overviewCommandDeck">
                     <div class="cmd-card" id="bentoVendasSemana"></div>
@@ -248,6 +266,7 @@
                 </div>
 
                 <div class="jogo-mini" id="cardMinhaSemana" hidden></div>   <!-- "Sua semana" no jogo (gamificacao.js) -->
+                <section class="chart-card intel-8h" id="cardHoje8h" aria-labelledby="hoje8hTitulo" hidden></section>   <!-- "Hoje às 8h" (gerente.js) -->
                 <div class="overview-signals-strip">
                     <div class="signals-strip-head">
                         <h3 class="section-title"><svg class="ic" aria-hidden="true"><use href="#i-zap"/></svg> O que os dados estão dizendo <span class="section-nota">sinais prioritários</span></h3>
@@ -266,11 +285,21 @@
                     <!-- LINHA 3: 7 COLUNAS (Evolução Semanal + Vendas RM) + 5 COLUNAS (Funil Visual & Desfecho das Conversas) -->
                     <div class="chart-card bento-span-7">
                         <div class="bento-card-head">
-                            <h3 class="chart-title">Evolução semanal — leads, propostas e vendas reais (RevendaMais)</h3>
+                            <h3 class="chart-title">Evolução semanal: volume e resultado</h3>
                             <div id="weeklySummaryPills" class="bento-rm-badges"></div>
                         </div>
-                        <p class="chart-help" id="chartWeeklyHelp">Semana do 1º contato e vendas reais lançadas no RevendaMais.</p>
-                        <div class="chart-container chart-container-bento-lg"><canvas id="chartWeekly"></canvas></div>
+                        <p class="chart-help" id="chartWeeklyHelp">Volume pela semana do 1º contato; resultado pela semana da venda.</p>
+                        <!-- Dois gráficos (spec 019 C): leads (dezenas) achatavam as vendas (unidades) num gráfico só -->
+                        <div class="semanal-duplo">
+                            <section class="semanal-bloco" aria-label="Volume por semana">
+                                <h4 class="semanal-titulo">Volume <span>leads e propostas</span></h4>
+                                <div class="chart-container chart-container-semanal"><canvas id="chartWeekly"></canvas></div>
+                            </section>
+                            <section class="semanal-bloco" aria-label="Resultado por semana">
+                                <h4 class="semanal-titulo">Resultado <span>vendas do time e do RevendaMais, pela data da venda</span></h4>
+                                <div class="chart-container chart-container-semanal"><canvas id="chartWeeklyResultado"></canvas></div>
+                            </section>
+                        </div>
                     </div>
 
                     <div class="chart-card bento-span-5">
@@ -354,6 +383,10 @@
                     </div>
                 </div>
             </div>
+            <!-- Inteligência comercial (spec 019, frente G; gerente.js): só o gerente, com o bloco "inteligencia" do data.js -->
+            <div class="visao-grupo" id="visaoInteligencia" data-visao-grupo="inteligencia" data-visao-nome="Inteligência" data-visao-icone="bulb" role="tabpanel" hidden>
+                <div class="overview-bento-grid intel-grade" id="inteligenciaConteudo"></div>
+            </div>
         </section>
 
         <!-- TAB: OPORTUNIDADES -->
@@ -408,12 +441,21 @@
                     </div></details>
                     <div class="filter-group filter-search">
                         <label for="oppBusca">Buscar</label>
-                        <input type="text" id="oppBusca" placeholder="Cliente, moto, próximo passo...">
+                        <input type="text" id="oppBusca" placeholder="Cliente, moto, próximo passo..." enterkeyhint="search" autocomplete="off">
                     </div>
                     <!-- Celular: grupo, prioridade e janela ficam recolhidos atrás deste botão (os atalhos da fila já trocam o grupo) -->
                     <button type="button" class="btn-secondary opp-ajustar" id="oppAjustar" aria-expanded="false" aria-controls="oppControles" title="Grupo, prioridade e janela da fila"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg> Ajustar</button>
                 </div>
 
+                <!-- Celular: a fila em lista ou por dia (as retomadas da semana, como uma agenda). Some no computador -->
+                <div class="cel-fila-modo" id="celFilaModo" role="group" aria-label="Ver a fila">
+                    <button type="button" data-cel-modo="lista" aria-pressed="true"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg> Lista</button>
+                    <button type="button" data-cel-modo="agenda" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg> Por dia <span class="cel-contagem"></span></button>
+                </div>
+                <section class="cel-agenda" id="celAgenda" aria-label="Retomadas por dia"></section>
+                <!-- Fila "Sem dono" com Assumir e "Voltar a chamar" pelo motivo da perda (spec 019; gerente.js): somem vazias -->
+                <section class="ger-faixa" id="filaSemDono" aria-label="Clientes sem dono" hidden></section>
+                <section class="ger-faixa" id="filaVoltas" aria-label="Clientes para chamar de novo" hidden></section>
                 <p class="opp-nota" id="oppPeriodoNota" hidden>O período do topo vale pela última mensagem: aparece quem conversou no período, mesmo que o primeiro contato seja antigo. Em "Tudo", a fila inteira.</p>
                 <div class="results-bar">
                     <span id="oppCount">—</span>
@@ -427,6 +469,8 @@
                         <button type="button" class="opp-view-btn active" id="btnViewLista" data-opp-view="lista"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg> Lista</button>
                         <button type="button" class="opp-view-btn" id="btnViewKanban" data-opp-view="kanban"><svg class="ic" aria-hidden="true"><use href="#i-table"/></svg> Kanban (Fluxo)</button>
                     </div>
+                    <!-- Atalhos da fila (spec 019 C): a dica fica à vista; some na tela de toque e no Kanban -->
+                    <span class="fila-atalhos" id="filaAtalhos" aria-label="Atalhos do teclado: J e K andam na lista, Enter abre a ficha, R registra o que aconteceu"><span><kbd>J</kbd> <kbd>K</kbd> anda na lista</span> <span><kbd>Enter</kbd> abre</span> <span><kbd>R</kbd> registra</span></span>
                     <div id="oppOvernightBanner" class="opp-overnight-banner" hidden></div>
                 </div>
                 <div class="table-wrapper">
@@ -486,9 +530,12 @@
                 <div class="kpi-grid kpi-grid-5" id="estKpis"></div>
 
                 <!-- Barra de ferramentas do estoque: busca, o que mostrar, marca, ordem e contagem -->
+                <!-- Celular: o que mostrar em chips (estoque.js, renderChipsEstoque); marca e ordem atrás do "Ajustar" -->
+                <div class="est-chips" id="estChips" role="group" aria-label="O que mostrar no estoque"></div>
                 <div class="chart-card leads-ferramentas est-ferramentas">
                     <div class="leads-barra">
-                        <label class="leads-busca"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="estBusca" placeholder="Buscar por modelo, marca, cor ou código…" aria-label="Buscar no estoque"></label>
+                        <label class="leads-busca"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="estBusca" enterkeyhint="search" autocomplete="off" placeholder="Buscar por modelo, marca, cor ou código…" aria-label="Buscar no estoque"></label>
+                        <button type="button" class="btn-secondary est-ajustar" id="estAjustar" aria-expanded="false" title="Marca e ordem da lista"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg> Ajustar</button>
                         <label class="est-campo"><span>Mostrar</span>
                         <select id="estSituacao">
                             <option value="todas" selected>Todas as disponíveis</option>
@@ -685,6 +732,10 @@
             <!-- Jogo do atendimento (gamificacao.js): só aparece com o bloco "gamificacao" no data.js -->
             <div class="visao-grupo" id="visaoDesafio" data-visao-grupo="desafio" data-visao-nome="Desafio" data-visao-icone="trophy" role="tabpanel" hidden>
                 <div class="overview-bento-grid jogo-grade" id="desafioConteudo"></div>
+            </div>
+            <!-- Gestão do gerente (spec 019, frente E; gerente.js): acessos, horário, folgas, clientes de quem saiu e sem dono -->
+            <div class="visao-grupo" id="visaoGestao" data-visao-grupo="gestao" data-visao-nome="Gestão" data-visao-icone="sliders" role="tabpanel" hidden>
+                <div class="overview-bento-grid ger-grade" id="gestaoConteudo"></div>
             </div>
         </section>
 
@@ -927,11 +978,11 @@
             <!-- Barra de ferramentas: busca, filtros num painel (com a contagem dos ativos), ações -->
             <div class="chart-card leads-ferramentas">
                 <div class="leads-barra">
-                    <label class="leads-busca"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="filterSearch" placeholder="Buscar por nome, modelo, cidade ou telefone…" aria-label="Buscar leads"></label>
+                    <label class="leads-busca"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="filterSearch" enterkeyhint="search" autocomplete="off" placeholder="Buscar por nome, modelo, cidade ou telefone…" aria-label="Buscar leads"></label>
                     <button type="button" class="btn-secondary leads-btn-filtros" id="btnLeadsFiltros" aria-expanded="false" aria-controls="leadsFiltros"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg> Filtros da lista <span class="leads-filtros-n" id="leadsFiltrosN"></span></button>
                     <div class="leads-acoes">
                         <button id="btnClearFilters" class="btn-link">Limpar filtros</button>
-                        <button id="btnConfigChatguru" class="btn-secondary" title="Definir o link usado para abrir as conversas no ChatGuru"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg> Link ChatGuru</button>
+                        <button id="btnConfigChatguru" class="btn-secondary" title="Definir o link usado para abrir as conversas no ChatGuru"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg> Ajustar link das conversas</button>
                         <button id="btnExportCSV" class="btn-export"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg> Exportar CSV</button>
                     </div>
                 </div>
@@ -1086,6 +1137,7 @@
         <div class="modal-container system-panel" role="dialog" aria-modal="true" aria-labelledby="systemTitle">
             <div class="modal-header"><h2 id="systemTitle">Atualizações e pendências</h2><button type="button" class="modal-close" id="systemClose" aria-label="Fechar atualizações">&times;</button></div>
             <div class="modal-body">
+                <section class="ger-atualizar" id="atualizarAgora" aria-labelledby="atualizarTitulo" hidden></section>   <!-- "Atualizar agora" (gerente.js), só o gerente -->
                 <p id="systemStatus">Aguardando a consulta ao servidor.</p>
                 <p id="watcherState">Monitoramento: sem informação recente.</p>
                 <div id="systemWarnings"></div>
@@ -1116,18 +1168,33 @@
         </div>
         <!-- Celular e tablet (uma coluna): leva até o "O que aconteceu?", que fica no fim; some quando ele aparece -->
         <button type="button" class="at-ir-registro" id="atIrRegistro" hidden><svg class="ic" aria-hidden="true"><use href="#i-check-circle"/></svg> O que aconteceu?</button>
+        <!-- Celular (Atender em passos): saídas para quem travou. Nada grava aqui; o registro continua no passo 3 -->
+        <button type="button" class="at-travei-botao" id="atTravei" aria-expanded="false" aria-controls="atTraveiPainel" hidden>Travei</button>
+        <div class="at-travei" id="atTraveiPainel" role="group" aria-labelledby="atTraveiTitulo" hidden>
+            <p class="cel-rotulo" id="atTraveiTitulo">Travou? Escolha um caminho</p>
+            <button type="button" data-travei="ficha">Ver a ficha completa do cliente</button>
+            <button type="button" data-travei="passo1">Voltar ao passo 1 (ler o resumo)</button>
+            <button type="button" data-travei="pular">Pular este cliente por agora</button>
+            <button type="button" data-travei="sair">Sair do atendimento</button>
+            <p class="at-travei-nota">Nada é gravado até você tocar numa resposta do passo 3.</p>
+            <button type="button" class="at-travei-fechar" data-travei="fechar">Fechar</button>
+        </div>
     </div>
 
     <!-- BUSCA (Ctrl+K ou /) -->
     <div class="busca-overlay" id="busca" hidden>
-        <div class="busca-caixa" role="dialog" aria-modal="true" aria-label="Buscar cliente">
-            <input type="search" id="buscaInput" placeholder="Nome, telefone ou moto…" autocomplete="off" aria-controls="buscaResultados">
+        <div class="busca-caixa" role="dialog" aria-modal="true" aria-label="Buscar cliente ou comando">
+            <input type="search" id="buscaInput" placeholder="Cliente (nome, telefone, moto) ou comando…" autocomplete="off" enterkeyhint="search" aria-controls="buscaResultados">
             <ul class="busca-resultados" id="buscaResultados" role="listbox"></ul>
-            <p class="busca-dica">↑ ↓ escolhe • Enter abre a ficha • Esc fecha</p>
+            <p class="busca-dica">↑ ↓ escolhe • Enter abre • Esc fecha • escreva "estoque", "mês" ou "tema" para os comandos</p>
         </div>
     </div>
 
-    <div class="aviso-flutuante" id="aviso" role="status" aria-live="polite" hidden></div>
+    <!-- Avisos (toast, interface.js): até 3, com Desfazer quando dá para voltar atrás. A lista aparece e some; o leitor de
+         tela ouve pelas duas regiões abaixo, que ficam sempre na página -->
+    <ol class="toasts" id="aviso" aria-label="Avisos (Alt+T)" hidden></ol>
+    <div class="sr-only" id="avisoLeitor" role="status" aria-live="polite" aria-atomic="true"></div>
+    <div class="sr-only" id="avisoLeitorUrgente" role="alert" aria-live="assertive" aria-atomic="true"></div>
 
     <!-- REGISTRAR RETOMADA (abre por cima da fila ou da ficha) -->
     <div class="modal-overlay modal-top" id="retomadaModal" style="display: none;">
@@ -1141,10 +1208,12 @@
             </div>
             <form class="modal-body retomada-form" id="rForm" novalidate>
                 <fieldset class="retomada-opcoes" id="rOpcoes"></fieldset>
+                <!-- "Sem interesse": por que perdeu (código do servidor, MOTIVOS_PERDA; a volta pelo motivo sai disso) -->
+                <fieldset class="retomada-opcoes retomada-motivo" id="rMotivo" hidden></fieldset>
                 <div class="campos">
                     <label class="campo" id="rDataCampo" hidden><span id="rDataLabel">Próximo contato em</span><input type="date" id="rData"></label>
                     <label class="campo campo-largo"><span>Observação (opcional)</span>
-                        <input type="text" id="rObs" maxlength="300" placeholder="Ex.: vai ver com a esposa; quer parcela até R$ 900"></label>
+                        <input type="text" id="rObs" maxlength="300" enterkeyhint="done" placeholder="Ex.: vai ver com a esposa; quer parcela até R$ 900"></label>
                 </div>
                 <div class="venda-campos" id="rVendaCampos" hidden></div>
                 <p class="form-erro" id="rErro" role="alert" hidden></p>
@@ -1177,6 +1246,7 @@
                         <div class="modal-actions">
                             <a class="btn-action btn-chatguru" id="mLinkChatguru" href="#" target="_blank" rel="noopener"><svg class="ic" aria-hidden="true"><use href="#i-message"/></svg> <span id="mLinkChatguruTexto">Abrir no ChatGuru</span></a>
                             <a class="btn-action btn-whatsapp" id="mLinkWhatsapp" href="#" target="_blank" rel="noopener"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg> WhatsApp</a>
+                            <a class="btn-action" id="mLigar" href="#" hidden><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg> Ligar</a>
                             <button class="btn-action" id="mCopyPhone" type="button"><svg class="ic" aria-hidden="true"><use href="#i-clipboard"/></svg> Copiar telefone</button>
                             <button class="btn-action btn-registrar" id="mRegistrar" type="button"><svg class="ic" aria-hidden="true"><use href="#i-pen"/></svg> Registrar retomada</button>
                         </div>
@@ -1234,7 +1304,8 @@
                         <span class="pillar-icon"><svg class="ic" aria-hidden="true"><use href="#i-moto"/></svg></span>
                         <h4 id="mEstoqueTitulo">No estoque agora</h4>
                     </div>
-                    <div class="estoque-lista" id="mEstoque"></div>
+                    <div class="estoque-lista" id="mEstoque" data-sem-arrasto></div>
+                    <div id="mEstoqueCredito"></div>
                 </div>
 
                 <div class="conversation-box">
@@ -1398,7 +1469,7 @@
                     <span id="drawerCampanhaTag" class="badge">Radar Comercial</span>
                     <h3 id="drawerCampanhaTitulo">Compradores Compatíveis</h3>
                 </div>
-                <button type="button" id="btnFecharDrawerCampanha" class="modal-close" aria-label="Fechar gaveta">✕</button>
+                <button type="button" id="btnFecharDrawerCampanha" class="modal-close" aria-label="Fechar gaveta"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
             </div>
             <div id="drawerCampanhaSub" class="stock-drawer-sub"></div>
             <div id="drawerCampanhaBody" class="stock-drawer-body"></div>
@@ -1419,7 +1490,19 @@
     <script src="estoque.js"></script>
     <script src="cadencia_retomada.js"></script>
     <script src="gamificacao.js"></script>
+    <script src="gerente.js"></script>
+    <!-- O app.js (base) e as telas que saíram dele (spec 019, frente H): juntos e nesta ordem, que é a de antes -->
     <script src="app.js"></script>
+    <script src="visao.js"></script>
+    <script src="fila.js"></script>
+    <script src="atendimento.js"></script>
+    <script src="motos.js"></script>
+    <script src="funil.js"></script>
+    <script src="leads.js"></script>
+    <script src="ferramentas.js"></script>
+    <script src="atender.js"></script>
+    <script src="celular.js"></script>
     <script src="apple-shell.js"></script>
+    <script src="gestos.js"></script>
 </body>
 </html>
