@@ -7214,7 +7214,9 @@ td.empty .vazio-texto { display: inline; }
         font-size: var(--fs-xs); line-height: 20px; font-variant-numeric: tabular-nums;
     }
     #visaoFila.modo-agenda .cel-agenda { display: block; }
-    #visaoFila.modo-agenda > :is(.table-wrapper, .pagination, .opp-pills-bar, .results-bar, .opp-view-bar, .opp-nota, .opp-kanban-board) { display: none; }
+    /* "Por dia" mostra só a agenda: as faixas Sem dono e Voltar a chamar (seção 21) voltam com "Lista", que é como a
+       fila sempre abre */
+    #visaoFila.modo-agenda > :is(.table-wrapper, .pagination, .opp-pills-bar, .results-bar, .opp-view-bar, .opp-nota, .opp-kanban-board, .ger-faixa) { display: none; }
     .agenda-topo { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin: 0 0 10px; }
     .agenda-titulo { margin: 2px 0 0; font-family: var(--font-display); font-size: var(--fs-2xl); font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
     .agenda-nav { display: flex; gap: 8px; }

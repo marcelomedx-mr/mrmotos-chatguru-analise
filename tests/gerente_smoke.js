@@ -100,6 +100,19 @@ async function vistas(page, papel, tag, nomeFoto) {
     await page.waitForTimeout(300);
     await page.evaluate(() => document.querySelectorAll('.ger-faixa details').forEach(d => { d.open = true; }));
     await semRolagem(page, tag, 'Fila');
+    // Celular: "Por dia" mostra só a agenda (junção com a frente D); as faixas voltam com "Lista"
+    if (page.viewportSize().width <= 768) {
+        const faixas = await page.evaluate(() => {
+            const vis = () => [...document.querySelectorAll('.ger-faixa')].filter(f => f.getClientRects().length > 0).length;
+            const lista = vis();
+            definirModoFila('agenda');
+            const agenda = vis();
+            definirModoFila('lista');
+            return { lista, agenda, voltou: vis() };
+        });
+        if (faixas.agenda) problemas.push(`${tag} "Por dia" mostra ${faixas.agenda} faixa(s) Sem dono/Voltar a chamar junto da agenda`);
+        if (faixas.voltou !== faixas.lista) problemas.push(`${tag} as faixas não voltaram com "Lista" (${faixas.lista} → ${faixas.voltou})`);
+    }
     await foto(page, `${nomeFoto}-fila`);
 
     // Registro da retomada: "Sem interesse" pergunta o motivo
