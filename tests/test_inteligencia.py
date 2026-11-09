@@ -8,6 +8,8 @@ import json
 import os
 from datetime import date, datetime, timedelta
 
+import pytest
+
 from conftest import carregar
 
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -242,6 +244,38 @@ def test_volta_por_preco_pelo_orcamento_dito_quando_nao_havia_referencia():
     cara = {**parecida, "preco": 26000, "slug": "outra", "codigo": "MR21004"}
     r = intel.perdas_e_voltas(painel, ret, {}, {}, _estoque(parecida, cara), hoje, categoria_de=lambda nome: "Street")
     assert [v["moto"]["codigo"] for v in r["voltas"]] == ["MR21003"] and r["voltas"][0]["por"] == "orcamento"
+
+
+CARA = {"nome": "Honda CG 160 Fan", "marca": "Honda", "preco": 16000, "slug": "cg-160-a", "codigo": "MR21001",
+        "desde": "2026-03-01", "precos": [["2026-03-01", 16000]]}
+BARATA = {"nome": "Honda CG 160 Start", "marca": "Honda", "preco": 14500, "slug": "cg-160-b", "codigo": "MR21002",
+          "desde": "2026-11-03", "precos": [["2026-11-03", 14500]]}
+
+
+def test_registro_sem_motivo_conta_mas_nao_gera_volta():
+    """Revisão adversarial da 019 (achado 5): registro antigo, sem motivo, usa o gargalo da IA só na contagem. Não entra
+    em "Voltar a chamar": a IA pode ter visto preço ou silêncio num cliente que comprou em outra loja."""
+    hoje = date(2026, 11, 8)
+    retomadas = {"c1": [{"em": "2026-10-01T10:00", "por": "ana", "resultado": "perdido"}],    # IA: parou de responder, 38 dias
+                 "c2": [{"em": "2026-10-20T10:00", "por": "ana", "resultado": "perdido"}]}    # IA: preço, há moto mais barata
+    painel = [_lead(1, gargalo_cod="SEM_RESPOSTA_LEAD"), _lead(2, gargalo_cod="PRECO_ALTO")]
+    r = intel.perdas_e_voltas(painel, retomadas, {}, {}, _estoque(CARA, BARATA), hoje)
+    assert r["voltas"] == [] and r["esperando_moto"] == 0
+    contagem = {x["codigo"]: x for x in r["contagem"]}
+    assert contagem["sem_resposta"]["ia"] == 1 and contagem["preco"]["ia"] == 1 and r["total"] == 2
+
+
+@pytest.mark.parametrize("perdido_em, volta", [("2026-05-13T10:00", True),     # 179 dias
+                                               ("2026-05-12T10:00", True),     # 180 dias
+                                               ("2026-05-11T10:00", False),    # 181 dias: a janela fechou
+                                               ("2026-04-01T10:00", False)])
+def test_volta_por_preco_so_ate_180_dias(perdido_em, volta):
+    hoje = date(2026, 11, 8)
+    ret = {"c1": [{"em": perdido_em, "por": "ana", "resultado": "perdido", "motivo": "preco"}]}
+    r = intel.perdas_e_voltas([_lead(1)], ret, {}, {}, _estoque(CARA, BARATA), hoje)
+    assert [v["id"] for v in r["voltas"]] == (["c1"] if volta else [])
+    assert r["esperando_moto"] == 0 and r["contagem"][0]["registro"] == 1
+    assert {c["codigo"]: c for c in r["codigos"]}["preco"]["ate"] == 180
 
 
 # ── 5. mensagem sugerida copiada × cliente respondeu ────────────────────────────────────────────────────────────

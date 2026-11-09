@@ -206,8 +206,8 @@ e negócio também valem.
   passa a ver tudo). Lead mais antigo sem dono fica com o gerente.
 - **Voltar a chamar** (faixa acima da lista; some quando vazia): cliente perdido que já pode ser chamado de novo, pelo
   motivo da perda: crédito negado, de 30 a 45 dias depois; parou de responder, de 30 a 60; desistiu, de 60 a 120; achou
-  caro, quando entra no estoque moto do mesmo modelo mais barata. Quem comprou em outra loja não é chamado. A mais
-  antiga primeiro.
+  caro, quando entra no estoque moto do mesmo modelo mais barata (até 180 dias depois). Quem comprou em outra loja não
+  é chamado, nem o registro antigo sem motivo escolhido. A mais antiga primeiro.
 - **Cadência:** depois da resposta do vendedor, novos toques em **D+1, D+3, D+7, D+14 e D+21**
   (a mediana até a venda é ~12 dias; 75% fecham em até 25). Depois do 5º toque sem resposta, a cadência encerra.
 - **Janela de 24h (WhatsApp oficial):** até 24h depois da última mensagem do cliente dá para escrever livre;

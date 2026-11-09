@@ -474,7 +474,8 @@ mesmo com troca de vendedor. Spec: `D:\@MR Motos\specs\018-avaliacao-unificada\s
   não aparece e o lead pareceria não ter comprado. Detalhe e formato do bloco em `docs/inteligencia_comercial.md`.
 - **2026-11-08 · Motivo de perda com código no registro "perdido"** (`preco`, `outra_loja`, `credito_negado`,
   `sem_resposta`, `desistiu`, `outro`); `fin_negado` = crédito negado; registro sem código usa o gargalo da IA (fonte
-  "ia"). Volta: preço → moto do mesmo modelo mais barata que no dia da perda; outra loja → não chamar; crédito 30–45
+  "ia") só na contagem, sem volta (revisão de 08/11: a IA via preço em quem comprou em outra loja). Volta: preço → moto
+  do mesmo modelo mais barata que no dia da perda, até 180 dias; outra loja → não chamar; crédito 30–45
   dias; sem resposta 30–60; desistiu 60–120; outro, sem volta (sugestão aplicada, decisão do dono pendente).
 - **2026-11-08 · Orçamento da IA sugerido R$ 100/mês** (`orcamento_ia_mes_brl` em `dados/operacao_config.json`; outubro
   custou R$ 67): aviso "vai passar" pela projeção do mês e "passou" pelo gasto.

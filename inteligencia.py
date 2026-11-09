@@ -79,8 +79,9 @@ MOTIVOS_PERDA = {"preco": "Achou caro", "outra_loja": "Comprou em outra loja", "
                  "sem_resposta": "Parou de responder", "desistiu": "Desistiu de comprar", "outro": "Outro motivo"}
 # Volta por motivo: o que fazer e quando (dias contados do registro da perda)
 VOLTAS = {
-    "preco": {"acao": "avisar_mais_barata",
-              "texto": "Avisar quando entrar moto do mesmo modelo mais barata, ou uma que caiba no valor que ele disse"},
+    "preco": {"acao": "avisar_mais_barata", "ate": 180,
+              "texto": "Avisar quando entrar moto do mesmo modelo mais barata, ou uma que caiba no valor que ele disse "
+                       "(até 180 dias depois)"},
     "outra_loja": {"acao": "nao_chamar", "texto": "Não chamar: só volta se ele escrever"},
     "credito_negado": {"acao": "tentar_credito", "de": 30, "ate": 45,
                        "texto": "Chamar de 30 a 45 dias depois para tentar outro banco ou mais entrada"},
@@ -484,7 +485,7 @@ def financeiras(painel, minimo=None):
 
 def motivo_da_perda(registro, conversa):
     """(código, fonte) da perda registrada, ou None se o registro não é perda. Fonte 'registro': o vendedor escolheu
-    o motivo (ou registrou financiamento negado); 'ia': registro sem motivo, vale o gargalo da IA."""
+    o motivo (ou registrou financiamento negado); 'ia': registro sem motivo, vale o gargalo da IA (só na contagem)."""
     resultado = _dic(registro).get("resultado")
     if resultado == "fin_negado":
         return ("credito_negado", "registro")
@@ -567,11 +568,13 @@ def perdas_e_voltas(painel, retomadas, vendas, ajustes, estoque, hoje, categoria
         venda = venda_confirmada(c, vendas)
         if venda is not None and (not venda or _dia(venda) is None or _dia(venda) >= perdido_em):
             continue
+        if fonte == "ia":
+            continue   # sem o motivo escolhido não há volta: o palpite da IA pode ser de quem comprou em outra loja
         regra = VOLTAS[codigo]
         dias = (hoje - perdido_em).days
         item = {"id": cid, "motivo": codigo, "fonte": fonte, "acao": regra["acao"], "perdido_em": perdido_em.isoformat(),
                 "dias": dias, "vendedor": _dono(c, ajustes)}
-        if codigo == "preco":
+        if codigo == "preco" and dias <= regra["ate"]:
             moto, por = _mais_barata(c, perdido_em, estoque, categoria_de)
             if moto:
                 voltas.append({**item, "moto": _moto_resumida(moto), "por": por})
@@ -585,11 +588,12 @@ def perdas_e_voltas(painel, retomadas, vendas, ajustes, estoque, hoje, categoria
     return {
         "como": ("Perdas registradas pelo time na retomada (\"Sem interesse / comprou em outro lugar\" e \"Financiamento "
                  "negado\"), pelo último registro de cada cliente. Motivo: o que o vendedor escolheu no registro; registro "
-                 "antigo, sem motivo, usa o motivo que a IA viu na conversa (fonte \"ia\"). Cliente que escreveu depois da "
-                 "perda conta em \"voltaram sozinhos\" e não entra na volta. Preço: compara com a moto do mesmo modelo "
-                 "mais barata no dia da perda, pelo histórico de preços do estoque."),
+                 "antigo, sem motivo, usa o motivo que a IA viu na conversa (fonte \"ia\") só na contagem, sem volta. "
+                 "Cliente que escreveu depois da perda conta em \"voltaram sozinhos\" e não entra na volta. Preço: até "
+                 "180 dias da perda, compara com a moto do mesmo modelo mais barata no dia da perda, pelo histórico de "
+                 "preços do estoque."),
         "codigos": [{"codigo": k, "rotulo": MOTIVOS_PERDA[k], "acao": VOLTAS[k]["acao"], "volta": VOLTAS[k]["texto"],
-                     **({"de": VOLTAS[k]["de"], "ate": VOLTAS[k]["ate"]} if "de" in VOLTAS[k] else {})}
+                     **{p: VOLTAS[k][p] for p in ("de", "ate") if p in VOLTAS[k]}}
                     for k in MOTIVOS_PERDA],
         "total": total,
         "contagem": [{"codigo": k, "rotulo": MOTIVOS_PERDA[k], **contagem[k]} for k in MOTIVOS_PERDA],

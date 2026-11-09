@@ -98,13 +98,15 @@ data.js.
   janela de registro e no Atender (teclas 1–6). `fin_negado` já conta como `credito_negado`.
 - Gravado no registro: `{em, por, resultado, proximo_em, obs, ultima_msg_iso, motivo?, operacao_id?}`. A conferência
   do reenvio por `operacao_id` compara também `motivo`.
-- Registro antigo sem `motivo` vale o gargalo da IA (`fonte: "ia"`).
+- Registro antigo sem `motivo` vale o gargalo da IA (`fonte: "ia"`) só na contagem: não gera volta (o palpite da IA
+  pode ser de quem comprou em outra loja).
 
-Volta por motivo (`VOLTAS`, dias contados do registro da perda; cliente que escreveu depois não entra):
+Volta por motivo (`VOLTAS`, dias contados do registro da perda; só com o motivo escolhido no registro; cliente que
+escreveu depois não entra):
 
 | Código | Na tela | Volta |
 |---|---|---|
-| `preco` | Achou caro | Avisar quando entrar moto do mesmo modelo mais barata que a mais barata do dia da perda (histórico de preços); sem referência, uma que entrou depois, do mesmo modelo ou categoria, dentro do valor que o cliente disse |
+| `preco` | Achou caro | Até 180 dias depois: avisar quando entrar moto do mesmo modelo mais barata que a mais barata do dia da perda (histórico de preços); sem referência, uma que entrou depois, do mesmo modelo ou categoria, dentro do valor que o cliente disse |
 | `outra_loja` | Comprou em outra loja | Não chamar: só volta se ele escrever |
 | `credito_negado` | Crédito negado | Chamar de 30 a 45 dias depois (outro banco, mais entrada) |
 | `sem_resposta` | Parou de responder | Uma última mensagem de 30 a 60 dias depois |
