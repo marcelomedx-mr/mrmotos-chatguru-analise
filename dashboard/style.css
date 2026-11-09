@@ -5536,7 +5536,13 @@ details > summary::-webkit-details-marker { display: none; }
 
 /* Vistas das páginas: seletor acima dos cartões (gerado pelo interface.js) */
 .visao-switch { display: inline-flex; margin: 0 0 16px; }
-@media (max-width: 768px) { .visao-switch { display: flex; } .visao-switch .bento-tab-btn { flex: 1; justify-content: center; } }
+/* Celular: com nome longo (Visão Geral › "Relatório do dia") as vistas não cabem; o seletor rola de lado dentro dele, como
+   os períodos do topo, e a página não anda de lado (mostrarVisao deixa a vista escolhida à vista) */
+@media (max-width: 768px) {
+    .visao-switch { display: flex; max-width: 100%; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+    .visao-switch::-webkit-scrollbar { display: none; }
+    .visao-switch .bento-tab-btn { flex: 1 0 auto; justify-content: center; }
+}
 /* Celular: a fila reordena os blocos (filtros, resultados, lista, páginas). Com as vistas eles ficaram dentro da Fila */
 @media (max-width: 768px) {
     #visaoFila:not([hidden]) { display: flex; flex-direction: column; }
@@ -6751,8 +6757,11 @@ td.empty .vazio-texto { display: inline; }
 .atividade-time .btn-link { margin-left: 4px; }
 /* Placar: início e fim do atendimento */
 .expediente { font-variant-numeric: tabular-nums; white-space: nowrap; }
-/* Relatório do dia (gerente) */
-.rel-dia-topo { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; }
+/* Relatório do dia (gerente; subpágina da Visão Geral desde 2026-11-09). A Visão Geral esconde os textos de ajuda
+   (#content-overview .chart-help); o resumo do dia são os números do dia e fica à vista */
+#content-overview .rel-dia-resumo { display: block; }
+.rel-dia > .bento-card-head { flex-wrap: wrap; gap: 8px; }
+.rel-dia-topo { display: flex; align-items: center; gap: 6px; }
 .rel-dia-campo input { min-height: 36px; }
 .rel-dia-revisar:empty { display: none; }
 .rel-dia-revisar { margin-top: 16px; }
@@ -6761,6 +6770,9 @@ td.empty .vazio-texto { display: inline; }
 .rel-dia-casos { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .rel-dia-casos .btn-tool { min-height: 36px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 768px) {
+    /* Título e "tela cheia" na 1ª linha; o dia com ‹ › na linha de baixo, de ponta a ponta */
+    .rel-dia > .bento-card-head > .chart-title { flex: 1 1 auto; }
+    .rel-dia > .bento-card-head > .rel-dia-topo { order: 1; flex: 1 1 100%; }
     .rel-dia-campo { flex: 1 1 auto; min-width: 0; }
     .rel-dia-campo input { width: 100%; min-height: 44px; }
     .rel-dia-topo .btn-icone { min-width: 44px; min-height: 44px; }

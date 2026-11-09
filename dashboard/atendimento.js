@@ -565,19 +565,19 @@ function renderAtividadeTime(ativ) {
 }
 
 // ══ Relatório do dia (gerente; pedido do dono, 2026-11-09) ═══════════════════════════════════════════════════════
-// Uma linha por vendedor com o que fez no dia escolhido (relatorioDoDia, operacao.js), em ordem alfabética e sem cor de
-// ranking (spec 018). Não segue o período do topo: tem o próprio dia, com ‹ › pelos dias com atendimento. Clicar na
-// pessoa lista as conversas dela no dia; embaixo, as conversas do dia para o gerente revisar
+// Subpágina da Visão Geral (Visão › Relatório do dia), só para o gerente (gerVisibilidade, gerente.js). Uma linha por
+// vendedor com o que fez no dia escolhido (relatorioDoDia, operacao.js), em ordem alfabética e sem cor de ranking
+// (spec 018). Não segue o período do topo: tem o próprio dia, com ‹ › pelos dias com atendimento. Clicar na pessoa
+// lista as conversas dela no dia; embaixo, as conversas do dia para o gerente revisar. Só se desenha aberta: abrir a
+// vista (mostrarVisao) e redesenhar a Visão Geral (renderOverview) chamam esta função
 let relDiaEscolhido = null;
 
 function relDiaConta(v) { return naEquipe(v); }
 
 function renderRelatorioDia() {
-    const aba = document.getElementById('abaRelatorioDia');
-    const gerente = gerenteNoPainel();
-    if (aba) aba.hidden = !gerente;
-    const vista = document.getElementById('vistaDia');
-    if (!vista || vista.hidden || !gerente) return;
+    ligarRelatorioDia();
+    const vista = document.getElementById('visaoDia');
+    if (!vista || vista.hidden || !gerenteNoPainel()) return;
     const todas = baseRows('', '', { semVendedor: true });
     const dias = diasComAtividade(todas, relDiaConta);
     const campo = document.getElementById('relDia');
@@ -639,7 +639,7 @@ function renderRelatorioDia() {
         return [r.vendedor, casos];
     }).filter(([, casos]) => casos.length).sort(([x], [y]) => x.localeCompare(y, 'pt-BR'));
     document.getElementById('relDiaRevisar').innerHTML = revisar.length ? `<h4 class="time-vista-titulo">Para revisar</h4>
-        <p class="chart-help">Conversas do dia em que a IA viu falta de seguimento ou que ficaram com 3 ou mais passos do checklist por fazer.</p>
+        <details class="saiba-mais"><summary>Saiba mais</summary><p>Conversas do dia em que a IA viu falta de seguimento ou que ficaram com 3 ou mais passos do checklist por fazer.</p></details>
         <ul class="rel-dia-lista">${revisar.map(([v, casos]) => `<li><strong>${esc(shortName(v))}</strong>
             <span class="rel-dia-casos">${casos.slice(0, 5).map(c => `<button type="button" class="btn-tool" data-ficha="${esc(c.id)}">${esc(primeiroNome(c) || c.nome || 'cliente')}${c.gargalo_cod === 'VEND_NAO_SEGUIU' ? ' · sem seguimento' : ''}</button>`).join('')}
             ${casos.length > 5 ? `<small>e mais ${fmt(casos.length - 5)}</small>` : ''}</span></li>`).join('')}</ul>` : '';
@@ -812,8 +812,6 @@ function renderSellers(R) {
     });
 
     renderVendedoresAtencao(R);
-    ligarRelatorioDia();
-    renderRelatorioDia();   // a aba só aparece para o gerente; o relatório só se desenha com ela aberta
 }
 
 // Pontos de atenção: onde a IA viu falta de condução ou de seguimento em leads que valiam a pena (a nota de

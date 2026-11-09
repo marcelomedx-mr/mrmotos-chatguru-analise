@@ -480,7 +480,7 @@ function redimensionarGraficos(card) {
 
 // Card "Desempenho do time": Avaliação do atendimento (spec 018), Placar operacional e Metas do mês no mesmo lugar,
 // um de cada vez
-const VISTAS_TIME = { avaliacao: 'vistaAvaliacao', placar: 'vistaPlacar', metas: 'vistaMetas', dia: 'vistaDia' };
+const VISTAS_TIME = { avaliacao: 'vistaAvaliacao', placar: 'vistaPlacar', metas: 'vistaMetas' };
 
 function mostrarVistaTime(vista, { rolar = false } = {}) {
     const card = document.getElementById('cardDesempenhoTime');
@@ -496,10 +496,6 @@ function mostrarVistaTime(vista, { rolar = false } = {}) {
     MOSTRAR_METAS = vista === 'metas';
     // Clicar de novo na aba durante a edição não apaga as metas digitadas e ainda não salvas
     if (MOSTRAR_METAS && !(jaEstava && editandoMetas)) renderMetas();
-    // A frase do período (topo do cartão) não vale para o relatório do dia, que tem o próprio dia
-    const frase = document.getElementById('atividadeTime');
-    if (frase) frase.hidden = vista === 'dia';
-    if (vista === 'dia' && typeof renderRelatorioDia === 'function') renderRelatorioDia();
     if (rolar) { revelarVisao(card); card.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 }
 
@@ -519,6 +515,7 @@ function mostrarVisao(aba, visao) {
         if (b.getAttribute('role') === 'tab') b.setAttribute('aria-selected', String(ativo));
         else if (ativo) b.setAttribute('aria-current', 'true');
         else b.removeAttribute('aria-current');
+        if (ativo) mostrarNoSeletor(b);
     });
     grupos.forEach(g => {
         const mostrar = g.dataset.visaoGrupo === visao;
@@ -526,6 +523,18 @@ function mostrarVisao(aba, visao) {
         g.hidden = !mostrar;
         if (mostrar) redimensionarGraficos(g);   // gráficos desenhados com a vista escondida ficam sem tamanho
     });
+    // O Relatório do dia (Visão Geral) só se desenha aberto: abrir a vista o desenha com os dados de agora
+    if (visao === 'dia' && typeof renderRelatorioDia === 'function') renderRelatorioDia();
+}
+
+// Seletor de vistas que rola de lado (celular, style.css): a vista escolhida fica inteira à vista dentro dele. Mexe só na
+// rolagem do seletor (scrollIntoView rolaria também a página)
+function mostrarNoSeletor(botao) {
+    const seletor = botao.closest('.visao-switch');
+    if (!seletor || seletor.scrollWidth <= seletor.clientWidth) return;
+    const s = seletor.getBoundingClientRect(), b = botao.getBoundingClientRect();
+    if (b.left < s.left) seletor.scrollLeft -= s.left - b.left + 8;
+    else if (b.right > s.right) seletor.scrollLeft += b.right - s.right + 8;
 }
 
 // Antes de rolar até um elemento: abre a vista em que ele está

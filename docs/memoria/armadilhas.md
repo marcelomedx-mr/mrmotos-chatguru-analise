@@ -149,6 +149,11 @@ foi descoberta.
 
 ## Painel e portas
 
+- **2026-11-09 · `publicar_painel.py --confirmar` pode parar no meio no Windows.** A troca do `.novo` pelo arquivo
+  (`os.replace`) falhou no `visao.js` com o painel no ar (provável leitura do servidor no mesmo instante): 5 de 6
+  arquivos trocados e um `visao.js.novo` sobrando. Rodar `--confirmar` de novo termina. Atenção: a 2ª rodada guarda
+  só o que faltava, então o `--voltar` devolve só esse arquivo; a versão anterior inteira fica na 1ª cópia.
+
 - **2026-10-23 · Servidor HTTP do Python com a fila padrão (5) quebra atrás do Tailscale.** O proxy pede os ~15
   arquivos da página de uma vez, o Windows recusa o excesso e o proxy devolve 502: o painel parava em
   "Carregando os dados" e o pedido nem aparecia no log. `ServidorPainel.request_queue_size = 128`; teste de
