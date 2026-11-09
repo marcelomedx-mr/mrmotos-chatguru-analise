@@ -155,8 +155,31 @@ Vocabulário do negócio e onde cada termo aparece no código.
   vendedor, tirada na 1ª rodada do 03 depois das 8h e mantida o dia todo.
 - **Volta por motivo** (`perdas.voltas`): cliente perdido que já pode ser chamado de novo, pela regra do motivo
   (`VOLTAS`); motivo `preco` só volta com moto mais barata do mesmo modelo no estoque.
-- **Mensagem copiada** (`dados/mensagens_copiadas.json`, gravado pelo servidor sem o texto): cada Copiar de mensagem
-  pronta; o 03 mede se o cliente respondeu em 48 h.
+- **Mensagem copiada** (`dados/mensagens_copiadas.jsonl`, uma linha por cópia, gravado pelo servidor sem o texto): cada
+  Copiar de mensagem pronta; o 03 mede se o cliente respondeu em 48 h.
+
+## Gestão e tela (spec 019)
+
+- **Escopo "time"** (`so_time`, `/api/eu`): login sem vendedor e sem ser gerente. Recebe só os números do time (`acesso`
+  e `resumo_loja` no `data.js`), sem conversas, ficha nem registros, até ser ligado a um vendedor.
+- **Login desligado** (`desligado`, `desligado_em`, `desligado_por` em `painel_usuarios.json`): não entra, mas senha,
+  vendedor e papel ficam; "Religar" devolve. Não confundir com **vendedor desligado** (`dados/vendedores_inativos.json`,
+  "Vendedores na loja"): sai do placar e dos gráficos e libera o Redistribuir.
+- **Sem dono** (`fila_sem_dono`, `SEM_DONO_DIAS` = 7, `/api/sem-dono`): lead que chegou nos últimos 7 dias, sem
+  mensagem de ninguém do time, sem transferência e sem venda. **Assumir** = transferência com `assumido: true` no ajuste.
+- **Redistribuir** (`/api/redistribuir`): prévia com `assinatura` e o plano (conversa → vendedor) da carteira de um
+  vendedor desligado; a gravação só vale com a mesma assinatura.
+- **Atualizar agora** (`vigiar.pedir_rodada`, `/api/atualizar-agora`): rodada leve pedida pelo gerente; a IA roda só
+  até `LIMITE_IA_SEM_CONFIRMAR` (500) pendentes ou o número que ele confirmou mais a folga (`folga_confirmada`).
+- **Horário da loja** (`dados/horario_loja.json`, `{"versoes": [{"vale_desde", "dias"}]}`, dia 0 = segunda): cada dia usa
+  a versão que valia nele; versão nova começa sempre na próxima segunda. `horario_loja` no `data.js`: o de hoje e o
+  próximo.
+- **Aviso com Desfazer** (`window.toast` em `interface.js`, chamado por `mostrarAviso`): até 3, 4 s (erro 6 s), pausa
+  no mouse e com a aba escondida, mesmo `id` atualiza o aviso que está na tela.
+- **Gesto** (`gestos.js`, `Gestos.arrastavel`): arrasto que, ao confirmar, clica num botão visível (× da folha, setas
+  do Atender e da ficha). **Dica de gesto**: a linha com "Entendi" na 1ª vez (`mrmotos.dica.*` no navegador).
+- **Atender em passos** (celular, `PASSOS_ATENDER`): 1 ler, 2 responder, 3 registrar; o cartão de cada parte tem
+  `data-at-passo`. **Travei** e os **problemas comuns** só navegam, nunca gravam.
 
 ## Testes
 
