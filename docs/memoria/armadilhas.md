@@ -265,6 +265,8 @@ foi descoberta.
   `dados/avaliacao_estado.json` (o 03 avisa no log). Antes, a semana ficava para sempre sem respostas e esquecidos.
 - **2026-11-08 · O `em` de `dados/ajustes_leads.json` muda a cada correção** (prioridade, funil). Para saber desde quando
   vale a transferência, use `responsavel_em` (`gamificacao.inicio_transferencia`).
+- **2026-11-08 · "Atualizar agora" aceito com a vigia em `aguardando_trava` ficava preso na fila** (a vigia daquele
+  servidor espera outra cópia liberar a pasta e não atende). Só `monitorando` e `processando` aceitam o pedido.
 - **2026-11-08 · Campo opcional da IA ausente ou parcial não pode forçar envio completo para sempre.** O 02 relê o
   histórico inteiro só para classificação de antes da v3.2; prove com `02 --estimar` numa cópia (mesmos pendentes).
 - **2026-11-08 · Equipe sem ser gerente recebe as conversas da loja: o que é de cada pessoa sai também de dentro

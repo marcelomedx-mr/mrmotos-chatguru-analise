@@ -426,8 +426,9 @@ nada é mandado (o próprio `02` para, sem chamar a IA, e grava o número em `da
 pergunta: "A última rodada deixou N conversas esperando a IA". Até a confirmação, **toda** rodada da vigia (exportação
 nova, SellFlux, a diária) leva o mesmo limite de 500: o lote fica esperando e o painel continua atualizando sem ele.
 Só um **Sim, mandar N** libera esse lote pago (vale o número confirmado mais 10%, no mínimo 50); se as pendentes
-caírem para até 500, a IA volta a rodar sozinha. Com a vigia parada, a tela pede para reiniciar o painel no
-computador da loja.
+caírem para até 500, a IA volta a rodar sozinha. O pedido só é aceito com a vigia olhando a pasta ou rodando: parada,
+esperando outra cópia dela liberar a pasta (outro painel ou `vigiar.py` aberto) ou sem sinal, a tela diz o motivo e
+não oferece o botão (reinicie o painel no computador da loja).
 
 **Inteligência** (Visão Geral › Inteligência, só o gerente; sem IA paga): tempo de resposta × venda, objeções que
 viraram venda, aprovação por banco × entrada, custo da IA por venda (com aviso de orçamento), mensagem copiada ×

@@ -276,6 +276,28 @@ def test_vigia_parada_nao_aceita_pedido(painel, monkeypatch):
     assert m.vigiar.estado_pedido()["aguardando"] is None
 
 
+# Revisão adversarial (achado 7): com a vigia esperando a trava de outra cópia (ou sem sinal), o pedido ficava na fila
+# sem ninguém para atender. Só "monitorando" e "processando" aceitam o pedido; nos outros estados, 503 com o motivo.
+@pytest.mark.parametrize("estado, trecho", [("aguardando_trava", "outra cópia"), ("sem_informacao", "sinal"),
+                                            ("falha", "parada"), ("parado", "parada")])
+def test_vigia_que_nao_atende_recusa_o_pedido_com_o_motivo(painel, monkeypatch, estado, trecho):
+    m, porta, _ = painel
+    monkeypatch.setattr(m.vigiar, "monitoramento", lambda: {"estado": estado, "em": "2026-11-08T10:00:00"})
+    corpo = pedir(porta, "GET", "/api/atualizar-agora", "ana")[2]
+    assert corpo["pode_pedir"] is False and trecho in corpo["motivo_vigia"]
+    status, _, corpo = pedir(porta, "POST", "/api/atualizar-agora", "ana", {})
+    assert status == 503 and trecho in corpo["erro"] and "vigia" in corpo["erro"]
+    assert m.vigiar.estado_pedido()["aguardando"] is None
+
+
+def test_vigia_processando_aceita_o_pedido(painel, monkeypatch):
+    m, porta, _ = painel
+    monkeypatch.setattr(m.vigiar, "monitoramento", lambda: {"estado": "processando", "em": "2026-11-08T10:00:00"})
+    corpo = pedir(porta, "GET", "/api/atualizar-agora", "ana")[2]
+    assert corpo["pode_pedir"] is True and corpo["motivo_vigia"] is None
+    assert pedir(porta, "POST", "/api/atualizar-agora", "ana", {})[0] == 202
+
+
 def test_confirmar_o_lote_so_com_o_numero_que_o_gerente_viu(painel):
     m, porta, dados = painel
     assert pedir(porta, "POST", "/api/atualizar-agora", "ana", {"confirmar_lote": True, "pendentes": 812})[0] == 409

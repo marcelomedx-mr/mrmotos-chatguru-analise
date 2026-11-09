@@ -138,6 +138,14 @@ const copia = x => JSON.parse(JSON.stringify(x));   // objeto do vm vira objeto 
     assert.equal(parado.situacao, 'parado');
     assert.equal(parado.botao, null);
     assert.equal(g.gerCorpoAtualizar({ ...base, vigia: { estado: 'parado' }, pode_pedir: false }, false), null);
+    // Vigia esperando a trava de outra cópia (ou sem sinal): a tela diz o motivo do servidor e não oferece o botão (achado 7)
+    const trava = { ...base, vigia: { estado: 'aguardando_trava' }, pode_pedir: false, motivo_vigia: 'A vigia espera outra cópia liberar a pasta.' };
+    const semVigia = copia(g.gerTelaAtualizar(trava));
+    assert.equal(semVigia.situacao, 'indisponivel');
+    assert.equal(semVigia.texto, 'A vigia espera outra cópia liberar a pasta.');
+    assert.equal(semVigia.botao, null);
+    assert.equal(g.gerCorpoAtualizar(trava, false), null);
+    assert.equal(copia(g.gerTelaAtualizar({ ...trava, ia: { limite_sem_confirmar: 500, aguardando_confirmacao: 812 } })).situacao, 'indisponivel');
     const rodando = copia(g.gerTelaAtualizar({ ...base, pode_pedir: false, pedido: { aguardando: null, rodando: { por: 'chefe', iniciado_em: '2026-11-08T10:15:00' } } }));
     assert.equal(rodando.situacao, 'rodando');
     assert.match(rodando.texto, /10:15/);

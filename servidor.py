@@ -2252,6 +2252,25 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
                          "encerradas": previa["encerradas"], "plano": previa["plano"]})
 
     # ── "Atualizar agora" (spec 019): pede uma rodada leve à vigia que roda dentro deste servidor ──────────────────
+    # Só a vigia que está olhando a pasta (monitorando) ou rodando (processando) atende o pedido. Esperando a trava de
+    # outra cópia, sem sinal, parada ou com falha, o pedido ficaria preso na fila: o POST recusa com o motivo (revisão
+    # adversarial da 019, achado 7).
+    VIGIA_ATENDE = ("monitorando", "processando")
+    MOTIVOS_VIGIA = {
+        "parado": "A vigia está parada: reinicie o painel para atualizar.",
+        "falha": "A vigia está parada (falhou): reinicie o painel para atualizar.",
+        "aguardando_trava": ("A vigia deste painel espera outra cópia dela liberar a pasta (outro painel ou vigiar.py "
+                             "aberto): feche a outra cópia ou reinicie o painel no computador da loja."),
+        "sem_informacao": ("A vigia não dá sinal há mais de um minuto: espere um pouco e tente de novo; se continuar, "
+                           "reinicie o painel."),
+    }
+
+    def _motivo_da_vigia(self, estado):
+        """None quando a vigia atende o pedido; senão o motivo, em português, para a tela."""
+        if estado in self.VIGIA_ATENDE:
+            return None
+        return self.MOTIVOS_VIGIA.get(estado, "A vigia ainda não está pronta: tente de novo em instantes.")
+
     def _estado_atualizar(self):
         """O que a tela do gerente mostra: a vigia, o pedido (esperando, rodando, o último), a rodada em curso, o que
         vai rodar e se a IA espera a confirmação de um lote pago (com o número da última rodada)."""
@@ -2271,8 +2290,9 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
                         "Painel atualizado (fila, números e jogo)"])
         com_confirmacao = ([f"IA: lote de {pendentes} conversas (pago; até {vigiar.folga_confirmada(pendentes)} se "
                             "chegarem mais)"] if pendentes is not None else [])
-        return {"vigia": monitor, "pode_pedir": monitor.get("estado") not in ("parado", "falha")
-                and not pedido["aguardando"] and not pedido["rodando"],
+        motivo = self._motivo_da_vigia(monitor.get("estado"))
+        return {"vigia": monitor, "motivo_vigia": motivo,
+                "pode_pedir": motivo is None and not pedido["aguardando"] and not pedido["rodando"],
                 "pedido": pedido, "ia": ia, "vai_rodar": vai_rodar, "vai_rodar_com_confirmacao": com_confirmacao,
                 "nao_roda": ["Estoque do site, Dossiê e vendas do Gmail (ficam para a rodada normal)",
                              "Cartão \"Quando retomar\" e backup (ficam para a rodada normal)"],
@@ -2294,8 +2314,8 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
                                                              or pendentes < 0)):
             return self._json(400, {"erro": "pedido inválido: para confirmar o lote, informe o número de conversas"})
         estado = self._estado_atualizar()
-        if estado["vigia"].get("estado") in ("parado", "falha"):
-            return self._json(503, {"erro": "A vigia está parada: reinicie o painel para atualizar.", **estado})
+        if estado["motivo_vigia"]:
+            return self._json(503, {"erro": estado["motivo_vigia"], **estado})
         if confirmar:
             esperado = estado["ia"]["aguardando_confirmacao"]
             if esperado is None:

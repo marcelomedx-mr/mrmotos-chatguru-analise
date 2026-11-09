@@ -170,6 +170,10 @@ function gerTelaAtualizar(estado) {
         return { ...base, situacao: 'parado', titulo: 'A atualização automática está parada',
             texto: 'Reinicie o painel no computador da loja para voltar a atualizar.' };
     }
+    // Vigia esperando a trava de outra cópia ou sem sinal: o servidor recusaria o pedido; a tela diz o motivo dele
+    if (e.motivo_vigia && !pedido.rodando && !pedido.aguardando) {
+        return { ...base, situacao: 'indisponivel', titulo: 'Atualizar agora indisponível', texto: e.motivo_vigia };
+    }
     if (pedido.rodando) {
         return { ...base, situacao: 'rodando', titulo: 'Atualizando agora',
             texto: `Começou às ${gerHora(pedido.rodando.iniciado_em)}${pedido.rodando.por ? `, pedido por ${pedido.rodando.por}` : ''}. Pode continuar usando o painel.` };
@@ -194,7 +198,7 @@ function gerTelaAtualizar(estado) {
 // Corpo do POST: {} (rodada leve) ou {confirmar_lote, pendentes} com o número que está na tela; null quando não dá
 function gerCorpoAtualizar(estado, confirmarLote) {
     const t = gerTelaAtualizar(estado);
-    if (!estado || !estado.pode_pedir || ['parado', 'rodando', 'na_fila'].includes(t.situacao)) return null;
+    if (!estado || !estado.pode_pedir || ['parado', 'indisponivel', 'rodando', 'na_fila'].includes(t.situacao)) return null;
     if (!confirmarLote) return {};
     return t.confirmar ? { confirmar_lote: true, pendentes: t.confirmar.pendentes } : null;
 }
