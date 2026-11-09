@@ -485,6 +485,7 @@ function renderCommandDeckOverview(R) {
 function renderOverview(R) {
     if (typeof renderMinhaSemana === 'function') renderMinhaSemana();   // jogo do atendimento (gamificacao.js)
     if (typeof renderHoje8h === 'function') { renderHoje8h(); renderInteligencia(); }   // "Hoje às 8h" e Inteligência (gerente.js)
+    if (typeof renderRelatorioDia === 'function') renderRelatorioDia();   // Relatório do dia (atendimento.js): só desenha aberto
     renderVendasLoja();
     renderCommandDeckOverview(R);
     // Vendas do período pela data da venda (spec 019 A): a conversa pode ter começado antes do período

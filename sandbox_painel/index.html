@@ -387,6 +387,24 @@
             <div class="visao-grupo" id="visaoInteligencia" data-visao-grupo="inteligencia" data-visao-nome="Inteligência" data-visao-icone="bulb" role="tabpanel" hidden>
                 <div class="overview-bento-grid intel-grade" id="inteligenciaConteudo"></div>
             </div>
+            <!-- Relatório do dia (só o gerente; subpágina da Visão desde 2026-11-09): atendimento.js, renderRelatorioDia -->
+            <div class="visao-grupo" id="visaoDia" data-visao-grupo="dia" data-visao-nome="Relatório do dia" data-visao-icone="calendar" role="tabpanel" hidden>
+                <div class="overview-bento-grid">
+                    <section class="chart-card bento-span-12 rel-dia" id="cardRelatorioDia" aria-labelledby="relDiaTitulo">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title" id="relDiaTitulo">Relatório do dia</h3>
+                            <div class="rel-dia-topo">
+                                <button type="button" class="btn-tool btn-icone" id="relDiaAnterior" title="Dia anterior com atendimento" aria-label="Dia anterior"><svg class="ic" aria-hidden="true"><use href="#i-chevron-left"/></svg></button>
+                                <label class="rel-dia-campo"><span class="sr-only">Dia do relatório</span><input type="date" id="relDia"></label>
+                                <button type="button" class="btn-tool btn-icone" id="relDiaSeguinte" title="Dia seguinte com atendimento" aria-label="Dia seguinte"><svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
+                            </div>
+                        </div>
+                        <div class="chart-help rel-dia-resumo" id="relDiaResumo" role="status"></div>
+                        <div class="table-wrapper"><table class="leads-table data-table" id="tblRelDia"></table></div>
+                        <div id="relDiaRevisar" class="rel-dia-revisar"></div>
+                    </section>
+                </div>
+            </div>
         </section>
 
         <!-- TAB: OPORTUNIDADES -->
@@ -638,7 +656,6 @@
                                 <button type="button" class="bento-tab-btn active" data-time-vista="avaliacao" role="tab" aria-selected="true" aria-controls="vistaAvaliacao"><svg class="ic" aria-hidden="true"><use href="#i-clipboard"/></svg> Avaliação do atendimento</button>
                                 <button type="button" class="bento-tab-btn" data-time-vista="placar" role="tab" aria-selected="false" aria-controls="vistaPlacar"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg> Placar operacional do time</button>
                                 <button type="button" class="bento-tab-btn" data-time-vista="metas" role="tab" aria-selected="false" aria-controls="vistaMetas"><svg class="ic" aria-hidden="true"><use href="#i-target"/></svg> Metas do mês</button>
-                                <button type="button" class="bento-tab-btn" data-time-vista="dia" role="tab" aria-selected="false" aria-controls="vistaDia" id="abaRelatorioDia" hidden><svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg> Relatório do dia</button>
                             </div>
                             <div class="card-tools">
                                 <span class="badge badge-neutral" id="avaliacaoSelo" data-vista-de="avaliacao">cada um pelos próprios atos</span>
@@ -656,17 +673,6 @@
                             <h4 class="time-vista-titulo" id="metasTitulo">Metas do mês</h4>
                             <p class="chart-help" id="metasInfo">—</p>
                             <div class="table-wrapper"><table class="leads-table data-table" id="tblMetas"></table></div>
-                        </div>
-                        <!-- Relatório do dia (gerente, 2026-11-09): atendimento.js, renderRelatorioDia -->
-                        <div class="time-vista" id="vistaDia" role="tabpanel" hidden>
-                            <div class="rel-dia-topo">
-                                <button type="button" class="btn-tool btn-icone" id="relDiaAnterior" title="Dia anterior com atendimento" aria-label="Dia anterior"><svg class="ic" aria-hidden="true"><use href="#i-chevron-left"/></svg></button>
-                                <label class="rel-dia-campo"><span class="sr-only">Dia do relatório</span><input type="date" id="relDia"></label>
-                                <button type="button" class="btn-tool btn-icone" id="relDiaSeguinte" title="Dia seguinte com atendimento" aria-label="Dia seguinte"><svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
-                            </div>
-                            <div class="chart-help" id="relDiaResumo" role="status"></div>
-                            <div class="table-wrapper"><table class="leads-table data-table" id="tblRelDia"></table></div>
-                            <div id="relDiaRevisar" class="rel-dia-revisar"></div>
                         </div>
                         <details class="gerenciar" id="gerenciarVendedores" hidden>
                             <summary id="gerenciarResumo"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg> Vendedores na loja</summary>

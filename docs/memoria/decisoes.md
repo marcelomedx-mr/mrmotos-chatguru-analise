@@ -396,6 +396,9 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   botão equivalente) para o vendedor e `COMO_USAR.md` para o gerente e o técnico. Tecla, tela ou botão que muda atualiza
   os dois. Por quê: o `COMO_USAR.md` divergia da tela (teclas, "Ir para", fila "ignora o período") e o relatório de
   usabilidade de 04/11 deu 2,5 à ajuda (F18).
+- **2026-11-09 · Relatório do dia é subpágina da Visão Geral (pedido do dono).** Visão › Relatório do dia, só para o
+  gerente (`gerVisibilidade`), e não mais aba do cartão do Time no Atendimento. No celular, o seletor de vistas rola de
+  lado dentro dele (como os períodos) quando os nomes não cabem; a página não anda de lado.
 
 ## Jogo do atendimento (sandbox)
 

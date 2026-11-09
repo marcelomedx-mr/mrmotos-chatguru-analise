@@ -349,11 +349,14 @@ async function gerGet(url) {
     return dados;
 }
 
-// Vistas só do gerente: Gestão (Atendimento) e Inteligência (Visão Geral); "Atualizar agora" na janela de atualizações
+// Vistas só do gerente: Gestão (Atendimento), Inteligência e Relatório do dia (Visão Geral); "Atualizar agora" na janela
+// de atualizações. O Relatório do dia segue o gerenteNoPainel (app.js), como antes no cartão do Time: sem login (arquivo
+// aberto no computador do dono) ele aparece
 function gerVisibilidade() {
     const gerente = gerEhGerente();
     const intel = gerente && !!(D.inteligencia && D.inteligencia.primeira_resposta);
-    [['gestao', gerente, 'sellers', 'visaoGestao'], ['inteligencia', intel, 'overview', 'visaoInteligencia']].forEach(([visao, ver, aba, id]) => {
+    [['gestao', gerente, 'sellers', 'visaoGestao'], ['inteligencia', intel, 'overview', 'visaoInteligencia'],
+        ['dia', gerenteNoPainel(), 'overview', 'visaoDia']].forEach(([visao, ver, aba, id]) => {
         document.querySelectorAll(`[data-visao="${visao}"]`).forEach(b => { b.hidden = !ver; });
         const grupo = document.getElementById(id);
         if (grupo && !ver && !grupo.hidden && typeof primeiraVisao === 'function') primeiraVisao(aba);

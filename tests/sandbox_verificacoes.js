@@ -519,6 +519,30 @@ window.__verificarSandbox = async function ({ celular = false } = {}) {
     document.querySelector('#content-products > .visao-switch [data-visao="procura"]').click();
     await espera(150);
 
+    // 8a3. Relatório do dia: subpágina da Visão Geral (pedido do dono em 2026-11-09), não mais aba do cartão do Time.
+    // Sem login o painel é do gerente, que vê a subpágina; abrir desenha a tabela do dia
+    if (document.querySelector('#cardDesempenhoTime [data-time-vista="dia"], #cardDesempenhoTime #vistaDia')) problemas.push('Relatório do dia ainda no cartão do Time');
+    await abrirAba('overview');
+    const abaDia = document.querySelector('#content-overview > .visao-switch [data-visao="dia"]');
+    const menuDia = document.querySelector('.nav-sub[data-sub-de="overview"] [data-visao="dia"]');
+    if (!abaDia || abaDia.hidden || !menuDia || menuDia.hidden) problemas.push('Visão Geral sem a subpágina "Relatório do dia" (no seletor e no menu)');
+    else {
+        menuDia.click();
+        await espera(300);
+        const vistaDia = document.getElementById('visaoDia');
+        // Com 4 vistas o seletor não cabe no celular: ele rola dentro dele e a vista aberta fica inteira na tela
+        const bAtivo = abaDia.getBoundingClientRect();
+        if (bAtivo.left < -1 || bAtivo.right > innerWidth + 1) problemas.push(`botão "Relatório do dia" fora da tela (${Math.round(bAtivo.left)} a ${Math.round(bAtivo.right)} de ${innerWidth} px)`);
+        if (!vistaDia || vistaDia.hidden) problemas.push('o menu não abriu o Relatório do dia');
+        else {
+            if (!document.querySelector('#tblRelDia thead th')) problemas.push('Relatório do dia sem a tabela por vendedor');
+            if (!document.getElementById('relDiaResumo').textContent.trim()) problemas.push('Relatório do dia sem o resumo do dia');
+            if (!document.getElementById('relDia').value) problemas.push('Relatório do dia sem o dia escolhido');
+        }
+        document.querySelector('#content-overview > .visao-switch [data-visao="hoje"]').click();
+        await espera(150);
+    }
+
     // 8b. Menu recolhido: um traço no lugar dos títulos das seções
     if (!celular && document.body.classList.contains('menu-recolhido')) {
         const traco = getComputedStyle(document.querySelector('.nav-secao'), '::before');

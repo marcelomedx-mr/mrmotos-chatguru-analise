@@ -15,7 +15,7 @@ alto da tela ou no submenu. No celular, a barra de baixo tem **Início**, **Fila
 
 | Tela | Vistas | Quem vê |
 |---|---|---|
-| Visão Geral | **Hoje** (cartões do dia, "Hoje às 8h", "O que os dados estão dizendo"; no celular, a "Fila de hoje" em destaque), **Análises** (indicadores do período, gráficos semanais, funil, safras), **Inteligência** | Todos; Inteligência só o gerente |
+| Visão Geral | **Hoje** (cartões do dia, "Hoje às 8h", "O que os dados estão dizendo"; no celular, a "Fila de hoje" em destaque), **Análises** (indicadores do período, gráficos semanais, funil, safras), **Inteligência**, **Relatório do dia** | Todos; Inteligência e Relatório do dia só o gerente |
 | Oportunidades | **Fila** (lista ou Kanban; no celular, lista ou "Por dia") e **Resultados** (retomadas, templates, "Quando retomar") | Todos |
 | Explorar Leads | lista com filtros | Todos |
 | Funil & Gargalos | etapas e motivos de perda | Todos |
@@ -439,6 +439,11 @@ resposta do cliente e perdas por motivo. Cada cartão diz a amostra e "Como calc
 escrita ("pode ser de X% a Y%"). **Hoje às 8h** (Visão Geral › Hoje): os 10 primeiros da Fila de hoje às 8h; o
 gerente escolhe a loja toda ou um vendedor (ordem alfabética), o vendedor vê a lista dele. Detalhes e formato em
 [docs/inteligencia_comercial.md](docs/inteligencia_comercial.md).
+
+**Relatório do dia** (Visão Geral › Relatório do dia, só o gerente): uma linha por vendedor com o que fez no dia
+escolhido (início e fim, conversas, mensagens, leads novos, 1ª resposta em até 15 min úteis, checklist e os casos da
+avaliação), em ordem alfabética. Tem o próprio dia, com ‹ › pelos dias com atendimento (não segue o período do topo).
+Clicar na pessoa lista as conversas dela no dia; embaixo, "Para revisar" traz as conversas do dia para conferir.
 
 - Orçamento da IA: `dados/operacao_config.json` → `"orcamento_ia_mes_brl": 100` (sem a chave, vale R$ 100; `0` ou
   `null`, sem orçamento). "Vai passar" pela projeção do mês; "passou" pelo gasto.

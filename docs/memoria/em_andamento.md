@@ -39,6 +39,9 @@ deslize da ficha sem engasgo ao voltar (folha sem rolagem de lado) e vizinhas pr
 Leads, "Saiba mais" no Atendimento, "Todo o período" na avaliação, cartão do Time no placar do celular, Início–fim no
 placar, velocímetro sem sobrepor, gestos na ficha da moto (‹ › e puxar para fechar), Relatório do dia (gerente).
 
+- 2026-11-09 · agente · Relatório do dia movido para Visão Geral › Relatório do dia (pedido do dono) no `sandbox_painel/`
+  (index, interface, atendimento, gerente, visao, style, testes e docs); falta commit e publicar quando o dono pedir.
+
 - 2026-11-09 · dono · SellFlux: responder os 42 [VALIDAR] de `sellflux_alimentacao/` (lista curta em perguntas) e criar a
   chave "Painel"; depois a carga da fase A, bloco a bloco com aprovação.
 

@@ -66,10 +66,12 @@ async function vistas(page, papel, tag, nomeFoto) {
     const visoes = await page.evaluate(() => ({
         gestao: [...document.querySelectorAll('[data-visao="gestao"]')].some(b => !b.hidden),
         intel: [...document.querySelectorAll('[data-visao="inteligencia"]')].some(b => !b.hidden),
+        dia: [...document.querySelectorAll('[data-visao="dia"]')].some(b => !b.hidden),
         bloco: !!(D.inteligencia && D.inteligencia.primeira_resposta),
     }));
     if (papel === 'gerente' && (!visoes.gestao || !visoes.intel)) problemas.push(`${tag} gerente sem as vistas Gestão e Inteligência`);
-    if (papel === 'vendedor' && (visoes.gestao || visoes.intel)) problemas.push(`${tag} vendedor vê as vistas do gerente`);
+    if (papel === 'gerente' && !visoes.dia) problemas.push(`${tag} gerente sem a subpágina Relatório do dia na Visão`);
+    if (papel === 'vendedor' && (visoes.gestao || visoes.intel || visoes.dia)) problemas.push(`${tag} vendedor vê as vistas do gerente`);
     if (papel === 'vendedor' && visoes.bloco) problemas.push(`${tag} o vendedor recebeu a inteligência da loja no data.js`);
 
     if (papel === 'gerente') {
@@ -85,6 +87,14 @@ async function vistas(page, papel, tag, nomeFoto) {
         if (intel.ranking) problemas.push(`${tag} Inteligência com ranking por pessoa`);
         await semRolagem(page, tag, 'Inteligência');
         await foto(page, `${nomeFoto}-inteligencia`);
+
+        // Visão › Relatório do dia (2026-11-09): abre pela subpágina e desenha a tabela por vendedor
+        await page.locator('.visao-switch [data-visao="dia"]').first().click();
+        if (await esperar(page, () => !document.getElementById('visaoDia').hidden && document.querySelector('#tblRelDia thead th')
+            && document.getElementById('relDiaResumo').textContent.trim(), null, tag, 'Relatório do dia não desenhou')) {
+            await semRolagem(page, tag, 'Relatório do dia');
+            await foto(page, `${nomeFoto}-relatorio-dia`);
+        }
 
         await page.evaluate(() => showTab('sellers'));
         await page.locator('.visao-switch [data-visao="gestao"]').first().click();
@@ -269,7 +279,7 @@ async function vistasDoTime(page, tag, nomeFoto) {
             abas: [...document.querySelectorAll('.nav-tab')].filter(b => !b.hidden).map(b => b.dataset.tab),
             barra: [...document.querySelectorAll('.tabbar-item')].filter(b => !b.hidden).map(b => b.dataset.tabbar),
             opcoes: [...document.querySelectorAll('#navegacaoCompacta option')].filter(o => !o.hidden && !o.disabled).map(o => o.value),
-            vistasDoGerente: [...document.querySelectorAll('[data-visao="gestao"], [data-visao="inteligencia"]')].some(b => !b.hidden),
+            vistasDoGerente: [...document.querySelectorAll('[data-visao="gestao"], [data-visao="inteligencia"], [data-visao="dia"]')].some(b => !b.hidden),
             outrasNaVisao: [...document.querySelectorAll('#content-overview > *')].filter(el => el !== card && visivel(el)).length,
         };
     });

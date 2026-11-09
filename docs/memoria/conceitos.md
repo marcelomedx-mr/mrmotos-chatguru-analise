@@ -47,7 +47,7 @@ Vocabulário do negócio e onde cada termo aparece no código.
 - **`atividade_time`** (03, `operacao_local.atividade_do_time`): `[dia, autor, enviadas, modelos, 1ª 'HH:MM', última 'HH:MM']`
   por conversa. As horas (2026-11-09) dão o **Início–fim** do placar (num dia, a 1ª e a última mensagem da pessoa; em
   vários, a mediana; no Time, quem começou primeiro e quem parou por último) e o **Relatório do dia** do gerente
-  (Atendimento › Desempenho do time; `relatorioDoDia` em `operacao.js`). data.js antigo, sem as horas: "—".
+  (Visão Geral › Relatório do dia, só o gerente; `relatorioDoDia` em `operacao.js`). data.js antigo, sem as horas: "—".
 - **Fila de oportunidades / Atender fila**: as conversas que pedem ação agora. Segue o período do topo pela
   data da última mensagem (`filaDaTela`).
 - **Fila de hoje**: os 4 grupos do cartão Tarefas — esperando resposta em horário, plantão fora do
