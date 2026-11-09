@@ -840,6 +840,9 @@ ARQUIVOS_DO_PAINEL = frozenset({
     "gamificacao.js",   # vista Desafio e mini-cartão do jogo: os números vêm do data.js já filtrado (2026-11-08)
     "gestos.js",   # gestos de toque do celular (spec 019, frente D): só código, sem dado nenhum
     "gerente.js",   # gestão do gerente, fila Sem dono e inteligência (spec 019): os dados vêm das rotas e do data.js filtrado
+    # telas que saíram do app.js (spec 019, frente H): só código, como o app.js
+    "visao.js", "fila.js", "atendimento.js", "motos.js", "funil.js", "leads.js", "ferramentas.js", "atender.js",
+    "celular.js",
 })
 # Sem login: a página de criar a própria senha, a de entrar e o ícone (o Safari busca o ícone ao pôr o atalho)
 ARQUIVOS_PUBLICOS = ("/primeiro-acesso.html", "/primeiro-acesso.js", "/login.html", "/login.js", "/style.css",
