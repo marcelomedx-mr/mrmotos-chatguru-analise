@@ -10,7 +10,7 @@ const assert = require('assert/strict');
 const fs = require('fs');
 const vm = require('vm');
 
-const app = fs.readFileSync(process.argv[2], 'utf8');
+const app = require('./fonte_do_painel').fonteDoPainel(process.argv[2]);   // o app.js e as telas que saíram dele
 const trecho = (inicio, fim) => {
     const a = app.indexOf(inicio), b = app.indexOf(fim, a + inicio.length);
     assert.ok(a >= 0 && b > a, `trecho ${inicio} … ${fim} não encontrado em ${process.argv[2]}`);

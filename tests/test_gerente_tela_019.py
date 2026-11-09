@@ -11,6 +11,8 @@ import subprocess
 
 import pytest
 
+from conftest import fonte_do_painel
+
 RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SANDBOX = os.path.join(RAIZ, "sandbox_painel")
 
@@ -64,7 +66,7 @@ def test_motivos_da_perda_iguais_aos_do_servidor_e_da_inteligencia():
 def test_origens_e_telas_da_mensagem_copiada_sao_as_do_servidor():
     """A tela manda a origem da mensagem sugerida e a tela onde foi copiada: valor fora da lista do servidor dá 400 e
     a cópia não é contada."""
-    app = _ler("sandbox_painel", "app.js")
+    app = fonte_do_painel(SANDBOX)   # o app.js e as telas que saíram dele (spec 019, frente H)
     corpo = app[app.index("function mensagemSugeridaComOrigem("):app.index("function copiarMensagemSugerida(")]
     origens = set(re.findall(r"origem: '([a-z_]+)'", corpo))
     telas = set(re.findall(r"copiarMensagemSugerida\(.*?, '([a-z]+)'\)", app))

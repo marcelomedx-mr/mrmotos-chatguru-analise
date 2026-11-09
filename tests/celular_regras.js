@@ -6,11 +6,11 @@ const assert = require('assert/strict');
 const fs = require('fs');
 const vm = require('vm');
 
-const fonte = fs.readFileSync(process.argv[2] || 'sandbox_painel/app.js', 'utf8');
+const fonte = require('./fonte_do_painel').fonteDoPainel(process.argv[2] || 'sandbox_painel/app.js');   // app.js e telas
 
 function funcao(nome) {
     const m = new RegExp(`(?:async\\s+)?function ${nome}\\(`).exec(fonte);
-    assert.ok(m, `${nome} deve existir em app.js`);
+    assert.ok(m, `${nome} deve existir no app.js ou nas telas`);
     let i = m.index + m[0].length, nivel = 1;
     while (nivel) { const ch = fonte[i++]; if (ch === '(') nivel++; else if (ch === ')') nivel--; }
     let fim = fonte.indexOf('{', i);

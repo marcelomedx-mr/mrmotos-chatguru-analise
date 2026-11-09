@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
-const fonte = fs.readFileSync(process.argv[2], 'utf8');
+const fonte = require('./fonte_do_painel').fonteDoPainel(process.argv[2]);   // o app.js e as telas que saíram dele
 
 function funcao(nome, texto = fonte) {
     const m = new RegExp(`(?:async\\s+)?function ${nome}\\(`).exec(texto);
@@ -20,7 +20,7 @@ function funcao(nome, texto = fonte) {
 }
 
 const minimo = /const VALOR_MINIMO_VENDA = \d+;/.exec(fonte);
-assert.ok(minimo, 'VALOR_MINIMO_VENDA deve existir em app.js');
+assert.ok(minimo, 'VALOR_MINIMO_VENDA deve existir no app.js ou nas telas');
 const conexao = [];
 const contexto = { AbortSignal, definirConexao: e => conexao.push(e), exigirGravacaoDisponivel() {}, fetch: null, hojeISO: () => '2026-11-03' };
 vm.createContext(contexto);
@@ -197,8 +197,7 @@ async function enviar(r) {
     assert.equal(g.ok, true);
     assert.equal(consultas.length, 0, 'conectado: grava sem consultar antes');
     // Toda chamada espera a conferência: sem o await, a recusa virava promessa esquecida e a gravação seguia
-    for (const arquivo of ['app.js', 'operacao.js']) {
-        const texto = fs.readFileSync(path.join(pasta, arquivo), 'utf8');
+    for (const [arquivo, texto] of [['app.js e telas', fonte], ['operacao.js', fs.readFileSync(path.join(pasta, 'operacao.js'), 'utf8')]]) {
         const chamadas = texto.match(/(?:await\s+)?exigirGravacaoDisponivel\(\)/g) || [];
         assert.ok(chamadas.length && chamadas.every(c => c.startsWith('await')), `${arquivo}: ${chamadas}`);
     }

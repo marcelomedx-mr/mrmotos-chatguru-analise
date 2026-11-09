@@ -443,7 +443,7 @@ vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), contexto);
 // em 34 px, uma palavra por linha (ficha e Modo atendimento, 2026-10-19)
 {
     const pasta = require('path').dirname(process.argv[2]);
-    const app = fs.readFileSync(require('path').join(pasta, 'app.js'), 'utf8');
+    const app = require('./fonte_do_painel').fonteDoPainel(require('path').join(pasta, 'app.js'));   // app.js e telas
     const html = fs.readFileSync(require('path').join(pasta, 'index.html'), 'utf8');
     assert.ok(!/<dl[^>]*>\s*\$\{detalhesV3\(/.test(app), 'detalhesV3 não pode ser posto dentro de <dl>');
     assert.ok(!/<dl[^>]*id="mIaV3"/.test(html), 'a ficha recebe detalhesV3 num <div>, não num <dl>');

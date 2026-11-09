@@ -17,6 +17,30 @@ import sintetico  # noqa: E402
 guarda_dados.ligar()
 
 
+def pecas_do_app():
+    """Os arquivos que saíram do app.js do painel (spec 019, frente H), na ordem do index.html: a lista é a de
+    tests/fonte_do_painel.js, para não haver duas."""
+    import re
+    with open(os.path.join(AQUI, "fonte_do_painel.js"), encoding="utf-8") as f:
+        bloco = re.search(r"const PECAS_DO_APP = \[(.*?)\];", f.read(), re.S).group(1)
+    return re.findall(r"'([^']+)'", bloco)
+
+
+def fonte_do_painel(pasta):
+    """O texto do app.js e das telas que saíram dele, juntos na ordem do index.html de `pasta` (como o
+    tests/fonte_do_painel.js). Na produção ainda sem a divisão, é só o app.js."""
+    import re
+    with open(os.path.join(pasta, "index.html"), encoding="utf-8") as f:
+        scripts = re.findall(r'<script src="([^"?]+)', f.read())
+    pecas = [s for s in scripts if s in pecas_do_app()]
+    assert "app.js" in pecas, f"app.js fora do index.html de {pasta}"
+    textos = []
+    for s in pecas:
+        with open(os.path.join(pasta, s), encoding="utf-8") as f:
+            textos.append(f.read())
+    return "\n".join(textos)
+
+
 def carregar(caminho, nome=None):
     """Carrega um arquivo .py como módulo (os scripts começam com número)."""
     spec = importlib.util.spec_from_file_location(nome or os.path.basename(caminho)[:-3], caminho)
