@@ -167,7 +167,7 @@ Os outros sistemas da loja (Gestor 8090, Repassinho 8795, Lote de Peças 4173…
 
 - `python -m pytest tests -q --capture=no` da raiz, com `$env:PYTHONIOENCODING='utf-8'` (detalhes nas
   [armadilhas](memoria/armadilhas.md), seção Testes), com `$env:MRMOTOS_SEM_IA='1'` e `-p no:cacheprovider` num
-  worktree. A bateria leva ~7 minutos; os testes de navegador precisam do `node_modules/` (num worktree, crie uma junção
+  worktree. A bateria leva de 7 a 15 minutos (mais com o painel no ar); os testes de navegador precisam do `node_modules/` (num worktree, crie uma junção
   para o da produção com `cmd /c mklink /J` e, ao terminar, tire só a junção com `cmd /c rmdir`, nunca apagando
   recursivo). "Page crashed" ou `ConnectionAbortedError` na bateria cheia: rode o arquivo sozinho.
 - Nada de dado real: a base é inventada (`tests/sintetico.py`), o pipeline roda numa cópia do código (`projeto`,
