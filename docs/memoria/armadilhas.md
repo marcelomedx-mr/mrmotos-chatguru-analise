@@ -34,6 +34,9 @@ foi descoberta.
   `tests/sintetico.gerar_conversas`, refaça os valores com o 02 de antes da mudança.
 - **2026-11-08 · Um lote do Batch enviado com um texto pode voltar depois de o texto mudar.** Vale a revisão do envio:
   o estado do lote guarda `revisao_prompt`, e lote sem essa chave é "v3".
+- **2026-11-08 · "Aguardando confirmação" só segura o lote pago se TODA rodada da vigia passar `MRMOTOS_IA_LIMITE`.**
+  A primeira versão só limitava a rodada do pedido: a seguinte, por CSV, mandava o lote. A espera mora em
+  `dados/ia_aguardando.json` (o 02 grava ao parar e apaga ao rodar; `vigiar.limite_da_rodada`).
 
 ## Classificação e regras de texto
 
@@ -95,6 +98,8 @@ foi descoberta.
   `cruzarEstoque` (moto) juntas.
 - **2026-11-08 · `c.whatsapp` é o número cru do ChatGuru** (sem tirar 55 nem o 9) e pode vir no formato antigo, sem o 9:
   compare telefone sempre por DDD + 8 últimos dígitos.
+- **2026-11-08 · Sem vendedor no login não quer dizer gerente.** `gerenteNoPainel` era `!vendedorAtual || ehGerenteAtual`
+  e o login de escopo "time" via as ferramentas do gerente. Só o arquivo aberto sem servidor conta como gerente.
 - **2026-11-08 · A grade bento (`style.css`) não tem `bento-span-8`:** um cartão com essa classe virava uma coluna estreita
   no celular. O jogo define a classe na própria seção do `apple.css` (`.jogo-grade`).
 
@@ -265,6 +270,8 @@ foi descoberta.
   `dados/avaliacao_estado.json` (o 03 avisa no log). Antes, a semana ficava para sempre sem respostas e esquecidos.
 - **2026-11-08 · O `em` de `dados/ajustes_leads.json` muda a cada correção** (prioridade, funil). Para saber desde quando
   vale a transferência, use `responsavel_em` (`gamificacao.inicio_transferencia`).
+- **2026-11-08 · Transferência não regrava a conferência do ajuste** (`total_msgs`, `ultima_msg_iso`, `por`, `em`):
+  Assumir e Redistribuir faziam isso e a correção desatualizada voltava a valer. Quem transferiu: `responsavel_por`.
 - **2026-11-08 · "Atualizar agora" aceito com a vigia em `aguardando_trava` ficava preso na fila** (a vigia daquele
   servidor espera outra cópia liberar a pasta e não atende). Só `monitorando` e `processando` aceitam o pedido.
 - **2026-11-08 · Campo opcional da IA ausente ou parcial não pode forçar envio completo para sempre.** O 02 relê o

@@ -39,6 +39,9 @@ frente a frente, e o que segue aberto: quadro no topo de `docs/roteiro_redesign_
 
 - 2026-11-08 · coordenador · juntar `time/saas-base3` e `time/saas-docs` (e a `time/saas-dividir`, quando terminar) na
   `redesign/painel-saas`; bateria inteira com `MRMOTOS_SEM_IA=1` ("Page crashed": rode o arquivo sozinho).
+- 2026-11-08 · coordenador · juntar a `time/saas-correcoes` (8 correções da revisão adversarial, sobre a
+  `integracao/saas-final`) antes de publicar. Muda o que o dono vê: Redistribuir manda as abertas frias para Sem dono
+  (as encerradas ficam com quem saiu) e o lote pago da IA fica preso em toda rodada até o "Sim, mandar N".
 - 2026-11-08 · coordenador · antes de publicar, `python servidor.py --listar-usuarios`: login sem vendedor e sem gerente
   passa a ver só os números do time. Mostrar a lista ao dono e ligar (`--vincular`) ou marcar (`--gerente`) quem precisa.
 - 2026-11-08 · coordenador · publicar como na 018: parar a tarefa antes do merge (o 03 novo põe o bloco `inteligencia` no
