@@ -72,6 +72,11 @@ foi descoberta.
 - **2026-10-21 · Os scripts do painel dividem o escopo global.** Um `const` com o mesmo nome em dois arquivos
   (`operacao.js` e `app.js`, por exemplo) derruba a página inteira, e cada arquivo testado sozinho passa.
   `test_scripts_do_painel_nao_repetem_nomes` junta os scripts na ordem do `index.html` e confere.
+- **2026-11-08 · Uma `function` sobe só dentro do próprio arquivo.** Com o `app.js` dividido por tela (spec 019 H), o que
+  roda na carga (`let DIA_DOS_CALCULOS = hojeISO()`, `lerLocal(...)`, `aplicarVendas()`) quebra se a função for para
+  uma tela que carrega depois: por isso as datas e o `lerLocal` ficam no `app.js`. O que roda no `DOMContentLoaded`
+  pode estar em qualquer arquivo. Teste que recorta função pelo nome lê o texto de todas as telas com
+  `tests/fonte_do_painel.js` (em Python, `conftest.fonte_do_painel`), não só o `app.js`.
 - **2026-10-21 · Um `display` no CSS vence o atributo `hidden`.** O Kanban (`display: grid`) seguia na tela ao voltar para
   a Lista. O `apple.css` força `[hidden] { display: none !important }`; para mostrar algo, tire o `hidden`, não use CSS.
 - **2026-10-22 · O sandbox sintético não lia o retrato do Dossiê da base** (`retrato` devolvia None), então a Movimentação da

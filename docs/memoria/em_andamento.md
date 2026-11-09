@@ -45,7 +45,7 @@ nos dados reais: 0 vazamentos. Falta:
   `setx MRMOTOS_GAMIFICACAO 1`; 30/11: refazer a conta da retomada (8% ou mais → 8/15/25%).
 - 2026-11-08 · tela · "sem ranking": os destaques e o vermelho por pessoa saíram na `time/saas-acabamento` (spec 019 C,
   junta na `time/saas-base3`). Sobra o insight "Perdas por falta de retorno da loja" com "Principal: <vendedor> (N)"
-  (`app.js`, renderInsights): decidir se sai.
+  (`visao.js`, renderInsights): decidir se sai.
 - 2026-11-08 · dono · antes de 16/11: escolher o prêmio com o time e assinar o regulamento (`docs/jogo/regulamento.md`);
   entregar o aviso (`docs/jogo/aviso_vendedores.md`) com assinatura de ciência; gravar `dados/gamificacao_config.json`
   (proposta no `COMO_USAR.md`; decidir `medir_instagram` e `retomada_com_conteudo`; conferir feriados); registrar as

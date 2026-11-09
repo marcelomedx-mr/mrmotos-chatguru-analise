@@ -169,7 +169,8 @@ Os outros sistemas da loja (Gestor 8090, Repassinho 8795, Lote de Peças 4173…
 
 | Mudar | Arquivo |
 |---|---|
-| Uma regra da fila, da prioridade ou da venda na tela | `sandbox_painel/operacao.js` (regras puras, testadas em Node) ou `sandbox_painel/app.js` |
+| Uma regra da fila, da prioridade ou da venda na tela | `sandbox_painel/operacao.js` (regras puras, testadas em Node) ou a tela: `app.js` (base) e `visao.js`, `fila.js`, `atendimento.js`, `motos.js`, `funil.js`, `leads.js`, `ferramentas.js`, `atender.js`, `celular.js` |
+| Um estilo da tela | `sandbox_painel/style.css` (folha única; classe que nenhum `.js`/`.html` usa não fica: `test_css_sem_regra_morta`) |
 | O que a IA lê | `scripts/02_classificar_ia.py` (`SYSTEM_PROMPT`; mudar `VERSAO_PROMPT` reclassifica tudo e é pago) |
 | Uma regra calculada para o painel | `scripts/03_analisar_conversas.py` (gera o `data.js`) |
 | Quem leva cada ponto da avaliação (R1–R7), o checklist por vendedor, venda e assistência | `avaliacao.py` (puro; o 03 lê e grava, o servidor filtra por papel) |

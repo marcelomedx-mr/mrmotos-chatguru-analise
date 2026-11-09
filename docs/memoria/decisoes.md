@@ -503,3 +503,12 @@ mesmo com troca de vendedor. Spec: `D:\@MR Motos\specs\018-avaliacao-unificada\s
   (ex.: ec5ea33, transcrição do áudio do Instagram, dúvida 6 da spec 010).
 - **2026-11-08 · O que sai de uso vai para `_obsoletos/AAAA-MM-DD/`.** Worktree juntado sai por `git worktree remove`,
   depois de guardar um patch; a branch sai só com `git branch -d`.
+- **2026-11-08 · `app.js` do painel dividido por tela, sem mudar o comportamento (spec 019, frente H).** O `app.js` fica
+  com a base (globais, preparo, estoque × leads, filtros, abas, drill-down, balões, datas, tabela, links e utilitários)
+  e as telas vão para `visao.js`, `fila.js`, `atendimento.js`, `motos.js`, `funil.js`, `leads.js`, `ferramentas.js`,
+  `atender.js` e `celular.js`, nessa ordem no `index.html`, logo depois do `app.js`. Scripts clássicos no escopo global
+  (sem módulos, por causa do `file://`). Arquivo novo entra no `index.html`, em `ARQUIVOS_DO_PAINEL` e em
+  `tests/fonte_do_painel.js` (`test_divisao_painel.py` confere). Por quê: 8,5 mil linhas num arquivo que todo agente editava.
+- **2026-11-08 · CSS sem uso sai da folha (spec 019 H).** `test_css_sem_regra_morta` cobra que toda classe e id do
+  `style.css` apareça num `.js`/`.html` do painel (nome montado com `'x-' + y` ou `` `x-${y}` `` conta). Saíram 166
+  regras (~800 linhas) com prints antes/depois iguais.

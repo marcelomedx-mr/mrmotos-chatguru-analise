@@ -70,7 +70,13 @@ e `vigiar.py` passam a usar `caminhos.SCRIPTS`. Mesmo roteiro de conferência; a
 
 ## 5. Quebrar o `sandbox_painel/app.js`
 
-**Como está (linhas de 07/11):** 8.003 linhas em seções marcadas por faixas `// ═══`: globais e gráficos (7–236),
+**Feito em 2026-11-08 (spec 019, frente H), na `time/saas-dividir`.** O `app.js` ficou com a base e as telas foram para
+`visao.js`, `fila.js`, `atendimento.js`, `motos.js`, `funil.js`, `leads.js`, `ferramentas.js`, `atender.js` e
+`celular.js`, logo depois dele no `index.html` (nomes diferentes dos do passo 2 abaixo, e o `app.js` primeiro: ele guarda
+o que roda na carga). Os testes recortam pelo `tests/fonte_do_painel.js` (passo 1). O que segue é o plano de 07/11,
+guardado como histórico.
+
+**Como estava (linhas de 07/11):** 8.003 linhas em seções marcadas por faixas `// ═══`: globais e gráficos (7–236),
 preparo dos dados (237–435), estoque × leads (436–1043), filtros e painéis recolhíveis (1044–1302), inicialização e
 abas (1303–1459), drill-down (1460–1482), balões (1483–1639), Visão Geral (1640–3169), Oportunidades (3170–4535),
 Atendimento (4536–5483), Motos (5484–6302), Funil (6303–6597), tabela ordenável (6598–6660), Explorar Leads

@@ -64,7 +64,7 @@ Vocabulário do negócio e onde cada termo aparece no código.
 - **Moto × lead**: `motoServeAoLead(e, mk, marca)` (`app.js`, lado do lead, usado por `aplicarVendas`) e `cruzarEstoque`
   (lado da moto). `totalCategoria` (`clustersCompradoresMoto`, `estoque.js`): clientes da mesma categoria e faixa de
   orçamento, antes do corte em 5 do Radar.
-- **Modalidades** (`contarModalidades(R)`, `app.js`): Fin, Troca, À vista e Outros da barra de pagamento da Visão geral.
+- **Modalidades** (`contarModalidades(R)`, `visao.js`): Fin, Troca, À vista e Outros da barra de pagamento da Visão geral.
 - **Ajustes**: correções que a equipe faz na análise de uma conversa (`/api/ajustes`). O campo
   `responsavel` transfere o lead para outro vendedor.
 - **Carteira**: as conversas de um vendedor. Um login com escopo "carteira" só vê as dele.
@@ -87,7 +87,10 @@ Vocabulário do negócio e onde cada termo aparece no código.
   `vendas_ligadas.json` (nome, moto, revisado), `vendas_rm_variantes.json` (só impressões), os lotes `ambiguos_NN.json`
   mascarados e `resumo_vendas_ligadas.json`. `--revisoes` aplica as decisões de quem conferiu ([{venda, chat_id|null}]).
 - **Mapa do projeto**: `docs/MAPA.md` (pastas, entradas, fluxo, portas, dados, testes, vizinhos) para quem chega;
-  `docs/proposta_reorganizacao.md` é o plano futuro de pacotes e da quebra do `app.js`.
+  `docs/proposta_reorganizacao.md` é o plano futuro de pacotes (a quebra do `app.js` por tela já foi feita: spec 019 H).
+- **Telas do painel**: o `app.js` é a base; cada tela tem o seu arquivo (`visao.js`, `fila.js`, `atendimento.js`,
+  `motos.js`, `funil.js`, `leads.js`, `ferramentas.js` com tema e Ctrl+K, `atender.js`, `celular.js`). A sincronização
+  com o servidor (`sincronizar`, `pedirAPI`, `gravarRetomada`, `gravarVenda`) está no `fila.js`.
 
 ## Jogo do atendimento (sandbox)
 
