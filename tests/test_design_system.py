@@ -203,7 +203,6 @@ def test_tema_claro_so_por_tokens(regras):
 
 
 UTILITARIOS = {"[hidden]", ".sr-only", ".cell-good", ".cell-bad", ".score-badge-high", ".score-badge-mid", ".score-badge-low",
-               ".insight-card.insight-hidden",
                ".canais-donut-wrap canvas"}   # o Chart.js põe largura e altura inline no canvas: só !important vence
 
 
@@ -260,7 +259,8 @@ def test_barras_animam_por_transform(regras):
     assert not ruins, ruins
     barras = [(sel, v) for sel, ctx, p, v in _movimento(regras) if re.search(r"(fill|barra)\b", sel) and p == "transition"
               and not any("prefers-reduced-motion" in c for c in ctx) and not v.startswith("stroke-dashoffset")]
-    assert len(barras) >= 6 and all(v.startswith("transform ") for sel, v in barras), barras
+    # Eram 6+ contando barras que nenhuma tela desenhava (topmoto, gargalo, canal, task-prog), apagadas na frente H
+    assert len(barras) >= 4 and all(v.startswith("transform ") for sel, v in barras), barras
 
 
 def test_movimento_reduzido_suave(regras):
@@ -291,3 +291,56 @@ def test_numeros_com_largura_fixa(regras):
 def test_contraste_alto_e_transparencia_reduzida(css):
     assert re.search(r"@media\s*\(prefers-contrast:\s*more\)", css)
     assert re.search(r"@media\s*\(prefers-reduced-transparency:\s*reduce\)", css)
+
+
+# ── CSS sem uso (spec 019, frente H) ──────────────────────────────────────────────────────────────────────────────
+# Classe ou id do style.css que nenhum arquivo do painel monta é regra morta: pesa a folha e confunde quem mexe nela.
+# Nome montado no código conta como usado: pedaço antes de `${...}` ou de `' + x` (prefixo, "badge-urgency-") e depois
+# (sufixo, "-ativo"). Por cautela, os .py do projeto também contam (HTML montado no servidor).
+def _codigo_do_painel():
+    import glob
+    arquivos = glob.glob(os.path.join(PASTA, "*.js")) + glob.glob(os.path.join(PASTA, "*.html")) \
+        + glob.glob(os.path.join(PASTA, "vendor", "*.js")) + glob.glob(os.path.join(RAIZ, "*.py")) \
+        + glob.glob(os.path.join(RAIZ, "scripts", "*.py"))
+    textos = []
+    for caminho in arquivos:
+        if os.path.basename(caminho) in ("data.js", "mensagens.js", "cadencia_retomada.js"):
+            continue   # dados gerados, fora do git
+        with open(caminho, encoding="utf-8") as f:
+            textos.append(f.read())
+    return "\n".join(textos)
+
+
+def _nomes_que_precisam_existir(seletor):
+    """Classes e ids sem os quais o seletor não casa: fora de :not(), :is(), :where(), :has() e de [atributo]."""
+    s = seletor
+    while True:
+        novo = re.sub(r":(not|is|where|has|nth-child|nth-last-child)\([^()]*\)", " ", s)
+        if novo == s:
+            break
+        s = novo
+    s = re.sub(r"\[[^\]]*\]", " ", s)
+    return re.findall(r"[.#](-?[A-Za-z_][\w-]*)", s)
+
+
+def test_css_sem_regra_morta(regras):
+    codigo = _codigo_do_painel()
+    prefixos = {p for p in set(re.findall(r"([A-Za-z][\w-]*)\$\{", codigo)) | set(re.findall(r"([A-Za-z][\w-]*)['\"]\s*\+", codigo))
+                if len(p) >= 3 and p[-1] in "-_"}
+    sufixos = {s for s in set(re.findall(r"\}([\w-]*[A-Za-z][\w-]*)", codigo)) | set(re.findall(r"\+\s*['\"]([\w-]+)", codigo))
+               if len(s) >= 3 and s[0] in "-_"}
+
+    palavras = set(re.findall(r"[\w-]+", codigo))   # o nome inteiro, com hífen: "btn" não vale por "btn-link"
+
+    def usado(nome):
+        return nome in palavras or any(nome.startswith(p) for p in prefixos) or any(nome.endswith(s) for s in sufixos)
+
+    mortos = set()
+    for sel, ctx, ds in regras:
+        if sel.startswith("@") or re.fullmatch(r"(from|to|[\d.%,\s]+)", sel):
+            continue
+        for parte in re.split(r",(?![^()]*\))", sel):
+            faltam = [n for n in _nomes_que_precisam_existir(parte) if not usado(n)]
+            if faltam:
+                mortos.add(f"{parte.strip()}  (sem uso: {', '.join(faltam)})")
+    assert not mortos, f"{len(mortos)} seletores sem uso no código do painel:\n" + "\n".join(sorted(mortos))
