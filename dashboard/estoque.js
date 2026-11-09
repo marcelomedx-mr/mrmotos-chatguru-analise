@@ -525,6 +525,7 @@ function abrirDrawerCampanha(opcoes = {}) {
     if (bodyEl) {
         bodyEl.innerHTML = opcoes.bodyHtml || '';
     }
+    atualizarNavMoto();
 
     backdrop.hidden = false;
     requestAnimationFrame(() => {
@@ -867,14 +868,39 @@ function irParaParteDaFicha(id) {
     if (drawerContext && drawerContext.tipo === 'ficha') drawerContext.rolagem = corpo.scrollTop;
 }
 
-function abrirFichaMoto(it, parte = '') {
+// `lista`: urls das motos na ordem da tela (a grade do Estoque, todas as páginas do filtro). Com ela a ficha ganha
+// ‹ › e o deslize para o lado (gestos.js); aberta de outro lugar (ficha do cliente, radar), não há setas
+function abrirFichaMoto(it, parte = '', lista = null) {
     if (!it) return;
-    drawerContext = { tipo: 'ficha', it, parte, rolagem: 0 };
+    drawerContext = { tipo: 'ficha', it, parte, rolagem: 0, lista: lista && lista.includes(it.url) ? lista : null };
     abrirDrawerCampanha({ tag: 'Ficha da moto', tagClass: 'badge-primary', titulo: it.nome, subHtml: cabecalhoFicha(it), bodyHtml: fichaMotoHtml(it) });
     const corpo = document.getElementById('drawerCampanhaBody');
     if (corpo) corpo.scrollTop = 0;
     if (parte) requestAnimationFrame(() => irParaParteDaFicha(parte));
     carregarPostsFicha(it);
+}
+
+// ‹ n de N › da ficha da moto: só na ficha aberta pela grade. Chamada a cada abertura da gaveta (as outras gavetas
+// escondem as setas)
+function atualizarNavMoto() {
+    const nav = document.getElementById('drawerNav');
+    if (!nav) return;
+    const lista = drawerContext && drawerContext.tipo === 'ficha' ? drawerContext.lista : null;
+    nav.hidden = !lista;
+    if (!lista) return;
+    const i = lista.indexOf(drawerContext.it.url);
+    document.getElementById('drawerPosicao').textContent = `${fmt(i + 1)} de ${fmt(lista.length)}`;
+    document.getElementById('drawerAnterior').disabled = i <= 0;
+    document.getElementById('drawerProximo').disabled = i >= lista.length - 1;
+}
+
+// Moto anterior (-1) ou próxima (+1) da lista; para na primeira e na última (não dá a volta)
+function moverMoto(passo) {
+    const lista = drawerContext && drawerContext.tipo === 'ficha' ? drawerContext.lista : null;
+    if (!lista) return;
+    const url = lista[lista.indexOf(drawerContext.it.url) + passo];
+    const it = url && ESTOQUE.find(x => x.url === url);
+    if (it) abrirFichaMoto(it, '', lista);
 }
 
 async function carregarPostsFicha(it) {
@@ -1156,14 +1182,28 @@ function initDrawerCampanha() {
             }
         }, true);
     }
+    const ant = document.getElementById('drawerAnterior'), prox = document.getElementById('drawerProximo');
+    if (ant) ant.addEventListener('click', () => moverMoto(-1));
+    if (prox) prox.addEventListener('click', () => moverMoto(1));
     document.addEventListener('keydown', e => {
+        const bd = document.getElementById('drawerCampanhaBackdrop');
+        if (!bd || bd.hidden) return;
         if (e.key === 'Escape') {
-            const bd = document.getElementById('drawerCampanhaBackdrop');
-            if (bd && !bd.hidden) {
-                fecharDrawerCampanha();
-            }
+            fecharDrawerCampanha();
+            return;
+        }
+        // ← → andam pelas motos, como na ficha do cliente; num campo de texto as setas são do campo
+        if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !e.target.closest('input, textarea, select, [contenteditable="true"]')
+            && drawerContext && drawerContext.tipo === 'ficha' && drawerContext.lista) {
+            e.preventDefault();
+            moverMoto(e.key === 'ArrowLeft' ? -1 : 1);
         }
     });
+}
+
+// A moto clicada na grade do Estoque anda pela lista do filtro (todas as páginas, na ordem da tela)
+function listaDaGrade(alvo) {
+    return alvo && alvo.closest && alvo.closest('#estGrade') ? estoqueFiltrado().map(x => x.url) : null;
 }
 
 function onEstoqueAcao(e) {
@@ -1178,11 +1218,11 @@ function onEstoqueAcao(e) {
         // texto do card (para copiar) não abre nada
         const card = e.target.closest('.estoque-card[data-url]');
         if (card && !e.target.closest('a, button') && !String(window.getSelection ? window.getSelection() : '').trim())
-            abrirFichaMoto(ESTOQUE.find(x => x.url === card.dataset.url));
+            abrirFichaMoto(ESTOQUE.find(x => x.url === card.dataset.url), '', listaDaGrade(card));
         return;
     }
     if (el.dataset.estAcao === 'ficha' || el.dataset.estAcao === 'posts') {
-        abrirFichaMoto(ESTOQUE.find(x => x.url === el.dataset.url), el.dataset.estAcao === 'posts' ? 'fichaInstagram' : '');
+        abrirFichaMoto(ESTOQUE.find(x => x.url === el.dataset.url), el.dataset.estAcao === 'posts' ? 'fichaInstagram' : '', listaDaGrade(el));
         return;
     }
     if (el.dataset.estAcao === 'leads') {

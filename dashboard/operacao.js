@@ -652,6 +652,102 @@ function atividadeNoPeriodo(conversas, de, ate, { conta = () => true } = {}) {
     return { temDados, time: resumo(time), porVendedor: new Map([...porVendedor].map(([v, x]) => [v, resumo(x)])) };
 }
 
+// Começo e fim do atendimento de cada um (pedido do dono, 2026-11-09): a 1ª e a última mensagem que a pessoa mandou em
+// cada dia (atividade_time, 5º e 6º campos, 'HH:MM', gravados pelo 03). Num dia só, os horários do dia; em vários, a
+// mediana dos começos e a dos fins, com quantos dias. O time: quem começou primeiro e quem parou por último, por dia.
+// `porDia` (dia → [início, fim]) serve ao relatório do dia. data.js antigo (sem as horas): nada, e a coluna fica "—"
+function expedienteNoPeriodo(conversas, de, ate, { conta = () => true } = {}) {
+    const porPessoa = new Map(), doTime = new Map();
+    const juntar = (m, dia, ini, fim) => {
+        const x = m.get(dia);
+        m.set(dia, x ? [ini < x[0] ? ini : x[0], fim > x[1] ? fim : x[1]] : [ini, fim]);
+    };
+    for (const c of conversas || []) {
+        if (!Array.isArray(c.atividade_time)) continue;
+        for (const [dia, autor, , , ini, fim] of c.atividade_time) {
+            if (!ini || !fim || (de && dia < de) || (ate && dia > ate) || !conta(autor)) continue;
+            if (!porPessoa.has(autor)) porPessoa.set(autor, new Map());
+            juntar(porPessoa.get(autor), dia, ini, fim);
+            juntar(doTime, dia, ini, fim);
+        }
+    }
+    const minutos = h => Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5));
+    const hora = m => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+    const mediana = xs => {
+        const s = [...xs].sort((a, b) => a - b), meio = Math.floor(s.length / 2);
+        return s.length % 2 ? s[meio] : Math.round((s[meio - 1] + s[meio]) / 2);
+    };
+    const resumo = m => {
+        if (!m.size) return null;
+        const dias = [...m.values()];
+        if (dias.length === 1) return { inicio: dias[0][0], fim: dias[0][1], dias: 1, mediana: false, porDia: m };
+        return { inicio: hora(mediana(dias.map(d => minutos(d[0])))), fim: hora(mediana(dias.map(d => minutos(d[1])))),
+            dias: dias.length, mediana: true, porDia: m };
+    };
+    return { porVendedor: new Map([...porPessoa].map(([v, m]) => [v, resumo(m)])), time: resumo(doTime) };
+}
+
+// Relatório do dia do gerente (pedido do dono, 2026-11-09): o que cada vendedor fez num dia. Pela data da MENSAGEM
+// (atividade_time): começo e fim, conversas, mensagens e as só de modelo, e o checklist das conversas em que a pessoa
+// mandou mensagem no dia. Leads novos do dia: a 1ª resposta é de quem respondeu primeiro (primeiro_responsavel), em
+// minutos úteis. Da avaliação (eventos do dia do caso, os do painel: 2 semanas): resposta no prazo e retomada
+// [acertos, casos] com o peso da falta dividida, esquecidos, sem resposta, vendas e assistências; o que ficou com o
+// time não pesa para ninguém. `conta(autor)` escolhe quem entra; `naEquipe` diz quem é do time nos leads novos.
+function relatorioDoDia(conversas, dia, { conta = () => true, naEquipe = () => true, eventos = [] } = {}) {
+    const nova = () => ({ ids: new Set(), conversasDia: [], mensagens: 0, modelos: 0, soModelo: 0, inicio: '', fim: '', novos: [],
+        resposta: [0, 0], retomada: [0, 0], esquecidos: 0, abandonados: 0, vendas: 0, assistencias: 0, eventos: 0 });
+    const pessoas = new Map(), time = nova();
+    const de = v => { if (!pessoas.has(v)) pessoas.set(v, nova()); return pessoas.get(v); };
+    for (const c of conversas || []) {
+        for (const [d, autor, enviadas, modelos, ini, fim] of c.atividade_time || []) {
+            if (d !== dia || !conta(autor)) continue;
+            const p = de(autor);
+            for (const alvo of [p, time]) {
+                if (!alvo.ids.has(c.id)) { alvo.ids.add(c.id); alvo.conversasDia.push(c); }
+                alvo.mensagens += enviadas || 0;
+                alvo.modelos += modelos || 0;
+                if (ini && (!alvo.inicio || ini < alvo.inicio)) alvo.inicio = ini;
+                if (fim && fim > alvo.fim) alvo.fim = fim;
+            }
+            if (enviadas > 0 && enviadas === modelos) p.soModelo += 1;
+        }
+        if ((c.primeira_msg_iso || '').slice(0, 10) === dia && naEquipe(c.primeiro_responsavel) && conta(c.primeiro_responsavel)) {
+            de(c.primeiro_responsavel).novos.push(c);
+            time.novos.push(c);
+        }
+    }
+    for (const e of eventos || []) {
+        if (!e || String(e.quando || '').slice(0, 10) !== dia || !e.vendedor || !conta(e.vendedor)) continue;
+        const peso = e.peso == null ? 1 : e.peso;
+        const conta1 = e.resultado !== 'time';
+        for (const alvo of [de(e.vendedor), time]) {
+            alvo.eventos += 1;
+            if (!conta1) continue;
+            if (e.tipo === 'resposta') { alvo.resposta[0] += 1; alvo.resposta[1] += 1; }
+            if (e.tipo === 'resposta_fora') alvo.resposta[1] += peso;
+            if (e.tipo === 'retomada') { alvo.retomada[0] += 1; alvo.retomada[1] += 1; }
+            if (e.tipo === 'retomada_fora') alvo.retomada[1] += peso;
+            if (e.tipo === 'esquecido') alvo.esquecidos += peso;
+            if (e.tipo === 'abandonado') alvo.abandonados += peso;
+            if (e.tipo === 'venda') alvo.vendas += 1;
+            if (e.tipo === 'assistencia') alvo.assistencias += 1;
+        }
+    }
+    const fechar = (x, v) => ({ conversas: x.ids.size, conversasDia: x.conversasDia, mensagens: x.mensagens, modelos: x.modelos,
+        soModelo: x.soModelo, inicio: x.inicio || null, fim: x.fim || null, novos: x.novos.length, leadsNovos: x.novos,
+        primeira: respostaRapidaUtil(x.novos), checklist: checklistConversas(x.conversasDia, v),
+        resposta: x.resposta, retomada: x.retomada, esquecidos: x.esquecidos, abandonados: x.abandonados,
+        vendas: x.vendas, assistencias: x.assistencias, eventos: x.eventos });
+    return { pessoas: new Map([...pessoas].map(([v, x]) => [v, fechar(x, v)])), time: fechar(time, null) };
+}
+
+// Dias com mensagem do time, do mais novo para o mais velho (o seletor do relatório do dia anda por eles)
+function diasComAtividade(conversas, conta = () => true) {
+    const dias = new Set();
+    for (const c of conversas || []) for (const [d, autor] of c.atividade_time || []) if (conta(autor)) dias.add(d);
+    return [...dias].sort().reverse();
+}
+
 // Modo atendimento: anda pela fila sem dar a volta (da primeira não salta para a última).
 // Devolve o novo índice, ou null quando não há para onde ir.
 function indiceVizinho(idx, passo, total) {
@@ -1082,6 +1178,10 @@ if (typeof module !== 'undefined' && module.exports) {
         resumoFunil,
         ultimaMsgNoPeriodo,
         atividadeNoPeriodo,
+        expedienteNoPeriodo,
+        relatorioDoDia,
+        diasComAtividade,
+        checklistConversas,
         baldesDoPeriodo,
         intervaloAnterior,
         negocioDeCompra,

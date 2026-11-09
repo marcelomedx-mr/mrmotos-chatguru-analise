@@ -548,18 +548,123 @@ function renderAtividadeTime(ativ) {
         G.de && t.conversas ? `${plural(t.novas, 'de cliente novo', 'de clientes novos')} e ${fmt(t.antigas)} de quem já tinha conversado antes` : '',
         t.soModelo ? `${fmt(t.soModelo)} só com mensagem de modelo` : '',
     ].filter(Boolean);
-    const partes = detalhes.length ? ` (${detalhes.join('; ')})` : '';
     let aviso = '';
     const cg = D.meta.chatguru_ate || '';
     if (G.de && cg && D.meta.chatguru_csv !== false && (G.ate || hoje) >= cg.slice(0, 10)) {
         aviso = (G.ate || hoje) > cg.slice(0, 10)
-            ? ` O WhatsApp entra até a última exportação do ChatGuru (${formatDia(cg)} ${cg.slice(11, 16)}): exporte de novo para ver o resto.`
-            : ` WhatsApp exportado do ChatGuru até ${cg.slice(11, 16)} desse dia.`;
+            ? `O WhatsApp entra até a última exportação do ChatGuru (${formatDia(cg)} ${cg.slice(11, 16)}): exporte de novo para ver o resto.`
+            : `WhatsApp exportado do ChatGuru até ${cg.slice(11, 16)} desse dia.`;
     }
-    el.innerHTML = `<strong>${plural(t.conversas, 'conversa', 'conversas')} com mensagem do time</strong> ${quando}${partes}, `
-        + `com ${plural(t.mensagens, 'mensagem enviada', 'mensagens enviadas')}. Conta pela data da mensagem, como o relatório do ChatGuru.${esc(aviso)}`
-        + ` <button type="button" class="btn-link" id="atividadeVerPlacar">Ver por vendedor →</button>`;
+    // Pedido do dono (2026-11-09): menos texto à vista. Fica a linha com os números; o resto, em "Saiba mais"
+    const mais = [detalhes.length ? `${detalhes.join('; ')}.` : '', 'Conta pela data da mensagem, como o relatório do ChatGuru.', aviso].filter(Boolean).join(' ');
+    el.innerHTML = `<strong>${plural(t.conversas, 'conversa', 'conversas')} com mensagem do time</strong> ${quando} · `
+        + `${plural(t.mensagens, 'mensagem enviada', 'mensagens enviadas')}`
+        + ` <button type="button" class="btn-link" id="atividadeVerPlacar">Ver por vendedor →</button>`
+        + `<details class="saiba-mais"><summary>Saiba mais</summary><p>${esc(mais)}</p></details>`;
     document.getElementById('atividadeVerPlacar').onclick = () => mostrarVistaTime('placar');
+}
+
+// ══ Relatório do dia (gerente; pedido do dono, 2026-11-09) ═══════════════════════════════════════════════════════
+// Uma linha por vendedor com o que fez no dia escolhido (relatorioDoDia, operacao.js), em ordem alfabética e sem cor de
+// ranking (spec 018). Não segue o período do topo: tem o próprio dia, com ‹ › pelos dias com atendimento. Clicar na
+// pessoa lista as conversas dela no dia; embaixo, as conversas do dia para o gerente revisar
+let relDiaEscolhido = null;
+
+function relDiaConta(v) { return naEquipe(v); }
+
+function renderRelatorioDia() {
+    const aba = document.getElementById('abaRelatorioDia');
+    const gerente = gerenteNoPainel();
+    if (aba) aba.hidden = !gerente;
+    const vista = document.getElementById('vistaDia');
+    if (!vista || vista.hidden || !gerente) return;
+    const todas = baseRows('', '', { semVendedor: true });
+    const dias = diasComAtividade(todas, relDiaConta);
+    const campo = document.getElementById('relDia');
+    if (!relDiaEscolhido || (!dias.includes(relDiaEscolhido) && relDiaEscolhido > (dias[0] || ''))) relDiaEscolhido = dias[0] || hojeISO();
+    campo.value = relDiaEscolhido;
+    if (dias.length) { campo.min = dias[dias.length - 1]; campo.max = dias[0]; }
+    document.getElementById('relDiaAnterior').disabled = !dias.some(d => d < relDiaEscolhido);
+    document.getElementById('relDiaSeguinte').disabled = !dias.some(d => d > relDiaEscolhido);
+
+    const b = typeof avalBloco === 'function' ? avalBloco() : null;
+    const eventos = b ? Object.values(b.vendedores || {}).flatMap(e => e.eventos || []) : [];
+    const rel = relatorioDoDia(todas, relDiaEscolhido, { conta: relDiaConta, naEquipe, eventos });
+    const t = rel.time;
+    const comEventos = eventos.some(e => String(e.quando || '').slice(0, 10) === relDiaEscolhido);
+    const resumo = document.getElementById('relDiaResumo');
+    resumo.innerHTML = t.conversas
+        ? `<strong>${esc(formatDia(relDiaEscolhido))}</strong>: time de ${esc(t.inicio || '—')} a ${esc(t.fim || '—')} · ${fmt(t.conversas)} ${t.conversas === 1 ? 'conversa' : 'conversas'} · ${fmt(t.mensagens)} mensagens · ${fmt(t.novos)} ${t.novos === 1 ? 'lead novo' : 'leads novos'}`
+          + (t.primeira.taxa != null ? ` · ${pctN(t.primeira.taxa)} respondidos em até ${RESPOSTA_RAPIDA_MIN} min úteis` : '')
+          + `<details class="saiba-mais"><summary>Saiba mais</summary><p>Conta pela data da mensagem: entra o cliente antigo atendido no dia. Início e fim:
+              a 1ª e a última mensagem que a pessoa mandou. 1ª resposta: dos leads que chegaram no dia, para quem respondeu primeiro, em minutos úteis.
+              Checklist: das conversas em que a pessoa mandou mensagem no dia. ${comEventos ? 'Resposta no prazo, retomada, esquecidos e sem resposta vêm da avaliação, pelo dia do caso.'
+              : 'Resposta no prazo, retomada, esquecidos e sem resposta vêm da avaliação, que guarda os casos das 2 últimas semanas: neste dia não há.'}
+              ${relDiaEscolhido === hojeISO() ? ' Hoje o dia ainda não fechou: o fim é a última mensagem até a exportação do ChatGuru.' : ''}</p></details>`
+        : `Nenhuma mensagem do time em ${esc(formatDia(relDiaEscolhido))}.`;
+
+    const par = p => (p && p[1] ? `${pctN(p[0] / p[1])} <small class="amostra">(${fmt(Math.round(p[1] * 10) / 10)})</small>` : '—');
+    const passos = ck => (ck && ck.aplicaveis ? `${pctN(ck.feitos / ck.aplicaveis)} <small class="amostra">(${fmt(ck.feitos)} de ${fmt(ck.aplicaveis)})</small>` : '—');
+    const taxa = p => (p && p[1] ? p[0] / p[1] : null);
+    const linhas = [...rel.pessoas].map(([v, r]) => ({ vendedor: v, ...r, rapido: r.primeira.taxa, respostaPrazo: taxa(r.resposta),
+        retomadaDia: taxa(r.retomada), taxaPassos: r.checklist.aplicaveis ? r.checklist.feitos / r.checklist.aplicaveis : null }));
+    renderDataTable('tblRelDia', [
+        { key: 'vendedor', label: 'Vendedor', html: r => `<strong>${esc(shortName(r.vendedor))}</strong>` },
+        { key: 'inicio', label: 'Início–fim', html: r => (r.inicio ? `${esc(r.inicio)}–${esc(r.fim)}` : '—'), title: 'A 1ª e a última mensagem que a pessoa mandou no dia' },
+        { key: 'conversas', label: 'Conversas', num: true, html: r => fmt(r.conversas) + (r.soModelo ? `<div class="cell-sub">${fmt(r.soModelo)} só modelo</div>` : ''), title: 'Conversas em que a pessoa mandou mensagem no dia (com cliente antigo)' },
+        { key: 'mensagens', label: 'Mensagens', num: true, fmt: fmt },
+        { key: 'novos', label: 'Leads novos', num: true, fmt: fmt, title: 'Leads que chegaram no dia e que a pessoa respondeu primeiro' },
+        { key: 'rapido', label: `Até ${RESPOSTA_RAPIDA_MIN} min úteis`, num: true, html: r => (r.primeira.taxa == null ? '—' : `${pctN(r.primeira.taxa)} <small class="amostra">(${fmt(r.primeira.respondidas)})</small>`), title: '1ªs respostas dos leads novos do dia em até 15 minutos úteis' },
+        { key: 'taxaPassos', label: 'Checklist', num: true, html: r => passos(r.checklist), title: 'Passos do checklist que a pessoa fez nas conversas em que mandou mensagem no dia ÷ os que se aplicavam' },
+        { key: 'respostaPrazo', label: 'Resposta no prazo', num: true, html: r => par(r.resposta), title: 'Da avaliação: leads respondidos no prazo ÷ casos da pessoa no dia (falta dividida conta a fração)' },
+        { key: 'retomadaDia', label: 'Retomada', num: true, html: r => par(r.retomada), title: 'Da avaliação: clientes que pararam de responder no dia e foram chamados de novo ÷ casos da pessoa' },
+        { key: 'esquecidos', label: 'Esquecidos', num: true, fmt: v => fmt(Math.round(v * 10) / 10), title: 'Da avaliação: cliente de prioridade média ou alta esperando mais de 4 h úteis' },
+        { key: 'abandonados', label: 'Sem resposta', num: true, fmt: v => fmt(Math.round(v * 10) / 10), title: 'Da avaliação: cliente que ficou mais de 1 dia útil sem resposta com conteúdo' },
+        { key: 'vendas', label: 'Vendas', num: true, html: r => fmt(r.vendas) + (r.assistencias ? ` <small>+${fmt(r.assistencias)} assist.</small>` : '') },
+    ], linhas, {
+        sort: 'vendedor', dir: 'asc',
+        onRow: r => drillTo(`conversas de ${shortName(r.vendedor)} em ${formatDia(relDiaEscolhido)}`, c => (c.atividade_time || []).some(([d, a]) => d === relDiaEscolhido && a === r.vendedor)),
+        footer: { vendedor: 'Time', ...t, taxaPassos: null, _time: true },
+        vazio: { texto: 'Ninguém do time mandou mensagem neste dia.' },
+    });
+
+    // Para revisar: conversas do dia em que a IA viu o vendedor sem seguimento ou que ficaram com 3 ou mais passos
+    // por fazer (até 5 por pessoa; o resto pela lista da pessoa)
+    const revisar = linhas.map(r => {
+        const casos = r.conversasDia.filter(c => {
+            const itens = (c.roteiro_por_vendedor || {})[r.vendedor];
+            const faltas = itens ? Object.values(itens).filter(x => x === 'nao').length : 0;
+            return c.gargalo_cod === 'VEND_NAO_SEGUIU' || faltas >= 3;
+        });
+        return [r.vendedor, casos];
+    }).filter(([, casos]) => casos.length).sort(([x], [y]) => x.localeCompare(y, 'pt-BR'));
+    document.getElementById('relDiaRevisar').innerHTML = revisar.length ? `<h4 class="time-vista-titulo">Para revisar</h4>
+        <p class="chart-help">Conversas do dia em que a IA viu falta de seguimento ou que ficaram com 3 ou mais passos do checklist por fazer.</p>
+        <ul class="rel-dia-lista">${revisar.map(([v, casos]) => `<li><strong>${esc(shortName(v))}</strong>
+            <span class="rel-dia-casos">${casos.slice(0, 5).map(c => `<button type="button" class="btn-tool" data-ficha="${esc(c.id)}">${esc(primeiroNome(c) || c.nome || 'cliente')}${c.gargalo_cod === 'VEND_NAO_SEGUIU' ? ' · sem seguimento' : ''}</button>`).join('')}
+            ${casos.length > 5 ? `<small>e mais ${fmt(casos.length - 5)}</small>` : ''}</span></li>`).join('')}</ul>` : '';
+}
+
+function ligarRelatorioDia() {
+    const campo = document.getElementById('relDia');
+    if (!campo || campo._ligado) return;
+    campo._ligado = true;
+    const andar = passo => {
+        const dias = diasComAtividade(baseRows('', '', { semVendedor: true }), relDiaConta);
+        const alvo = passo < 0 ? dias.find(d => d < relDiaEscolhido) : [...dias].reverse().find(d => d > relDiaEscolhido);
+        if (alvo) { relDiaEscolhido = alvo; renderRelatorioDia(); }
+    };
+    campo.addEventListener('change', () => { if (campo.value) { relDiaEscolhido = campo.value; renderRelatorioDia(); } });
+    document.getElementById('relDiaAnterior').addEventListener('click', () => andar(-1));
+    document.getElementById('relDiaSeguinte').addEventListener('click', () => andar(1));
+}
+
+// "08:05–18:40" com a nota de baixo: "até agora" (hoje, a exportação ainda vai trazer mais) ou "mediana de N dias"
+function expedienteHTML(e) {
+    if (!e) return '—';
+    const hoje = !e.mediana && e.porDia && e.porDia.has(hojeISO());
+    const nota = e.mediana ? `mediana de ${fmt(e.dias)} dias` : hoje ? 'até agora' : '';
+    return `<span class="expediente">${esc(e.inicio)}–${esc(e.fim)}</span>${nota ? `<div class="cell-sub">${nota}</div>` : ''}`;
 }
 
 // O checklist em colunas do placar: taxa (para ordenar) e quantos passos se aplicavam
@@ -581,9 +686,10 @@ function renderSellers(R) {
     const quentes = quentesAguardando();
     // O que cada um fez no período pela data da MENSAGEM, com o cliente antigo junto (atividadeNoPeriodo, operacao.js):
     // é o número justo para olhar um dia. O vendedor do filtro do topo vale pelo autor; numa carteira, só o próprio
-    const ativ = atividadeNoPeriodo(baseRows('', '', { semVendedor: true }), G.de, G.ate, {
-        conta: v => naEquipe(v) && (!G.vendedor || v === G.vendedor) && (!escopoCarteira || !vendedorAtual || v === vendedorAtual),
-    });
+    const contaAutor = v => naEquipe(v) && (!G.vendedor || v === G.vendedor) && (!escopoCarteira || !vendedorAtual || v === vendedorAtual);
+    const ativ = atividadeNoPeriodo(baseRows('', '', { semVendedor: true }), G.de, G.ate, { conta: contaAutor });
+    // Começo e fim do atendimento no dia (1ª e última mensagem de cada um; em vários dias, a mediana)
+    const expediente = expedienteNoPeriodo(baseRows('', '', { semVendedor: true }), G.de, G.ate, { conta: contaAutor });
     renderAtividadeTime(ativ);
     const doDia = (a, campo) => (ativ.temDados ? (a ? a[campo] : 0) : null);
     // No placar entra também quem só atendeu cliente antigo no período (sem lead novo)
@@ -601,6 +707,8 @@ function renderSellers(R) {
         atendidas: doDia(ativ.porVendedor.get(v), 'conversas'),
         soModelo: doDia(ativ.porVendedor.get(v), 'soModelo'),
         mensagens: doDia(ativ.porVendedor.get(v), 'mensagens'),
+        expediente: expediente.porVendedor.get(v) || null,
+        inicio: (expediente.porVendedor.get(v) || {}).inicio || null,
     }));
     const time = {
         ...statsVendedor(R.filter(c => naEquipe(c.vendedor_principal))),
@@ -610,6 +718,7 @@ function renderSellers(R) {
         atendidas: doDia(ativ.time, 'conversas'),
         soModelo: doDia(ativ.time, 'soModelo'),
         mensagens: doDia(ativ.time, 'mensagens'),
+        expediente: expediente.time,
     };
 
     // Numa carteira, o cartão do checklist mostra os passos da própria pessoa (cada um pelos seus atos)
@@ -622,6 +731,8 @@ function renderSellers(R) {
         { key: 'atendidas', label: 'Conversas', num: true, html: r => fmt(r.atendidas) + (r.soModelo ? `<div class="cell-sub">${fmt(r.soModelo)} só modelo</div>` : ''),
           title: 'Conversas em que o vendedor mandou mensagem no período, pela data da mensagem: entra o cliente que já tinha conversado antes. "Só modelo": conversas em que ele só mandou mensagem de modelo (retomada). No Time, cada conversa conta uma vez.' },
         { key: 'mensagens', label: 'Mensagens', num: true, fmt: fmt, title: 'Mensagens que o vendedor mandou no período, contadas como no relatório do ChatGuru (Mensagens enviadas por usuário): inclui mensagem de modelo, sem as que falharam.' },
+        { key: 'inicio', label: 'Início–fim', num: true, html: r => expedienteHTML(r.expediente),
+          title: 'Hora da 1ª e da última mensagem que a pessoa mandou no dia (mensagem de modelo conta). Num período de vários dias, a mediana dos começos e a dos fins. No Time, quem começou primeiro e quem parou por último. Hoje, o fim é a última mensagem até a exportação do ChatGuru.' },
         { key: 'leads', label: 'Leads novos', num: true, fmt: fmt, title: 'Leads com 1º contato no período, na carteira do vendedor (responsável definido pelo gerente ou último atendimento humano entregue). As colunas à direita falam desses leads.' },
         { key: 't1r', label: '1ª resp. (corrido)', num: true, fmt: v => v == null ? '—' : formatMinutes(v), title: 'Tempo corrido entre a 1ª mensagem do cliente e a 1ª resposta humana do vendedor (mensagens automáticas e com erro não contam)' },
         { key: 'rapido', label: 'Até 15 min úteis', num: true, html: r => pctComBarra(r.rapido, r.respondidas, 'success'), title: '% das 1ªs respostas desse vendedor dadas em até 15 minutos de horário útil (entre parênteses, quantas 1ªs respostas). Cliente sem resposta não entra nesta conta.' },
@@ -632,7 +743,7 @@ function renderSellers(R) {
         { key: 'passos', label: 'Atendimento', num: true, html: r => pctComBarra(r.passos, r.passosAplicaveis, 'info'), title: 'Passos do checklist que o vendedor fez ÷ os que se aplicavam nas conversas que ele atendeu (entre parênteses, quantos passos). Cada passo conta para quem fez; o que faltou só pesa para quem atendeu de verdade.' + (gerenteDoChecklist() ? '' : ' Você vê o seu e o do time; o de cada colega, só o gerente.') },
         { key: 'quentes', label: 'Quentes', num: true, html: r => {
             const num = fmt(r.quentes);
-            const desafogar = (r.quentes > 0 && gerenteNoPainel())
+            const desafogar = (r.quentes > 0 && gerenteNoPainel() && !r._time)   // na linha do Time não há a quem desafogar
                 ? ` <button type="button" class="btn-link" data-desafogar="${esc(r.vendedor)}" title="Reatribuir leads quentes parados para outro vendedor">${ic('zap')} Desafogar</button>`
                 : '';
             return `${num}${desafogar}`;
@@ -640,7 +751,7 @@ function renderSellers(R) {
     ], linhas.filter(r => verLinhaDe(r.vendedor)), {
         sort: 'vendedor', dir: 'asc',
         onRow: r => drillTo(`atendimentos de ${shortName(r.vendedor)}`, c => c.vendedor_principal === r.vendedor),
-        footer: { vendedor: mostrarInativos ? 'Time (com desligados)' : 'Time', ...time },
+        footer: { vendedor: mostrarInativos ? 'Time (com desligados)' : 'Time', ...time, _time: true },
     });
 
     const tblVend = document.getElementById('tblVendedores');
@@ -701,6 +812,8 @@ function renderSellers(R) {
     });
 
     renderVendedoresAtencao(R);
+    ligarRelatorioDia();
+    renderRelatorioDia();   // a aba só aparece para o gerente; o relatório só se desenha com ela aberta
 }
 
 // Pontos de atenção: onde a IA viu falta de condução ou de seguimento em leads que valiam a pena (a nota de
