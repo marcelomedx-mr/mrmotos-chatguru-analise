@@ -251,6 +251,8 @@
 
         <!-- TAB: VISÃO GERAL (BENTO GRID EXECUTIVO V2) -->
         <section class="tab-content active" id="content-overview">
+            <!-- Login sem vendedor e sem ser gerente (spec 019): só os números do time, até o gerente ligar o login a um vendedor (app.js, aplicarSemConversas) -->
+            <section class="chart-card so-time" id="cardSoTime" aria-labelledby="soTimeTitulo" hidden></section>
             <!-- Vistas (pedido do dono em 2026-10-21 e 22): o seletor e o submenu do menu lateral saem destes grupos (interface.js) -->
             <div class="visao-grupo" id="visaoHoje" data-visao-grupo="hoje" data-visao-nome="Hoje" data-visao-icone="zap" role="tabpanel">
                 <!-- Celular (spec 019, frente D): "Fila de hoje" herói, próximos 7 dias e cartões de atenção (celular.js, renderHojeCelular). Some no computador -->

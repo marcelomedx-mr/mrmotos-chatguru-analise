@@ -255,6 +255,42 @@ async function acoesDoGerente(page, tag) {
     } else problemas.push(`${t} nenhuma conversa com mensagem sugerida na base`);
 }
 
+// Login sem vendedor e sem ser gerente (escopo "time", spec 019; revisão adversarial, achado 2): o data.js vem sem as
+// conversas. A tela não o trata como gerente: só o cartão com os números do time e "Peça ao gerente...", e o estoque;
+// sem as telas que dependem das conversas e sem as ferramentas do gerente.
+async function vistasDoTime(page, tag, nomeFoto) {
+    const v = await page.evaluate(() => {
+        const visivel = el => !!el && !el.hidden && el.getClientRects().length > 0;
+        const card = document.getElementById('cardSoTime');
+        return {
+            gerente: gerenteNoPainel(), escopo: escopoAtual,
+            card: visivel(card), texto: card ? card.textContent : '',
+            total: D.resumo_loja ? fmt(D.resumo_loja.conversas) : null,
+            abas: [...document.querySelectorAll('.nav-tab')].filter(b => !b.hidden).map(b => b.dataset.tab),
+            barra: [...document.querySelectorAll('.tabbar-item')].filter(b => !b.hidden).map(b => b.dataset.tabbar),
+            opcoes: [...document.querySelectorAll('#navegacaoCompacta option')].filter(o => !o.hidden && !o.disabled).map(o => o.value),
+            vistasDoGerente: [...document.querySelectorAll('[data-visao="gestao"], [data-visao="inteligencia"]')].some(b => !b.hidden),
+            outrasNaVisao: [...document.querySelectorAll('#content-overview > *')].filter(el => el !== card && visivel(el)).length,
+        };
+    });
+    if (v.gerente || v.escopo !== 'time') problemas.push(`${tag} login sem vendedor tratado como gerente (escopo ${v.escopo})`);
+    if (!v.card || !/Peça ao gerente para ligar seu login a um vendedor/.test(v.texto)) problemas.push(`${tag} sem o cartão "Peça ao gerente..."`);
+    if (!v.total || !v.texto.includes(v.total)) problemas.push(`${tag} o cartão não mostra o total de conversas do time (${v.total})`);
+    if (v.abas.join() !== 'overview,stock') problemas.push(`${tag} telas à vista: ${v.abas}`);
+    if (v.barra.join() !== 'overview,stock,mais') problemas.push(`${tag} barra de baixo: ${v.barra}`);
+    if (v.opcoes.join() !== 'overview,stock') problemas.push(`${tag} "Ir para" oferece: ${v.opcoes}`);
+    if (v.vistasDoGerente) problemas.push(`${tag} login sem vendedor vê as vistas do gerente`);
+    if (v.outrasNaVisao) problemas.push(`${tag} a Visão Geral mostra ${v.outrasNaVisao} bloco(s) além do cartão (com números zerados)`);
+    const aba = await page.evaluate(() => { showTab('opportunities'); const a = currentTab; showTab('overview'); return a; });
+    if (aba !== 'overview') problemas.push(`${tag} a fila abriu para o login sem vendedor`);
+    await semRolagem(page, tag, 'cartão do time');
+    await foto(page, `${nomeFoto}-time`);
+    await page.click('#btnOperacao').catch(async () => { await page.evaluate(() => document.getElementById('btnOperacao').click()); });
+    await page.waitForTimeout(700);
+    if (await page.evaluate(() => !document.getElementById('atualizarAgora').hidden)) problemas.push(`${tag} login sem vendedor vê "Atualizar agora"`);
+    await page.evaluate(() => document.getElementById('systemClose').click());
+}
+
 // Aviso (toast) do último registro de um cliente: o texto traz o motivo da perda e há o botão Desfazer
 function avisoDoRegistro(page, id) {
     return page.evaluate(i => {
@@ -307,7 +343,7 @@ async function acoesDoVendedor(page, tag) {
     let browser;
     try {
         browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } : exe ? { executablePath: exe } : {});
-        for (const papel of ['gerente', 'vendedor']) {
+        for (const papel of ['gerente', 'vendedor', 'time']) {
             let primeira = true;
             for (const [nome, opcoes] of TELAS) {
                 for (const tema of ['dark', 'light']) {
@@ -320,6 +356,11 @@ async function acoesDoVendedor(page, tag) {
                     try {
                         await entrar(contexto, cfg[papel]);
                         await pronta(page);
+                        if (papel === 'time') {
+                            await vistasDoTime(page, tag, `time-${nome}-${tema === 'dark' ? 'escuro' : 'claro'}`);
+                            await contexto.close();
+                            continue;
+                        }
                         if (primeira) {
                             if (papel === 'gerente') await acoesDoGerente(page, tag);
                             else await acoesDoVendedor(page, tag);
@@ -344,5 +385,6 @@ async function acoesDoVendedor(page, tag) {
         process.exit(1);
     }
     console.log('Gestão do gerente ok: acessos, horário, folgas, redistribuição, Atualizar agora, perda com motivo e cópia (gerente);'
-        + ' Sem dono com Assumir e motivo no Atender (carteira); vistas e Inteligência em 1440, 768 e 375 px, nos dois temas');
+        + ' Sem dono com Assumir e motivo no Atender (carteira); login sem vendedor só com os números do time;'
+        + ' vistas e Inteligência em 1440, 768 e 375 px, nos dois temas');
 })();

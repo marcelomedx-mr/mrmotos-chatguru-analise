@@ -7,7 +7,8 @@ painel publicado e três logins de teste: o gerente, uma vendedora de carteira e
 própria senha, então o data.js sai filtrado por papel como na produção (o bloco "inteligencia" inteiro só para o
 gerente). tests/gerente_smoke.js roda em 1440, 768 e 375 px, nos temas escuro e claro, e faz as ações de verdade
 (desligar e religar acesso, horário, folga, redistribuir, assumir, perda com motivo, copiar a mensagem); aqui se confere
-o que ficou gravado. Nomes e conversas inventados. Sem o Playwright, é pulado."""
+o que ficou gravado. Um quarto login, sem vendedor e sem ser gerente, vê só o cartão com os números do time.
+Nomes e conversas inventados. Sem o Playwright, é pulado."""
 
 import http.server
 import json
@@ -72,7 +73,8 @@ def test_gestao_e_inteligencia_no_navegador(base_pronta, tmp_path, monkeypatch):
     monkeypatch.setattr(m, "ITERACOES", 1000)
     monkeypatch.setattr(m.PainelHandler, "log_message", lambda self, *a, **k: None)   # sem uma linha por pedido na saída
     usuarios = {}
-    for nome, extra in (("gerente", {"gerente": True}), ("bruna", {"vendedor": BRUNA}), ("caio", {"vendedor": CAIO})):
+    for nome, extra in (("gerente", {"gerente": True}), ("bruna", {"vendedor": BRUNA}), ("caio", {"vendedor": CAIO}),
+                        ("carla", {})):   # carla: sem vendedor e sem ser gerente (só os números do time)
         salt = "11" * 16
         usuarios[nome] = {"salt": salt, "hash": m.hash_senha(SENHA, salt), "iteracoes": 1000, **extra}
     with open(m.USUARIOS_PATH, "w", encoding="utf-8") as f:
@@ -86,6 +88,7 @@ def test_gestao_e_inteligencia_no_navegador(base_pronta, tmp_path, monkeypatch):
         cfg = tmp_path / "cfg.json"
         cfg.write_text(json.dumps({"gerente": {"usuario": "gerente", "senha": SENHA},
                                    "vendedor": {"usuario": "bruna", "senha": SENHA, "nome": BRUNA},
+                                   "time": {"usuario": "carla", "senha": SENHA},
                                    "terceiro": "caio", "desligado": RAFAEL}), encoding="utf-8")
         prints = os.environ.get("MRMOTOS_PRINTS_GERENTE")   # pasta para guardar as telas (opcional, para conferir à mão)
         r = subprocess.run([node, os.path.join(RAIZ, "tests", "gerente_smoke.js"), f"http://127.0.0.1:{srv.server_address[1]}/",

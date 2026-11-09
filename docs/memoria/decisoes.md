@@ -248,7 +248,8 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   que a rede é compartilhada com outras duas pessoas. Não propor senha; no máximo descrever o risco.
 - **2026-11-08 · Login sem vendedor e sem ser gerente vê só os números do time (spec 019, decisão do dono).** `/api/eu`
   devolve escopo `time`; o `data.js` sai sem conversas (com `acesso` e `resumo_loja`), ficha e registros negados, até o
-  gerente ligar o login a um vendedor. Gerente sem vendedor segue vendo a loja.
+  gerente ligar o login a um vendedor. Gerente sem vendedor segue vendo a loja. Na tela (revisão de 08/11): não é gerente
+  (`gerenteNoPainel` olha o escopo); só a Visão Geral com o cartão do `resumo_loja` ("Peça ao gerente...") e o Estoque.
 - **2026-11-08 · O gerente desliga e religa um login pela tela, sem apagar** (`desligado` em `painel_usuarios.json`,
   que a troca de senha não tira). Cai na hora, até pelo veredus. Ninguém desliga o próprio nem o do dono; o acesso de
   outro gerente só o dono muda.

@@ -93,8 +93,13 @@ let modoServidor = false;
 let usuarioAtual = '';
 let vendedorAtual = '';   // login ligado a um vendedor (servidor.py --vincular): o painel abre na fila dele
 let ehGerenteAtual = false;   // mesma regra do servidor (_eh_gerente): um gerente pode estar ligado a um vendedor
-// Telas só do gerente: quem não tem vendedor ligado (ou é gerente mesmo ligado a um)
-const gerenteNoPainel = () => !vendedorAtual || ehGerenteAtual;
+let escopoAtual = '';   // /api/eu: "equipe" (gerente também), "carteira" ou "time" (sem vendedor e sem ser gerente)
+// O servidor mandou o data.js sem as conversas (login sem vendedor e sem ser gerente, spec 019): a tela mostra só os
+// números do time (resumo_loja) e o estoque, até o gerente ligar o login a um vendedor
+const semConversasDaLoja = () => !!(D.acesso && D.acesso.conversas === false);
+// Telas só do gerente: o gerente (mesmo ligado a um vendedor) ou quem não tem vendedor ligado (o computador da loja, sem
+// servidor), menos o login "time", que antes aparecia como gerente (revisão adversarial da 019)
+const gerenteNoPainel = () => ehGerenteAtual || (!vendedorAtual && escopoAtual !== 'time' && !semConversasDaLoja());
 // Número do checklist de cada pessoa (spec 018): o gerente vê o de todos; o vendedor, o próprio e o do time (sem virar
 // ranking). Abrindo o arquivo direto, sem servidor, é o computador da loja: vale como gerente
 const gerenteDoChecklist = () => ehGerenteAtual || !location.protocol.startsWith('http');
@@ -1354,6 +1359,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (typeof initGerente === 'function') initGerente();   // gestão do gerente e inteligência (gerente.js), depois das vistas
     initAlertaQuentes();
     try { initCelular(); } catch (e) { console.error('celular', e); }   // erro aqui não pode derrubar o resto da abertura
+    aplicarSemConversas();
 
     const dias = D.conversas.map(c => c._dia).filter(Boolean).sort();
     document.getElementById('headerPeriod').textContent = dias.length ? `${formatDia(dias[0])} a ${formatDia(dias[dias.length - 1])}` : '—';
@@ -1407,7 +1413,35 @@ function historicoDisponivel() {
     return HISTORICO_IA_ATIVO && gerenteNoPainel();
 }
 
+// Login sem vendedor e sem ser gerente (spec 019): só a Visão Geral (o cartão com os números do time) e o estoque. As
+// telas que dependem das conversas somem do menu, da barra de baixo e do "Ir para"
+const ABAS_SEM_CONVERSAS = ['overview', 'stock'];
+function aplicarSemConversas() {
+    const so = semConversasDaLoja();
+    document.body.classList.toggle('sem-conversas', so);
+    const card = document.getElementById('cardSoTime');
+    if (card) card.hidden = !so;
+    if (!so) return;
+    const fica = aba => ABAS_SEM_CONVERSAS.includes(aba);
+    document.querySelectorAll('.nav-tab').forEach(b => { if (!fica(b.dataset.tab)) b.hidden = true; });
+    document.querySelectorAll('.tabbar-item').forEach(b => { if (b.dataset.tabbar !== 'mais' && !fica(b.dataset.tabbar)) b.hidden = true; });
+    document.querySelectorAll('#navegacaoCompacta option').forEach(o => { if (!fica(o.value)) { o.hidden = true; o.disabled = true; } });
+    // Título de seção do menu sem nenhuma tela embaixo
+    document.querySelectorAll('.nav-secao').forEach(s => {
+        let el = s.nextElementSibling, alguma = false;
+        for (; el && !el.classList.contains('nav-secao'); el = el.nextElementSibling) alguma ||= el.classList.contains('nav-tab') && !el.hidden;
+        s.hidden = !alguma;
+    });
+    const r = D.resumo_loja || {};
+    const funil = FUNNEL_ORDER.filter(s => (r.funil || {})[s]);
+    card.innerHTML = `<h3 class="section-title" id="soTimeTitulo">${ic('users')} Números do time</h3>
+        <p class="intel-aviso intel-aviso-atencao">${ic('alert')} Peça ao gerente para ligar seu login a um vendedor.</p>
+        <div class="intel-numeros"><div><strong class="intel-heroi">${fmt(r.conversas || 0)}</strong><small>conversas no painel</small></div>
+            ${funil.map(s => `<div><strong>${fmt(r.funil[s])}</strong><small>${esc(FUNNEL_LABELS[s])}</small></div>`).join('')}</div>`;
+}
+
 function showTab(name) {
+    if (semConversasDaLoja() && !ABAS_SEM_CONVERSAS.includes(name)) name = 'overview';
     if (name === 'history' && !historicoDisponivel()) name = 'overview';
     if (name === 'saude' && !(modoServidor && gerenteNoPainel())) name = 'overview';   // tela de Saúde: só o gerente
     // Outra tela abre do topo, como uma página nova (antes ela abria na altura em que a anterior estava)

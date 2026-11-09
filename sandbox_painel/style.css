@@ -6688,6 +6688,11 @@ td.empty .vazio-texto { display: inline; }
 .at-motivo { gap: 6px; padding: 4px 2px 0; }
 .at-motivo .btn-secondary { min-height: 36px; padding: 0 12px; background: var(--fill-2); }
 .at-motivo > span { flex: 1 0 100%; }
+/* Login sem vendedor e sem ser gerente (spec 019): na Visão Geral só o cartão com os números do time (o resto viria
+   zerado), sem as vistas dela no menu e sem os filtros de período (eles filtram conversas) */
+.so-time { margin: 0 0 var(--sp-4); display: grid; gap: var(--sp-3); }
+.so-time > * { margin: 0; }
+.sem-conversas #content-overview > :not(#cardSoTime), .sem-conversas .nav-sub[data-sub-de="overview"], .sem-conversas .filter-bar { display: none; }
 @media (max-width: 768px) {
     .intel-linha { grid-template-columns: minmax(0, 1fr) 3.6em; }
     .intel-linha .intel-barra { grid-column: 1 / -1; grid-row: 2; }

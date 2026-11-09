@@ -99,6 +99,7 @@ async function sincronizar() {
         usuarioAtual = quem.usuario;
         vendedorAtual = quem.vendedor || '';
         escopoCarteira = quem.escopo === 'carteira';
+        escopoAtual = quem.escopo || '';   // "time": sem vendedor e sem ser gerente, não vê as ferramentas do gerente
         ehGerenteAtual = quem.gerente === true;   // o servidor responde com a regra dele (_eh_gerente)
         const verHistorico = historicoDisponivel();
         document.getElementById('tab-history').hidden = !verHistorico;
