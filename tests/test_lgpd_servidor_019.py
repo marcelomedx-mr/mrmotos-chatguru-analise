@@ -148,6 +148,43 @@ def test_id_desconhecido_com_a_chave_vai_como_hmac(loja, tmp_path, monkeypatch):
     assert linha["depois"]["id_hash"] == hmac.new(b"k" * 32, b"5562999990000", hashlib.sha256).hexdigest()[:16]
 
 
+# Revisão adversarial da 019 (achado 8): cada id inventado em /api/conversa gravava uma linha, sem teto. Agora, por login e
+# minuto, no máximo SUSPEITAS_POR_MINUTO leituras negadas ou de id fora do painel viram linha; das de id fora do painel,
+# só uma amostra (AMOSTRA_FORA_DO_PAINEL). As demais são só contadas e saem numa linha "leituras_poupadas" quando o
+# minuto vira. A memória das leituras repetidas tem teto de verdade (as mais antigas saem).
+def test_leituras_suspeitas_tem_teto_por_login(loja, monkeypatch):
+    m, porta, dados = loja
+    monkeypatch.setattr(m, "SUSPEITAS_POR_MINUTO", 3)
+    monkeypatch.setattr(m, "AMOSTRA_FORA_DO_PAINEL", 2)
+    for i in range(10):                                                   # ids inventados: negados para a carteira
+        assert pedir(porta, "GET", f"/api/conversa/inventado{i}", "beto")[0] == 403
+    assert pedir(porta, "GET", "/api/conversa/outro", "beto")[0] == 403    # do painel, fora da carteira: ainda cabe
+    assert pedir(porta, "GET", "/api/conversa/meu", "beto")[0] == 200      # leitura normal não tem teto
+    for i in range(5):                                                    # outro login, outra conta
+        assert pedir(porta, "GET", f"/api/conversa/outro{i}x", "ana")[0] == 200
+    linhas = _registros(dados)
+    negadas = [r for r in linhas if r["tipo"] == "conversa_negada"]
+    assert [r["id"] for r in negadas] == [None, None, "outro"]            # 2 de amostra (com hash) + a do painel
+    assert len([r for r in linhas if r["tipo"] == "conversa_aberta" and r["por"] == "ana"]) == 2
+    assert [r["id"] for r in linhas if r["tipo"] == "conversa_aberta" and r["por"] == "beto"] == ["meu"]
+    assert not [r for r in linhas if r["tipo"] == "leituras_poupadas"]
+    # passado o minuto, a próxima leitura do login leva o total do que não virou linha
+    m._suspeitas["beto"]["inicio"] -= 61
+    assert pedir(porta, "GET", "/api/conversa/inventado99", "beto")[0] == 403
+    [resumo] = [r for r in _registros(dados) if r["tipo"] == "leituras_poupadas"]
+    assert resumo["por"] == "beto" and resumo["id"] is None and resumo["depois"] == {"poupadas": 8, "janela_s": 60}
+    assert "inventado" not in json.dumps(_registros(dados))
+
+
+def test_memoria_das_leituras_tem_teto(loja, monkeypatch):
+    m, _, _ = loja
+    monkeypatch.setattr(m, "LEITURAS_MAX", 5)
+    for i in range(20):
+        m.auditar_leitura("conversa_aberta", f"c{i}", "ana", True, {})
+    assert len(m._leituras) == 5
+    assert ("conversa_aberta", "ana", "c0") not in m._leituras and ("conversa_aberta", "ana", "c19") in m._leituras
+
+
 # ── exportar a fila ──────────────────────────────────────────────────────────────────────────────────────────────
 
 def test_exportar_a_fila_fica_registrado(loja):

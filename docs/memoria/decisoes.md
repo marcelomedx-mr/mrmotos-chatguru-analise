@@ -264,7 +264,9 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   abertas vai para "Sem vendedor" (spec: "o resto vai para Sem dono"; corrigido na revisão de 08/11, que antes o
   deixava com quem saiu); as encerradas (venda, perda) ficam no histórico dele. A gravação confere a assinatura da prévia.
 - **2026-11-08 · Leitura auditada sem dado pessoal**: abrir a conversa grava o id (id que não é do painel vai como
-  hash), login certo e errado com o IP (nome que não existe fica de fora), exportar com "N linhas".
+  hash), login certo e errado com o IP (nome que não existe fica de fora), exportar com "N linhas". Com teto (revisão
+  de 08/11): por login e minuto, até 20 leituras negadas ou de id fora do painel viram linha (de id fora, 5 de amostra);
+  o resto sai num total (`leituras_poupadas`) quando o minuto vira. Por quê: cada id inventado gravava uma linha.
 - **2026-11-08 · A tela do gerente (Atendimento › Gestão, `sandbox_painel/gerente.js`) troca os comandos no computador do
   servidor**: acessos, horário da loja, folgas, clientes de quem saiu e a lista Sem dono; "Atualizar agora" fica em
   Atualizações e pendências. A tela não oferece o que o servidor recusaria (o próprio acesso, o do dono), e o lote pago da

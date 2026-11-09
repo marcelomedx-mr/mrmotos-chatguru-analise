@@ -106,6 +106,7 @@ import sys
 import threading
 import time
 import unicodedata
+from collections import OrderedDict
 from datetime import date, datetime, timedelta
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
@@ -487,25 +488,58 @@ def dia_valido(valor):
 # Auditoria de leitura (spec 019, F): abrir a conversa vai para o registros_log.jsonl só com o id opaco da conversa do
 # painel (um id que não é do painel pode ser um telefone digitado no endereço: vai só um hash curto). A mesma pessoa
 # reabrindo a mesma conversa em LEITURA_REPETIDA_SEGUNDOS não gera outra linha (a ficha pede de novo ao navegar).
+# Com teto (revisão adversarial da 019, achado 8): por login e minuto, só SUSPEITAS_POR_MINUTO leituras negadas ou de id
+# fora do painel viram linha e, das de id fora do painel, só uma amostra (AMOSTRA_FORA_DO_PAINEL); as demais são só
+# contadas e o total sai numa linha "leituras_poupadas" quando o minuto vira. A memória das leituras recentes guarda no
+# máximo LEITURAS_MAX (as mais antigas saem).
 LEITURA_REPETIDA_SEGUNDOS = 10 * 60
-_leituras = {}
+LEITURAS_MAX = 5000
+SUSPEITAS_POR_MINUTO = 20
+AMOSTRA_FORA_DO_PAINEL = 5
+JANELA_SUSPEITAS_SEGUNDOS = 60
+_leituras = OrderedDict()   # (tipo, login, id) → quando; a mais antiga primeiro
+_suspeitas = {}             # login → {"inicio", "linhas", "fora", "poupadas"} do minuto em curso
 
 
 def hash_curto(valor):
     return hashlib.sha256(str(valor).encode("utf-8")).hexdigest()[:16]
 
 
+def _janela_de_suspeitas(usuario, agora):
+    """O minuto em curso das leituras suspeitas do login (chamar com a _lock). Ao virar o minuto, o total do que não virou
+    linha vai numa linha "leituras_poupadas"."""
+    janela = _suspeitas.get(usuario)
+    if janela is not None and agora - janela["inicio"] < JANELA_SUSPEITAS_SEGUNDOS:
+        return janela
+    if janela is not None and janela["poupadas"]:
+        auditar("leituras_poupadas", None, usuario, None,
+                {"poupadas": janela["poupadas"], "janela_s": JANELA_SUSPEITAS_SEGUNDOS})
+    if len(_suspeitas) > 1000:
+        _suspeitas.clear()
+    janela = _suspeitas[usuario] = {"inicio": agora, "linhas": 0, "fora": 0, "poupadas": 0}
+    return janela
+
+
 def auditar_leitura(tipo, chat_id, usuario, conhecida, depois):
-    """Uma linha por leitura (fora da _lock: esta função a usa). Devolve False quando a linha foi poupada (repetida)."""
+    """Uma linha por leitura (fora da _lock: esta função a usa). Devolve False quando a linha foi poupada (repetida ou
+    acima do teto de leituras suspeitas do login: negada ou de id fora do painel)."""
     agora = time.monotonic()
     chave = (tipo, usuario, chat_id)
     with _lock:
+        janela = _janela_de_suspeitas(usuario, agora)
         if agora - _leituras.get(chave, -LEITURA_REPETIDA_SEGUNDOS) < LEITURA_REPETIDA_SEGUNDOS:
             return False
-        if len(_leituras) > 5000:
-            for k in [k for k, t in _leituras.items() if agora - t >= LEITURA_REPETIDA_SEGUNDOS]:
-                _leituras.pop(k, None)
+        if tipo == "conversa_negada" or not conhecida:
+            if (janela["linhas"] >= SUSPEITAS_POR_MINUTO
+                    or (not conhecida and janela["fora"] >= AMOSTRA_FORA_DO_PAINEL)):
+                janela["poupadas"] += 1
+                return False
+            janela["linhas"] += 1
+            janela["fora"] += not conhecida
         _leituras[chave] = agora
+        _leituras.move_to_end(chave)
+        while len(_leituras) > LEITURAS_MAX:
+            _leituras.popitem(last=False)
         auditar(tipo, chat_id if conhecida else None, usuario, None,
                 dict(depois, **({} if conhecida else {"id_hash": impressao_do_id(chat_id)})))
     return True

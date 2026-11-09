@@ -265,6 +265,8 @@ ficam só o dia, o vendedor, o veículo, o ano e uma impressão digital do telef
 `dados/chave_telefones.bin`): nome, e-mail, telefone, placa e valores são descartados, e nada disso vai para a IA.
 
 Toda mudança em venda, retomada ou meta também fica em `dados/registros_log.jsonl` (quem, quando, antes e depois).
+Abrir uma conversa também (só o id). Leitura negada ou de id que não é do painel tem teto por login: até 20 por
+minuto viram linha (de id fora do painel, 5); o resto entra num total (`leituras_poupadas`).
 
 ## Avaliação do atendimento (Atendimento › Time › Avaliação do atendimento)
 
