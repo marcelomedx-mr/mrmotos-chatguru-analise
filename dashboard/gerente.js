@@ -695,7 +695,7 @@ function gerDesenharFaixaSemDono() {
     const n = itens.filter(i => !gerEstado.assumidos.has(i.id)).length;
     el.hidden = false;
     el.innerHTML = `<details class="ger-faixa-det"${aberto ? ' open' : ''}>
-        <summary>${ic('user-x')} <strong>Sem dono:</strong> ${n ? `${n} ${n === 1 ? 'cliente novo esperando' : 'clientes novos esperando'} alguém assumir` : 'nenhum cliente esperando agora'}</summary>
+        <summary>${ic('user-x')} <strong>Sem dono:</strong> ${n ? `${n} ${n === 1 ? 'cliente' : 'clientes'} para assumir` : 'nenhum cliente esperando agora'}</summary>
         <p class="chart-help">${gerVendedorDoLogin()
             ? 'Chegaram nos últimos 7 dias e ninguém do time respondeu. Quem assume vira o vendedor do cliente; conta na sua avaliação a partir de agora.'
             : 'Chegaram nos últimos 7 dias e ninguém do time respondeu. Cada vendedor assume pela fila dele.'}</p>
@@ -766,7 +766,7 @@ function gerDesenharFaixaVoltas() {
         || 'Cliente que perdemos volta para esta lista no tempo certo do motivo: crédito negado, de 30 a 45 dias depois; parou de responder, de 30 a 60; desistiu, de 60 a 120; achou caro, quando entra moto mais barata. Quem comprou em outra loja não é chamado.';
     el.hidden = false;
     el.innerHTML = `<details class="ger-faixa-det"${aberto ? ' open' : ''}>
-        <summary>${ic('repeat')} <strong>Voltar a chamar:</strong> ${voltas.length} ${voltas.length === 1 ? 'cliente perdido que já dá para chamar de novo' : 'clientes perdidos que já dá para chamar de novo'}</summary>
+        <summary>${ic('repeat')} <strong>Voltar a chamar:</strong> ${voltas.length} ${voltas.length === 1 ? 'cliente perdido' : 'clientes perdidos'}</summary>
         <ul class="ger-lista">${voltas.slice(0, 30).map(v => {
             const c = D.conversas.find(x => x.id === v.id);
             const detalhe = [intelVoltaTexto(v), v.dias != null ? `perdido há ${v.dias} ${v.dias === 1 ? 'dia' : 'dias'}` : '', gerente && v.vendedor ? gerCurto(v.vendedor) : ''];

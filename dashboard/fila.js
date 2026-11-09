@@ -1111,7 +1111,8 @@ function renderOpportunities(R) {
         const leadsFora = R.filter(c => c._fora && c.ultimo_autor === 'lead' && !c._fechado && !isRetomado(c));
         if (leadsFora.length > 0) {
             overnightBanner.hidden = false;
-            overnightBanner.innerHTML = `<span>${ic('moon')} <strong>${fmt(leadsFora.length)}</strong> cliente(s) escreveram fora do horário comercial e aguardam retorno</span>
+            const um = leadsFora.length === 1;
+            overnightBanner.innerHTML = `<span>${ic('moon')} <strong>${fmt(leadsFora.length)}</strong> ${um ? 'cliente escreveu' : 'clientes escreveram'} fora do horário e ${um ? 'aguarda' : 'aguardam'} retorno</span>
                 <button type="button" class="btn-action" id="btnAtenderForaHorario">Atender plantão →</button>`;
             document.getElementById('btnAtenderForaHorario')?.addEventListener('click', () => {
                 window.atenderListaEspecifica(leadsFora.map(c => c.id), 'Plantão / Fora do Horário');

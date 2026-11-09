@@ -123,7 +123,8 @@ foi descoberta.
 - **2026-11-08 · O Linux do CI não tem a Segoe UI: a fonte lá é mais larga (mede como a Verdana daqui).** A rolagem
   lateral do `test_sandbox_navegador` (1442/1462 px) e o cartão de 324 px vinham disso, não do Chromium (seguiu com o 156
   fixo). Texto que não pode quebrar precisa poder encolher; o teste confere também com letras espaçadas (`comFonteLarga`).
-  Para ver aqui: `*{font-family:Verdana!important}` no navegador.
+  Para ver aqui (09/11): `$env:NODE_OPTIONS='--require ./tests/fonte_larga.js'` antes do pytest troca a Segoe UI pela
+  Verdana nos testes de navegador (um `*{font-family:Verdana!important}` derruba a conferência do apple.css).
 - **2026-11-08 · No Linux o `shutil.rmtree` apaga por descritor:** `os.rmdir("dados", dir_fd=fd)`, nome relativo. Quem
   audita caminho (a guarda) tem de juntar o nome à pasta do `dir_fd`, não à pasta atual; no Windows não há `dir_fd`.
 - **2026-10-21 · Nesta máquina a bateria passa inteira** com `PYTHONIOENCODING=utf-8` (sem ela, falha o

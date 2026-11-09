@@ -3399,6 +3399,8 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
     display: flex;
     align-items: center;
     gap: 0.35rem;
+    min-width: 0;
+    overflow-wrap: anywhere;   /* nome longo de moto quebra em vez de alargar a página em 320 px (fonte larga, 09/11/2026) */
     color: var(--text-secondary);
 }
 .sla-faixa-val {
@@ -5904,6 +5906,14 @@ details > summary::-webkit-details-marker { display: none; }
     #content-opportunities .results-bar { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
     #content-opportunities .results-bar > span:first-child { grid-column: 1; }
     #btnExportFila { display: none; }
+    /* Com fonte larga (Linux do CI, 09/11/2026) o 1º cliente ficava atrás da barra de baixo (y=805, barra em 794); no
+       celular de verdade a barra do navegador ainda come a tela. Plantão e contagem viram uma linha cada */
+    #content-opportunities .results-bar { padding: 4px 0; }
+    .opp-overnight-banner:not([hidden]) {
+        display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 12px; font-size: var(--fs-sm); line-height: 1.3;
+    }
+    .opp-overnight-banner > span { flex: 1; min-width: 0; }
+    .opp-overnight-banner > .btn-action { flex-shrink: 0; }
 
     /* Cartão compacto do cliente: sem os rótulos de tabela, prioridade e nome na 1ª linha, moto e etapa numa linha,
        sem a linha do telefone (WhatsApp nos botões; copiar o telefone fica na ficha). Era 1 cliente por tela (501 px) */
@@ -6092,8 +6102,8 @@ details > summary::-webkit-details-marker { display: none; }
 .aval { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
 .aval-intro { margin: 0; }
 .aval-topo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-.aval-semana { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-sm, 13px); color: var(--text-secondary); }
-.aval-semana select { min-height: 36px; max-width: 100%; }
+.aval-semana { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; min-width: 0; font-size: var(--fs-sm, 13px); color: var(--text-secondary); }
+.aval-semana select { min-height: 36px; max-width: 100%; min-width: 0; flex: 1 1 auto; }
 .aval-legenda { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .aval-chip { display: inline-flex; align-items: center; min-width: 3.2em; justify-content: center; padding: 2px 8px; border-radius: var(--radius-full);
     font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-primary); background: var(--fill-3); white-space: nowrap; }

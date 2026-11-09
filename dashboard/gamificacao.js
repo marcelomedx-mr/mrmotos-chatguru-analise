@@ -447,9 +447,8 @@ function renderMinhaSemana() {
     el.hidden = false;
     el.innerHTML = `<button type="button" class="jogo-mini-abrir" data-jogo="abrir">
             <span class="jogo-mini-linha">${ic('star')} <strong>${s.estrelas || 0}/${s.possiveis || 0}</strong>
-            · ${ic('flame')} ${seq.dias || 0} ${seq.dias === 1 ? 'dia limpo' : 'dias limpos'}${seq.voltou ? ' (de volta!)' : ''}
-            ${b.time && b.time.no_prazo && b.time.no_prazo.taxa != null ? `· time ${jogoPct(b.time.no_prazo.taxa)} de ${jogoPct(b.time.meta.alvo)}` : ''}</span>
-            <span class="jogo-rotulo">Sua semana no jogo do atendimento</span></button>
+            · ${ic('flame')} ${seq.dias || 0} ${seq.dias === 1 ? 'dia limpo' : 'dias limpos'}${seq.voltou ? ' (de volta!)' : ''}</span>
+            <span class="jogo-rotulo">Sua semana no jogo${b.time && b.time.no_prazo && b.time.no_prazo.taxa != null ? ` · time ${jogoPct(b.time.no_prazo.taxa)} de ${jogoPct(b.time.meta.alvo)}` : ''}</span></button>
         ${risco.length ? `<p class="jogo-risco">${ic('alert')} ${esc(jogoTextoRisco(risco.length, fecha, seq.dias || 0, b.base_ate && b.base_ate.whatsapp))}
             <button type="button" class="btn-tool btn-tool-destaque" data-jogo="ver-clientes">${ic('play')} Ver clientes</button></p>` : ''}`;
 }
