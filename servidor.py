@@ -601,24 +601,48 @@ def _referencia(valor):
         return datetime.now().replace(second=0, microsecond=0)
 
 
-def fila_sem_dono(conversas, ajustes, vendas, referencia):
+def _escreveu_de_novo(c, ajustes, inativos, corte):
+    """Desde quando o cliente espera, se a conversa ficou sem dono por alguém sair (revisão adversarial da 019): o dono
+    é um vendedor desligado (`inativos`) ou a redistribuição/o gerente a deixou "Sem vendedor", e o cliente escreveu
+    depois disso (do desligamento ou da transferência), nos últimos SEM_DONO_DIAS dias, e ninguém respondeu. Senão None."""
+    ajuste = (ajustes or {}).get(c.get("id")) or {}
+    resp = responsavel_do_ajuste(ajustes, c.get("id"))
+    if resp and _sem_vendedor(resp):
+        marco = ajuste.get("responsavel_em") or ajuste.get("em") or ""
+    elif (dono := dono_da_conversa(c, ajustes)) in (inativos or {}):
+        info = inativos[dono]
+        marco = (info.get("desde") if isinstance(info, dict) else None) or ""
+    else:
+        return None
+    escreveu = c.get("ult_msg_cliente_iso") or ""
+    if c.get("ultimo_autor") != "lead" or not escreveu or escreveu <= marco or escreveu[:10] < corte:
+        return None
+    return escreveu
+
+
+def fila_sem_dono(conversas, ajustes, vendas, referencia, inativos=None):
     """Leads novos (chegaram nos últimos SEM_DONO_DIAS dias, contados por dia) sem resposta de ninguém do time
-    (vendedor_principal "Sem vendedor"), sem transferência e sem venda confirmada. Quem espera há mais tempo primeiro.
+    (vendedor_principal "Sem vendedor"), sem transferência e sem venda confirmada; e o cliente de quem saiu que escreveu
+    de novo (_escreveu_de_novo, `de_quem_saiu`, chegou_em = a mensagem nova). Quem espera há mais tempo primeiro.
     Só o que a tela precisa para decidir: sem nome nem telefone (quem assume passa a ver tudo na carteira)."""
     ref = _referencia(referencia)
     corte = (ref - timedelta(days=SEM_DONO_DIAS)).date().isoformat()
     fila = []
     for c in conversas or []:
         cid = c.get("id")
-        if (not cid or not _sem_vendedor(c.get("vendedor_principal")) or not _sem_vendedor(responsavel_do_ajuste(ajustes, cid))
-                or ((vendas or {}).get(cid) or {}).get("status") == "confirmada"):
+        if not cid or ((vendas or {}).get(cid) or {}).get("status") == "confirmada":
             continue
-        chegou = c.get("primeira_msg_iso") or ""
-        if chegou[:10] < corte:
+        item = {}
+        if (_sem_vendedor(c.get("vendedor_principal")) and _sem_vendedor(responsavel_do_ajuste(ajustes, cid))
+                and (c.get("primeira_msg_iso") or "")[:10] >= corte):
+            chegou = c.get("primeira_msg_iso")
+        elif (chegou := _escreveu_de_novo(c, ajustes, inativos, corte)) is not None:
+            item = {"de_quem_saiu": True}
+        else:
             continue
         fila.append({"id": cid, "chegou_em": chegou or None, "ultima_msg_iso": c.get("ultima_msg_iso"),
                      "canal": c.get("canal"), "marca": c.get("marca"), "modelo": c.get("modelo"),
-                     "prioridade": _prioridade(c, ajustes), "funil": c.get("funil"), "msgs_lead": c.get("msgs_lead")})
+                     "prioridade": _prioridade(c, ajustes), "funil": c.get("funil"), "msgs_lead": c.get("msgs_lead"), **item})
     fila.sort(key=lambda x: (x["chegou_em"] or "", x["id"]))
     return fila
 
@@ -626,27 +650,35 @@ def fila_sem_dono(conversas, ajustes, vendas, referencia):
 def plano_redistribuicao(conversas, ajustes, vendas, retomadas, saiu, recebedores, referencia):
     """A carteira de `saiu` dividida em rodízio entre `recebedores` (já em ordem): só as abertas e quentes
     (prioridade alta ou média, mensagem nos últimos REDISTRIBUIR_DIAS dias, sem venda confirmada, sem retomada que
-    encerrou e sem gargalo de venda fechada). Alta antes de média e, em cada uma, a mais recente primeiro. O resto fica
-    como está (sem dono ativo; o gerente vê). Sem recebedores, nada é dividido."""
+    encerrou e sem gargalo de venda fechada). Alta antes de média e, em cada uma, a mais recente primeiro. O resto das
+    abertas (frias ou antigas) vai para "Sem vendedor" (`sem_dono`, decisão do dono na spec: o gerente vê e, se o cliente
+    escrever de novo, ele aparece na fila Sem dono); as encerradas ficam no histórico de quem saiu. Sem recebedores, nada
+    é dividido."""
     corte = (_referencia(referencia) - timedelta(days=REDISTRIBUIR_DIAS)).strftime("%Y-%m-%dT%H:%M")
     carteira = [c for c in conversas or [] if c.get("id") and dono_da_conversa(c, ajustes) == saiu]
-    quentes = []
+    quentes, frias = [], []
     for c in carteira:
         cid, prioridade = c["id"], _prioridade(c, ajustes)
         lista = (retomadas or {}).get(cid) or []
         ultima_retomada = lista[-1] if lista and isinstance(lista[-1], dict) else {}
         gargalo = campos_que_valem(ajustes, c).get("gargalo_cod") or c.get("gargalo_cod")
-        if (prioridade in PRIORIDADES_QUENTES and (c.get("ultima_msg_iso") or "") >= corte
-                and ((vendas or {}).get(cid) or {}).get("status") != "confirmada"
-                and ultima_retomada.get("resultado") not in RESULTADOS_QUE_ENCERRAM and gargalo not in GARGALOS_ENCERRADOS):
+        if (((vendas or {}).get(cid) or {}).get("status") == "confirmada"
+                or ultima_retomada.get("resultado") in RESULTADOS_QUE_ENCERRAM or gargalo in GARGALOS_ENCERRADOS):
+            continue   # encerrada: fica no histórico de quem saiu
+        if prioridade in PRIORIDADES_QUENTES and (c.get("ultima_msg_iso") or "") >= corte:
             quentes.append((c, prioridade))
+        else:
+            frias.append((c, prioridade))
     quentes.sort(key=lambda x: x[0]["id"])
     quentes.sort(key=lambda x: x[0].get("ultima_msg_iso") or "", reverse=True)
     quentes.sort(key=lambda x: PRIORIDADES_QUENTES.index(x[1]))
     plano = [{"id": c["id"], "para": recebedores[i % len(recebedores)], "prioridade": p,
               "ultima_msg_iso": c.get("ultima_msg_iso"), "funil": c.get("funil")}
              for i, (c, p) in enumerate(quentes)] if recebedores else []
-    return {"plano": plano, "total": len(plano), "ficam_sem_dono": len(carteira) - len(plano)}
+    sem_dono = [{"id": c["id"], "prioridade": p, "ultima_msg_iso": c.get("ultima_msg_iso"), "funil": c.get("funil")}
+                for c, p in sorted(frias, key=lambda x: x[0]["id"])]
+    return {"plano": plano, "total": len(plano), "sem_dono": sem_dono, "ficam_sem_dono": len(sem_dono),
+            "encerradas": len(carteira) - len(quentes) - len(frias)}
 
 
 def resumo_da_loja(conversas):
@@ -2112,7 +2144,8 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         referencia = self._referencia_do_painel(dados)
         with _lock:
             ajustes, vendas = carregar(AJUSTES_PATH, {}), carregar(VENDAS_PATH, {})
-        fila = fila_sem_dono(dados.get("conversas"), ajustes, vendas, referencia)
+            inativos = carregar(VENDEDORES_INATIVOS_PATH, {})
+        fila = fila_sem_dono(dados.get("conversas"), ajustes, vendas, referencia, inativos)
         self._json(200, {"itens": fila, "total": len(fila), "dias": SEM_DONO_DIAS, "referencia": referencia})
 
     def _post_assumir(self, req):
@@ -2133,10 +2166,11 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
         referencia = self._referencia_do_painel(dados)
         agora = datetime.now().strftime("%Y-%m-%dT%H:%M")
         with _lock:
-            if vendedor in carregar(VENDEDORES_INATIVOS_PATH, {}):
+            inativos = carregar(VENDEDORES_INATIVOS_PATH, {})
+            if vendedor in inativos:
                 return self._json(403, {"erro": "Seu vendedor está desligado: fale com o gerente."})
             ajustes, vendas = carregar(AJUSTES_PATH, {}), carregar(VENDAS_PATH, {})
-            if not fila_sem_dono([c], ajustes, vendas, referencia):
+            if not fila_sem_dono([c], ajustes, vendas, referencia, inativos):
                 dono = dono_da_conversa(c, ajustes)
                 return self._json(409, {"erro": (f"{dono} já está com este cliente." if not _sem_vendedor(dono) else
                                                  "Este cliente não está mais na fila Sem dono: fale com o gerente.")})
@@ -2167,7 +2201,8 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
                                  carregar(RETOMADAS_PATH, {}), saiu, escolhidos, self._referencia_do_painel(dados))
         corpo = {"vendedor": saiu, "candidatos": candidatos, "para": escolhidos, **r,
                  "regra": {"prioridades": list(PRIORIDADES_QUENTES), "dias": REDISTRIBUIR_DIAS}}
-        corpo["assinatura"] = hash_curto(json.dumps({k: corpo[k] for k in ("vendedor", "para", "plano")}, sort_keys=True))
+        corpo["assinatura"] = hash_curto(json.dumps({k: corpo[k] for k in ("vendedor", "para", "plano", "sem_dono")},
+                                                    sort_keys=True))
         return 200, corpo
 
     def _get_redistribuir(self):
@@ -2204,18 +2239,19 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
                 return self._json(409, {"erro": "A carteira mudou desde a prévia: confira de novo.", "previa": previa})
             ajustes = carregar(AJUSTES_PATH, {})
             conversas = {c.get("id"): c for c in self._dados_painel().get("conversas") or []}
-            for item in previa["plano"]:
+            # as quentes para quem recebe; as abertas frias ou antigas para "Sem vendedor" (a fila Sem dono as traz de
+            # volta se o cliente escrever)
+            for item in previa["plano"] + [dict(s, para="Sem vendedor") for s in previa["sem_dono"]]:
                 cid, c, antes = item["id"], conversas.get(item["id"]) or {}, ajustes.get(item["id"])
                 depois = ajuste_da_transferencia(antes, c, item["para"], self.usuario, agora, {"redistribuido_de": saiu})
                 auditar("redistribuicao", cid, self.usuario, antes, depois)
                 ajustes[cid] = depois
-            if previa["plano"]:
+            if previa["plano"] or previa["sem_dono"]:
                 salvar(AJUSTES_PATH, ajustes)
         self._json(200, {"ok": True, "transferidas": previa["total"], "ficam_sem_dono": previa["ficam_sem_dono"],
-                         "plano": previa["plano"]})
+                         "encerradas": previa["encerradas"], "plano": previa["plano"]})
 
     # ── "Atualizar agora" (spec 019): pede uma rodada leve à vigia que roda dentro deste servidor ──────────────────
-
     def _estado_atualizar(self):
         """O que a tela do gerente mostra: a vigia, o pedido (esperando, rodando, o último), a rodada em curso, o que
         vai rodar e se a IA espera a confirmação de um lote pago (com o número da última rodada)."""

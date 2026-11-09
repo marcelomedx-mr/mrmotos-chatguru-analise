@@ -95,18 +95,22 @@ const copia = x => JSON.parse(JSON.stringify(x));   // objeto do vm vira objeto 
         'ordem alfabética, nunca por desempenho');
 }
 
-// 6. Redistribuir: a prévia em português, por pessoa em ordem alfabética
+// 6. Redistribuir: a prévia em português, por pessoa em ordem alfabética. Revisão adversarial (achado 6): as abertas
+// frias ou antigas vão para Sem dono (decisão do dono na spec); as encerradas ficam no histórico de quem saiu
 {
-    const previa = { vendedor: 'Saiu', para: ['Caio', 'Ana'], total: 3, ficam_sem_dono: 5,
+    const previa = { vendedor: 'Saiu', para: ['Caio', 'Ana'], total: 3, ficam_sem_dono: 5, encerradas: 2,
         plano: [{ id: 'a', para: 'Caio' }, { id: 'b', para: 'Ana' }, { id: 'c', para: 'Caio' }] };
     const r = copia(g.gerResumoPrevia(previa, n => n));
     assert.deepEqual(r.porPessoa, [{ para: 'Ana', n: 1 }, { para: 'Caio', n: 2 }]);
-    assert.equal(r.texto, '3 conversas quentes vão para: Ana 1, Caio 2. 5 ficam sem vendedor ativo (frias ou antigas).');
-    assert.equal(g.gerResumoPrevia({ ...previa, plano: [], total: 0, ficam_sem_dono: 2 }, n => n).texto,
-        'Nenhuma conversa quente para dividir. 2 ficam sem vendedor ativo (frias ou antigas).');
-    assert.equal(g.gerResumoPrevia({ ...previa, plano: [], total: 0, ficam_sem_dono: 0 }, n => n).texto, 'Nenhuma conversa na carteira.');
-    assert.equal(g.gerResumoPrevia({ ...previa, plano: [{ id: 'a', para: 'Ana' }], total: 1, ficam_sem_dono: 1 }, n => n).texto,
-        '1 conversa quente vai para: Ana 1. 1 fica sem vendedor ativo (fria ou antiga).');
+    assert.equal(r.gravar, 8, 'o botão grava as quentes e as que vão para Sem dono');
+    assert.equal(r.texto, '3 conversas quentes vão para: Ana 1, Caio 2. 5 frias ou antigas vão para Sem dono. 2 encerradas ficam no histórico de quem saiu.');
+    assert.equal(g.gerResumoPrevia({ ...previa, plano: [], total: 0, ficam_sem_dono: 2, encerradas: 0 }, n => n).texto,
+        'Nenhuma conversa quente para dividir. 2 frias ou antigas vão para Sem dono.');
+    assert.equal(g.gerResumoPrevia({ ...previa, plano: [], total: 0, ficam_sem_dono: 0, encerradas: 3 }, n => n).texto,
+        'Nenhuma conversa quente para dividir. 3 encerradas ficam no histórico de quem saiu.');
+    assert.equal(g.gerResumoPrevia({ ...previa, plano: [], total: 0, ficam_sem_dono: 0, encerradas: 0 }, n => n).texto, 'Nenhuma conversa na carteira.');
+    assert.equal(g.gerResumoPrevia({ ...previa, plano: [{ id: 'a', para: 'Ana' }], total: 1, ficam_sem_dono: 1, encerradas: 1 }, n => n).texto,
+        '1 conversa quente vai para: Ana 1. 1 fria ou antiga vai para Sem dono. 1 encerrada fica no histórico de quem saiu.');
 }
 
 // 7. "Atualizar agora": nunca pede o lote pago sem o número que o gerente viu; vigia parada não oferece botão
@@ -226,6 +230,9 @@ const copia = x => JSON.parse(JSON.stringify(x));   // objeto do vm vira objeto 
     assert.equal(copia(g.gerLinhaSemDono({ id: 'y', chegou_em: '2026-11-05T09:00', modelo: 'N/I', msgs_lead: 1 }, '2026-11-08T10:40')).sub, 'chegou há 3 dias • 1 mensagem');
     assert.equal(copia(g.gerLinhaSemDono({ id: 'y', chegou_em: '2026-11-08T10:35', msgs_lead: 0 }, '2026-11-08T10:40')).titulo, 'Moto não identificada');
     assert.equal(copia(g.gerLinhaSemDono({ id: 'y', chegou_em: '2026-11-08T10:35' }, '2026-11-08T10:40')).sub, 'chegou há 5 min');
+    // cliente de quem saiu que escreveu de novo (revisão adversarial, achado 6)
+    assert.equal(copia(g.gerLinhaSemDono({ id: 'y', chegou_em: '2026-11-08T10:35', de_quem_saiu: true }, '2026-11-08T10:40')).sub,
+        'cliente de quem saiu, escreveu de novo há 5 min');
 }
 
 console.log('Regras da gestão do gerente e da inteligência ok');

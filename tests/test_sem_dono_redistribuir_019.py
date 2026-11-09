@@ -10,6 +10,7 @@
 """
 
 import json
+import os
 
 import pytest
 
@@ -205,7 +206,10 @@ def test_previa_divide_as_quentes_em_rodizio_entre_quem_trabalha(loja):
     assert status == 200
     assert corpo["vendedor"] == CAIO and corpo["candidatos"] == [BETO, DUDA] and corpo["para"] == [BETO, DUDA]
     assert [(p["id"], p["para"], p["prioridade"]) for p in corpo["plano"]] == PLANO
-    assert corpo["total"] == 4 and corpo["ficam_sem_dono"] == 5            # c3, c4, c5, c7 e c9
+    # revisão adversarial (achado 6): as abertas frias ou antigas vão para Sem dono (decisão do dono na spec); as
+    # encerradas (venda, perda, venda fechada) ficam no histórico de quem saiu
+    assert corpo["total"] == 4 and corpo["ficam_sem_dono"] == 2 and corpo["encerradas"] == 3   # c3, c4 | c5, c7, c9
+    assert [(s["id"], s["prioridade"]) for s in corpo["sem_dono"]] == [("c3", "baixa"), ("c4", "alta")]
     assert corpo["regra"] == {"prioridades": ["alta", "media"], "dias": 30}
     assert len(corpo["assinatura"]) == 16
     assert "Cliente" not in json.dumps(corpo)                             # a tela junta pelo id
@@ -222,7 +226,7 @@ def test_gerente_grava_a_redistribuicao_da_previa(loja):
     _, porta, dados = loja
     previa = pedir(porta, "GET", "/api/redistribuir?vendedor=Caio%20Vendedor", "ana")[2]
     status, _, corpo = pedir(porta, "POST", "/api/redistribuir", "ana", {"vendedor": CAIO, "assinatura": previa["assinatura"]})
-    assert status == 200 and corpo["transferidas"] == 4 and corpo["ficam_sem_dono"] == 5
+    assert status == 200 and corpo["transferidas"] == 4 and corpo["ficam_sem_dono"] == 2
     ajustes = _ajustes(dados)
     assert {cid: ajustes[cid]["campos"]["responsavel"] for cid, _, _ in PLANO} == {cid: para for cid, para, _ in PLANO}
     assert ajustes["c8"]["campos"] == {"prioridade": "alta", "responsavel": DUDA} and ajustes["c8"]["obs"] == "corrigido"
@@ -231,12 +235,16 @@ def test_gerente_grava_a_redistribuicao_da_previa(loja):
     assert all(ajustes[cid]["responsavel_em"] == ajustes[cid]["em"] and ajustes[cid]["por"] == "ana" for cid in ("c1", "c2"))
     assert {k: ajustes["c8"][k] for k in ("por", "em")} == {"por": "caio", "em": "2026-11-02T11:00"}
     assert ajustes["c8"]["responsavel_em"] > ajustes["c8"]["em"]
-    assert "c3" not in ajustes and "c4" not in ajustes                     # o resto fica como está
+    # as frias ou antigas vão para Sem dono, registradas; as encerradas ficam com quem saiu
+    assert all(ajustes[cid]["campos"] == {"responsavel": SV} and ajustes[cid]["redistribuido_de"] == CAIO
+               and ajustes[cid]["responsavel_por"] == "ana" for cid in ("c3", "c4"))
+    assert not {"c5", "c7", "c9"} & set(ajustes)
     linhas = _registros(dados, "redistribuicao")
-    assert sorted(l["id"] for l in linhas) == sorted(cid for cid, _, _ in PLANO)
+    assert sorted(l["id"] for l in linhas) == sorted([cid for cid, _, _ in PLANO] + ["c3", "c4"])
     assert all(l["depois"]["campos"]["responsavel"] != CAIO for l in linhas)
-    # de novo, nada a redistribuir
-    assert pedir(porta, "GET", "/api/redistribuir?vendedor=Caio%20Vendedor", "ana")[2]["total"] == 0
+    # de novo, nada a redistribuir nem a deixar sem dono
+    depois = pedir(porta, "GET", "/api/redistribuir?vendedor=Caio%20Vendedor", "ana")[2]
+    assert depois["total"] == 0 and depois["ficam_sem_dono"] == 0 and depois["encerradas"] == 3
 
 
 def test_redistribuir_ignora_e_nao_revalida_ajuste_desatualizado(loja):
@@ -289,5 +297,56 @@ def test_redistribuir_so_de_quem_foi_desligado_e_com_quem_receber(loja):
     (dados / "vendedores_inativos.json").write_text(json.dumps({CAIO: {}, BETO: {}}), encoding="utf-8")
     mudar_usuarios(m, duda={"desligado": True})
     previa = pedir(porta, "GET", "/api/redistribuir?vendedor=Caio%20Vendedor", "ana")[2]
-    assert previa["candidatos"] == [] and previa["total"] == 0 and previa["ficam_sem_dono"] == 9
+    assert previa["candidatos"] == [] and previa["total"] == 0 and previa["ficam_sem_dono"] == 2
     assert pedir(porta, "POST", "/api/redistribuir", "ana", {"vendedor": CAIO, "assinatura": previa["assinatura"]})[0] == 409
+
+
+# Revisão adversarial (achado 6): a fila "Sem dono" mostra também o cliente de quem saiu que escreveu de novo (depois do
+# desligamento, nos últimos 7 dias, esperando resposta) e o que a redistribuição deixou sem dono e voltou a escrever.
+VOLTAS = [
+    conversa("volta", dono=CAIO, primeira="2026-08-01T09:00", ultima="2026-11-06T09:00",
+             ult_msg_cliente_iso="2026-11-06T09:00", ultimo_autor="lead"),
+    conversa("antes", dono=CAIO, primeira="2026-08-01T09:00", ultima="2026-11-05T09:00",
+             ult_msg_cliente_iso="2026-11-05T09:00", ultimo_autor="lead"),            # escreveu antes do desligamento
+    conversa("respondida", dono=CAIO, primeira="2026-08-01T09:00", ultima="2026-11-06T09:30",
+             ult_msg_cliente_iso="2026-11-06T09:00", ultimo_autor="vendedor"),        # já respondida
+    conversa("ativo", dono=BETO, primeira="2026-08-01T09:00", ultima="2026-11-06T09:00",
+             ult_msg_cliente_iso="2026-11-06T09:00", ultimo_autor="lead"),            # dono trabalha: fica com ele
+    conversa("fria", dono=CAIO, primeira="2026-08-01T09:00", ultima="2026-11-06T09:45",
+             ult_msg_cliente_iso="2026-11-06T09:45", ultimo_autor="lead"),
+    conversa("fria_velha", dono=CAIO, primeira="2026-08-01T09:00", ultima="2026-11-06T09:10",
+             ult_msg_cliente_iso="2026-11-06T09:10", ultimo_autor="lead"),
+]
+AJUSTES_VOLTAS = dict(AJUSTES, **{cid: {"campos": {"responsavel": SV}, "por": "ana", "em": "2026-10-01T10:00", "obs": "",
+                                         "responsavel_em": "2026-11-06T09:30", "responsavel_por": "ana",
+                                         "redistribuido_de": CAIO} for cid in ("fria", "fria_velha", "volta")})
+INATIVOS = {CAIO: {"desde": "2026-11-06", "por": "ana"}}
+
+
+def test_fila_sem_dono_com_cliente_de_quem_saiu_que_escreveu_de_novo(loja):
+    m, _, _ = loja
+    ajustes = {k: v for k, v in AJUSTES_VOLTAS.items() if k != "volta"}
+    fila = m.fila_sem_dono(CONVERSAS + VOLTAS, ajustes, VENDAS, "2026-11-06T10:00", INATIVOS)
+    assert [c["id"] for c in fila] == ["novo2", "novo1", "volta", "fria"]
+    volta = next(c for c in fila if c["id"] == "volta")
+    assert volta["de_quem_saiu"] is True and volta["chegou_em"] == "2026-11-06T09:00"
+    assert "Cliente" not in json.dumps(fila) and CAIO not in json.dumps(fila)
+    # sem a lista dos desligados, só a regra do lead novo e o que foi deixado sem dono
+    assert [c["id"] for c in m.fila_sem_dono(CONVERSAS + VOLTAS, ajustes, VENDAS, "2026-11-06T10:00")] == ["novo2", "novo1", "fria"]
+    # passados 7 dias da mensagem, sai da fila (fica com o gerente)
+    assert [c["id"] for c in m.fila_sem_dono(CONVERSAS + VOLTAS, ajustes, VENDAS, "2026-11-14T10:00", INATIVOS)] == []
+
+
+def test_vendedor_assume_o_cliente_de_quem_saiu(loja):
+    m, porta, dados = loja
+    conteudo = {"meta": {"total_conversas": 1, "data_referencia_iso": "2026-11-06T10:00"}, "templates_retomada": [],
+                "conversas": CONVERSAS + VOLTAS}
+    with open(os.path.join(m.DASHBOARD_DIR, "data.js"), "w", encoding="utf-8") as f:
+        f.write("const DASHBOARD_DATA = " + json.dumps(conteudo) + ";")
+    (dados / "vendedores_inativos.json").write_text(json.dumps(INATIVOS), encoding="utf-8")
+    ids = [c["id"] for c in pedir(porta, "GET", "/api/sem-dono", "duda")[2]["itens"]]
+    assert ids == ["novo2", "novo1", "volta", "fria_velha", "fria"]          # sem ajuste: as três são de quem saiu
+    assert pedir(porta, "POST", "/api/sem-dono/assumir", "beto", {"id": "volta"})[0] == 200
+    assert _ajustes(dados)["volta"]["campos"]["responsavel"] == BETO and _ajustes(dados)["volta"]["assumido"] is True
+    assert pedir(porta, "POST", "/api/sem-dono/assumir", "beto", {"id": "antes"})[0] == 409
+    assert pedir(porta, "POST", "/api/sem-dono/assumir", "beto", {"id": "respondida"})[0] == 409

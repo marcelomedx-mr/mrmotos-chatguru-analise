@@ -191,7 +191,7 @@ async function acoesDoGerente(page, tag) {
         await page.check(`[data-ger-para][value="${recebem[1]}"]`);
         await esperar(page, () => document.querySelectorAll('[data-ger-para]:checked').length === 2 && document.querySelector('[data-ger-redistribuir-confirmar]'), null, t, 'a prévia não voltou com os dois');
         await page.click('[data-ger-redistribuir-confirmar]');
-        await esperar(page, () => /Nenhuma conversa quente/.test(document.querySelector('.ger-previa-texto')?.textContent || ''), null, t, 'depois de transferir, a prévia ainda tem conversas quentes');
+        await esperar(page, () => /Nenhuma conversa (quente|na carteira)/.test(document.querySelector('.ger-previa-texto')?.textContent || ''), null, t, 'depois de transferir, a prévia ainda tem conversas quentes ou abertas');
     }
 
     // Sem dono: o gerente sem vendedor vê a lista, sem "Assumir"

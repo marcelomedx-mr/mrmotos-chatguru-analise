@@ -145,12 +145,14 @@ function gerResumoPrevia(previa, curto) {
     const contagem = {};
     plano.forEach(p => { contagem[p.para] = (contagem[p.para] || 0) + 1; });
     const porPessoa = Object.keys(contagem).sort((a, b) => a.localeCompare(b, 'pt-BR')).map(para => ({ para, n: contagem[para] }));
-    const total = plano.length, ficam = (previa && previa.ficam_sem_dono) || 0;
+    const total = plano.length, ficam = (previa && previa.ficam_sem_dono) || 0, encerradas = (previa && previa.encerradas) || 0;
     const partes = [];
     if (total) partes.push(`${total} ${total === 1 ? 'conversa quente vai' : 'conversas quentes vão'} para: ${porPessoa.map(p => `${nome(p.para)} ${p.n}`).join(', ')}.`);
-    else if (ficam) partes.push('Nenhuma conversa quente para dividir.');
-    if (ficam) partes.push(`${ficam} ${ficam === 1 ? 'fica sem vendedor ativo (fria ou antiga)' : 'ficam sem vendedor ativo (frias ou antigas)'}.`);
-    return { total, ficam, porPessoa, texto: partes.join(' ') || 'Nenhuma conversa na carteira.' };
+    else if (ficam || encerradas) partes.push('Nenhuma conversa quente para dividir.');
+    // As abertas frias ou antigas vão para Sem dono (decisão do dono na spec 019); as encerradas ficam no histórico
+    if (ficam) partes.push(`${ficam} ${ficam === 1 ? 'fria ou antiga vai' : 'frias ou antigas vão'} para Sem dono.`);
+    if (encerradas) partes.push(`${encerradas} ${encerradas === 1 ? 'encerrada fica' : 'encerradas ficam'} no histórico de quem saiu.`);
+    return { total, ficam, encerradas, gravar: total + ficam, porPessoa, texto: partes.join(' ') || 'Nenhuma conversa na carteira.' };
 }
 
 // "Atualizar agora": o que a tela mostra a partir de GET /api/atualizar-agora
@@ -214,7 +216,8 @@ function gerHaQuanto(min) {
 function gerLinhaSemDono(item, agoraISO) {
     const titulo = [item.marca, item.modelo].filter(v => v && v !== 'N/I').join(' ') || 'Moto não identificada';
     const espera = gerHaQuanto(gerMinutosEntre(item.chegou_em, agoraISO));
-    const sub = [espera && `chegou há ${espera}`, item.canal, item.msgs_lead ? `${item.msgs_lead} ${item.msgs_lead === 1 ? 'mensagem' : 'mensagens'}` : '']
+    const quando = espera && (item.de_quem_saiu ? `cliente de quem saiu, escreveu de novo há ${espera}` : `chegou há ${espera}`);
+    const sub = [quando, item.canal, item.msgs_lead ? `${item.msgs_lead} ${item.msgs_lead === 1 ? 'mensagem' : 'mensagens'}` : '']
         .filter(Boolean).join(' • ');
     return { titulo, sub };
 }
@@ -578,7 +581,7 @@ function gerDesenharRedistribuir() {
     const el = document.getElementById('gerRedistribuir');
     if (!el) return;
     const cab = gerCabeca('gerRedistribuir', 'repeat', 'Clientes de quem saiu');
-    const como = gerComo('Conversas abertas e quentes (prioridade alta ou média, mensagem nos últimos 30 dias, sem venda e sem perda registrada) vão em rodízio para quem trabalha, alta primeiro. As outras ficam como estão. Cada transferência fica registrada e conta na avaliação de quem recebe a partir de agora.', 'Como dividimos');
+    const como = gerComo('Conversas abertas e quentes (prioridade alta ou média, mensagem nos últimos 30 dias, sem venda e sem perda registrada) vão em rodízio para quem trabalha, alta primeiro. As outras abertas vão para Sem dono: se o cliente escrever de novo, ele aparece na fila Sem dono. As encerradas (venda ou perda) ficam no histórico de quem saiu. Cada transferência fica registrada e conta na avaliação de quem recebe a partir de agora.', 'Como dividimos');
     const saiu = Object.keys(typeof vendedoresInativos !== 'undefined' ? vendedoresInativos : {}).sort((a, b) => a.localeCompare(b, 'pt-BR'));
     if (!saiu.length) {
         el.innerHTML = cab + gerVazio('Ninguém saiu da loja. Quando alguém sair, desligue a pessoa em "Vendedores na loja" (Atendimento › Time) e volte aqui para dividir os clientes dela.',
@@ -603,7 +606,7 @@ function gerDesenharRedistribuir() {
                     <span aria-hidden="true">→</span><span class="sr-only">vai para</span> ${esc(gerCurto(it.para))}
                     <span class="badge badge-prio-${esc(it.prioridade)}">${esc(PRIORITY_LABELS[it.prioridade] || it.prioridade)}</span></li>`;
             }).join('')}</ul></details>` : '')
-            + (p.plano.length && (p.para || []).length ? `<div class="form-acoes"><button type="button" class="btn-export" data-ger-redistribuir-confirmar>Transferir ${p.plano.length} ${p.plano.length === 1 ? 'conversa' : 'conversas'}</button></div>` : '');
+            + (r.gravar && (p.para || []).length ? `<div class="form-acoes"><button type="button" class="btn-export" data-ger-redistribuir-confirmar>Transferir ${r.gravar} ${r.gravar === 1 ? 'conversa' : 'conversas'}</button></div>` : '');
     }
     el.innerHTML = cab + '<p class="chart-help">Divide os clientes quentes de quem saiu entre quem trabalha. Você vê a prévia antes de gravar.</p>'
         + `<label class="ger-campo"><span>Quem saiu</span><select data-ger-saiu><option value="">Escolha…</option>${saiu.map(n =>
@@ -633,7 +636,8 @@ async function gerConfirmarRedistribuicao(botao) {
     try {
         const r = await postJSON('/api/redistribuir', { vendedor: p.vendedor, assinatura: p.assinatura, para: p.para });
         if (!r.ok) throw erroGravacaoIncerta();
-        mostrarAviso(`${r.transferidas} ${r.transferidas === 1 ? 'conversa transferida' : 'conversas transferidas'} de ${gerCurto(p.vendedor)}.`);
+        mostrarAviso(`${r.transferidas} ${r.transferidas === 1 ? 'conversa transferida' : 'conversas transferidas'} de ${gerCurto(p.vendedor)}`
+            + (r.ficam_sem_dono ? `; ${r.ficam_sem_dono} para Sem dono.` : '.'));
         assinaturaRegistros = '';
         await buscarRegistros();   // os ajustes novos trocam o vendedor de cada conversa na tela
         gerEstado.redistribuirPara = null;

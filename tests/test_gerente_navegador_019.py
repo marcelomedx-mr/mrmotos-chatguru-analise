@@ -112,7 +112,8 @@ def test_gestao_e_inteligencia_no_navegador(base_pronta, tmp_path, monkeypatch):
     assert list(folgas) == [BRUNA] and len(folgas[BRUNA]) == 1, folgas     # marcou, tirou e marcou de novo
     ajustes = _json(m.AJUSTES_PATH, {})
     redistribuidas = {cid: a for cid, a in ajustes.items() if a.get("redistribuido_de") == RAFAEL}
-    assert redistribuidas and {a["campos"]["responsavel"] for a in redistribuidas.values()} <= {BRUNA, CAIO}
+    recebem = {a["campos"]["responsavel"] for a in redistribuidas.values()}
+    assert recebem & {BRUNA, CAIO} and recebem <= {BRUNA, CAIO, "Sem vendedor"}   # as frias vão para Sem dono
     assumidas = [a for a in ajustes.values() if a.get("assumido")]
     assert len(assumidas) == 1 and assumidas[0]["campos"]["responsavel"] == BRUNA and assumidas[0]["por"] == "bruna"
     retomadas = _json(m.RETOMADAS_PATH, {})

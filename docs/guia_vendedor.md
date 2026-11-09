@@ -11,7 +11,8 @@ mensagem pronta e manda pelo ChatGuru, pelo SellFlux ou pelo WhatsApp.
 - A lista abre em **Fila de hoje**: quem espera resposta, quem escreveu com a loja fechada, as retomadas do dia e quem
   procurava a moto que chegou.
 - O número no botão **Atender** é o tamanho dessa lista.
-- **Sem dono**: cliente novo que ninguém respondeu. Toque em **Assumir** e ele passa a ser seu.
+- **Sem dono**: cliente novo que ninguém respondeu, ou de quem saiu da loja e escreveu de novo. Toque em **Assumir** e
+  ele passa a ser seu.
 - **Voltar a chamar**: cliente perdido que já pode ser chamado de novo (por exemplo, entrou uma moto mais barata).
 - No celular, **Por dia** mostra as retomadas da semana, dia a dia. **Lista** volta para a fila.
 

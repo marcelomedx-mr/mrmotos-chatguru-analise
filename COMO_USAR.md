@@ -203,7 +203,8 @@ e negócio também valem.
 - **Sem dono** (faixa acima da lista; some quando vazia): cliente que chegou nos últimos 7 dias, que ninguém do time
   respondeu e que não foi transferido. O vendedor toca em **Assumir** e o cliente passa a ser dele: vira uma
   transferência registrada, que conta na avaliação a partir daí. A lista não mostra nome nem telefone (quem assume
-  passa a ver tudo). Lead mais antigo sem dono fica com o gerente.
+  passa a ver tudo). Entra também o cliente de quem saiu da loja que escreveu de novo ("cliente de quem saiu"). Lead
+  mais antigo sem dono fica com o gerente.
 - **Voltar a chamar** (faixa acima da lista; some quando vazia): cliente perdido que já pode ser chamado de novo, pelo
   motivo da perda: crédito negado, de 30 a 45 dias depois; parou de responder, de 30 a 60; desistiu, de 60 a 120; achou
   caro, quando entra no estoque moto do mesmo modelo mais barata (até 180 dias depois). Quem comprou em outra loja não
@@ -412,8 +413,9 @@ que o servidor recusaria; o que ela grava fica em `dados/registros_log.jsonl` (q
 - **Clientes de quem saiu (Redistribuir):** para vendedor desligado em "Vendedores na loja". A prévia mostra quantas
   conversas quentes (prioridade alta ou média, mensagem nos últimos 30 dias, sem venda e sem perda registrada) vão para
   cada um, em rodízio entre os vendedores com login ligado (dá para escolher quem recebe). **Transferir N conversas**
-  grava uma transferência por conversa, que conta na avaliação de quem recebe a partir dali. As frias ou antigas ficam
-  com quem saiu (religar a pessoa devolve). Se a carteira mudou desde a prévia, nada é gravado e vem a prévia nova.
+  grava uma transferência por conversa, que conta na avaliação de quem recebe a partir dali. As abertas frias ou
+  antigas vão para Sem dono (sem vendedor; se o cliente escrever de novo, aparece na fila Sem dono); as encerradas
+  (venda ou perda) ficam no histórico de quem saiu. Se a carteira mudou desde a prévia, nada é gravado e vem a prévia nova.
 - **Clientes sem dono:** a mesma lista da faixa "Sem dono" da fila. Quem assume é o vendedor, pela fila dele.
 
 **Atualizar agora** (em Atualizações e pendências, só o gerente): pede à vigia uma rodada leve (`atualizar.py

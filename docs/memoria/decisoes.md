@@ -255,11 +255,14 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   que a troca de senha não tira). Cai na hora, até pelo veredus. Ninguém desliga o próprio nem o do dono; o acesso de
   outro gerente só o dono muda.
 - **2026-11-08 · Fila "Sem dono": lead que chegou nos últimos 7 dias (contados por dia, da data de referência do
-  painel), sem mensagem de ninguém do time, sem transferência e sem venda.** "Assumir" grava a transferência em
-  `ajustes_leads` (`responsavel`, `responsavel_em`, `assumido`), só se ainda sem dono. A lista sai sem nome e telefone.
+  painel), sem mensagem de ninguém do time, sem transferência e sem venda;** e o cliente de quem saiu (dono desligado
+  ou deixado "Sem vendedor") que escreveu de novo depois disso, nos últimos 7 dias, sem resposta. "Assumir" grava a
+  transferência em `ajustes_leads` (`responsavel`, `responsavel_em`, `responsavel_por`, `assumido`), só se ainda na
+  fila. A lista sai sem nome e telefone.
 - **2026-11-08 · Redistribuir só a carteira de vendedor desligado**: alta antes de média, a mais recente primeiro, em
-  rodízio entre os vendedores com login ligado e ativo (ordem alfabética, ou os que o gerente escolher). O resto não é
-  gravado (fica com quem saiu: religar devolve). A gravação confere a assinatura da prévia.
+  rodízio entre os vendedores com login ligado e ativo (ordem alfabética, ou os que o gerente escolher). O resto das
+  abertas vai para "Sem vendedor" (spec: "o resto vai para Sem dono"; corrigido na revisão de 08/11, que antes o
+  deixava com quem saiu); as encerradas (venda, perda) ficam no histórico dele. A gravação confere a assinatura da prévia.
 - **2026-11-08 · Leitura auditada sem dado pessoal**: abrir a conversa grava o id (id que não é do painel vai como
   hash), login certo e errado com o IP (nome que não existe fica de fora), exportar com "N linhas".
 - **2026-11-08 · A tela do gerente (Atendimento › Gestão, `sandbox_painel/gerente.js`) troca os comandos no computador do
