@@ -1,6 +1,6 @@
 // Tela Leads (aba leads): filtros, tabela, ficha do cliente com a conversa, gaveta de campanha e exportar CSV.
 // Parte do painel que saiu do app.js (spec 019, frente H), sem mudar nada: script clássico no mesmo escopo global,
-// carregado depois do app.js (ordem no index.html). Usa a base do app.js e roda depois do DOMContentLoaded.
+// carregado depois do app.js (ordem no index.html). Usa a base do app.js; as telas são desenhadas depois do DOMContentLoaded.
 
 // ═══════════════════════════════════════════════
 // EXPLORAR LEADS

@@ -1,6 +1,6 @@
 // Ferramentas do topo: tema, filtros no celular, atalhos da fila (J/K/Enter/R) e a busca (Ctrl+K ou /).
 // Parte do painel que saiu do app.js (spec 019, frente H), sem mudar nada: script clássico no mesmo escopo global,
-// carregado depois do app.js (ordem no index.html). Usa a base do app.js e roda depois do DOMContentLoaded.
+// carregado depois do app.js (ordem no index.html). Usa a base do app.js; as telas são desenhadas depois do DOMContentLoaded.
 
 // ═══════════════════════════════════════════════
 // FERRAMENTAS: TEMA, FILTROS NO CELULAR, BUSCA E MODO ATENDIMENTO

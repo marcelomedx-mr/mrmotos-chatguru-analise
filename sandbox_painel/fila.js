@@ -1,7 +1,7 @@
 // Tela Fila (aba opportunities) e os registros do time: sincronização com o servidor, gravar retomada e venda,
 // janela "Registrar retomada", ficha (venda e retomadas), grupos e filtros da fila e a cadência.
 // Parte do painel que saiu do app.js (spec 019, frente H), sem mudar nada: script clássico no mesmo escopo global,
-// carregado depois do app.js (ordem no index.html). Usa a base do app.js e roda depois do DOMContentLoaded.
+// carregado depois do app.js (ordem no index.html). Usa a base do app.js; as telas são desenhadas depois do DOMContentLoaded.
 
 // ═══════════════════════════════════════════════
 // OPORTUNIDADES (follow-up)

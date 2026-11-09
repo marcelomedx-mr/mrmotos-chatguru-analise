@@ -1,6 +1,6 @@
 // Modo atendimento (Atender): a fila atual, um cliente por vez, em coluna estreita (cabe ao lado do ChatGuru).
 // Parte do painel que saiu do app.js (spec 019, frente H), sem mudar nada: script clássico no mesmo escopo global,
-// carregado depois do app.js (ordem no index.html). Usa a base do app.js e roda depois do DOMContentLoaded.
+// carregado depois do app.js (ordem no index.html). Usa a base do app.js; as telas são desenhadas depois do DOMContentLoaded.
 
 // ── Modo atendimento: a fila atual, um cliente por vez, em coluna estreita (cabe ao lado do ChatGuru) ──
 let atLista = [], atIdx = 0, atResultado = null;

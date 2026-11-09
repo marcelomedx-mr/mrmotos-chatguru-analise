@@ -1,6 +1,6 @@
 // Telas do celular (spec 019, frente D): Hoje, fila por dia, Atender em passos e o "por que" das motos.
 // Parte do painel que saiu do app.js (spec 019, frente H), sem mudar nada: script clássico no mesmo escopo global,
-// carregado depois do app.js (ordem no index.html). Usa a base do app.js e roda depois do DOMContentLoaded.
+// carregado depois do app.js (ordem no index.html). Usa a base do app.js; as telas são desenhadas depois do DOMContentLoaded.
 
 // ═══════════════════════════════════════════════
 // CELULAR (spec 019, frente D): Hoje, fila por dia, Atender em passos e o "por que" das motos da ficha.
