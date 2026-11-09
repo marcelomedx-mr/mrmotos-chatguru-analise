@@ -510,18 +510,6 @@ small { font-size: var(--fs-xs); }   /* o padrão do navegador (0,83em) cairia a
 [hidden] { display: none !important; }
 .cell-bad { color: var(--accent-danger-light) !important; font-weight: 600; }
 .cell-good { color: var(--accent-success-light) !important; font-weight: 600; }
-.score-badge-high {
-    background: var(--accent-success) !important;
-    color: #ffffff !important;
-}
-.score-badge-mid {
-    background: var(--accent-warning) !important;
-    color: #ffffff !important;
-}
-.score-badge-low {
-    background: var(--accent-danger) !important;
-    color: #ffffff !important;
-}
 
 /* ═══════════════════════════════════════════════════════════════════════════════
    CAMADA 3 · COMPONENTES
@@ -1270,15 +1258,6 @@ button.funil-linha:focus-visible { background: var(--bg-card-hover); }
 .field-value.danger {
     color: var(--accent-danger-light);
     font-weight: 600;
-}
-
-.field-value.score-badge-val {
-    background: var(--accent-success);
-    color: var(--score-val-text);
-    padding: 2px 8px;
-    border-radius: var(--radius-sm);
-    font-weight: 700;
-    font-size: var(--fs-sm);
 }
 
 .score-breakdown {
@@ -4186,6 +4165,13 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
     }
     .leads-table.mobile-cards td:first-child::before { display: none; }
     .leads-table.mobile-cards td.mc-full { display: block; text-align: left; }
+    /* Linha "Time" (rodapé) no mesmo cartão das linhas, com rótulos e a largura toda; antes ficava como tabela estreita */
+    .leads-table.mobile-cards tfoot { display: block; width: 100%; }
+    .leads-table.mobile-cards tfoot td { background: transparent; border-top: 0; }
+    .leads-table.mobile-cards tfoot tr, .chart-card .leads-table.mobile-cards tfoot tr { border-left: 3px solid var(--accent-primary); }
+    /* No placar, o cartão do time vem primeiro: é a régua para ler os cartões de cada vendedor logo abaixo */
+    :is(#tblVendedores, #tblRelDia).mobile-cards { display: flex; flex-direction: column; }
+    :is(#tblVendedores, #tblRelDia).mobile-cards tfoot { order: -1; }
     .leads-table.mobile-cards td input,
     .leads-table.mobile-cards td select { max-width: 55%; }
 
@@ -5365,6 +5351,14 @@ details > summary::-webkit-details-marker { display: none; }
     }
     .chart-card .leads-table.mobile-cards tr { background: var(--fill-3); box-shadow: none; }
     .leads-table.mobile-cards td { height: auto; }
+    /* Fila e Leads (pedido do dono, 2026-11-09: os cartões pareciam colados): a caixa em volta some e cada cliente vira
+       um cartão solto no fundo da página, com borda fina e mais espaço entre um e outro. Antes, na fila, cartão e caixa
+       tinham a mesma cor */
+    .table-wrapper:has(> .opp-table), .leads-tabela-card { background: transparent; box-shadow: none; border: 0; padding: 0; overflow: visible; }
+    :is(.opp-table, .leads-tabela-card #leadsTable.mobile-cards) tbody tr:not(:has(> td.empty)) {
+        background: var(--bg-card); box-shadow: var(--shadow-1); border: 0.5px solid var(--separator);
+        border-radius: var(--radius-lg); margin-bottom: 14px;
+    }
 }
 
 /* ── 13c. Componentes das melhorias de venda (aviso de quentes) ───────────── */
@@ -5453,6 +5447,9 @@ details > summary::-webkit-details-marker { display: none; }
 .sla-gauge-svg-wrap { border-radius: var(--radius-md); cursor: default; }
 .sla-gauge-svg-wrap:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
 .sla-gauge-svg { width: 132px; height: 75px; }
+/* A caixa do velocímetro tinha 96×54 e o desenho 132×75: no toque (texto embaixo) o "≤15 min útil" ficava por baixo
+   da frase (pedido do dono, 2026-11-09). A caixa tem o tamanho do desenho */
+.sla-gauge-svg-wrap { width: 132px; height: 75px; flex-shrink: 0; }
 @media (hover: hover) { .sla-gauge-copy { display: none; } }
 @media (hover: none) {
     .sla-gauge-row { flex-direction: column; gap: 4px; }
@@ -5692,6 +5689,10 @@ details > summary::-webkit-details-marker { display: none; }
     .modal-body, #leadModal .modal-body { padding: 14px 16px 20px; }
     /* Deslizar para o lado no Atender e na ficha (anterior/próximo): o navegador fica com a rolagem e o zoom */
     #atCorpo, #leadModal .modal-body { touch-action: pan-y pinch-zoom; }
+    /* Engasgo ao voltar (pedido do dono, 2026-11-09): arrastada para a direita, a ficha passava da borda e a folha em
+       volta ganhava rolagem de lado (largura 375 → 675); o navegador rolava a folha junto com o dedo. Para a esquerda
+       não acontecia, por isso só o "voltar" engasgava. A folha não rola de lado */
+    :is(#leadModal > .modal-container, .atender, .stock-drawer, #drawerCampanhaBody) { overflow-x: hidden; }
     .stock-drawer {
         top: auto; max-width: none; height: min(86dvh, 720px);
         border-radius: var(--radius-xl) var(--radius-xl) 0 0;
@@ -6554,7 +6555,20 @@ td.empty .vazio-texto { display: inline; }
         top: 0; height: 100dvh; max-height: none; border-radius: 0;
         padding-top: env(safe-area-inset-top); padding-bottom: env(safe-area-inset-bottom);
     }
+    /* Ficha da moto com gesto (gestos.js, 2026-11-09): o cabeçalho é a alça (puxar para baixo fecha) e o corpo desliza
+       de lado (moto anterior/próxima); o navegador fica com a rolagem e o zoom do corpo */
+    .stock-drawer::before {
+        content: ''; position: absolute; top: calc(6px + env(safe-area-inset-top)); left: 50%; z-index: 2;
+        width: 36px; height: 5px; margin-left: -18px; border-radius: var(--radius-full); background: var(--sheet-handle);
+    }
+    .stock-drawer.armado::before { background: var(--cel-forte); }
+    .stock-drawer-header { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+    #drawerCampanhaBody { touch-action: pan-y pinch-zoom; }
+    #drawerCampanhaBody.armado { opacity: 0.72; }
 }
+/* ‹ n de N › da ficha da moto, ao lado do × */
+.stock-drawer-header > div:first-child { min-width: 0; flex: 1 1 auto; }
+#drawerNav { margin: 0 6px 0 auto; align-self: center; flex-shrink: 0; }
 /* Movimento reduzido no celular: sem o afundar do toque (é deslocamento); fica a troca de cor. Depois da seção 20 para vencer */
 @media (max-width: 768px) and (prefers-reduced-motion: reduce) {
     :is(.cel-botao, .cel-dia, .cel-atencao, .agenda-item, .est-chip, .at-passos button, .at-problemas button, .at-travei button, #atIrRegistro):active { transform: none; }
@@ -6711,4 +6725,44 @@ td.empty .vazio-texto { display: inline; }
     .ger-linha-acoes .btn-export, .ger-linha-acoes .btn-secondary { min-height: 44px; flex: 1 1 auto; }
     .ger-cal { max-width: none; }
     .ger-dia-nome { min-width: 0; }
+}
+
+/* ── 21. Rodada de 09/11/2026 (pedidos do dono pelo celular) ─────────────────────────────────────────────────── */
+/* Ficha: o que a avaliação contou nesta conversa (checklist de cada um, venda, eventos) */
+.ficha-avaliacao { display: grid; gap: 8px; margin-top: 4px; min-width: 0; }
+.ficha-avaliacao:empty { display: none; }
+.ficha-aval-pessoas { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.ficha-aval-nome { display: flex; align-items: baseline; gap: 8px; font-size: var(--fs-sm); }
+.ficha-aval-nome small { color: var(--text-muted); }
+.ficha-avaliacao .aval-passos-ev { margin: 4px 0 0; }
+.aval-passo-nao { color: var(--text-muted); }
+.aval-passo-nao .ic { opacity: 0.7; }
+.ficha-aval-venda { margin: 0; display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text-secondary); }
+.ficha-aval-venda .ic { width: 16px; height: 16px; color: var(--accent-warning); }
+.ficha-aval-eventos summary, .ficha-notas-ia summary { cursor: pointer; font-weight: 600; font-size: var(--fs-sm); min-height: 44px; display: flex; align-items: center; }
+.ficha-aval-eventos .aval-eventos { margin-top: 4px; }
+.ficha-notas-ia { margin-top: 4px; border-top: 1px solid var(--border-subtle); }
+.ficha-notas-ia .score-breakdown { margin-top: 0; padding-top: 0; border-top: 0; }
+#mPrimeiraResposta .badge { margin-left: 4px; vertical-align: 1px; }
+/* "Saiba mais": a explicação fica recolhida; à vista, só a linha com os números */
+.saiba-mais { margin-top: 4px; }
+.saiba-mais summary { cursor: pointer; display: inline-flex; align-items: center; min-height: 32px; color: var(--accent-primary-light); font-weight: 500; }
+.saiba-mais p { margin: 4px 0 0; }
+.atividade-time .btn-link { margin-left: 4px; }
+/* Placar: início e fim do atendimento */
+.expediente { font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* Relatório do dia (gerente) */
+.rel-dia-topo { display: flex; align-items: center; gap: 6px; margin: 4px 0 8px; }
+.rel-dia-campo input { min-height: 36px; }
+.rel-dia-revisar:empty { display: none; }
+.rel-dia-revisar { margin-top: 16px; }
+.rel-dia-lista { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 10px; }
+.rel-dia-lista li { display: grid; gap: 6px; min-width: 0; }
+.rel-dia-casos { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rel-dia-casos .btn-tool { min-height: 36px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 768px) {
+    .rel-dia-campo { flex: 1 1 auto; min-width: 0; }
+    .rel-dia-campo input { width: 100%; min-height: 44px; }
+    .rel-dia-topo .btn-icone { min-width: 44px; min-height: 44px; }
+    .rel-dia-casos .btn-tool { min-height: 44px; }
 }

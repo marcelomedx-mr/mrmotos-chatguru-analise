@@ -31,6 +31,17 @@ celular e etapa 5 do Gestor) já está na `redesign/painel-saas`. O que elas dei
   na pasta da produção com o painel no ar (etapas diferentes); sozinho passa. Investigar memória do Chromium. Na junção da
   `time/saas-base3` (08/11) o mesmo com `test_celular_navegador` (abrindo a página com movimento reduzido); sozinho passa.
 
+### Rodada de 09/11 (10 pedidos do dono pelo celular): publicada às 12:14
+
+Sem reiniciar (só interface); cópia anterior em `_obsoletos/painel_publicado/2026-11-09_121422`. As horas no
+`atividade_time` (`operacao_local.py`) valem desde a rodada automática das 11:43. Feito: ficha com a avaliação nova,
+deslize da ficha sem engasgo ao voltar (folha sem rolagem de lado) e vizinhas pré-carregadas, cartões soltos na Fila e em
+Leads, "Saiba mais" no Atendimento, "Todo o período" na avaliação, cartão do Time no placar do celular, Início–fim no
+placar, velocímetro sem sobrepor, gestos na ficha da moto (‹ › e puxar para fechar), Relatório do dia (gerente).
+
+- 2026-11-09 · dono · SellFlux: responder os 42 [VALIDAR] de `sellflux_alimentacao/` (lista curta em perguntas) e criar a
+  chave "Painel"; depois a carga da fase A, bloco a bloco com aprovação.
+
 ### Rodada 019: painel SaaS premium: junta, publicada e no ar em 09/11 06:13
 
 Spec `D:\@MR Motos\specs\019-painel-saas-premium\spec.md`. `integracao/saas-final` (frentes A a I e as 8 correções da

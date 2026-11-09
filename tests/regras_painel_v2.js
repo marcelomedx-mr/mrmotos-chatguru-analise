@@ -884,5 +884,56 @@ vm.runInContext(fs.readFileSync(process.argv[2], 'utf8'), contexto);
     assert.equal(contexto.vendasPelaData(null, '', '', dataDaVenda).length, 0);
 }
 
+// Começo e fim do atendimento (pedido do dono, 2026-11-09): 1ª e última mensagem de cada um no dia; em vários dias, a
+// mediana dos começos e a dos fins; o time pega quem começou primeiro e quem parou por último. data.js antigo: nada
+{
+    const base = [
+        { id: 'a', atividade_time: [['2026-11-05', 'Ana', 3, 0, '08:10', '12:00'], ['2026-11-06', 'Ana', 2, 0, '09:00', '18:30'],
+            ['2026-11-05', 'Bia', 1, 0, '07:55', '07:55']] },
+        { id: 'b', atividade_time: [['2026-11-05', 'Ana', 1, 1, '17:40', '17:40'], ['2026-11-07', 'Ana', 1, 0, '', '']] },
+        { id: 'c', atividade_time: [['2026-11-05', 'Ana', 1, 0]] },   // data.js antigo: sem as horas
+    ];
+    const dia = contexto.expedienteNoPeriodo(base, '2026-11-05', '2026-11-05');
+    assert.deepEqual([dia.porVendedor.get('Ana').inicio, dia.porVendedor.get('Ana').fim, dia.porVendedor.get('Ana').mediana], ['08:10', '17:40', false]);
+    assert.deepEqual([dia.time.inicio, dia.time.fim], ['07:55', '17:40'], 'o time: quem começou primeiro e quem parou por último');
+    const semana = contexto.expedienteNoPeriodo(base, '2026-11-01', '2026-11-07', { conta: v => v === 'Ana' });
+    const ana = semana.porVendedor.get('Ana');
+    assert.deepEqual([ana.inicio, ana.fim, ana.dias, ana.mediana], ['08:35', '18:05', 2, true], 'mediana de 2 dias (o dia sem hora não entra)');
+    assert.equal(semana.porVendedor.has('Bia'), false, 'conta() tira quem não entra');
+    assert.equal(contexto.expedienteNoPeriodo([{ id: 'x', atividade_time: [['2026-11-05', 'Ana', 1, 0]] }], '', '').time, null);
+}
+
+// Relatório do dia do gerente (2026-11-09): pela data da mensagem; leads novos do dia para quem respondeu primeiro;
+// eventos da avaliação pelo dia do caso, com a falta dividida pelo peso e o que ficou com o time fora da pessoa
+{
+    const sim = { se_apresentou: 'sim', qualificou_pagamento: 'nao' };
+    const base = [
+        { id: 'a', primeira_msg_iso: '2026-11-05T08:00', primeiro_responsavel: 'Ana', tempo_1a_resposta_util: 5,
+            atividade_time: [['2026-11-05', 'Ana', 3, 0, '08:05', '09:00'], ['2026-11-05', 'Bia', 1, 0, '10:00', '10:00']],
+            roteiro: { se_apresentou: 1, qualificou_pagamento: 0 }, roteiro_por_vendedor: { Ana: sim, Bia: {}, _fonte: 'regra' } },
+        { id: 'b', primeira_msg_iso: '2026-10-20T08:00', primeiro_responsavel: 'Bia', tempo_1a_resposta_util: 50,
+            atividade_time: [['2026-11-05', 'Ana', 2, 2, '17:00', '17:30'], ['2026-11-06', 'Ana', 1, 0, '08:00', '08:00']] },
+        { id: 'c', primeira_msg_iso: '2026-11-05T11:00', primeiro_responsavel: 'Bia', tempo_1a_resposta_util: 40, atividade_time: [] },
+    ];
+    const eventos = [
+        { vendedor: 'Ana', tipo: 'resposta', resultado: 'ok', quando: '2026-11-05T08:05' },
+        { vendedor: 'Ana', tipo: 'resposta_fora', resultado: 'fora', peso: 0.5, quando: '2026-11-05T11:00' },
+        { vendedor: 'Bia', tipo: 'resposta_fora', resultado: 'fora', peso: 0.5, quando: '2026-11-05T11:00' },
+        { vendedor: 'Ana', tipo: 'esquecido', resultado: 'time', quando: '2026-11-05T15:00' },   // folga: não pesa para ela
+        { vendedor: 'Ana', tipo: 'retomada', resultado: 'ok', quando: '2026-11-04T10:00' },     // outro dia
+        { vendedor: 'Bia', tipo: 'venda', resultado: 'ok', quando: '2026-11-05' },
+    ];
+    const r = contexto.relatorioDoDia(base, '2026-11-05', { eventos });
+    const ana = r.pessoas.get('Ana'), bia = r.pessoas.get('Bia');
+    assert.deepEqual([ana.conversas, ana.mensagens, ana.soModelo, ana.inicio, ana.fim], [2, 5, 1, '08:05', '17:30'], 'cliente antigo atendido no dia entra');
+    assert.deepEqual([ana.novos, ana.primeira.rapidas, bia.novos, bia.primeira.rapidas], [1, 1, 1, 0], 'lead novo do dia vai para quem respondeu primeiro');
+    assert.deepEqual([ana.checklist.feitos, ana.checklist.aplicaveis, bia.checklist.aplicaveis], [1, 2, 0], 'checklist da pessoa nas conversas do dia');
+    // (JSON: os arrays vêm do contexto do vm, com outro protótipo)
+    assert.deepEqual(JSON.parse(JSON.stringify([ana.resposta, bia.resposta, ana.esquecidos, ana.retomada])), [[1, 1.5], [0, 0.5], 0, [0, 0]]);
+    assert.deepEqual([bia.vendas, r.time.vendas, r.time.conversas, r.time.mensagens, r.time.inicio, r.time.fim], [1, 1, 2, 6, '08:05', '17:30']);
+    assert.deepEqual(Array.from(contexto.diasComAtividade(base)), ['2026-11-06', '2026-11-05']);
+    assert.equal(contexto.relatorioDoDia(base, '2026-11-07').pessoas.size, 0, 'dia sem mensagem: ninguém');
+}
+
 console.log('Regras do painel v2: meta, carteira s/ RM, tarefas do dia, vendas a conferir, Kanban, setas, atendimento, produtos, navegação do Modo atendimento, baixou o preço, aviso de quentes, pós-venda, recontato, onde investir e estoque em dinheiro verificados.');
 

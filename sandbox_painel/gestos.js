@@ -311,6 +311,58 @@ const NAO_ARRASTA = 'input, select, textarea, [contenteditable="true"], [data-se
         }).observe(veu, { attributes: true, attributeFilter: ['style'] });
     }
 
+    // Ficha da moto (gaveta do Estoque; pedido do dono, 2026-11-09): puxar o cabeçalho para baixo fecha (clica no ×) e,
+    // aberta pela grade do Estoque, deslizar o corpo para o lado = moto anterior/próxima (clica em ‹ ›). No celular a
+    // gaveta ocupa a tela toda e sobe de baixo, como as folhas
+    function ligarFichaMoto() {
+        const veu = document.getElementById('drawerCampanhaBackdrop');
+        const gaveta = document.getElementById('drawerCampanhaEstoque');
+        const alca = gaveta && gaveta.querySelector('.stock-drawer-header');
+        const corpo = document.getElementById('drawerCampanhaBody');
+        const fechar = document.getElementById('btnFecharDrawerCampanha');
+        const nav = document.getElementById('drawerNav'), ant = document.getElementById('drawerAnterior'), prox = document.getElementById('drawerProximo');
+        if (!veu || !gaveta || !alca || !corpo || !fechar) return;
+        const aberta = () => !veu.hidden;
+        // O véu é o pai da gaveta: clareia a cor de fundo dele (a opacidade apagaria a gaveta junto)
+        let cor = null;
+        const limparVeu = () => { cor = null; veu.style.backgroundColor = ''; veu.style.transition = ''; };
+        arrastavel({
+            el: gaveta, zona: alca, eixo: 'y',
+            ativo: aberta,
+            limites: () => [0, temRascunho(gaveta) ? 0 : Infinity],
+            limite: () => gaveta.offsetHeight * 0.3,
+            fora: () => gaveta.offsetHeight,
+            aoMover: (p, ms) => {
+                if (!cor) {
+                    const m = raiz.getComputedStyle(veu).backgroundColor.match(/[\d.]+/g);
+                    cor = m ? { rgb: m.slice(0, 3).join(', '), alfa: m.length > 3 ? +m[3] : 1 } : { rgb: '0, 0, 0', alfa: 0.3 };
+                }
+                const resta = 1 - Math.min(1, Math.max(0, p / (gaveta.offsetHeight || 1)));
+                veu.style.transition = ms ? `background-color ${ms}ms ${CURVA}` : 'none';
+                veu.style.backgroundColor = `rgba(${cor.rgb}, ${(cor.alfa * resta).toFixed(3)})`;
+                if (ms && p === 0) ambiente.agendar(limparVeu, ms);
+            },
+            aoConfirmar: () => fechar.click(),
+            depois: limparVeu,
+        });
+        if (!nav || !ant || !prox) return;
+        arrastavel({
+            el: corpo, zona: corpo, eixo: 'x', bordas: true,
+            ativo: () => aberta() && !nav.hidden,
+            limites: () => [prox.disabled ? 0 : -Infinity, ant.disabled ? 0 : Infinity],
+            limite: () => corpo.offsetWidth * 0.35,
+            fora: s => s * corpo.offsetWidth,
+            aoConfirmar: s => { marcarDica('moto', corpo); (s < 0 ? prox : ant).click(); },
+            depois: s => entrar(corpo, s),
+        });
+        if (raiz.MutationObserver) new raiz.MutationObserver(() => {
+            if (!aberta()) return;
+            mostrarDica({ chave: 'moto', onde: corpo, antesDe: corpo.firstChild,
+                texto: nav.hidden ? 'Para fechar, puxe a ficha para baixo pela parte de cima.'
+                    : 'Para fechar, puxe a ficha para baixo pela parte de cima. Arraste para o lado para ir à próxima moto.' });
+        }).observe(veu, { attributes: true, attributeFilter: ['hidden'] });
+    }
+
     // Card da fila (só com a chave ligada e o aviso com Desfazer): deslizar o cartão para a esquerda abre duas ações com
     // nome ("Chamei, sem resposta" e "O que aconteceu?"); nada grava no deslize. A mesma coisa sem gesto: o botão de
     // registro do próprio cartão
@@ -351,7 +403,7 @@ const NAO_ARRASTA = 'input, select, textarea, [contenteditable="true"], [data-se
     }
 
     function ligar() {
-        [ligarFolhas, ligarAtender, ligarFicha, ligarCardDaFila].forEach(f => {
+        [ligarFolhas, ligarAtender, ligarFicha, ligarFichaMoto, ligarCardDaFila].forEach(f => {
             try { f(); } catch (e) { if (raiz.console) raiz.console.error('gestos', e); }   // gesto quebrado não derruba o painel
         });
     }

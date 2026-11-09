@@ -249,6 +249,83 @@ function seloRevisadoNaFicha(c) {
     });
 }
 
+// Avaliação desta conversa na ficha (spec 018, pedido do dono em 2026-11-09): 1ª resposta em minutos úteis contra o
+// prazo, o checklist de cada pessoa que atendeu, o crédito da venda e o que contou na avaliação. O vendedor vê só o
+// próprio (o servidor já tira o dos colegas); login sem vendedor vê o checklist da conversa inteira
+function renderAvaliacaoFicha(c) {
+    const util = c.tempo_1a_resposta_util;
+    const resp = document.getElementById('mPrimeiraResposta');
+    if (util == null) {
+        resp.textContent = c.tempo_1a_resposta != null ? `${formatMinutes(c.tempo_1a_resposta)} (fora do horário da loja)` : 'sem resposta humana';
+    } else {
+        const noPrazo = util <= RESPOSTA_RAPIDA_MIN;
+        const quem = c.primeiro_responsavel && naEquipe(c.primeiro_responsavel) ? ` · ${shortName(c.primeiro_responsavel)}` : '';
+        resp.innerHTML = `${esc(formatMinutes(util))} úteis${esc(quem)} <span class="badge ${noPrazo ? 'badge-success' : 'badge-warning'}">${noPrazo ? 'no prazo' : 'fora do prazo'}</span>`;
+        resp.title = `Prazo: até ${RESPOSTA_RAPIDA_MIN} min úteis (só o horário da loja). Tempo corrido: ${c.tempo_1a_resposta != null ? formatMinutes(c.tempo_1a_resposta) : '—'}`;
+    }
+
+    const b = typeof avalBloco === 'function' ? avalBloco() : null;
+    const faixas = ((b && b.regras && b.regras.faixas) || {}).atendimento;
+    const conta = itens => ITENS_CHECKLIST.reduce((a, i) => {
+        const v = itens[i] === 1 || itens[i] === 'sim' ? 1 : itens[i] === 0 || itens[i] === 'nao' ? 0 : null;
+        return v == null ? a : [a[0] + v, a[1] + 1];
+    }, [0, 0]);
+    // Só o que foi feito ou cobrado ("nao_se_aplica" e null não aparecem)
+    const chips = itens => ITENS_CHECKLIST.filter(i => [1, 0, 'sim', 'nao'].includes(itens[i])).map(i => {
+        const feito = itens[i] === 1 || itens[i] === 'sim';
+        return `<span class="aval-passo ${feito ? 'aval-passo-sim' : 'aval-passo-nao'}">${ic(feito ? 'check-circle' : 'x')}${esc(AVAL_PASSOS[i] || i)}${feito ? '' : '<span class="sr-only"> (faltou)</span>'}</span>`;
+    }).join('');
+    const nota = par => (par[1] ? `${avalChip(par, faixas, 0)} <small>${par[0]} de ${par[1]} passos</small>` : '—');
+
+    // Por pessoa (roteiro_por_vendedor, "sim"/"nao"); sem ele, o da conversa inteira (roteiro, 1/0/null)
+    const porPessoa = Object.entries(c.roteiro_por_vendedor || {})
+        .filter(([v, itens]) => !v.startsWith('_') && itens && typeof itens === 'object' && verChecklistDe(v))
+        .sort(([x], [y]) => x.localeCompare(y, 'pt-BR'));
+    const daConversa = c.roteiro && typeof c.roteiro === 'object' ? c.roteiro : null;
+    const minha = !gerenteNoPainel() && vendedorAtual && porPessoa.find(([v]) => v === vendedorAtual);
+    document.getElementById('mChecklistNota').innerHTML = nota(minha ? conta(minha[1]) : daConversa ? conta(daConversa) : [0, 0]);
+
+    // Os passos da conversa inteira e, embaixo, o que contou para cada pessoa (cada passo para quem fez; a falta só
+    // para quem atendeu de verdade: quem não conduziu a conversa fica sem passo contado)
+    const partes = [];
+    if (daConversa && conta(daConversa)[1]) partes.push(`<p class="aval-passos-ev">${chips(daConversa)}</p>`);
+    const comPasso = porPessoa.filter(([, itens]) => conta(itens)[1]);
+    const semPasso = porPessoa.filter(([, itens]) => !conta(itens)[1]);
+    if (comPasso.length) {
+        partes.push(`<ul class="ficha-aval-pessoas">${comPasso.map(([v, itens]) => {
+            const par = conta(itens);
+            return `<li><div class="ficha-aval-nome"><strong>${esc(shortName(v))}</strong> <small>${par[0]} de ${par[1]} passos para ${porPessoa.length > 1 ? 'esta pessoa' : 'quem atendeu'}</small></div>
+                <p class="aval-passos-ev">${chips(itens)}</p></li>`;
+        }).join('')}</ul>`);
+    }
+    if (semPasso.length) partes.push(`<p class="chart-help ficha-aval-sem">Sem passo contado: ${esc(semPasso.map(([v]) => shortName(v)).join(', '))} (a falta só pesa para quem atendeu de verdade).</p>`);
+    if (!partes.length) partes.push('<p class="chart-help">O checklist aparece quando a IA analisar esta conversa na versão nova.</p>');
+
+    const vc = c.venda_credito;
+    if (vc && (vc.fechou || vc.fechou_colega || (vc.assistencias || []).length)) {
+        const fechou = vc.fechou ? shortName(vc.fechou) : vc.fechou_colega ? 'um colega' : '';
+        const assist = (vc.assistencias || []).map(shortName).join(', ');
+        partes.push(`<p class="ficha-aval-venda">${ic('trophy')} ${fechou ? `Venda de <strong>${esc(fechou)}</strong>` : 'Venda'}${assist ? ` · assistência: ${esc(assist)}` : ''}</p>`);
+    }
+
+    // O que contou na avaliação (os eventos ficam no painel por 2 semanas). O checklist já está acima
+    const eventos = b ? Object.values(b.vendedores || {}).flatMap(e => (e.eventos || []).filter(x => x.chat_id === c.id && x.tipo !== 'roteiro'))
+        .sort((x, y) => String(x.quando).localeCompare(String(y.quando))) : [];
+    if (eventos.length) {
+        partes.push(`<details class="ficha-aval-eventos"><summary>O que contou na avaliação (${eventos.length})</summary>
+            <ul class="aval-eventos">${eventos.map(e => {
+                const icone = e.resultado === 'ok' ? 'check-circle' : e.resultado === 'time' ? 'users' : 'alert-circle';
+                return `<li class="aval-evento aval-ev-${esc(e.resultado || 'ok')}">
+                    <div class="aval-ev-topo">${ic(icone)}<strong>${esc(AVAL_TIPOS[e.tipo] || e.tipo)}</strong>
+                        ${e.vendedor ? `<span>${esc(shortName(e.vendedor))}</span>` : ''}
+                        <span class="aval-ev-quando">${esc(avalQuando(e.quando))}</span>
+                        <span class="aval-ev-res">${esc(avalResultado(e))}</span></div>
+                    ${e.motivo ? `<p class="aval-ev-motivo">${esc(e.motivo)}</p>` : ''}</li>`;
+            }).join('')}</ul></details>`);
+    }
+    document.getElementById('mAvaliacaoConversa').innerHTML = partes.join('');
+}
+
 function openLeadModal(leadId, lista = null, origem = null) {
     const c = D.conversas.find(conv => conv.id === leadId);
     if (!c) return;
@@ -314,16 +391,11 @@ function openLeadModal(leadId, lista = null, origem = null) {
 
     const outros = c.vendedores.filter(v => v !== c.vendedor_principal);
     set('mVendedor', c.vendedor_principal + (outros.length ? ` (participaram também: ${outros.join(', ')})` : ''));
-    const scoreEl = document.getElementById('mScoreGeral');
-    scoreEl.textContent = `${c.score_geral} / 10`;
-    scoreEl.classList.remove('score-badge-high', 'score-badge-mid', 'score-badge-low');
-    scoreEl.classList.add(c.score_geral >= 7 ? 'score-badge-high' : c.score_geral >= 5 ? 'score-badge-mid' : 'score-badge-low');
-
-    set('mT1RVal', c.tempo_1a_resposta != null ? formatMinutes(c.tempo_1a_resposta) : 'Sem resposta');
-    // Spec 018: proatividade saiu da tela; cordialidade e clareza são só informação do gerente
-    [['Tempo', 'score_tempo'], ['Cordialidade', 'score_cordialidade'], ['Clareza', 'score_clareza']].forEach(([nome, k]) => {
-        set('mScore' + nome, `${c[k]}/10`);
-        document.getElementById('bar' + nome).style.width = `${Math.min(100, c[k] * 10)}%`; // estilo inline dinâmico: largura calculada em tempo real
+    renderAvaliacaoFicha(c);
+    // Spec 018: a nota geral e a proatividade saíram da tela; cordialidade e clareza são só informação do gerente
+    [['Cordialidade', 'score_cordialidade'], ['Clareza', 'score_clareza']].forEach(([nome, k]) => {
+        set('mScore' + nome, c[k] != null ? `${c[k]}/10` : '—');
+        document.getElementById('bar' + nome).style.width = `${Math.min(100, (c[k] || 0) * 10)}%`; // estilo inline dinâmico: largura calculada em tempo real
     });
     document.querySelectorAll('#leadModal [data-so-gerente]').forEach(el => { el.hidden = !gerenteNoPainel(); });
 
@@ -352,6 +424,7 @@ function openLeadModal(leadId, lista = null, origem = null) {
     renderConversa(c);
     renderEstoqueFicha(c);
     renderRegistrosFicha(c);
+    preCarregarVizinhas();
 }
 
 function renderEstoqueFicha(c) {
@@ -396,18 +469,32 @@ let modalLeadId = null;
 // Mensagens de uma conversa. Com o servidor, pede só a conversa aberta (no celular faz diferença);
 // abrindo o arquivo direto, carrega o mensagens.js inteiro uma vez
 const conversasCache = {};
+const conversasPedidas = {};   // id → pedido em andamento: a ficha e o pré-carregamento não pedem a mesma conversa duas vezes
 async function mensagensDe(id) {
     if (location.protocol.startsWith('http') && !modoServidor) throw new Error('Sem conexão com o servidor');
     if (modoServidor && !window.MENSAGENS) {
-        if (!conversasCache[id]) {
-            const r = await fetch('/api/conversa/' + encodeURIComponent(id), { signal: AbortSignal.timeout(20000) });
-            if (!r.ok) throw new Error('conversa indisponível');
-            conversasCache[id] = (await r.json()).mensagens || [];
+        if (conversasCache[id]) return conversasCache[id];
+        if (!conversasPedidas[id]) {
+            conversasPedidas[id] = (async () => {
+                const r = await fetch('/api/conversa/' + encodeURIComponent(id), { signal: AbortSignal.timeout(20000) });
+                if (!r.ok) throw new Error('conversa indisponível');
+                conversasCache[id] = (await r.json()).mensagens || [];
+                return conversasCache[id];
+            })().finally(() => { delete conversasPedidas[id]; });
         }
-        return conversasCache[id];
+        return conversasPedidas[id];
     }
     await carregarMensagens();
     return (window.MENSAGENS || {})[id] || [];
+}
+
+// Andando pelas fichas com ‹ › ou com o dedo, a conversa do vizinho (o de antes e o de depois) já vem baixada: a troca
+// não passa pelo esqueleto que pisca e empurra a ficha (pedido do dono, 2026-11-09). Só com o servidor e sem pressa
+function preCarregarVizinhas() {
+    if (!fichaLista || typeof modoServidor === 'undefined' || !modoServidor || window.MENSAGENS) return;
+    const i = fichaLista.indexOf(modalLeadId);
+    const vizinhas = [fichaLista[i + 1], fichaLista[i - 1]].filter(id => id && !conversasCache[id]);
+    if (vizinhas.length) setTimeout(() => vizinhas.forEach(id => { mensagensDe(id).catch(() => { /* a ficha tenta de novo ao abrir */ }); }), 400);
 }
 
 function carregarMensagens() {
@@ -603,6 +690,7 @@ window.abrirDrawerCampanha = function(opts = {}) {
     if (bodyEl) {
         bodyEl.innerHTML = bodyContent || '';
     }
+    if (typeof atualizarNavMoto === 'function') atualizarNavMoto();   // ‹ › só na ficha da moto aberta pela grade
     backdrop.hidden = false;
     backdrop.classList.add('open', 'active');
     drawer.classList.add('open', 'active');

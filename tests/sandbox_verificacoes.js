@@ -575,7 +575,10 @@ window.__verificarSandbox = async function ({ celular = false } = {}) {
         await espera(300);
         if (G.de !== hojeISO() || G.ate !== hojeISO() || !pHoje.classList.contains('active')) problemas.push(`"Hoje" marcou ${G.de} a ${G.ate}`);
         const cab = [...document.querySelectorAll('#tblVendedores thead th')].map(th => th.textContent.trim());
-        if (cab.slice(1, 4).join('|') !== 'Conversas|Mensagens|Leads novos') problemas.push(`placar com as colunas ${cab.slice(1, 4).join(', ')}`);
+        // Início–fim (2026-11-09): a 1ª e a última mensagem de cada um no dia
+        if (cab.slice(1, 5).join('|') !== 'Conversas|Mensagens|Início–fim|Leads novos') problemas.push(`placar com as colunas ${cab.slice(1, 5).join(', ')}`);
+        const horario = document.querySelector('#tblVendedores tfoot td:nth-child(4)')?.textContent || '';
+        if (!/^\d{2}:\d{2}–\d{2}:\d{2}/.test(horario.trim())) problemas.push(`placar do dia sem o início e o fim do time: "${horario.trim()}"`);
         const frase = document.getElementById('atividadeTime')?.textContent || '';
         const noRodape = parseInt(document.querySelector('#tblVendedores tfoot td:nth-child(2)')?.textContent || '', 10);
         if (!/conversas? com mensagem do time hoje/.test(frase) || !(noRodape > 0)) problemas.push(`placar do dia vazio: "${frase.slice(0, 80)}" / ${noRodape}`);

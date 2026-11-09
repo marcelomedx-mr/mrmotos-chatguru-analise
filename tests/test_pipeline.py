@@ -126,8 +126,10 @@ def test_atividade_do_time_chega_ao_painel(base_pronta):
     assert all(isinstance(c.get("atividade_time"), list) for c in dados["conversas"])
     assert sum(len(c["atividade_time"]) for c in dados["conversas"]) > 100
     for c in dados["conversas"]:
-        assert sum(n for _, _, n, _ in c["atividade_time"]) == enviadas[c["id"]]
-        assert all(len(dia) == 10 and dia[4] == "-" and autor in sintetico.VENDEDORES for dia, autor, _, _ in c["atividade_time"])
+        assert sum(n for _, _, n, *_ in c["atividade_time"]) == enviadas[c["id"]]
+        assert all(len(dia) == 10 and dia[4] == "-" and autor in sintetico.VENDEDORES for dia, autor, *_ in c["atividade_time"])
+        # 1ª e última hora do dia (começo e fim do atendimento no placar): HH:MM, a 1ª nunca depois da última
+        assert all(len(x) == 6 and len(x[4]) == 5 and x[4][2] == ":" and x[4] <= x[5] for x in c["atividade_time"])
 
 
 def test_comprador_do_revendamais_reconhecido_pelo_telefone(base_pronta):

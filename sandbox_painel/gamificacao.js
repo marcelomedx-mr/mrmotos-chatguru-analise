@@ -483,13 +483,65 @@ function jogoVerClientes() {
 
 // ══ Avaliação do atendimento (Atendimento › Time) ══════════════════════════════════════════════════════════════
 
-function avalLinha(entrada, semana) { return ((entrada && entrada.semanas) || []).find(s => s.inicio === semana) || null; }
-function avalLinhaTime(b, semana) { return (((b.time || {}).semanas) || []).find(s => s.inicio === semana) || null; }
+// "Todo o período" no seletor de semana (pedido do dono, 2026-11-09): as semanas somadas. Pares [feitos, casos] e
+// contagens somam; a 1ª resposta e as taxas informativas viram a média das semanas pesada pelos leads (não dá para
+// refazer a mediana sem os casos), marcada com "≈"
+const AVAL_TODAS = 'todas';
+function avalSomarSemanas(semanas) {
+    const lista = (semanas || []).filter(s => s && typeof s === 'object');
+    if (!lista.length) return null;
+    const soma = { todas: true, semanas: lista.length, fechada: lista.every(s => s.fechada), corrigida: lista.some(s => s.corrigida) };
+    const somar = (xs, f) => xs.reduce((a, x) => a + (Number(f(x)) || 0), 0);
+    ['resposta', 'retomada', 'no_prazo', 'fila_noite', 'sem_resposta_1dia', 'ritmo', 'objecoes'].forEach(k => {
+        const pares = lista.map(s => s[k]).filter(p => Array.isArray(p) && p.length === 2);
+        if (pares.length) soma[k] = [somar(pares, p => p[0]), somar(pares, p => p[1])];
+    });
+    ['esquecidos', 'abandonados', 'so_registro', 'pegou_atrasado', 'dias_trabalhados', 'dias_limpos', 'dias_coringa',
+        'dias_sem_mensagem', 'sem_dono'].forEach(k => {
+        if (lista.some(s => typeof s[k] === 'number')) soma[k] = somar(lista, s => s[k]);
+    });
+    if (lista.some(s => s.vendas && typeof s.vendas === 'object')) {
+        soma.vendas = { fechadas: somar(lista, s => (s.vendas || {}).fechadas), assistencias: somar(lista, s => (s.vendas || {}).assistencias) };
+    } else if (lista.some(s => typeof s.vendas === 'number')) soma.vendas = somar(lista, s => s.vendas);
+    const ats = lista.map(s => s.atendimento).filter(a => a && typeof a === 'object');
+    if (ats.length) {
+        soma.atendimento = { feitos: somar(ats, a => a.feitos), aplicaveis: somar(ats, a => a.aplicaveis), itens: {} };
+        ats.forEach(a => Object.entries(a.itens || {}).forEach(([i, p]) => {
+            const x = soma.atendimento.itens[i] || [0, 0];
+            soma.atendimento.itens[i] = [x[0] + ((p && p[0]) || 0), x[1] + ((p && p[1]) || 0)];
+        }));
+    }
+    const leads = s => (Array.isArray(s.resposta) ? Number(s.resposta[1]) || 0 : 0);
+    ['t1_p50', 't1_p90', 'ate5', 'ate15', 'ate60', 'comecou_vazia'].forEach(k => {
+        const xs = lista.filter(s => s[k] != null && leads(s) > 0);
+        const peso = somar(xs, leads);
+        if (peso) { const m = somar(xs, s => s[k] * leads(s)) / peso; soma[k] = k.startsWith('t1_') ? Math.round(m) : m; }
+    });
+    ['cordialidade', 'clareza'].forEach(k => {
+        const xs = lista.filter(s => s[k] != null);
+        if (xs.length) soma[k] = Math.round(somar(xs, s => s[k]) / xs.length * 10) / 10;
+    });
+    return soma;
+}
+function avalLinha(entrada, semana) {
+    if (semana === AVAL_TODAS) return avalSomarSemanas(entrada && entrada.semanas);
+    return ((entrada && entrada.semanas) || []).find(s => s.inicio === semana) || null;
+}
+function avalLinhaTime(b, semana) {
+    // Na carteira o time vem só em percentual por semana (sem as contagens): sem como somar, o período fica sem o time
+    if (semana === AVAL_TODAS) return (((b.time || {}).semanas) || []).some(s => s && 'percentual' in s) ? null : avalSomarSemanas((b.time || {}).semanas);
+    return (((b.time || {}).semanas) || []).find(s => s.inicio === semana) || null;
+}
 function avalSemana(b) {
     const lista = b.semanas || [];
-    if (!lista.includes(avalEstado.semana)) avalEstado.semana = lista[0] || null;
+    if (avalEstado.semana !== AVAL_TODAS && !lista.includes(avalEstado.semana)) avalEstado.semana = lista[0] || null;
     return avalEstado.semana;
 }
+// "semana de 02/11" ou "todo o período (12 semanas)"
+function avalNomeSemana(b, semana) {
+    return semana === AVAL_TODAS ? `todo o período (${(b.semanas || []).length} semanas)` : `semana de ${jogoDia(semana)}`;
+}
+function avalT1(s) { return s.t1_p50 == null ? '—' : `${s.todas ? '≈' : ''}${jogoNum(s.t1_p50)} min`; }
 function avalMinimos() {
     const m = ((jogoBloco() || {}).regras || {}).minimos || {};
     return { resposta: m.resposta || AVAL_MINIMOS.resposta, retomada: m.retomada || AVAL_MINIMOS.retomada,
@@ -518,8 +570,9 @@ function avalVendasCelula(v) {
 }
 
 function avalSeletorSemana(b, semana) {
+    const todas = `<option value="${AVAL_TODAS}"${semana === AVAL_TODAS ? ' selected' : ''}>Todo o período · ${(b.semanas || []).length} semanas</option>`;
     return `<label class="aval-semana">Semana
-        <select id="avaliacaoSemana">${(b.semanas || []).map(s => {
+        <select id="avaliacaoSemana">${todas}${(b.semanas || []).map(s => {
             const t = avalLinhaTime(b, s);
             const fim = new Date(s + 'T12:00');
             fim.setDate(fim.getDate() + 5);
@@ -534,6 +587,9 @@ function avalLegenda(b) {
         (cor a partir de ${min[chave]} casos)</li>` : '');
     return `<p class="aval-legenda" aria-label="Faixas">${AVAL_FAIXAS_NOMES.map((n, i) => `<span class="aval-chip aval-faixa-${i}">${esc(n)}</span>`).join(' ')}</p>
         <details class="aval-como"><summary>${ic('help')} Como é contado</summary>
+            <p class="chart-help">Cada um responde pelos próprios atos: o ponto vai para quem mandou a mensagem; a falta, para quem
+                era o responsável na hora (de folga, fica com o time). A venda é de quem fechou; quem atendeu antes ganha assistência.
+                Todos são comparados com as mesmas faixas fixas, em ordem alfabética.</p>
             <ul>${linha('Resposta no prazo', 'resposta')}${linha('Retomada', 'retomada')}${linha('Atendimento', 'atendimento')}</ul>
             <ul>${Object.entries((b.regras || {}).textos || {}).map(([k, t]) => `<li><strong>${esc({ resposta: 'Resposta no prazo', retomada: 'Retomada',
                 atendimento: 'Atendimento (checklist)', vendas: 'Vendas e assistências' }[k] || k)}</strong>: ${esc(t)}</li>`).join('')}
@@ -559,7 +615,8 @@ function avalItens(b, s, { time = null, estrelas = null } = {}) {
     const par = p => (p && p[1] ? `${jogoNum(p[0])} de ${jogoNum(p[1])}` : 'sem casos');
     return `<ul class="aval-itens">
         ${item('Resposta no prazo', avalChip(s.resposta, f.resposta, min.resposta) + estrela('resposta'), `${par(s.resposta)} leads${doTime('resposta')}`)}
-        ${item('1ª resposta', s.t1_p50 == null ? '—' : `${jogoNum(s.t1_p50)} min`, s.t1_p50 == null ? '' : `mediana em minutos úteis${s.t1_p90 != null ? ` · 10% mais lentos: ${jogoNum(s.t1_p90)} min` : ''}`)}
+        ${item('1ª resposta', avalT1(s), s.t1_p50 == null ? '' : s.todas ? 'média das medianas das semanas, pesada pelos leads (minutos úteis)'
+            : `mediana em minutos úteis${s.t1_p90 != null ? ` · 10% mais lentos: ${jogoNum(s.t1_p90)} min` : ''}`)}
         ${item('Retomada', avalChip(s.retomada, f.retomada, min.retomada) + estrela('retomada'), `${par(s.retomada)} clientes${doTime('retomada')}`)}
         ${item('Atendimento', avalChip([at.feitos, at.aplicaveis], f.atendimento, min.atendimento), `${esc(avalTextoPassos(at))}${doTime('atendimento')}`)}
         ${passos.length ? `<li class="aval-item aval-item-passos"><details><summary>Passos do checklist</summary><ul class="aval-passos">${passos.map(i => {
@@ -623,9 +680,10 @@ function avalFormContestar(id) {
 const AVAL_OUTROS_VISIVEIS = 10;   // eventos sem falta mostrados antes do "Mostrar mais" (as faltas aparecem todas)
 
 function avalEventos(entrada, semana, b, { contestar = false, gerente = false, nome = '' } = {}) {
-    const eventos = (entrada.eventos || []).filter(e => e.semana === semana)
+    // Todo o período: os eventos que o painel guarda (as 2 últimas semanas)
+    const eventos = (entrada.eventos || []).filter(e => semana === AVAL_TODAS || e.semana === semana)
         .sort((x, y) => String(y.quando).localeCompare(String(x.quando)));
-    const recentes = new Set((b.semanas || []).slice(0, 2));
+    const recentes = new Set([AVAL_TODAS, ...(b.semanas || []).slice(0, 2)]);
     if (!eventos.length) {
         return `<div class="aval-eventos"><p class="chart-help">${recentes.has(semana)
             ? 'Nenhum evento nesta semana.'
@@ -752,7 +810,7 @@ function avalTabelaTime(b, semana) {
             <td><strong>${esc(avalNomeCurto(v))}</strong>${s.corrigida ? ' <span class="tag-mini">corrigida</span>' : ''}
                 ${pend ? ` <span class="badge badge-warning">${pend} para decidir</span>` : ''}</td>
             ${avalCelula(s.resposta, f.resposta, min.resposta)}
-            <td class="num">${s.t1_p50 == null ? '—' : `${jogoNum(s.t1_p50)} min`}</td>
+            <td class="num">${avalT1(s)}</td>
             ${avalCelula(s.retomada, f.retomada, min.retomada)}
             ${avalCelula([at.feitos, at.aplicaveis], f.atendimento, min.atendimento, esc(avalTextoPassos(at)))}
             <td class="num">${avalVendasCelula(s.vendas)}</td>
@@ -769,7 +827,7 @@ function avalTabelaTime(b, semana) {
             <th class="num">Atendimento</th><th class="num">Vendas</th><th class="num">Esquecidos</th><th class="num">Abandonados</th></tr></thead>
         <tbody>${linhas}</tbody>
         <tfoot><tr><td>Time</td>${neutra(t.resposta, 'Resposta no prazo')}
-            <td class="num" data-label="1ª resposta">${t.t1_p50 == null ? '—' : `${jogoNum(t.t1_p50)} min`}</td>${neutra(t.retomada, 'Retomada')}
+            <td class="num" data-label="1ª resposta">${avalT1(t)}</td>${neutra(t.retomada, 'Retomada')}
             ${neutra([ta.feitos, ta.aplicaveis], 'Atendimento')}
             <td class="num" data-label="Vendas">${t.vendas || 0}${t.sem_dono ? ` <small>${t.sem_dono} sem dono</small>` : ''}</td>
             <td class="num" data-label="Esquecidos">${t.esquecidos || 0}</td><td class="num" data-label="Abandonados">${t.abandonados || 0}</td></tr></tfoot>
@@ -781,7 +839,7 @@ function avalDetalheHtml(b, nome, semana) {
     if (!e) return '';
     const s = avalLinha(e, semana) || {};
     return `<div class="aval-detalhe-topo">
-            <h4>${ic('user')} ${esc(avalNomeCurto(nome))} <small>semana de ${jogoDia(semana)}${s.fechada ? ' · fechada' : ' · parcial'}${s.corrigida ? ' · corrigida por contestação' : ''}</small></h4>
+            <h4>${ic('user')} ${esc(avalNomeCurto(nome))} <small>${esc(avalNomeSemana(b, semana))}${s.todas ? '' : s.fechada ? ' · fechada' : ' · parcial'}${s.corrigida ? ' · corrigida por contestação' : ''}</small></h4>
             <span class="aval-detalhe-acoes">
                 <button type="button" class="btn-tool" data-aval-conversas="${esc(nome)}">${ic('list')} Ver os atendimentos</button>
                 <button type="button" class="btn-tool" data-aval-fechar>${ic('x')} Fechar</button>
@@ -789,7 +847,7 @@ function avalDetalheHtml(b, nome, semana) {
         </div>
         ${avalFila(b, nome)}
         <div class="aval-detalhe-grade">
-            <section class="aval-secao"><h5>Itens da semana</h5>${avalItens(b, s)}</section>
+            <section class="aval-secao"><h5>${s.todas ? 'Itens do período' : 'Itens da semana'}</h5>${avalItens(b, s)}</section>
             <section class="aval-secao"><h5>Informativos</h5>${avalInformativos(s, true)}</section>
         </div>
         <section class="aval-secao"><h5>Por que contou</h5>${avalEventos(e, semana, b, { gerente: true, nome })}</section>
@@ -846,9 +904,8 @@ function avalVistaGerente(b, semana) {
     const sem = (b.nomes_sem_dono || []).length
         ? `<p class="aval-aviso">${ic('alert-circle')} Venda sem dono: o nome do vendedor no RevendaMais (${esc(b.nomes_sem_dono.join(', '))})
             não casa com ninguém do painel. Acerte o mapa de nomes para a venda contar para quem fechou.</p>` : '';
-    return `<p class="chart-help aval-intro">Cada um responde pelos próprios atos: o ponto vai para quem mandou a mensagem; a falta, para quem
-            era o responsável na hora (de folga, fica com o time). A venda é de quem fechou; quem atendeu antes ganha assistência.
-            Ordem alfabética e cores pelas faixas fixas. Clique na pessoa para ver o porquê.</p>
+    // A explicação de "cada um pelos próprios atos" foi para o "Como é contado" (pedido do dono, 2026-11-09: menos texto)
+    return `<p class="chart-help aval-intro">Clique na pessoa para ver o porquê.</p>
         <div id="avaliacaoFilaResumo">${avalResumoFila()}</div>
         ${sem}
         <div class="aval-topo">${avalSeletorSemana(b, semana)}${avalLegenda(b)}</div>
@@ -864,6 +921,7 @@ function avalVistaCarteira(b, eu, semana) {
     const e = b.vendedores[eu];
     const s = avalLinha(e, semana) || {};
     const t = avalLinhaTime(b, semana);
+    const todas = semana === AVAL_TODAS;
     const jogo = jogoBloco();
     const estrelas = jogo && jogoVisivel() && jogo.modo !== 'sombra' && (jogo.semana || {}).inicio === semana
         ? (((jogo.vendedores || {})[eu] || {}).semana || {}).itens : null;
@@ -874,9 +932,7 @@ function avalVistaCarteira(b, eu, semana) {
     const eventos = new Map((e.eventos || []).map(x => [x.id, x]));
     return `<div class="aval-topo">${avalSeletorSemana(b, semana)}</div>
         <div class="aval-cartao">
-            <h4>${ic('user')} Sua semana <small>${s.fechada ? 'fechada: não muda mais' : 'parcial: muda a cada atualização'}${s.corrigida ? ' · corrigida por contestação' : ''}</small></h4>
-            <p class="chart-help">Comparada com as faixas fixas, iguais para todos${t && t.percentual ? ', e com o time' : ''}.
-                O ponto é de quem fez; a falta, de quem era o responsável na hora.</p>
+            <h4>${ic('user')} ${todas ? 'Seu período' : 'Sua semana'} <small>${todas ? `${(b.semanas || []).length} semanas somadas` : s.fechada ? 'fechada: não muda mais' : 'parcial: muda a cada atualização'}${s.corrigida ? ' · corrigida por contestação' : ''}</small></h4>
             ${avalItens(b, s, { time: t && t.percentual, estrelas })}
             <details class="aval-mais"><summary>Mais sobre a semana</summary>${avalInformativos(s, false)}</details>
         </div>

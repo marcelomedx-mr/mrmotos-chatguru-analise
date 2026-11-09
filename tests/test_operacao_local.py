@@ -46,9 +46,25 @@ def test_atividade_do_time_conta_como_o_relatorio_do_chatguru(projeto):
             msg('Ana', '05-11-2026 10:03:00', tipo='image'), msg('Ana', '05-11-2026 10:04:00', tipo='template'),
             msg('Ana', '05-11-2026 10:05:00', status='Erro'), msg('N/D', '05-11-2026 10:06:00'),
             msg('Bia', '05/11/2026 18:30:00'), msg('Bia', 'sem data')]
-    assert m.atividade_do_time({'mensagens': msgs}) == [
+    assert [x[:4] for x in m.atividade_do_time({'mensagens': msgs})] == [
         ['2026-10-20', 'Ana', 1, 0], ['2026-11-05', 'Ana', 3, 1], ['2026-11-05', 'Bia', 1, 0]]
     assert m.atividade_do_time({'mensagens': [msg('LEAD', '05-11-2026 10:00:00')]}) == []
+
+
+def test_atividade_do_time_guarda_a_primeira_e_a_ultima_hora_do_dia(projeto):
+    """Pedido do dono (2026-11-09): o placar mostra a que horas cada vendedor começou e parou de atender no dia. A
+    1ª e a última mensagem que a pessoa mandou no dia (a de modelo conta; a que falhou e a do cliente, não). Hora de
+    um dígito vira HH:MM; mensagem sem hora conta, mas não mexe no horário."""
+    m = modulo(projeto)
+    def msg(autor, data, **kw):
+        return dict(dict(autor=autor, criado_em=data, tipo='chat', is_lead=autor == 'LEAD', status='Enviada'), **kw)
+    msgs = [msg('LEAD', '05-11-2026 07:10:00'), msg('Ana', '05-11-2026 18:40:00'), msg('Ana', '05-11-2026 8:05:00'),
+            msg('Ana', '05-11-2026 12:00:00', tipo='template'), msg('Ana', '05-11-2026 07:00:00', status='Erro'),
+            msg('Ana', '05-11-2026'), msg('Bia', '05/11/2026 09:15'), msg('Ana', '06-11-2026 08:30:00')]
+    assert m.atividade_do_time({'mensagens': msgs}) == [
+        ['2026-11-05', 'Ana', 4, 1, '08:05', '18:40'], ['2026-11-05', 'Bia', 1, 0, '09:15', '09:15'],
+        ['2026-11-06', 'Ana', 1, 0, '08:30', '08:30']]
+    assert m.atividade_do_time({'mensagens': [msg('Ana', '05-11-2026')]}) == [['2026-11-05', 'Ana', 1, 0, '', '']]
 
 
 def test_validade_compara_mesmo_hash_sem_chamada(projeto):

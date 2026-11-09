@@ -39,22 +39,32 @@ def papeis_atendimento(conv):
 
 
 def atividade_do_time(conv):
-    """O que cada pessoa da equipe fez em cada dia nesta conversa: [[dia, autor, enviadas, modelos], ...].
+    """O que cada pessoa da equipe fez em cada dia nesta conversa:
+    [[dia, autor, enviadas, modelos, primeira 'HH:MM', última 'HH:MM'], ...].
     Conta como o relatório "Mensagens enviadas por usuário" do ChatGuru: toda mensagem que alguém da equipe mandou,
     inclusive a de modelo (template), menos as que falharam; sem as do cliente e sem as sem autor (N/D). O dia é o
-    da mensagem, não o do 1º contato: é o que deixa ver o que o vendedor fez no dia com clientes antigos também."""
+    da mensagem, não o do 1º contato: é o que deixa ver o que o vendedor fez no dia com clientes antigos também.
+    A 1ª e a última hora do dia (2026-11-09) dão o começo e o fim do atendimento de cada um no painel; sem hora na
+    mensagem, ficam ''."""
     contagem = {}
     for m in conv.get('mensagens', []):
         autor = m.get('autor')
         if m.get('is_lead') or m.get('status') == 'Erro' or not autor or autor in ('N/D', 'LEAD'):
             continue
         quando = m.get('criado_em') or ''
-        if not re.match(r'\d{2}[-/]\d{2}[-/]\d{4}', quando):
+        data = re.match(r'(\d{2})[-/](\d{2})[-/](\d{4})(?:\s+(\d{1,2}):(\d{2}))?', quando)
+        if not data:
             continue
-        chave = (f'{quando[6:10]}-{quando[3:5]}-{quando[0:2]}', autor)
-        enviadas, modelos = contagem.get(chave, (0, 0))
-        contagem[chave] = (enviadas + 1, modelos + (m.get('tipo') == 'template'))
-    return [[dia, autor, enviadas, modelos] for (dia, autor), (enviadas, modelos) in sorted(contagem.items())]
+        dia_, mes, ano, h, mi = data.groups()
+        hora = f'{int(h):02d}:{mi}' if h is not None else ''
+        chave = (f'{ano}-{mes}-{dia_}', autor)
+        enviadas, modelos, primeira, ultima = contagem.get(chave, (0, 0, '', ''))
+        if hora:
+            primeira = min(primeira, hora) if primeira else hora
+            ultima = max(ultima, hora)
+        contagem[chave] = (enviadas + 1, modelos + (m.get('tipo') == 'template'), primeira, ultima)
+    return [[dia, autor, enviadas, modelos, primeira, ultima]
+            for (dia, autor), (enviadas, modelos, primeira, ultima) in sorted(contagem.items())]
 
 
 def _data(valor):

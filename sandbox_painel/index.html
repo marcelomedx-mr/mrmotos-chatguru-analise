@@ -638,13 +638,14 @@
                                 <button type="button" class="bento-tab-btn active" data-time-vista="avaliacao" role="tab" aria-selected="true" aria-controls="vistaAvaliacao"><svg class="ic" aria-hidden="true"><use href="#i-clipboard"/></svg> Avaliação do atendimento</button>
                                 <button type="button" class="bento-tab-btn" data-time-vista="placar" role="tab" aria-selected="false" aria-controls="vistaPlacar"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg> Placar operacional do time</button>
                                 <button type="button" class="bento-tab-btn" data-time-vista="metas" role="tab" aria-selected="false" aria-controls="vistaMetas"><svg class="ic" aria-hidden="true"><use href="#i-target"/></svg> Metas do mês</button>
+                                <button type="button" class="bento-tab-btn" data-time-vista="dia" role="tab" aria-selected="false" aria-controls="vistaDia" id="abaRelatorioDia" hidden><svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg> Relatório do dia</button>
                             </div>
                             <div class="card-tools">
                                 <span class="badge badge-neutral" id="avaliacaoSelo" data-vista-de="avaliacao">cada um pelos próprios atos</span>
                                 <div class="card-tools" id="metasAcoes" data-vista-de="metas" hidden></div>
                             </div>
                         </div>
-                        <p class="chart-help atividade-time" id="atividadeTime" role="status"></p>
+                        <div class="chart-help atividade-time" id="atividadeTime" role="status"></div>
                         <div class="time-vista" id="vistaAvaliacao" role="tabpanel">
                             <div id="avaliacaoConteudo" class="aval"></div>   <!-- gamificacao.js: renderAvaliacao -->
                         </div>
@@ -655,6 +656,17 @@
                             <h4 class="time-vista-titulo" id="metasTitulo">Metas do mês</h4>
                             <p class="chart-help" id="metasInfo">—</p>
                             <div class="table-wrapper"><table class="leads-table data-table" id="tblMetas"></table></div>
+                        </div>
+                        <!-- Relatório do dia (gerente, 2026-11-09): atendimento.js, renderRelatorioDia -->
+                        <div class="time-vista" id="vistaDia" role="tabpanel" hidden>
+                            <div class="rel-dia-topo">
+                                <button type="button" class="btn-tool btn-icone" id="relDiaAnterior" title="Dia anterior com atendimento" aria-label="Dia anterior"><svg class="ic" aria-hidden="true"><use href="#i-chevron-left"/></svg></button>
+                                <label class="rel-dia-campo"><span class="sr-only">Dia do relatório</span><input type="date" id="relDia"></label>
+                                <button type="button" class="btn-tool btn-icone" id="relDiaSeguinte" title="Dia seguinte com atendimento" aria-label="Dia seguinte"><svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
+                            </div>
+                            <div class="chart-help" id="relDiaResumo" role="status"></div>
+                            <div class="table-wrapper"><table class="leads-table data-table" id="tblRelDia"></table></div>
+                            <div id="relDiaRevisar" class="rel-dia-revisar"></div>
                         </div>
                         <details class="gerenciar" id="gerenciarVendedores" hidden>
                             <summary id="gerenciarResumo"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg> Vendedores na loja</summary>
@@ -1427,33 +1439,36 @@
                                 <span class="field-label">Vendedor:</span>
                                 <span class="field-value" id="mVendedor">—</span>
                             </div>
+                            <!-- Spec 018 na ficha (2026-11-09): o que a avaliação nova contou nesta conversa, no lugar da nota da IA -->
                             <div class="pillar-field">
-                                <span class="field-label">Score Geral:</span>
-                                <span class="field-value score-badge-val" id="mScoreGeral">—</span>
+                                <span class="field-label">1ª resposta:</span>
+                                <span class="field-value" id="mPrimeiraResposta">—</span>
                             </div>
-                            <div class="score-breakdown">
-                                <div class="score-bar-item">
-                                    <div class="score-bar-header">
-                                        <span>Tempo 1ª Resposta (<span id="mT1RVal">—</span>)</span>
-                                        <span id="mScoreTempo">—/10</span>
-                                    </div>
-                                    <div class="score-bar-track"><div class="score-bar-fill" id="barTempo"></div></div>
-                                </div>
-                                <div class="score-bar-item" data-so-gerente>
-                                    <div class="score-bar-header">
-                                        <span>Cordialidade</span>
-                                        <span id="mScoreCordialidade">—/10</span>
-                                    </div>
-                                    <div class="score-bar-track"><div class="score-bar-fill" id="barCordialidade"></div></div>
-                                </div>
-                                <div class="score-bar-item" data-so-gerente>
-                                    <div class="score-bar-header">
-                                        <span>Clareza</span>
-                                        <span id="mScoreClareza">—/10</span>
-                                    </div>
-                                    <div class="score-bar-track"><div class="score-bar-fill" id="barClareza"></div></div>
-                                </div>
+                            <div class="pillar-field">
+                                <span class="field-label">Checklist:</span>
+                                <span class="field-value" id="mChecklistNota">—</span>
                             </div>
+                            <div class="ficha-avaliacao" id="mAvaliacaoConversa"></div>
+                            <details class="ficha-notas-ia" data-so-gerente>
+                                <summary>Notas da IA (só informação do gerente)</summary>
+                                <div class="score-breakdown">
+                                    <div class="score-bar-item">
+                                        <div class="score-bar-header">
+                                            <span>Cordialidade</span>
+                                            <span id="mScoreCordialidade">—/10</span>
+                                        </div>
+                                        <div class="score-bar-track"><div class="score-bar-fill" id="barCordialidade"></div></div>
+                                    </div>
+                                    <div class="score-bar-item">
+                                        <div class="score-bar-header">
+                                            <span>Clareza</span>
+                                            <span id="mScoreClareza">—/10</span>
+                                        </div>
+                                        <div class="score-bar-track"><div class="score-bar-fill" id="barClareza"></div></div>
+                                    </div>
+                                    <p class="chart-help">Notas da conversa inteira: não entram na avaliação nem no jogo.</p>
+                                </div>
+                            </details>
                         </div>
                     </div>
                 </div>
@@ -1468,6 +1483,12 @@
                 <div>
                     <span id="drawerCampanhaTag" class="badge">Radar Comercial</span>
                     <h3 id="drawerCampanhaTitulo">Compradores Compatíveis</h3>
+                </div>
+                <!-- Ficha da moto aberta pela lista do Estoque: anterior/próxima (o deslize para o lado clica nestes botões) -->
+                <div class="modal-nav" id="drawerNav" hidden>
+                    <button type="button" class="btn-tool btn-icone" id="drawerAnterior" title="Moto anterior (←)" aria-label="Moto anterior"><svg class="ic" aria-hidden="true"><use href="#i-chevron-left"/></svg></button>
+                    <span class="atender-posicao" id="drawerPosicao" aria-live="polite"></span>
+                    <button type="button" class="btn-tool btn-icone" id="drawerProximo" title="Próxima moto (→)" aria-label="Próxima moto"><svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
                 </div>
                 <button type="button" id="btnFecharDrawerCampanha" class="modal-close" aria-label="Fechar gaveta"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
             </div>

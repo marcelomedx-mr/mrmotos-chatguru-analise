@@ -83,7 +83,21 @@ window.__verificarAvaliacao = async function ({ celular = false, jogo = false, d
     if (!vista().querySelector('#tblAvaliacao tfoot tr')) problemas.push('avaliação sem a linha do time');
     if (vista().querySelectorAll('#tblAvaliacao tbody [class*="aval-faixa-"]').length === 0) problemas.push('nenhuma célula colorida pelas faixas');
     const seletor = document.getElementById('avaliacaoSemana');
-    if (!seletor || seletor.options.length !== b.semanas.length) problemas.push('seletor de semana da avaliação sem as 12 semanas');
+    // As 12 semanas e, antes delas, "Todo o período" (pedido do dono, 2026-11-09)
+    if (!seletor || seletor.options.length !== b.semanas.length + 1 || seletor.options[0].value !== 'todas') problemas.push('seletor de semana da avaliação sem as 12 semanas e o período todo');
+    else {
+        // No período todo, a linha do time soma as semanas: resposta no prazo [feitos, casos] de todas
+        seletor.value = 'todas';
+        seletor.dispatchEvent(new Event('change', { bubbles: true }));
+        await espera(150);
+        const soma = b.time.semanas.reduce((a, s) => [a[0] + ((s.resposta || [])[0] || 0), a[1] + ((s.resposta || [])[1] || 0)], [0, 0]);
+        const celula = vista().querySelector('#tblAvaliacao tfoot td:nth-child(2)')?.textContent || '';
+        if (soma[1] && !celula.includes(`${jogoNum(soma[0])} de ${jogoNum(soma[1])}`)) problemas.push(`período todo: time com "${celula.trim()}", esperado ${soma[0]} de ${soma[1]}`);
+        const sel2 = document.getElementById('avaliacaoSemana');
+        sel2.value = b.semanas[0];
+        sel2.dispatchEvent(new Event('change', { bubbles: true }));
+        await espera(150);
+    }
     semRolagem('avaliação do gerente');
 
     // 2. Detalhe da pessoa: 12 semanas (congeladas marcadas), "por que contou", vendas, cordialidade e clareza com a régua
