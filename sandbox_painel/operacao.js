@@ -57,7 +57,7 @@ function prioridadeLocal(c, r, hoje) {
 // 0. Vendas confirmadas pela DATA DA VENDA (spec 019 A, decisão do dono de 08/11/2026): uma regra só em todo o painel
 // (Visão Geral, "No mês", meta, Análises e o gráfico do resultado), dita no rótulo. Venda confirmada sem data não entra em
 // período nenhum: antes caía no dia do 1º contato, e a venda de outubro de um contato de setembro contava em setembro.
-// `dataDaVenda(c)` é a do app.js (registro do time ou RevendaMais); `de`/`ate` vazios = sem limite.
+// `dataDaVenda(c)` é a do visao.js (registro do time ou RevendaMais); `de`/`ate` vazios = sem limite.
 const ROTULO_DATA_DA_VENDA = 'pela data da venda';
 function vendasPelaData(conversas, de, ate, dataDaVenda) {
     return (conversas || []).filter(c => {
@@ -1008,7 +1008,7 @@ function sugestaoAnuncioMoto(v, media) {
 // "sem estoque". ref: { precoModelo(k), naLoja(k), oferecendo(k), giro(k) } vêm do painel. O valor de cada lead é o
 // preço de referência do modelo (mediana do que passou pela loja) ou, sem ele, o que o cliente disse que pode pagar.
 // É o valor das motos pedidas, não faturamento perdido: nem todo interessado compraria.
-// As mesmas faixas da tabela "Procura × oferta × giro" (app.js usa esta lista)
+// As mesmas faixas da tabela "Procura × oferta × giro" (motos.js usa esta lista)
 const FAIXAS_PRECO = [[0, 20000, 'até R$ 20 mil'], [20000, 35000, 'R$ 20–35 mil'], [35000, 50000, 'R$ 35–50 mil'],
     [50000, 80000, 'R$ 50–80 mil'], [80000, Infinity, 'acima de R$ 80 mil']];
 function faixaDePreco(v) {

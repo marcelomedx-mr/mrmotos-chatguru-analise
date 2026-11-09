@@ -1,7 +1,7 @@
 // Aba Estoque: o que a loja tem para oferecer agora, com foto, e o que pede ação no site.
 // Os dados são os de D.estoque, montados pela central de estoque (site + sistema de Dossiê/RevendaMais) e
 // atualizados ao vivo por buscarEstoque() quando o painel roda pelo servidor. As listas e funções usadas
-// aqui (ESTOQUE, SAIDAS, kpi, renderDataTable, drillTo, copyText...) são as do app.js.
+// aqui (ESTOQUE, SAIDAS, kpi, renderDataTable, drillTo, copyText...) são as do app.js e das telas que saíram dele.
 
 const EST_POR_PAGINA = 24;
 let estPagina = 1;

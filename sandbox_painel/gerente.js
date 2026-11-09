@@ -5,7 +5,7 @@
  *   com o número de conversas que o gerente viu e confirmou.
  * - Fila "Sem dono" (Oportunidades, vendedor e gerente) com "Assumir"; "Voltar a chamar" com as voltas por motivo.
  * - Inteligência (Visão Geral › Inteligência, só o gerente) e "Hoje às 8h" (Visão Geral › Hoje, cada um a sua lista).
- * - Motivo da perda (GER_MOTIVOS_PERDA) e o registro de "copiou a mensagem sugerida" (gerRegistrarCopia), usados no app.js.
+ * - Motivo da perda (GER_MOTIVOS_PERDA) e o registro de "copiou a mensagem sugerida" (gerRegistrarCopia), usados no app.js, no fila.js e no atender.js.
  * Quem decide o que cada login pode é o servidor (as recusas dele aparecem na tela); a tela só não oferece o que ele
  * recusaria. Sem ranking: listas de pessoas em ordem alfabética. Nomes globais com os prefixos "ger" e "intel". */
 
@@ -354,7 +354,7 @@ function gerVisibilidade() {
     if (at) at.hidden = !gerente;
 }
 
-// Chamado pelo app.js quando o servidor responde quem é o login (sincronizar)
+// Chamado pelo fila.js quando o servidor responde quem é o login (sincronizar)
 function gerAoConectar() {
     gerVisibilidade();
     renderHoje8h();

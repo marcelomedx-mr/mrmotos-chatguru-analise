@@ -214,7 +214,7 @@ async function exigirGravacaoDisponivel() {
         : 'Sem conexão com o time. Reconecte antes de salvar; os campos preenchidos continuam disponíveis.');
 }
 // Uma consulta curta ao servidor (quem sou eu): respondeu, a conexão voltou; 401, a sessão terminou; falhou, segue caída.
-// pedirAPI e sessaoTerminou ficam no app.js.
+// pedirAPI e sessaoTerminou ficam no fila.js.
 async function conferirConexaoAgora() {
     try {
         const r = await pedirAPI('/api/eu', { signal: AbortSignal.timeout(5000) });

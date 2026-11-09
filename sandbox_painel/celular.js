@@ -4,7 +4,7 @@
 
 // ═══════════════════════════════════════════════
 // CELULAR (spec 019, frente D): Hoje, fila por dia, Atender em passos e o "por que" das motos da ficha.
-// O CSS (style.css, seção 19) só mostra estas partes até 768 px; no computador nada muda. Visual de referência do dono
+// O CSS (style.css, seção 20) só mostra estas partes até 768 px; no computador nada muda. Visual de referência do dono
 // (08/11): uma cor de atenção só para "precisa de ação", seleção e botão principal em preto, número herói, rótulo
 // curto em caixa alta e a conta à vista ("por que"). Gestos em gestos.js (sempre atalho de um botão daqui).
 // ═══════════════════════════════════════════════

@@ -745,7 +745,7 @@ body.menu-recolhido .sidebar-recolher .ic { transform: scaleX(-1); }
 }
 
 /* ── Componente: Indicador (KPI) ─────────────────────────────────────────────
-   Markup de kpi() em app.js: cabeçalho (ícone + rótulo), número, explicação e ação opcional.
+   Markup de kpi() em visao.js: cabeçalho (ícone + rótulo), número, explicação e ação opcional.
    Todas as regras do indicador ficam aqui; telas só mudam a grade (.kpi-grid). */
 .kpi-card {
     display: flex;
@@ -2583,7 +2583,7 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
 /* Fila: o nome identifica a linha; telefone e metadados continuam secundários */
 .opp-table td[data-label="Cliente"] strong { font-size: var(--fs-md); }
 
-/* Insights: ordenados por urgência (app.js); o número fica neutro e a ação tem cara de botão */
+/* Insights: ordenados por urgência (visao.js); o número fica neutro e a ação tem cara de botão */
 .section-nota { margin-left: var(--sp-2); }
 .insight-metric { margin: 0.35rem 0; color: var(--text-primary); }
 .insight-body { margin-bottom: var(--sp-3); }
@@ -3315,7 +3315,7 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
 }
 .pagination-card { margin-top: var(--sp-3); justify-content: center; }
 .pagination-card:empty { display: none; }
-/* Funil & Gargalos: legenda das cores dos motivos (mesmas do gráfico, COR_MOTIVO em app.js) */
+/* Funil & Gargalos: legenda das cores dos motivos (mesmas do gráfico, COR_MOTIVO em funil.js) */
 .funil-legenda { display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); margin: 0 0 var(--sp-2); padding: 0; list-style: none; font-size: var(--fs-xs); color: var(--text-secondary); }
 .funil-legenda li { display: inline-flex; align-items: center; gap: var(--sp-2); }
 .funil-cor-silencio { background: #8e8e93; }
@@ -6760,7 +6760,7 @@ details > summary::-webkit-details-marker { display: none; }
     }
     .acao-rotulo { display: block; font-size: var(--fs-xs); font-weight: 500; line-height: 1.1; color: var(--text-secondary); }
 
-    /* Faixa de grupos da fila: a borda esmaece do lado em que há mais grupos (bordasDaFaixa no app.js) */
+    /* Faixa de grupos da fila: a borda esmaece do lado em que há mais grupos (bordasDaFaixa no fila.js) */
     .opp-pills-bar.mais-a-direita {
         -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent);
         mask-image: linear-gradient(to right, #000 calc(100% - 56px), transparent);
@@ -7097,7 +7097,7 @@ td.empty .vazio-texto { display: inline; }
    Referência do dono: fundo neutro, cartões brancos de canto grande, UMA cor de atenção (--cel-acao, a laranja da
    marca) só para "precisa de ação", seleção e botão principal em "forte" (preto no claro, branco no escuro), número
    herói, rótulo curto em caixa alta e a conta à vista ("por que"). Tudo só até 768 px; no computador estas partes
-   ficam escondidas e o resto não muda. Telas montadas no app.js (seção CELULAR) e gestos em gestos.js. */
+   ficam escondidas e o resto não muda. Telas montadas no celular.js e gestos em gestos.js. */
 .cel-hoje, .cel-fila-modo, .cel-agenda, .at-passos, .at-problemas, .est-chips, .est-ajustar { display: none; }
 .cel-rotulo {
     margin: 0; font-size: var(--fs-xs); font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase;
