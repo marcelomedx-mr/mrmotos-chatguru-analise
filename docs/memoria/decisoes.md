@@ -352,11 +352,12 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   de hoje" herói (o mesmo número do Atender), os próximos 7 dias com as retomadas e 4 cartões de atenção; "Por dia" na
   fila (agenda da semana, iniciais e nunca foto); Atender em passos (1 ler, 2 responder, 3 registrar), problemas comuns
   e "Travei" que não gravam nada; motos da ficha lado a lado com o "por que"; Estoque com chips, "Ajustar" e ficha em
-  tela cheia. No computador nada muda (`app.js`, seção CELULAR; `style.css`, seção 19).
+  tela cheia. No computador nada muda (`app.js`, seção CELULAR; `style.css`, seção 20). "Por dia" mostra só a agenda (as
+  faixas Sem dono e Voltar a chamar voltam com "Lista", que é como a fila abre).
 - **2026-11-08 · Gestos (`gestos.js`):** só atalho de botão visível (o motor clica nele); arrasto pode começar em botão
   (no Atender eles cobrem metade do cartão), não em campo nem em faixa com `data-sem-arrasto`; a hora vem do
-  `timeStamp` do evento. Card da fila que revela ações fica atrás de `Gestos.chaves.cardDaFila`: ligar só depois do
-  aviso com Desfazer (toast) da frente C.
+  `timeStamp` do evento. Card da fila que revela ações fica atrás de `Gestos.chaves.cardDaFila` (desligada): o aviso com
+  Desfazer da frente C já está junto desde a `time/saas-base3`; ligar é decisão do dono.
 - **2026-11-08 · Busca por telefone (lista de Leads e Ctrl+K) compara também DDD + 8 últimos dígitos**
   (`digitosTelefone`/`telefoneCasa` em `app.js`, mesma regra de `vendas_rm.normalizar_telefone`): o formato antigo do
   WhatsApp, sem o 9, e o novo se acham. A comparação crua continua.

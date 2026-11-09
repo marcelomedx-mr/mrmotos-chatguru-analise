@@ -28,7 +28,8 @@ celular e etapa 5 do Gestor) já está na `redesign/painel-saas`. O que elas dei
 - 2026-11-08 · 01 · `extract_seller_name` (código morto) numa rodada do 01. (A rolagem lateral de 2 px era a fonte do Linux do CI:
   corrigida no time/saas-ci.)
 - 2026-11-08 · testes · `test_refino_comportamento_no_navegador` deu "Page crashed" duas vezes na bateria cheia rodada
-  na pasta da produção com o painel no ar (etapas diferentes); sozinho passa. Investigar memória do Chromium.
+  na pasta da produção com o painel no ar (etapas diferentes); sozinho passa. Investigar memória do Chromium. Na junção da
+  `time/saas-base3` (08/11) o mesmo com `test_celular_navegador` (abrindo a página com movimento reduzido); sozinho passa.
 
 ### Rodada 018: avaliação do atendimento unificada ao jogo: publicada e no ar em 08/11 16:20
 
@@ -42,8 +43,9 @@ nos dados reais: 0 vazamentos. Falta:
 
 - 2026-11-08 · coordenador · 21/11: `python -P scripts/calibrar_gamificacao.py` com a semana sombra; 23/11:
   `setx MRMOTOS_GAMIFICACAO 1`; 30/11: refazer a conta da retomada (8% ou mais → 8/15/25%).
-- 2026-11-08 · tela · cartões "Mais ágil"/"Destaque" por pessoa e vermelho por pessoa no placar ainda contrariam o "sem
-  ranking": vão na rodada de design (SaaS premium).
+- 2026-11-08 · tela · "sem ranking": os destaques e o vermelho por pessoa saíram na `time/saas-acabamento` (spec 019 C,
+  junta na `time/saas-base3`). Sobra o insight "Perdas por falta de retorno da loja" com "Principal: <vendedor> (N)"
+  (`app.js`, renderInsights): decidir se sai.
 - 2026-11-08 · dono · antes de 16/11: escolher o prêmio com o time e assinar o regulamento (`docs/jogo/regulamento.md`);
   entregar o aviso (`docs/jogo/aviso_vendedores.md`) com assinatura de ciência; gravar `dados/gamificacao_config.json`
   (proposta no `COMO_USAR.md`; decidir `medir_instagram` e `retomada_com_conteudo`; conferir feriados); registrar as
