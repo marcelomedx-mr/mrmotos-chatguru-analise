@@ -1,9 +1,10 @@
+const { sortearPorta } = require('./porta_livre');
 const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const { chromium } = require('playwright');
 (async () => {
-    const base = process.argv[2], analises = process.argv[3], port = 8800 + Math.floor(Math.random() * 90);
+    const base = process.argv[2], analises = process.argv[3], port = await sortearPorta(() => 8800 + Math.floor(Math.random() * 90));
     const srv = spawn(process.env.PYTHON || 'python3', [path.join(base, 'servidor.py'), '--so-local', '--sem-vigia', '--porta', String(port)], { cwd: base, stdio: 'ignore' });
     let browser;
     try {

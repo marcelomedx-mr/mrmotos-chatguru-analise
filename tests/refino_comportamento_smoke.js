@@ -1,11 +1,12 @@
 // Regressões de atendimento e filtros; executar somente contra cópia sintética.
+const { sortearPorta } = require('./porta_livre');
 const assert = require('node:assert/strict');
 const {spawn} = require('node:child_process');
 const path = require('node:path');
 const {chromium} = require('playwright');
 (async () => {
     const base = path.resolve(process.argv[2]);
-    const porta = 9010 + Math.floor(Math.random() * 80), url = `http://127.0.0.1:${porta}/`;
+    const porta = await sortearPorta(() => 9010 + Math.floor(Math.random() * 80)), url = `http://127.0.0.1:${porta}/`;
     const srv = spawn(process.env.PYTHON || 'python', [path.join(base, 'servidor.py'), '--so-local', '--sem-senha', '--sem-vigia', '--porta', String(porta)],
         {cwd:base, stdio:'ignore', env:{...process.env, MRMOTOS_SEM_IA:'1'}});
     let browser;

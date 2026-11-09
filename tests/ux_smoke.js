@@ -1,4 +1,5 @@
 // Fluxos reais em uma cópia sintética: nenhuma chamada ao Gemini.
+const { sortearPorta } = require('./porta_livre');
 const assert = require('node:assert/strict');
 const {spawn} = require('child_process');
 const path = require('path');
@@ -6,7 +7,7 @@ const fs = require('fs');
 const {chromium} = require('playwright');
 (async () => {
     const base = path.resolve(process.argv[2]);
-    const porta = 8900 + Math.floor(Math.random() * 80), url = `http://127.0.0.1:${porta}/`;
+    const porta = await sortearPorta(() => 8900 + Math.floor(Math.random() * 80)), url = `http://127.0.0.1:${porta}/`;
     const srv = spawn(process.env.PYTHON || 'python3', [path.join(base, 'servidor.py'), '--so-local', '--sem-senha', '--sem-vigia', '--porta', String(porta)],
         {cwd:base,stdio:'ignore',env:{...process.env,MRMOTOS_SEM_IA:'1'}});
     let browser;

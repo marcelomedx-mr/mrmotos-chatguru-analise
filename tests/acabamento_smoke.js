@@ -12,6 +12,7 @@
 //   - no celular, o telefone não liga (tel:).
 //
 //   node tests/acabamento_smoke.js <base>      (o teste em Python copia sandbox_painel/ para dentro da base)
+const { sortearPorta } = require('./porta_livre');
 const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
@@ -36,7 +37,7 @@ const ABAS = ['overview', 'opportunities', 'stock', 'sellers', 'products', 'bott
 
 (async () => {
     const base = path.resolve(process.argv[2] || '.');
-    const porta = 9300 + Math.floor(Math.random() * 90);
+    const porta = await sortearPorta(() => 9300 + Math.floor(Math.random() * 90));
     const srv = spawn(process.env.PYTHON || 'python3', [path.join(base, 'servidor_sandbox.py'), '--sintetico', base, '--porta', String(porta)],
         { cwd: base, stdio: 'ignore' });
     const url = `http://127.0.0.1:${porta}/`;

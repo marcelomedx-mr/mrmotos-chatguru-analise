@@ -9,6 +9,7 @@
 // do navegador em 22/09/2026 17:40 (fuso de Brasília), roda tests/sandbox_verificacoes.js dentro da página e falha
 // com qualquer problema, erro de JavaScript ou código injetado. Requer o pacote "playwright" (1.45 ou mais novo).
 
+const { sortearPorta } = require('./porta_livre');
 const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
@@ -32,7 +33,7 @@ async function esperarPorta(url, tentativas = 75) {
     const base = path.resolve(process.argv[2] || '.');
     const prints = process.argv[3] ? path.resolve(process.argv[3]) : null;
     if (prints) fs.mkdirSync(prints, { recursive: true });
-    const porta = 8800 + Math.floor(Math.random() * 90);
+    const porta = await sortearPorta(() => 8800 + Math.floor(Math.random() * 90));
     const srv = spawn(process.env.PYTHON || 'python3', [path.join(base, 'servidor_sandbox.py'), '--sintetico', base, '--porta', String(porta)],
         { cwd: base, stdio: 'ignore' });
     const url = `http://127.0.0.1:${porta}/`;

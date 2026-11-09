@@ -7,6 +7,7 @@
 // e falha se aparecer erro de JavaScript ou se algum nome malicioso da base executar código.
 // Requer o pacote "playwright" (npm i -g playwright) e o Chromium dele.
 
+const { sortearPorta } = require('./porta_livre');
 const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
@@ -39,7 +40,7 @@ async function escolherAba(page, aba) {
     const prints = process.argv[3] ? path.resolve(process.argv[3]) : null;
     if (prints) fs.mkdirSync(prints, { recursive: true });
     // Fora das portas da loja e dos previews (a 8700-8789 tinha o Dossiê e o ig-intel): test_portas_dos_testes.py
-    const porta = 9100 + Math.floor(Math.random() * 90);
+    const porta = await sortearPorta(() => 9100 + Math.floor(Math.random() * 90));
     const srv = spawn(process.env.PYTHON || 'python3', [path.join(base, 'servidor.py'), '--so-local', '--sem-senha', '--sem-vigia', '--porta', String(porta)],
         { cwd: base, stdio: 'ignore' });
     const url = `http://127.0.0.1:${porta}/`;

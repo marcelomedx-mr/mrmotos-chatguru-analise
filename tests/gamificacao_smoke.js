@@ -2,6 +2,7 @@
 // tests/gamificacao_verificacoes.js no computador (1440×900) e no celular (375×812), com o relógio em 22/09/2026 17:40.
 //   node tests/gamificacao_smoke.js /caminho/da/base [pasta_dos_prints]
 // Quem prepara a base (com o bloco gamificacao) é tests/test_gamificacao_navegador.py.
+const { sortearPorta } = require('./porta_livre');
 const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
@@ -25,7 +26,7 @@ async function esperarPorta(url, tentativas = 75) {
     const base = path.resolve(process.argv[2] || '.');
     const prints = process.argv[3] ? path.resolve(process.argv[3]) : null;
     if (prints) fs.mkdirSync(prints, { recursive: true });
-    const porta = 8900 + Math.floor(Math.random() * 90);
+    const porta = await sortearPorta(() => 8900 + Math.floor(Math.random() * 90));
     const srv = spawn(process.env.PYTHON || 'python3', [path.join(base, 'servidor_sandbox.py'), '--sintetico', base, '--porta', String(porta)],
         { cwd: base, stdio: 'ignore' });
     const url = `http://127.0.0.1:${porta}/`;

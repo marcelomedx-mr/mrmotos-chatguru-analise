@@ -56,3 +56,41 @@ def test_sorteio_de_porta_dos_testes_nao_cai_em_sistema_no_ar_nem_em_preview():
     proibidas = PORTAS_DE_PRODUCAO | portas_dos_previews()
     choques = {arq: sorted(p for a, b in lista for p in proibidas if a <= p <= b) for arq, lista in faixas.items()}
     assert not {arq: p for arq, p in choques.items() if p}, choques
+
+
+def test_sorteio_dos_testes_confere_que_a_porta_esta_livre():
+    """Em 09/11/2026 o serviço da ASUS ocupava a 9012 (faixa do refino) e o servidor do teste subia junto, sem erro
+    (SO_REUSEADDR no Windows), dividindo os pedidos: todo sorteio de porta passa por sortearPorta (tests/porta_livre.js)."""
+    sem_conferir = []
+    for caminho in sorted(glob.glob(os.path.join(RAIZ, "tests", "*.js"))):
+        with open(caminho, encoding="utf-8") as f:
+            texto = f.read()
+        for m in SORTEIO.finditer(texto):
+            antes = texto[max(0, m.start() - 40):m.start()]
+            if "sortearPorta(" not in antes:
+                sem_conferir.append(os.path.basename(caminho))
+    assert not sem_conferir, f"sorteio de porta sem conferir se está livre: {sorted(set(sem_conferir))}"
+
+
+def test_sortear_porta_pula_a_porta_ocupada():
+    import shutil
+    import subprocess
+    node = shutil.which("node")
+    if not node:
+        import pytest
+        pytest.skip("node não instalado")
+    codigo = r"""
+const net = require('node:net');
+const { sortearPorta } = require(process.argv[1]);
+const ocupado = net.createServer();
+ocupado.listen(0, '127.0.0.1', async () => {
+    const p = ocupado.address().port;
+    let n = 0;
+    const escolhida = await sortearPorta(() => (n++ === 0 ? p : p + 1));
+    console.log(escolhida === p + 1 ? 'ok' : 'escolheu a ocupada ' + escolhida);
+    ocupado.close();
+});
+"""
+    r = subprocess.run([node, "-e", codigo, os.path.join(RAIZ, "tests", "porta_livre.js")],
+                       capture_output=True, text=True, encoding="utf-8", timeout=30)
+    assert r.stdout.strip() == "ok", r.stdout + r.stderr
