@@ -231,3 +231,36 @@ def test_estimar_nao_mexe_na_espera(ia, projeto, tmp_path, monkeypatch):
     monkeypatch.setenv("MRMOTOS_IA_LIMITE", "10")
     monkeypatch.setattr(sys, "argv", ["02", "--estimar"])
     assert ia.main() == 0 and espera.exists()
+
+
+def _espera_confirmada(ia, tmp_path, monkeypatch):
+    espera = tmp_path / "ia_aguardando.json"
+    espera.write_text(json.dumps({"pendentes": 12, "limite": 10}), encoding="utf-8")
+    monkeypatch.setattr(ia, "IA_AGUARDANDO_PATH", str(espera))
+    monkeypatch.setattr(ia, "LIMITE_CHAMADA_DIRETA", 10)
+    monkeypatch.setenv("MRMOTOS_IA_LIMITE", "20")                    # o gerente confirmou (12 + folga)
+    monkeypatch.setattr(sys, "argv", ["02"])
+    return espera
+
+
+def test_lote_que_falha_ao_enviar_mantem_a_espera(ia, projeto, tmp_path, monkeypatch):
+    """A espera só sai depois que algo foi mandado: se o envio quebra, a próxima rodada automática não manda sem o gerente."""
+    _preparar_main(ia, projeto, tmp_path, monkeypatch, 12)
+    espera = _espera_confirmada(ia, tmp_path, monkeypatch)
+
+    def quebra(*a, **kw):
+        raise RuntimeError("falha de rede inventada")
+    monkeypatch.setattr(ia, "enviar_lotes", quebra)
+    with pytest.raises(RuntimeError):
+        ia.main()
+    assert espera.exists()
+
+
+def test_lote_adiado_por_outro_na_fila_mantem_a_espera(ia, projeto, tmp_path, monkeypatch):
+    usados = _preparar_main(ia, projeto, tmp_path, monkeypatch, 13)
+    espera = _espera_confirmada(ia, tmp_path, monkeypatch)
+    json.dump({"modelo": "m", "hashes": {}, "jobs": [{"nome": "lote-1", "chat_ids": ["c0"]}]},
+              open(ia.BATCH_STATE_PATH, "w", encoding="utf-8"))
+    monkeypatch.setattr(ia, "acompanhar_lotes", lambda client, cache, esperar=False: (False, 0))
+    assert ia.main() == 2 and usados == {}                            # nada mandado: outro lote ainda na fila
+    assert espera.exists()

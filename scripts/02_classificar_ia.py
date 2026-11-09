@@ -893,7 +893,7 @@ def limite_sem_confirmar():
 
 
 def tirar_espera():
-    """O 02 vai rodar (ou não há pendentes): o lote não espera mais a confirmação do gerente."""
+    """O 02 mandou as pendentes (ou não há nenhuma): o lote não espera mais a confirmação do gerente."""
     try:
         os.remove(IA_AGUARDANDO_PATH)
     except FileNotFoundError:
@@ -1031,12 +1031,12 @@ def main():
         print(f"\n⏸  IA não rodou: {len(pendentes):,} conversas pendentes, acima do limite desta rodada ({limite_ia}). "
               "O gerente confirma o lote pelo painel.")
         return AGUARDANDO_CONFIRMACAO
-    tirar_espera()
 
     # Poucas conversas (atualização do dia): chamada direta é mais rápida que esperar a fila do lote
     if len(pendentes) <= LIMITE_CHAMADA_DIRETA and not args.limite:
         print(f"\n[>] {len(pendentes)} conversas: chamadas diretas, {CHAMADAS_PARALELAS} em paralelo (até {LIMITE_CHAMADA_DIRETA} não compensa esperar o lote)...")
         falhas = rodar_direto(client, pendentes, args.modelo, cache, memorias=memorias)
+        tirar_espera()   # só depois de mandar: se quebrar no meio, a espera fica e a vigia segue com o limite
         resumo_tokens(cache, [c for c, _, _ in pendentes])
         print(f"   [OK] {len(pendentes) - falhas} classificadas, {falhas} falhas → {OUTPUT_PATH}")
         if falhas:
@@ -1049,6 +1049,7 @@ def main():
 
     print(f"\n[>] Enviando {len(pendentes):,} conversas (Batch API)...")
     enviar_lotes(client, pendentes, args.modelo, memorias=memorias)
+    tirar_espera()   # o lote confirmado saiu (com outro lote ainda na fila, acima, nada sai e a espera fica)
     print("   Lote enviado. O painel segue com as classificações anteriores; cada atualização confere se ele")
     print("   terminou (normalmente minutos a poucas horas; limite 48h). Para esperar agora: --retomar")
     return 2
