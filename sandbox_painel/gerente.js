@@ -181,7 +181,8 @@ function gerTelaAtualizar(estado) {
     if (n != null) {
         return { ...base, situacao: 'confirmar', botao, titulo: 'A IA espera a sua confirmação',
             texto: '"Atualizar agora" traz as conversas novas sem a IA paga.',
-            confirmar: { pendentes: n, texto: `A última rodada deixou ${n} conversas esperando a IA. Mandar todas custa (lote pago): só confirme se quiser analisar agora.` } };
+            confirmar: { pendentes: n, texto: `A última rodada deixou ${n} conversas esperando a IA. Mandar todas custa (lote pago): só confirme se quiser analisar agora. `
+                + `Até você confirmar, nenhuma rodada manda esse lote pago, nem as automáticas; se as pendentes caírem para até ${ia.limite_sem_confirmar || 500}, a IA volta a rodar sozinha.` } };
     }
     return { ...base, situacao: 'pronto', botao, titulo: 'Atualizar agora',
         texto: ia.sem_contagem ? 'Um lote da IA ainda está no Google: a confirmação aparece aqui quando ele voltar.'

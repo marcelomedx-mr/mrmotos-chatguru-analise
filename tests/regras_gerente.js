@@ -124,6 +124,9 @@ const copia = x => JSON.parse(JSON.stringify(x));   // objeto do vm vira objeto 
     assert.equal(t.situacao, 'confirmar');
     assert.equal(t.confirmar.pendentes, 812);
     assert.match(t.confirmar.texto, /812 conversas/);
+    // O que a vigia faz de verdade (revisão adversarial, achado 3): o lote fica preso até o "Sim", nas rodadas automáticas também
+    assert.match(t.confirmar.texto, /nenhuma rodada manda esse lote pago, nem as automáticas/);
+    assert.match(t.confirmar.texto, /até 500/);
     assert.deepEqual(copia(g.gerCorpoAtualizar(lote, true)), { confirmar_lote: true, pendentes: 812 });
     assert.deepEqual(copia(g.gerCorpoAtualizar(lote, false)), {}, 'atualizar sem confirmar: a IA paga continua esperando');
     assert.equal(g.gerCorpoAtualizar({ ...lote, ia: { aguardando_confirmacao: null, sem_contagem: true } }, true), null);

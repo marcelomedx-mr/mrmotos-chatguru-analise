@@ -2219,12 +2219,12 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
     def _estado_atualizar(self):
         """O que a tela do gerente mostra: a vigia, o pedido (esperando, rodando, o último), a rodada em curso, o que
         vai rodar e se a IA espera a confirmação de um lote pago (com o número da última rodada)."""
-        etapas = vigiar.ler_json(vigiar.ETAPAS_PATH)
         status = vigiar.ler_status()
         monitor = vigiar.monitoramento()
         pedido = vigiar.estado_pedido()
-        esperando_ia = (etapas.get("etapas") or {}).get("ia") == "aguardando confirmação"
-        pendentes = etapas.get("ia_pendentes") if esperando_ia else None
+        espera = vigiar.ia_aguardando()   # o 02 parou acima do limite: até confirmar, toda rodada da vigia leva o limite
+        esperando_ia = espera is not None
+        pendentes = espera.get("pendentes") if esperando_ia else None
         limite = vigiar.LIMITE_IA_SEM_CONFIRMAR
         ia = {"limite_sem_confirmar": limite, "aguardando_confirmacao": pendentes}
         if esperando_ia and pendentes is None:

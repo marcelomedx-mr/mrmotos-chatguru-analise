@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
 """Spec 019, frente E, item 2: "Atualizar agora" pela tela do gerente, com dados inventados e sem IA de verdade.
 
-- atualizar.py: com MRMOTOS_IA_LIMITE, conta as conversas pendentes da IA (02 --estimar, sem chamar a API) e, acima do
-  limite (ou sem conseguir contar), não roda a IA: a etapa fica "aguardando confirmação" com o número, para o gerente
-  confirmar o lote pago. Sem a variável, tudo como antes.
+- atualizar.py: com MRMOTOS_IA_LIMITE, o próprio 02 para acima do limite (sem chamar a API) e grava
+  dados/ia_aguardando.json; a etapa fica "aguardando confirmação" com o número, para o gerente confirmar o lote pago.
+  Sem a variável, tudo como antes.
 - vigiar.py: o servidor pede uma rodada leve (fila na memória, a vigia roda dentro do servidor); a vigia atende quando
   está livre, respeitando a trava do atualizar (ocupado: o pedido volta para a fila) e o limite de 500 sem confirmação.
+  Enquanto um lote espera a confirmação, toda rodada da vigia leva o limite (revisão adversarial, achado 3).
 - servidor.py: GET/POST /api/atualizar-agora, só o gerente, mostrando o que vai rodar e o estado.
 """
 
@@ -28,36 +29,27 @@ def _atualizar(projeto):
     return carregar(os.path.join(projeto, "atualizar.py"), "atualizar_limite_teste")
 
 
-@pytest.mark.parametrize("saida, esperado", [
-    ("   1,234 conversas | 1,000 já classificadas | 234 pendentes (~0.12M tokens de conversa)\n", 234),
-    ("   9,999 conversas | 8,000 já classificadas | 1,999 pendentes (~1.10M tokens de conversa) | 3 do SellFlux\n", 1999),
-    ("   10 conversas | 10 já classificadas | 0 pendentes (~0.00M tokens de conversa)\n", 0),
-    ("   Existem lotes em andamento; rode com --retomar para baixá-los.\n", None),
-    ("", None),
-])
-def test_pendentes_lidos_da_estimativa(projeto, saida, esperado):
-    assert _atualizar(projeto).pendentes_do_texto(saida) == esperado
-
-
-def test_estimativa_roda_o_02_so_para_contar(projeto, monkeypatch):
-    at = _atualizar(projeto)
-    chamadas = []
-
-    def falso(args, **kw):
-        chamadas.append(args)
-        return subprocess.CompletedProcess(args, 0, "   5 conversas | 2 já classificadas | 3 pendentes (~0.00M tokens)\n", "")
-    monkeypatch.setattr(at.subprocess, "run", falso)
-    assert at.contar_pendentes_ia() == 3
-    assert chamadas[0][-2:] == [os.path.join(at.SCRIPTS, "02_classificar_ia.py"), "--estimar"]
-    monkeypatch.setattr(at.subprocess, "run", lambda args, **kw: subprocess.CompletedProcess(args, 1, "", "erro"))
-    assert at.contar_pendentes_ia() is None
-
-
 def _rodada(at, monkeypatch, pendentes, limite="500"):
-    ordem = []
-    monkeypatch.setattr(at, "rodar", lambda caminho, *args: ordem.append(os.path.basename(caminho)) or 0)
+    """Rodada leve com um 02 falso que segue a regra do de verdade: com MRMOTOS_IA_LIMITE e mais pendentes que o limite,
+    para sem chamar a IA (código AGUARDANDO_CONFIRMACAO) e grava dados/ia_aguardando.json; rodando, tira o arquivo."""
+    ordem, ia = [], []
+
+    def rodar(caminho, *args):
+        nome = os.path.basename(caminho)
+        ordem.append(nome)
+        if nome == "02_classificar_ia.py":
+            lim = os.environ.get("MRMOTOS_IA_LIMITE")
+            if lim is not None and pendentes > int(lim):
+                with open(at.IA_AGUARDANDO_PATH, "w", encoding="utf-8") as f:
+                    json.dump({"pendentes": pendentes, "limite": int(lim)}, f)
+                return at.AGUARDANDO_CONFIRMACAO
+            ia.append(pendentes)
+            if os.path.exists(at.IA_AGUARDANDO_PATH):
+                os.remove(at.IA_AGUARDANDO_PATH)
+        return 0
+    monkeypatch.setattr(at, "rodar", rodar)
     monkeypatch.setattr(at, "chave_gemini", lambda: True)            # com chave, mas o 02 é falso (rodar acima)
-    monkeypatch.setattr(at, "contar_pendentes_ia", lambda: pendentes)
+    monkeypatch.setattr(at.subprocess, "run", lambda *a, **kw: pytest.fail("nada roda à parte só para contar"))
     monkeypatch.setenv("MRMOTOS_ARQUIVOS_RAW", "[]")
     if limite is None:
         monkeypatch.delenv("MRMOTOS_IA_LIMITE", raising=False)
@@ -66,36 +58,35 @@ def _rodada(at, monkeypatch, pendentes, limite="500"):
     monkeypatch.setattr(sys, "argv", ["atualizar.py", "--sem-abrir", "--so-conversas"])
     at.main(so_conversas=True)
     with open(at.ETAPAS_PATH, encoding="utf-8") as f:
-        return ordem, json.load(f)
+        return ordem, ia, json.load(f)
+
+
+def test_o_codigo_da_espera_e_o_mesmo_no_02(projeto):
+    ia = carregar(os.path.join(projeto, "scripts", "02_classificar_ia.py"), "classificar_ia_codigo")
+    at = _atualizar(projeto)
+    assert at.AGUARDANDO_CONFIRMACAO == ia.AGUARDANDO_CONFIRMACAO not in (0, 1, 2, at.OCUPADO)
+    assert os.path.normcase(at.IA_AGUARDANDO_PATH) == os.path.normcase(ia.IA_AGUARDANDO_PATH)
 
 
 def test_acima_do_limite_a_ia_espera_a_confirmacao(projeto, monkeypatch):
     at = _atualizar(projeto)
-    ordem, etapas = _rodada(at, monkeypatch, 700)
-    assert "02_classificar_ia.py" not in ordem and "03_analisar_conversas.py" in ordem
+    ordem, ia, etapas = _rodada(at, monkeypatch, 700)
+    assert ia == [] and "03_analisar_conversas.py" in ordem         # a IA não rodou; o painel, sim
     assert etapas["etapas"]["ia"] == "aguardando confirmação" and etapas["ia_pendentes"] == 700
     assert any("700" in a and "confirm" in a for a in etapas["avisos"])
 
 
-def test_sem_contar_a_ia_tambem_espera(projeto, monkeypatch):
-    at = _atualizar(projeto)
-    ordem, etapas = _rodada(at, monkeypatch, None)
-    assert "02_classificar_ia.py" not in ordem
-    assert etapas["etapas"]["ia"] == "aguardando confirmação" and etapas["ia_pendentes"] is None
-
-
 def test_dentro_do_limite_a_ia_roda(projeto, monkeypatch):
     at = _atualizar(projeto)
-    ordem, etapas = _rodada(at, monkeypatch, 120)
+    ordem, ia, etapas = _rodada(at, monkeypatch, 120)
     assert ordem.index("01_preprocessar.py") < ordem.index("02_classificar_ia.py") < ordem.index("03_analisar_conversas.py")
-    assert etapas["etapas"]["ia"] == "ok" and "ia_pendentes" not in etapas
+    assert ia == [120] and etapas["etapas"]["ia"] == "ok" and "ia_pendentes" not in etapas
 
 
-def test_sem_limite_nem_conta(projeto, monkeypatch):
+def test_sem_limite_a_ia_roda_como_antes(projeto, monkeypatch):
     at = _atualizar(projeto)
-    monkeypatch.setattr(at, "contar_pendentes_ia", lambda: pytest.fail("sem MRMOTOS_IA_LIMITE não estima"))
-    ordem, etapas = _rodada(at, monkeypatch, 0, limite=None)
-    assert "02_classificar_ia.py" in ordem
+    ordem, ia, etapas = _rodada(at, monkeypatch, 700, limite=None)
+    assert ia == [700] and etapas["etapas"]["ia"] == "ok"
 
 
 # ── vigiar.py: a fila de pedidos ─────────────────────────────────────────────────────────────────────────────────
@@ -105,6 +96,7 @@ def vigia(projeto, monkeypatch, tmp_path):
     m = carregar(os.path.join(projeto, "vigiar.py"), "vigia_pedido_teste")
     monkeypatch.setattr(m, "ETAPAS_PATH", str(tmp_path / "etapas.json"))
     monkeypatch.setattr(m, "STATUS_PATH", str(tmp_path / "status.json"))
+    monkeypatch.setattr(m, "IA_AGUARDANDO_PATH", str(tmp_path / "ia_aguardando.json"))
     monkeypatch.setattr(m, "sellflux_ligado", lambda: False)
     return m
 
@@ -185,6 +177,54 @@ def test_com_sellflux_le_antes_e_espera_o_arquivo_novo(vigia, monkeypatch):
     assert vigia.tomar_pedido()["limite_ia"] == 500 and vigia.estado_pedido()["rodando"]
 
 
+def _02_falso(espera, pendentes, ia_chamada):
+    """O atualizar.py com um 02 que segue a regra do de verdade, olhando o MRMOTOS_IA_LIMITE que a vigia passou."""
+    def executar(args, limite, **kw):
+        lim = kw["env"].get("MRMOTOS_IA_LIMITE")
+        if lim is not None and pendentes > int(lim):
+            espera.write_text(json.dumps({"pendentes": pendentes, "limite": int(lim)}), encoding="utf-8")
+        else:
+            ia_chamada.append(lim)
+            if espera.exists():
+                espera.unlink()
+        return subprocess.CompletedProcess(args, 0, "ok\n", "")
+    return executar
+
+
+def test_lote_esperando_segura_toda_rodada_da_vigia_ate_o_gerente_confirmar(vigia, monkeypatch, tmp_path):
+    """Revisão adversarial (achado 3): o "Atualizar agora" parou com 640 pendentes. Sem a confirmação, a rodada por CSV
+    novo, a do SellFlux, a que conclui a anterior e a diária completa levam o limite de 500 e a IA não roda; com a
+    confirmação, roda (e a espera sai). Sem nada esperando, a rodada automática volta a ser sem limite."""
+    espera = tmp_path / "ia_aguardando.json"
+    ia_chamada = []
+    monkeypatch.setattr(vigia, "executar", _02_falso(espera, 640, ia_chamada))
+    espera.write_text(json.dumps({"pendentes": 640, "limite": 500}), encoding="utf-8")
+    assert vigia.ia_aguardando()["pendentes"] == 640
+    assert vigia.rodar_atualizacao([str(tmp_path / "Exportacao.csv")], lambda _: None) is True   # CSV novo
+    assert vigia.rodar_atualizacao([], lambda _: None, so_conversas=True) is True                # SellFlux
+    assert vigia.rodar_atualizacao([], lambda _: None) is True                                   # concluindo a anterior
+    monkeypatch.setattr(vigia, "HORA_ESTOQUE_DIARIO", 0)
+    monkeypatch.setattr(vigia, "estoque_conferido_hoje", lambda: False)
+    monkeypatch.setattr(vigia._atualizar, "chatguru_csv_ligado", lambda: False)                  # diária completa
+    monkeypatch.setattr(vigia, "registrar_log", lambda *a: None)
+    vigia.checar_estoque_diario(lambda _: None)
+    assert ia_chamada == [] and espera.exists()
+    vigia.pedir_rodada("ana", confirmar_lote=True, pendentes=640)
+    vigia.atender_pedido(lambda _: None).join(5)
+    assert ia_chamada == ["704"] and not espera.exists()                                         # 640 + 10%
+    assert vigia.rodar_atualizacao([], lambda _: None) is True
+    assert ia_chamada == ["704", None]
+
+
+def test_pendentes_que_caem_liberam_a_ia_sozinha(vigia, monkeypatch, tmp_path):
+    espera = tmp_path / "ia_aguardando.json"
+    ia_chamada = []
+    monkeypatch.setattr(vigia, "executar", _02_falso(espera, 300, ia_chamada))   # um lote voltou: sobraram 300
+    espera.write_text(json.dumps({"pendentes": 640, "limite": 500}), encoding="utf-8")
+    assert vigia.rodar_atualizacao([], lambda _: None) is True
+    assert ia_chamada == ["500"] and vigia.ia_aguardando() is None
+
+
 # ── servidor.py: a rota do gerente ───────────────────────────────────────────────────────────────────────────────
 
 @pytest.fixture
@@ -193,6 +233,7 @@ def painel(servidor, tmp_path, monkeypatch):  # noqa: F811
     monkeypatch.setattr(m.vigiar, "_pedido", {"aguardando": None, "rodando": None, "ultimo": None})
     monkeypatch.setattr(m.vigiar, "ETAPAS_PATH", str(dados / "atualizacao_etapas.json"))
     monkeypatch.setattr(m.vigiar, "STATUS_PATH", str(dados / "atualizacao_status.json"))
+    monkeypatch.setattr(m.vigiar, "IA_AGUARDANDO_PATH", str(dados / "ia_aguardando.json"))
     monkeypatch.setattr(m.vigiar, "monitoramento", lambda: {"estado": "monitorando", "em": "2026-11-08T10:00:00"})
     monkeypatch.setattr(m.vigiar, "sellflux_ligado", lambda: False)
     novo_login(m, "carla")
@@ -238,9 +279,10 @@ def test_vigia_parada_nao_aceita_pedido(painel, monkeypatch):
 def test_confirmar_o_lote_so_com_o_numero_que_o_gerente_viu(painel):
     m, porta, dados = painel
     assert pedir(porta, "POST", "/api/atualizar-agora", "ana", {"confirmar_lote": True, "pendentes": 812})[0] == 409
+    # o 02 parou acima do limite e gravou a espera (uma rodada depois, as etapas já podem dizer outra coisa)
+    (dados / "ia_aguardando.json").write_text(json.dumps({"pendentes": 812, "limite": 500}), encoding="utf-8")
     (dados / "atualizacao_etapas.json").write_text(json.dumps(
-        {"concluido_em": "2026-11-08T10:00:00", "etapas": {"ia": "aguardando confirmação"}, "ia_pendentes": 812}),
-        encoding="utf-8")
+        {"concluido_em": "2026-11-08T10:00:00", "etapas": {"ia": "pulada", "estoque": "ok"}}), encoding="utf-8")
     corpo = pedir(porta, "GET", "/api/atualizar-agora", "ana")[2]
     assert corpo["ia"]["aguardando_confirmacao"] == 812
     assert any("812" in x for x in corpo["vai_rodar_com_confirmacao"])
@@ -249,3 +291,14 @@ def test_confirmar_o_lote_so_com_o_numero_que_o_gerente_viu(painel):
     assert pedir(porta, "POST", "/api/atualizar-agora", "ana", {"confirmar_lote": "sim", "pendentes": 812})[0] == 400
     status, _, corpo = pedir(porta, "POST", "/api/atualizar-agora", "ana", {"confirmar_lote": True, "pendentes": 812})
     assert status == 202 and corpo["pedido"]["aguardando"]["limite_ia"] == 893
+
+
+def test_espera_antiga_so_nas_etapas_tambem_vale(painel):
+    """Rodada de antes do dados/ia_aguardando.json existir: a espera gravada só nas etapas continua valendo (na tela e
+    para a vigia segurar o lote)."""
+    m, porta, dados = painel
+    (dados / "atualizacao_etapas.json").write_text(json.dumps(
+        {"concluido_em": "2026-11-08T10:00:00", "etapas": {"ia": "aguardando confirmação"}, "ia_pendentes": 640}),
+        encoding="utf-8")
+    assert pedir(porta, "GET", "/api/atualizar-agora", "ana")[2]["ia"]["aguardando_confirmacao"] == 640
+    assert m.vigiar.ia_aguardando() == {"pendentes": 640}

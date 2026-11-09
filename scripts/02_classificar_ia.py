@@ -23,7 +23,8 @@ O lote não trava a atualização: o script envia e sai; cada rodada seguinte co
 terminou (e classifica em chamadas diretas as conversas novas que não estão nele).
 
 Código de saída (o atualizar.py mostra no painel): 0 = tudo classificado; 2 = parte ficou para a
-próxima rodada (lote na fila do Google ou falhas pontuais); 1 = falhou tudo (chave, modelo, conexão).
+próxima rodada (lote na fila do Google ou falhas pontuais); 1 = falhou tudo (chave, modelo, conexão); 4 = mais
+pendentes que MRMOTOS_IA_LIMITE (a vigia passa 500 enquanto um lote espera o gerente): nada foi para a IA.
     python 02_classificar_ia.py --modelo gemini-3.8-flash
 
 Requer: pip install google-genai   e   GEMINI_API_KEY no ambiente.
@@ -51,6 +52,12 @@ AUTORES_POR_CHAT = {}   # vendedores humanos de cada conversa pendente: confere 
 INPUT_PATH = os.path.join(BASE_DIR, "dados", "conversas_processadas.json")
 OUTPUT_PATH = os.path.join(BASE_DIR, "dados", "classificacao_ia.json")
 BATCH_STATE_PATH = os.path.join(BASE_DIR, "dados", "classificacao_ia_lote.json")
+# "Atualizar agora" (spec 019): com MRMOTOS_IA_LIMITE, acima desse número de pendentes nada vai para a IA; o 02 sai com
+# AGUARDANDO_CONFIRMACAO e grava o número em IA_AGUARDANDO_PATH, que a vigia lê para passar o limite em toda rodada até
+# o gerente confirmar o lote (ou os pendentes caírem). Quando o 02 roda, o arquivo sai.
+VAR_LIMITE_IA = "MRMOTOS_IA_LIMITE"
+AGUARDANDO_CONFIRMACAO = 4
+IA_AGUARDANDO_PATH = os.path.join(BASE_DIR, "dados", "ia_aguardando.json")
 
 MODELO_PADRAO = "gemini-3.8-flash"
 NIVEL_RACIOCINIO = "low"        # low | medium | high — classificação rende bem em low
@@ -879,6 +886,20 @@ def codigo_saida(falhas, total, em_lote=False):
     return 2 if (falhas or em_lote) else 0
 
 
+def limite_sem_confirmar():
+    """MRMOTOS_IA_LIMITE (inteiro >= 0, passado pela vigia) ou None: sem limite, como sempre foi."""
+    valor = (os.environ.get(VAR_LIMITE_IA) or "").strip()
+    return int(valor) if valor.isdigit() else None
+
+
+def tirar_espera():
+    """O 02 vai rodar (ou não há pendentes): o lote não espera mais a confirmação do gerente."""
+    try:
+        os.remove(IA_AGUARDANDO_PATH)
+    except FileNotFoundError:
+        pass
+
+
 def main():
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')   # console/arquivo do Windows em cp1252
     ap = argparse.ArgumentParser(description="Classifica as conversas do ChatGuru com Gemini")
@@ -986,6 +1007,8 @@ def main():
               f"~{(chars_completos - total_chars) / 3.5:,.0f} tokens de texto evitados (estimativa; prompt/schema à parte).")
 
     if args.estimar or not pendentes:
+        if not args.estimar:
+            tirar_espera()   # nada pendente: não há lote esperando a confirmação
         return 2 if em_lote else 0
 
     # Piloto: sempre em chamadas diretas e só com N conversas, qualquer que seja o total pendente
@@ -1000,6 +1023,15 @@ def main():
 
     if args.limite:
         pendentes = pendentes[:args.limite]
+
+    limite_ia = limite_sem_confirmar()
+    if limite_ia is not None and len(pendentes) > limite_ia:
+        salvar_json(IA_AGUARDANDO_PATH, {"pendentes": len(pendentes), "limite": limite_ia,
+                                         "em": datetime.now().strftime("%Y-%m-%dT%H:%M:%S")})
+        print(f"\n⏸  IA não rodou: {len(pendentes):,} conversas pendentes, acima do limite desta rodada ({limite_ia}). "
+              "O gerente confirma o lote pelo painel.")
+        return AGUARDANDO_CONFIRMACAO
+    tirar_espera()
 
     # Poucas conversas (atualização do dia): chamada direta é mais rápida que esperar a fila do lote
     if len(pendentes) <= LIMITE_CHAMADA_DIRETA and not args.limite:

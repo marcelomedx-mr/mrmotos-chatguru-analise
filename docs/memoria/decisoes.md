@@ -39,8 +39,9 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   disso.** O lote é mais barato, mas pode ficar horas na fila; no dia a dia a rapidez vale o custo
   extra (centavos). `LIMITE_CHAMADA_DIRETA`.
 - **2026-11-08 · "Atualizar agora" (tela do gerente, spec 019) roda a rodada leve com `MRMOTOS_IA_LIMITE=500`.** Acima
-  disso a IA não roda e espera o gerente confirmar o número (contado pelo `02 --estimar`, sem chamar a API); confirmado,
-  vale esse número + 10% (no mínimo 50). As rodadas da vigia por CSV seguem como antes, sem limite.
+  disso o próprio 02 para sem chamar a API e grava o número em `dados/ia_aguardando.json`; confirmado, vale esse número
+  + 10% (no mínimo 50). Enquanto o arquivo existir, toda rodada da vigia (CSV, SellFlux, diária) leva o limite de 500;
+  sem lote esperando, as rodadas automáticas seguem sem limite. Revisão de 08/11: antes a rodada seguinte mandava o lote.
 - **2026-10-04 · O estoque nunca entra no prompt da IA.** Mudaria o hash e reclassificaria tudo.
   O estoque em texto, sem dado pessoal, fica em `dados/contexto_estoque.md` para outras conversas.
 

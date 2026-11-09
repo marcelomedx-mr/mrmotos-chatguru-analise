@@ -419,9 +419,12 @@ que o servidor recusaria; o que ela grava fica em `dados/registros_log.jsonl` (q
 --so-conversas`: áudios, pré-processamento, IA e painel; sem estoque, Dossiê, Gmail, cadência e backup), que entra na
 fila e começa quando a rodada de agora terminar. A tela mostra o que vai rodar e o
 estado (pedida, rodando, terminou ou não terminou). A IA só roda sozinha com até 500 conversas pendentes; acima disso
-nada é mandado e a tela pergunta: "A última rodada deixou N conversas esperando a IA". Só um **Sim, mandar N** libera
-esse lote pago (vale o número confirmado mais 10%, no mínimo 50). Com a vigia parada, a tela pede para reiniciar o
-painel no computador da loja.
+nada é mandado (o próprio `02` para, sem chamar a IA, e grava o número em `dados/ia_aguardando.json`) e a tela
+pergunta: "A última rodada deixou N conversas esperando a IA". Até a confirmação, **toda** rodada da vigia (exportação
+nova, SellFlux, a diária) leva o mesmo limite de 500: o lote fica esperando e o painel continua atualizando sem ele.
+Só um **Sim, mandar N** libera esse lote pago (vale o número confirmado mais 10%, no mínimo 50); se as pendentes
+caírem para até 500, a IA volta a rodar sozinha. Com a vigia parada, a tela pede para reiniciar o painel no
+computador da loja.
 
 **Inteligência** (Visão Geral › Inteligência, só o gerente; sem IA paga): tempo de resposta × venda, objeções que
 viraram venda, aprovação por banco × entrada, custo da IA por venda (com aviso de orçamento), mensagem copiada ×
@@ -713,7 +716,7 @@ O `app.js` da tela é editado em `sandbox_painel/` e chega a `dashboard/` pela p
 | "faltam as colunas …" | O CSV não é o relatório de **Mensagens** do ChatGuru, ou os cabeçalhos foram editados |
 | Atualização interrompida (servidor fechado no meio, Ctrl+C) | Nada a fazer: quando o servidor volta, a vigia conclui a rodada sozinha com o histórico |
 | Classificação em lote interrompida | `python scripts/02_classificar_ia.py --retomar` espera o lote em andamento e baixa o resultado |
-| "A IA espera a sua confirmação" (Atualizar agora) | A última rodada deixou mais de 500 conversas para a IA e nada foi mandado. Só toque em "Sim, mandar N" se quiser pagar esse lote agora |
+| "A IA espera a sua confirmação" (Atualizar agora) | A última rodada deixou mais de 500 conversas para a IA e nada foi mandado; as rodadas automáticas também não mandam até você confirmar. Só toque em "Sim, mandar N" se quiser pagar esse lote agora |
 | "A atualização automática está parada" | A vigia não está rodando: reinicie a tarefa "MR Motos - Painel" no computador da loja (reiniciar desloga todos) |
 | "Peça ao gerente para ligar o seu login a um vendedor" | Login sem vendedor e sem gerente: `python servidor.py --vincular LOGIN VENDEDOR` (ou `--gerente LOGIN sim`) |
 | "Pedido de outro site recusado" | O login veio de uma página que não é a do painel. Entre pelo endereço do painel |

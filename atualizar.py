@@ -26,7 +26,6 @@ avisa e sai com o código OCUPADO, sem mexer em nada.
 import glob
 import json
 import os
-import re
 import subprocess
 import sys
 import webbrowser
@@ -131,29 +130,22 @@ def gravar_etapas(etapas, avisos, **extra):
     os.replace(tmp, ETAPAS_PATH)
 
 
-# "Atualizar agora" da tela do gerente (spec 019): a vigia passa MRMOTOS_IA_LIMITE e, acima dele, a IA não roda (acima
-# de 500 pendentes o 02 manda um lote pago sem perguntar). A conta é a do próprio 02 (--estimar, sem chamar a API),
-# depois do 01, então inclui as conversas que acabaram de chegar
+# "Atualizar agora" da tela do gerente (spec 019): a vigia passa MRMOTOS_IA_LIMITE (o do pedido ou, com um lote esperando
+# a confirmação, 500 em toda rodada) e o próprio 02, depois de contar o que vai mandar, para acima dele sem chamar a API
+# (código AGUARDANDO_CONFIRMACAO) e grava o número em IA_AGUARDANDO_PATH. Sem a variável, tudo como antes.
 VAR_LIMITE_IA = "MRMOTOS_IA_LIMITE"
-RE_PENDENTES = re.compile(r"\|\s*([\d.,]+) pendentes \(")
+AGUARDANDO_CONFIRMACAO = 4   # o mesmo do 02
+IA_AGUARDANDO_PATH = os.path.join(BASE, "dados", "ia_aguardando.json")
 
 
-def pendentes_do_texto(saida):
-    """Quantas conversas a IA classificaria, lidas da saída do 02 --estimar; None se ela não disse (lote em andamento)."""
-    achado = RE_PENDENTES.search(saida or "")
-    return int(re.sub(r"\D", "", achado[1])) if achado else None
-
-
-def contar_pendentes_ia():
-    """Roda o 02 só para contar (--estimar não chama a API nem grava). None se não deu para contar."""
+def pendentes_esperando():
+    """O número de conversas que o 02 deixou esperando a confirmação (IA_AGUARDANDO_PATH) ou None."""
     try:
-        proc = subprocess.run([sys.executable, "-P", os.path.join(SCRIPTS, "02_classificar_ia.py"), "--estimar"],
-                              cwd=SCRIPTS, env=dict(os.environ, PYTHONIOENCODING="utf-8"), capture_output=True,
-                              text=True, encoding="utf-8", errors="replace", timeout=15 * 60)
-    except (OSError, subprocess.TimeoutExpired):
+        with open(IA_AGUARDANDO_PATH, encoding="utf-8") as f:
+            pendentes = json.load(f).get("pendentes")
+    except (OSError, ValueError, AttributeError):
         return None
-    print(proc.stdout, end="", flush=True)
-    return pendentes_do_texto(proc.stdout) if proc.returncode == 0 else None
+    return pendentes if isinstance(pendentes, int) else None
 
 
 def limite_da_ia():
@@ -308,21 +300,17 @@ def main(so_conversas=False):
         sys.exit("\n❌ Pré-processamento falhou; nada foi alterado no painel.")
     etapas["preprocessar"] = "ok"
 
-    limite, extra = limite_da_ia(), {}
-    pendentes = contar_pendentes_ia() if tem_chave and limite is not None else None
-    if tem_chave and limite is not None and (pendentes is None or pendentes > limite):
-        # "Atualizar agora": acima do limite (ou sem conseguir contar) a IA fica para o gerente confirmar o lote
-        etapas["ia"] = "aguardando confirmação"
-        extra["ia_pendentes"] = pendentes
-        avisos.append(f"IA: {pendentes} conversas esperando: confirme o lote no painel para classificar"
-                      if pendentes is not None else
-                      "IA: não deu para contar as conversas pendentes (lote em andamento?): confirme no painel")
-        print(f"\n⏸  IA não rodou: {pendentes if pendentes is not None else 'não sei quantas'} conversas pendentes, "
-              f"acima do limite desta rodada ({limite}). O gerente confirma pelo painel.")
-    elif tem_chave:
-        r = rodar(os.path.join(SCRIPTS, "02_classificar_ia.py"))
-        etapas["ia"] = {0: "ok", 2: "parcial"}.get(r, "falhou")
-        if r == 2:
+    extra = {}
+    if tem_chave:
+        r = rodar(os.path.join(SCRIPTS, "02_classificar_ia.py"))   # com MRMOTOS_IA_LIMITE, o 02 para acima dele
+        etapas["ia"] = {0: "ok", 2: "parcial", AGUARDANDO_CONFIRMACAO: "aguardando confirmação"}.get(r, "falhou")
+        if r == AGUARDANDO_CONFIRMACAO:
+            # Acima do limite nada foi para a IA: o lote fica para o gerente confirmar
+            pendentes = extra["ia_pendentes"] = pendentes_esperando()
+            avisos.append(f"IA: {pendentes} conversas esperando: confirme o lote no painel para classificar")
+            print(f"\n⏸  IA não rodou: {pendentes} conversas pendentes, acima do limite desta rodada ({limite_da_ia()}). "
+                  "O gerente confirma pelo painel.")
+        elif r == 2:
             avisos.append("IA: parte das conversas fica para a próxima rodada (lote na fila do Google ou falhas pontuais)")
         elif r != 0:
             avisos.append("classificação por IA falhou (conversas novas sem IA)")
