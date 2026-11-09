@@ -121,7 +121,7 @@ def test_vendedor_assume_e_o_lead_entra_na_carteira_dele(loja):
     status, _, corpo = pedir(porta, "POST", "/api/sem-dono/assumir", "beto", {"id": "novo1"})
     assert status == 200
     gravado = _ajustes(dados)["novo1"]
-    assert gravado["campos"] == {"responsavel": BETO} and gravado["por"] == "beto"
+    assert gravado["campos"] == {"responsavel": BETO} and gravado["por"] == "beto" and gravado["responsavel_por"] == "beto"
     assert gravado["responsavel_em"] == gravado["em"] and gravado["assumido"] is True
     assert gravado["ultima_msg_iso"] == "2026-11-05T09:30" and gravado["total_msgs"] == 3
     assert corpo["ajuste"] == gravado
@@ -144,6 +144,27 @@ def test_assumir_guarda_as_correcoes_que_ja_existiam(loja):
     assert pedir(porta, "POST", "/api/sem-dono/assumir", "duda", {"id": "novo2"})[0] == 200
     gravado = _ajustes(dados)["novo2"]
     assert gravado["campos"] == {"prioridade": "alta", "responsavel": DUDA} and gravado["obs"] == "quente"
+
+
+# Revisão adversarial da 019 (achado 1): a transferência muda só o responsável. A conferência de um ajuste que já existia
+# (por, em, total_msgs, ultima_msg_iso) fica como estava, senão uma correção desatualizada (a conversa mudou depois dela)
+# voltaria a valer na tela, na fila e no jogo, e o aviso "A conversa mudou após esta conferência" sumiria.
+CONFERENCIA = ("por", "em", "obs", "total_msgs", "ultima_msg_iso")
+NOVO1_ANTIGO = {"campos": {"funil": "negociacao", "prioridade": "alta"}, "por": "ana", "em": "2026-11-05T09:10",
+                "obs": "conferido", "total_msgs": 1, "ultima_msg_iso": "2026-11-05T09:00"}   # hoje: 3 msgs, última 09:30
+
+
+def test_assumir_nao_revalida_correcao_desatualizada(loja):
+    m, porta, dados = loja
+    (dados / "ajustes_leads.json").write_text(json.dumps(dict(AJUSTES, novo1=NOVO1_ANTIGO)), encoding="utf-8")
+    assert m.ajuste_desatualizado(NOVO1_ANTIGO, CONVERSAS[0])
+    assert pedir(porta, "POST", "/api/sem-dono/assumir", "beto", {"id": "novo1"})[0] == 200
+    gravado = _ajustes(dados)["novo1"]
+    assert gravado["campos"] == dict(NOVO1_ANTIGO["campos"], responsavel=BETO)
+    assert {k: gravado[k] for k in CONFERENCIA} == {k: NOVO1_ANTIGO[k] for k in CONFERENCIA}
+    assert gravado["responsavel_por"] == "beto" and gravado["assumido"] is True
+    assert gravado["responsavel_em"] > NOVO1_ANTIGO["em"]
+    assert m.ajuste_desatualizado(gravado, CONVERSAS[0])               # a tela segue avisando
 
 
 @pytest.mark.parametrize("quem, corpo, codigo", [
@@ -205,13 +226,38 @@ def test_gerente_grava_a_redistribuicao_da_previa(loja):
     ajustes = _ajustes(dados)
     assert {cid: ajustes[cid]["campos"]["responsavel"] for cid, _, _ in PLANO} == {cid: para for cid, para, _ in PLANO}
     assert ajustes["c8"]["campos"] == {"prioridade": "alta", "responsavel": DUDA} and ajustes["c8"]["obs"] == "corrigido"
-    assert all(ajustes[cid]["responsavel_em"] == ajustes[cid]["em"] and ajustes[cid]["por"] == "ana" for cid, _, _ in PLANO)
+    assert all(ajustes[cid]["responsavel_por"] == "ana" and ajustes[cid]["redistribuido_de"] == CAIO for cid, _, _ in PLANO)
+    # sem ajuste antes: a conferência é a de agora; com ajuste (c6, c8), a conferência de antes fica
+    assert all(ajustes[cid]["responsavel_em"] == ajustes[cid]["em"] and ajustes[cid]["por"] == "ana" for cid in ("c1", "c2"))
+    assert {k: ajustes["c8"][k] for k in ("por", "em")} == {"por": "caio", "em": "2026-11-02T11:00"}
+    assert ajustes["c8"]["responsavel_em"] > ajustes["c8"]["em"]
     assert "c3" not in ajustes and "c4" not in ajustes                     # o resto fica como está
     linhas = _registros(dados, "redistribuicao")
     assert sorted(l["id"] for l in linhas) == sorted(cid for cid, _, _ in PLANO)
     assert all(l["depois"]["campos"]["responsavel"] != CAIO for l in linhas)
     # de novo, nada a redistribuir
     assert pedir(porta, "GET", "/api/redistribuir?vendedor=Caio%20Vendedor", "ana")[2]["total"] == 0
+
+
+def test_redistribuir_ignora_e_nao_revalida_ajuste_desatualizado(loja):
+    """A prioridade e o gargalo de um ajuste desatualizado não valem no plano (como na tela); gravada a transferência,
+    a conferência de antes fica e o ajuste continua desatualizado."""
+    m, porta, dados = loja
+    velho = {"por": "caio", "em": "2026-10-20T10:00", "obs": "", "total_msgs": 1, "ultima_msg_iso": "2026-10-20T09:00"}
+    ajustes = dict(AJUSTES,
+                   c1=dict(velho, campos={"prioridade": "baixa", "gargalo_cod": "VENDA_FECHADA"}),   # hoje alta e aberta
+                   c3=dict(velho, campos={"prioridade": "alta", "funil": "negociacao"}))             # hoje baixa
+    (dados / "ajustes_leads.json").write_text(json.dumps(ajustes), encoding="utf-8")
+    previa = pedir(porta, "GET", "/api/redistribuir?vendedor=Caio%20Vendedor", "ana")[2]
+    plano = {p["id"]: p["prioridade"] for p in previa["plano"]}
+    assert plano.get("c1") == "alta" and "c3" not in plano
+    assert pedir(porta, "POST", "/api/redistribuir", "ana", {"vendedor": CAIO, "assinatura": previa["assinatura"]})[0] == 200
+    gravado = _ajustes(dados)["c1"]
+    assert gravado["campos"] == {"prioridade": "baixa", "gargalo_cod": "VENDA_FECHADA", "responsavel": gravado["campos"]["responsavel"]}
+    assert gravado["campos"]["responsavel"] != CAIO
+    assert {k: gravado[k] for k in CONFERENCIA} == {k: velho[k] for k in CONFERENCIA}
+    assert gravado["responsavel_por"] == "ana" and gravado["redistribuido_de"] == CAIO
+    assert m.ajuste_desatualizado(gravado, CONVERSAS[6])
 
 
 def test_redistribuir_recusa_se_a_carteira_mudou_depois_da_previa(loja):

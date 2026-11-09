@@ -556,8 +556,40 @@ def dono_da_conversa(c, ajustes):
     return responsavel_do_ajuste(ajustes, c.get("id")) or c.get("vendedor_principal")
 
 
+def ajuste_desatualizado(ajuste, c):
+    """A conversa mudou depois da conferência (como `_ajusteDesatualizado` na tela, app.js): o total de mensagens ou a
+    última mensagem não são mais os gravados no ajuste. As correções da análise deixam de valer; o responsável vale."""
+    if not isinstance(ajuste, dict):
+        return False
+    return ((ajuste.get("total_msgs") is not None and ajuste.get("total_msgs") != c.get("total_msgs"))
+            or (bool(ajuste.get("ultima_msg_iso")) and ajuste.get("ultima_msg_iso") != c.get("ultima_msg_iso")))
+
+
+def campos_que_valem(ajustes, c):
+    """As correções do ajuste que valem hoje para a conversa: com o ajuste desatualizado, só o responsável."""
+    ajuste = (ajustes or {}).get(c.get("id")) or {}
+    campos = ajuste.get("campos") or {}
+    return {k: v for k, v in campos.items() if k == "responsavel"} if ajuste_desatualizado(ajuste, c) else campos
+
+
+def ajuste_da_transferencia(antes, c, responsavel, por, agora, marca):
+    """O ajuste depois de uma transferência (Assumir, Redistribuir): só o responsável muda, com responsavel_em,
+    responsavel_por (quem transferiu) e a marca (assumido ou redistribuido_de). Com ajuste anterior, a conferência dele
+    fica como estava (por, em, obs, total_msgs, ultima_msg_iso): uma correção desatualizada não volta a valer e a tela
+    segue avisando que a conversa mudou. Sem ajuste, a conferência é a conversa de agora."""
+    if isinstance(antes, dict):
+        depois = dict(antes, campos=dict(antes.get("campos") or {}, responsavel=responsavel))
+        for k in ("assumido", "redistribuido_de"):
+            depois.pop(k, None)
+    else:
+        depois = {"campos": {"responsavel": responsavel}, "por": por, "em": agora, "obs": "",
+                  "total_msgs": c.get("total_msgs"), "ultima_msg_iso": c.get("ultima_msg_iso")}
+    depois.update(responsavel_em=agora, responsavel_por=por, **marca)
+    return depois
+
+
 def _prioridade(c, ajustes):
-    p = (((ajustes or {}).get(c.get("id")) or {}).get("campos") or {}).get("prioridade") or c.get("prioridade")
+    p = campos_que_valem(ajustes, c).get("prioridade") or c.get("prioridade")
     return "media" if p == "média" else p
 
 
@@ -603,7 +635,7 @@ def plano_redistribuicao(conversas, ajustes, vendas, retomadas, saiu, recebedore
         cid, prioridade = c["id"], _prioridade(c, ajustes)
         lista = (retomadas or {}).get(cid) or []
         ultima_retomada = lista[-1] if lista and isinstance(lista[-1], dict) else {}
-        gargalo = (((ajustes or {}).get(cid) or {}).get("campos") or {}).get("gargalo_cod") or c.get("gargalo_cod")
+        gargalo = campos_que_valem(ajustes, c).get("gargalo_cod") or c.get("gargalo_cod")
         if (prioridade in PRIORIDADES_QUENTES and (c.get("ultima_msg_iso") or "") >= corte
                 and ((vendas or {}).get(cid) or {}).get("status") != "confirmada"
                 and ultima_retomada.get("resultado") not in RESULTADOS_QUE_ENCERRAM and gargalo not in GARGALOS_ENCERRADOS):
@@ -2109,9 +2141,7 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
                 return self._json(409, {"erro": (f"{dono} já está com este cliente." if not _sem_vendedor(dono) else
                                                  "Este cliente não está mais na fila Sem dono: fale com o gerente.")})
             antes = ajustes.get(cid)
-            depois = {"campos": dict((antes or {}).get("campos") or {}, responsavel=vendedor), "por": self.usuario,
-                      "em": agora, "obs": (antes or {}).get("obs") or "", "total_msgs": c.get("total_msgs"),
-                      "ultima_msg_iso": c.get("ultima_msg_iso"), "responsavel_em": agora, "assumido": True}
+            depois = ajuste_da_transferencia(antes, c, vendedor, self.usuario, agora, {"assumido": True})
             auditar("lead_assumido", cid, self.usuario, antes, depois)
             ajustes[cid] = depois
             salvar(AJUSTES_PATH, ajustes)
@@ -2176,9 +2206,7 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             conversas = {c.get("id"): c for c in self._dados_painel().get("conversas") or []}
             for item in previa["plano"]:
                 cid, c, antes = item["id"], conversas.get(item["id"]) or {}, ajustes.get(item["id"])
-                depois = {"campos": dict((antes or {}).get("campos") or {}, responsavel=item["para"]), "por": self.usuario,
-                          "em": agora, "obs": (antes or {}).get("obs") or "", "total_msgs": c.get("total_msgs"),
-                          "ultima_msg_iso": c.get("ultima_msg_iso"), "responsavel_em": agora, "redistribuido_de": saiu}
+                depois = ajuste_da_transferencia(antes, c, item["para"], self.usuario, agora, {"redistribuido_de": saiu})
                 auditar("redistribuicao", cid, self.usuario, antes, depois)
                 ajustes[cid] = depois
             if previa["plano"]:
@@ -2361,6 +2389,10 @@ class PainelHandler(http.server.SimpleHTTPRequestHandler):
             if depois and campos.get('responsavel'):
                 mesmo = (antes or {}).get('campos', {}).get('responsavel') == campos['responsavel']
                 depois['responsavel_em'] = ((antes.get('responsavel_em') or antes.get('em')) if mesmo else None) or agora
+                # quem transferiu (Assumir, Redistribuir ou a ficha) fica enquanto o responsável for o mesmo
+                transferencia = {k: antes[k] for k in ('responsavel_por', 'assumido', 'redistribuido_de')
+                                 if k in antes} if mesmo else {'responsavel_por': self.usuario}
+                depois.update(transferencia)
             # Nada mudou: não regrava o arquivo nem o registro de auditoria
             if (antes is None and depois is None) or (antes and depois and antes.get('campos') == depois['campos']
                                                       and antes.get('obs') == depois['obs']):
