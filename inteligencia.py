@@ -27,7 +27,7 @@ import statistics
 import unicodedata
 from datetime import date, datetime, timedelta
 
-import gamificacao   # horário da loja (HORARIO, loja_aberta): uma regra só para o painel todo
+import gamificacao   # horário da loja (faixa_do_dia, loja_aberta): uma regra só para o painel todo
 import vendas_rm     # conta_como_venda: só certo, forte e revisado contam como venda confirmada
 
 VERSAO = 1
@@ -758,12 +758,23 @@ def _fechado(c, vendas):
 
 
 def _fora_do_horario(c):
-    """Como o foraDoHorario do painel: pela hora e o dia do 1º contato. None sem a informação."""
+    """Como o foraDoHorario do painel: pela hora e o dia do 1º contato, com o horário da loja editado na tela
+    (gamificacao.faixa_do_dia: a versão que valia no dia, como no jogo e no 01). None sem a informação."""
     h, d = c.get("hora_contato"), c.get("dia_semana")
     if h is None or d is None:
         return None
-    faixa = gamificacao.HORARIO.get(d)
+    dia = _dia_do_contato(c)
+    faixa = gamificacao.faixa_do_dia(dia) if dia else gamificacao.HORARIO_PADRAO.get(d)
     return not faixa or not faixa[0] <= h < faixa[1]
+
+
+def _dia_do_contato(c):
+    """A data do 1º contato do cliente: o dia da semana dele (dia_semana) a partir da 1ª mensagem da conversa
+    (primeira_msg_iso; quase sempre a do próprio cliente). None sem a data."""
+    base, d = _dia(c.get("primeira_msg_iso")), c.get("dia_semana")
+    if base is None or not isinstance(d, int) or isinstance(d, bool):
+        return None
+    return base + timedelta(days=(d - base.weekday()) % 7)
 
 
 def _duracao(minutos):

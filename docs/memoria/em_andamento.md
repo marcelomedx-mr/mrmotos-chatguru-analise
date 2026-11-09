@@ -52,8 +52,6 @@ frente a frente, e o que segue aberto: quadro no topo de `docs/roteiro_redesign_
   voltas por motivo e o orçamento da IA de R$ 100/mês (sugestões aplicadas; outro valor em `orcamento_ia_mes_brl` de
   `dados/operacao_config.json`); entregar o `docs/guia_vendedor.md` ao time e dizer se o painel ganha um botão "Ajuda"
   que o abra.
-- 2026-11-08 · 01 · o tempo de 1ª resposta em minutos úteis ainda usa o horário fixo do `01_preprocessar.py`; o horário
-  editado na Gestão vale para o jogo, a avaliação e a tela.
 - 2026-11-08 · LGPD · `dados/mensagens_copiadas.jsonl` ainda fora da exclusão por titular (`scripts/lgpd_comum.py`).
 
 ### Rodada 018: avaliação do atendimento unificada ao jogo: publicada e no ar em 08/11 16:20

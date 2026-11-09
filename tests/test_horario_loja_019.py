@@ -89,3 +89,41 @@ def test_regras_do_jogo_mostram_o_horario_da_semana(g):
     texto = g.como_funciona(g.PADROES, g.validar_dias(NOVO))
     assert any("seg a qui 9h–19h, sex 9h–17h" in x for x in texto)
     assert any("seg a sex 8h–18h, sáb 8h–12h" in x for x in g.COMO_FUNCIONA)
+
+
+def test_01_jogo_e_inteligencia_usam_o_mesmo_horario_editado(tmp_path, monkeypatch):
+    """Revisão adversarial da 019 (achado 4): o horário editado na tela chega ao 01 (tempo de 1ª resposta em minutos
+    úteis, tempo_1a_resposta_util) e à inteligência ("escreveu com a loja fechada" do Hoje às 8h), como no jogo: cada
+    dia com a versão que valia nele. Antes os dois usavam o horário fixo de fábrica."""
+    pre = carregar(os.path.join(RAIZ, "scripts", "01_preprocessar.py"), "preprocessar_horario_teste")
+    intel = carregar(os.path.join(RAIZ, "inteligencia.py"), "inteligencia_horario_teste")
+    import gamificacao as jogo                                   # o mesmo módulo que o 01 e a inteligência importam
+    arquivo = tmp_path / "horario_loja.json"
+    arquivo.write_text(json.dumps({"versoes": [{"vale_desde": "2026-11-16", "dias": NOVO}]}), encoding="utf-8")
+    monkeypatch.setattr(jogo, "_horarios", jogo.ler_horario_loja(str(arquivo)))
+    casos = [(datetime(2026, 11, 14, 11, 0), datetime(2026, 11, 16, 10, 0), 120),   # sáb antigo 11–12h + seg nova 9–10h
+             (datetime(2026, 11, 20, 16, 0), datetime(2026, 11, 20, 18, 30), 60),   # sexta nova fecha às 17h
+             (datetime(2026, 11, 21, 9, 0), datetime(2026, 11, 23, 9, 30), 30),     # sábado novo fechado
+             (datetime(2026, 11, 16, 18, 0), datetime(2026, 11, 16, 19, 30), 60)]   # segunda nova até as 19h
+    for ini, fim, minutos in casos:
+        assert pre.minutos_uteis(ini, fim) == jogo.minutos_uteis(ini, fim) == minutos, (ini, fim)
+    for t in (datetime(2026, 11, 14, 10), datetime(2026, 11, 21, 10), datetime(2026, 11, 16, 18), datetime(2026, 11, 16, 8),
+              datetime(2026, 11, 13, 17)):
+        c = {"hora_contato": t.hour, "dia_semana": t.weekday(), "primeira_msg_iso": t.strftime("%Y-%m-%dT%H:%M")}
+        assert intel._fora_do_horario(c) is (not jogo.loja_aberta(t)), t
+    # o 1º contato do cliente pode ser dias depois da 1ª mensagem da conversa: vale o dia da semana dele
+    c = {"hora_contato": 10, "dia_semana": 5, "primeira_msg_iso": "2026-11-18T09:00"}   # qua → sáb 21/11 (fechado)
+    assert intel._fora_do_horario(c) is True
+
+
+def test_texto_que_vai_a_ia_nao_muda_com_os_minutos_uteis():
+    """O 01 passa a medir em minutos úteis com o horário editado, mas o texto da conversa que vai à IA (e o hash dela)
+    não usa as métricas: mudar o horário não reclassifica nada (prova nos dados reais: 02 --estimar com 0 pendentes)."""
+    ia = carregar(os.path.join(RAIZ, "scripts", "02_classificar_ia.py"), "classificar_horario_teste")
+    conv = {"chat_id": "c1", "chat_name": "Cliente inventado", "phone": "5562999990000",
+            "metricas": {"ultima_mensagem_iso": "2026-11-16T10:00", "tempo_primeira_resposta_util_min": 5.0},
+            "mensagens": [{"criado_em": "16-11-2026 10:00:00", "is_lead": True, "autor": "LEAD", "tipo": "chat",
+                           "texto": "quero a moto", "status": "Recebida", "link": None}]}
+    antes = ia.formatar_conversa(conv, "16/11/2026 10:00")
+    conv["metricas"]["tempo_primeira_resposta_util_min"] = 95.0
+    assert ia.formatar_conversa(conv, "16/11/2026 10:00") == antes

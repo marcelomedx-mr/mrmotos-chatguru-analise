@@ -405,7 +405,8 @@ que o servidor recusaria; o que ela grava fica em `dados/registros_log.jsonl` (q
 - **Horário da loja:** o que vale hoje e as horas de cada dia (domingo fechado; horas inteiras). **Salvar** vale **da
   próxima segunda** em diante, para a régua da semana não mudar no meio; as semanas passadas continuam com o horário
   delas. **Cancelar a mudança** desfaz o que ainda não começou. Usam este horário a fila ("fora do horário", aviso de
-  cliente quente esperando), o jogo e a avaliação. Fica em `dados/horario_loja.json`.
+  cliente quente esperando), o jogo, a avaliação, o tempo de 1ª resposta em minutos úteis e o "Hoje às 8h". Fica em
+  `dados/horario_loja.json`.
 - **Folgas:** escolha o vendedor e toque nos dias do calendário (de 60 dias atrás até um ano à frente; domingo não). No
   dia de folga, o cliente que chega para a pessoa não conta como falta dela: a falta fica com o time.
 - **Clientes de quem saiu (Redistribuir):** para vendedor desligado em "Vendedores na loja". A prévia mostra quantas
@@ -678,7 +679,7 @@ lista os nomes. Ao entrar, o vendedor cai direto na aba Oportunidades com a pró
 | Chave do Gemini | variável de ambiente `GEMINI_API_KEY` (`setx GEMINI_API_KEY "..."`) |
 | Modelo e nível de raciocínio da IA | `scripts/02_classificar_ia.py` (`MODELO_PADRAO`, `NIVEL_RACIOCINIO`) |
 | Instruções da IA (categorias, motivos, prioridade) | `scripts/02_classificar_ia.py` (`SYSTEM_PROMPT`). Ao mudar, suba `VERSAO_PROMPT` para reclassificar tudo |
-| Horário da loja | Tela do gerente (Atendimento › Gestão › Horário da loja) → `dados/horario_loja.json`, lido pelo jogo, pela avaliação e pela tela. O tempo de 1ª resposta em minutos úteis ainda usa o fixo do `scripts/01_preprocessar.py` (`HORARIO_COMERCIAL`) |
+| Horário da loja | Tela do gerente (Atendimento › Gestão › Horário da loja) → `dados/horario_loja.json`, lido pelo jogo, pela avaliação, pela tela, pelo `scripts/01_preprocessar.py` (tempo de 1ª resposta em minutos úteis) e pela inteligência |
 | Folgas dos vendedores | Tela do gerente (Atendimento › Gestão › Folgas) → `dados/folgas.json` |
 | Orçamento mensal da IA (aviso, não bloqueia) | `dados/operacao_config.json` → `orcamento_ia_mes_brl` (padrão R$ 100) |
 | Moto parada / chegada recente | `app.js` da tela (`DIAS_PARADA` = 45, `DIAS_CHEGOU` = 7) |

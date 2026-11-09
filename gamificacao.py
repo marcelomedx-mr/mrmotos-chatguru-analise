@@ -41,7 +41,7 @@ VERSAO = 1
 VERSAO_REGRAS = 2   # regra nova só vale na segunda seguinte: suba aqui e avise no "Como funciona" (v1.1: 2)
 CHAVE = "MRMOTOS_GAMIFICACAO"
 
-# Horário da loja (0 = segunda). O de fábrica é o mesmo HORARIO_COMERCIAL do 01; o gerente muda pela tela
+# Horário da loja (0 = segunda), também do 01 (minutos úteis) e da inteligência; o gerente muda pela tela
 # (dados/horario_loja.json, spec 019) e a mudança vale da segunda seguinte em diante (regra nova só na segunda): cada
 # dia usa a versão que valia nele, então as semanas passadas não mudam. Domingo fica fechado (a semana do jogo é de
 # segunda a sábado). Único arquivo que este módulo lê, só para isso (horarios(), lido uma vez por processo).

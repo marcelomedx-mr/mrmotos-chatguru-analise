@@ -31,6 +31,7 @@ from collections import Counter, defaultdict
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, BASE_DIR)
 import armazem  # noqa: E402  (conversas processadas também no dados/painel.db, spec 016 etapa 7b)
+import gamificacao  # noqa: E402  (horário da loja: o mesmo do jogo, da avaliação e da tela, spec 019)
 RAW_DIR = os.path.join(BASE_DIR, "raw")
 PROCESSADOS_DIR = os.path.join(BASE_DIR, "csv_processados")
 OUTPUT_PATH = os.path.join(BASE_DIR, "dados", "conversas_processadas.json")
@@ -511,19 +512,17 @@ def detect_location(phone, chat_name, text):
     return locations
 
 
-# Horário comercial (dia da semana: 0 = segunda). Mesmo critério do painel (app.js).
-HORARIO_COMERCIAL = {0: (8, 18), 1: (8, 18), 2: (8, 18), 3: (8, 18), 4: (8, 18), 5: (8, 12)}
-
-
 def minutos_uteis(inicio, fim):
-    """Minutos entre inicio e fim que caem dentro do horário comercial.
+    """Minutos entre inicio e fim que caem dentro do horário da loja: o de dados/horario_loja.json, cada dia com a
+    versão que valia nele (gamificacao.faixa_do_dia, a mesma régua do jogo e da avaliação; sem o arquivo, seg a sex
+    8h–18h e sáb 8h–12h). Só a métrica muda: o texto que vai à IA não usa as métricas.
     Um lead que chega às 22h e é respondido às 8h05 conta 5 minutos, não 10h05."""
     if fim <= inicio:
         return 0.0
     total = 0.0
     dia = inicio.replace(hour=0, minute=0, second=0, microsecond=0)
     while dia <= fim:
-        faixa = HORARIO_COMERCIAL.get(dia.weekday())
+        faixa = gamificacao.faixa_do_dia(dia.date())
         if faixa:
             abre, fecha = dia.replace(hour=faixa[0]), dia.replace(hour=faixa[1])
             a, b = max(inicio, abre), min(fim, fecha)

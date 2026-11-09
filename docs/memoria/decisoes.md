@@ -411,8 +411,8 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   Ligar com `1` só depois de reiniciar o `servidor.py` com o filtro `bloco_da_carteira`.
 - **2026-11-08 · Horário da loja em `dados/horario_loja.json`, por versões que começam numa segunda** (a próxima, nunca
   a semana em curso: regra nova só na segunda). Cada dia usa a versão que valia nele, então semana passada não muda;
-  domingo fica fechado (a semana do jogo vai de segunda a sábado); horas inteiras. Lido pelo jogo e pela avaliação
-  (`gamificacao.faixa_do_dia`) e entregue à tela (`horario_loja` no `data.js`). O 01 ainda usa o fixo.
+  domingo fica fechado (a semana do jogo vai de segunda a sábado); horas inteiras. Lido pelo jogo, pela avaliação, pelo
+  01 (minutos úteis) e pela inteligência (`gamificacao.faixa_do_dia`) e entregue à tela (`horario_loja` no `data.js`).
 - **2026-11-08 · Folgas pela tela (`/api/folgas`, só gerente), de 60 dias atrás a 1 ano à frente.**
 
 ## Avaliação do atendimento (spec 018)
