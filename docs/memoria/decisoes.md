@@ -266,6 +266,10 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   IA pede o número na tela e um "Sim, mandar N". A faixa "Sem dono" da fila some quando vazia (pouco texto para o vendedor).
 - **2026-11-08 · O horário que a tela usa vem do servidor** (data.js `horario_loja`, o de hoje), dia a dia; sem ele, o
   de fábrica. "Fora do horário" e o aviso de quentes olham o dia de cada um.
+- **2026-11-08 · POST de outro site é recusado, também no `/api/login` (spec 019 F):** vale o `Sec-Fetch-Site` do
+  navegador (`same-origin` ou `none`); sem ele, o `Origin` tem de ser o `Host` (ou o `X-Forwarded-Host` vindo de
+  127.0.0.1, do Tailscale ou do túnel); sem `Origin`, não é navegador e segue. O cabeçalho `Server` é só "Painel", sem a
+  versão do Python.
 
 ## Estoque e Dossiê
 
@@ -288,6 +292,9 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   próprio (tabela Price com taxas definidas pela loja), sem CPF nem terceiros.
 - **2026-10-16 · Teste de nova interface (UX v2, páginas `*_teste` e `preview_ux_v2`) descartado pelo dono.** Está em
   `_obsoletos/dashboard/` e `_obsoletos/tests/`. Não retomar sem o dono pedir.
+- **2026-11-08 · Várias lojas ficam fora deste projeto (spec 019, decisão do dono).** Não propor separação por loja.
+- **2026-11-08 · Não fazer no celular: puxar para atualizar, trocar de tela deslizando, gesto que encerra lead e deslize
+  na borda da tela (spec 019 D).** A borda é do sistema (voltar), e encerrar lead por engano não tem volta fácil.
 
 ## Backup
 
@@ -316,6 +323,7 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
 - **2026-10-19 · Card de vendas da Visão Geral acompanha o filtro de período** (barras por dia, semana ou mês,
   `baldesDoPeriodo`); o selo do mês e a meta continuam mensais. Canais: só o gráfico, valores no centro ao passar o mouse.
 - **2026-10-19 · Ranking (nota da IA) e Placar operacional ficam num card só, com seletor, Ranking primeiro.**
+  Superada em 08/11 (specs 018 e 019 C): o card do Time tem Avaliação do atendimento, Placar e Metas, sem ranking.
 - **2026-10-19 · Dois números para a fila, um por nome:** "Fila de hoje" (cartão Tarefas, botão Atender e visão
   padrão da fila: alta e média, até 7 dias, 4 grupos) e "Quentes" (selo do menu e indicador: esperando resposta,
   alta, até 7 dias). Antes eram 166, 213 e 332 para coisas parecidas. Definições em `conceitos.md`.
@@ -371,6 +379,16 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
   que dá para desfazer (venda, registro de retomada); "Apagar o meu último registro" continua com `confirm()`. Sem ranking:
   placar, boas práticas, metas e retomadas em ordem alfabética sem cor por pessoa; o vendedor vê a própria linha e o login
   sem vendedor e sem gerente só o time (`verLinhaDe`). Ctrl+K com comandos; J/K/Enter/R na fila; sem animação nos dois.
+- **2026-11-08 · Uma folha de estilo só, com tokens (spec 019 B):** `style.css` em camadas (tokens → base → componentes →
+  telas), `apple.css` vazio até sair de `login.html`, `primeiro-acesso.html` e das listas do servidor. Cor, raio, sombra,
+  curva e duração só de token; tema claro só troca tokens; `!important` só em utilitários, movimento reduzido e canvas.
+  Regras conferidas em `tests/test_design_system.py`. Mover regra entre camadas muda a cascata: só com prints iguais.
+- **2026-11-08 · Kanban fica só leitura no computador (spec 019, decisão do dono).** Arrastar não muda o cliente; o
+  registro é pela lista, pela ficha ou pelo Atender. No celular não aparece (decisão de 04/11).
+- **2026-11-08 · Dois guias de uso (spec 019 I):** `docs/guia_vendedor.md` (uma página, frases curtas, gesto sempre com o
+  botão equivalente) para o vendedor e `COMO_USAR.md` para o gerente e o técnico. Tecla, tela ou botão que muda atualiza
+  os dois. Por quê: o `COMO_USAR.md` divergia da tela (teclas, "Ir para", fila "ignora o período") e o relatório de
+  usabilidade de 04/11 deu 2,5 à ajuda (F18).
 
 ## Jogo do atendimento (sandbox)
 

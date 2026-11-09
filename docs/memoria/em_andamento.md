@@ -31,6 +31,31 @@ celular e etapa 5 do Gestor) já está na `redesign/painel-saas`. O que elas dei
   na pasta da produção com o painel no ar (etapas diferentes); sozinho passa. Investigar memória do Chromium. Na junção da
   `time/saas-base3` (08/11) o mesmo com `test_celular_navegador` (abrindo a página com movimento reduzido); sozinho passa.
 
+### Rodada 019: painel SaaS premium: junta na `time/saas-base3`, falta publicar
+
+Spec `D:\@MR Motos\specs\019-painel-saas-premium\spec.md`. Frentes A a G juntas na `time/saas-base3` (a34b790, sem
+push); H (dividir o `app.js`) em andamento na `time/saas-dividir`; I (documentos) na `time/saas-docs`. O que foi feito,
+frente a frente, e o que segue aberto: quadro no topo de `docs/roteiro_redesign_painel.md`. Falta:
+
+- 2026-11-08 · coordenador · juntar `time/saas-base3` e `time/saas-docs` (e a `time/saas-dividir`, quando terminar) na
+  `redesign/painel-saas`; bateria inteira com `MRMOTOS_SEM_IA=1` ("Page crashed": rode o arquivo sozinho).
+- 2026-11-08 · coordenador · antes de publicar, `python servidor.py --listar-usuarios`: login sem vendedor e sem gerente
+  passa a ver só os números do time. Mostrar a lista ao dono e ligar (`--vincular`) ou marcar (`--gerente`) quem precisa.
+- 2026-11-08 · coordenador · publicar como na 018: parar a tarefa antes do merge (o 03 novo põe o bloco `inteligencia` no
+  `data.js` e o servidor antigo o daria a todo login; sem parar, `setx MRMOTOS_INTELIGENCIA sombra` antes), merge,
+  `publicar_painel.py --confirmar` (só o servidor novo serve `gerente.js` e `gestos.js` à carteira), iniciar (desloga
+  todos), refazer o painel sem IA e conferir com um vendedor e o gerente: Gestão, Sem dono, Hoje às 8h, sem vazamento.
+- 2026-11-08 · dono · depois da publicação, na tela do gerente (Atendimento › Gestão): desligar os logins de quem saiu
+  e dividir os clientes deles (Clientes de quem saiu); marcar as folgas antes de 16/11 (semana sombra do jogo); conferir
+  o horário da loja.
+- 2026-11-08 · dono · decidir: ligar o card da fila com gesto (`Gestos.chaves.cardDaFila`, hoje desligado); confirmar as
+  voltas por motivo e o orçamento da IA de R$ 100/mês (sugestões aplicadas; outro valor em `orcamento_ia_mes_brl` de
+  `dados/operacao_config.json`); entregar o `docs/guia_vendedor.md` ao time e dizer se o painel ganha um botão "Ajuda"
+  que o abra.
+- 2026-11-08 · 01 · o tempo de 1ª resposta em minutos úteis ainda usa o horário fixo do `01_preprocessar.py`; o horário
+  editado na Gestão vale para o jogo, a avaliação e a tela.
+- 2026-11-08 · LGPD · `dados/mensagens_copiadas.jsonl` ainda fora da exclusão por titular (`scripts/lgpd_comum.py`).
+
 ### Rodada 018: avaliação do atendimento unificada ao jogo: publicada e no ar em 08/11 16:20
 
 Spec `D:\@MR Motos\specs\018-avaliacao-unificada\spec.md`. Entrou na `redesign/painel-saas` (a567f96, tela em ec53154):
@@ -49,7 +74,7 @@ nos dados reais: 0 vazamentos. Falta:
 - 2026-11-08 · dono · antes de 16/11: escolher o prêmio com o time e assinar o regulamento (`docs/jogo/regulamento.md`);
   entregar o aviso (`docs/jogo/aviso_vendedores.md`) com assinatura de ciência; gravar `dados/gamificacao_config.json`
   (proposta no `COMO_USAR.md`; decidir `medir_instagram` e `retomada_com_conteudo`; conferir feriados); registrar as
-  folgas em `dados/folgas.json` (sem tela ainda).
+  folgas (pela tela, Atendimento › Gestão › Folgas, depois da publicação da 019; antes disso, em `dados/folgas.json`).
 - 2026-11-08 · dono · antes de 23/11: assinar o plano do piloto (`docs/jogo/piloto.md`); preencher o responsável no RIPD
   (`docs/jogo/ripd.md`); montar as primeiras fichas do kit por moto (`docs/jogo/conteudo.md`); confirmar o papel de um
   vendedor que quase não pega lead novo e leva faltas divididas (calibração).
@@ -73,4 +98,5 @@ nos dados reais: 0 vazamentos. Falta:
 - Prompt v3.1: o dono (08/11) prefere não pagar para medir; acompanhar nas próximas classificações (campo `revisao_prompt`).
 - SellFlux (dono): revisar os [VALIDAR] de `sellflux_alimentacao/` e criar a chave "Painel" só de leitura antes da carga da fase A
   (hoje a leitura usa a chave do Claude, que tem escrita).
-- token de máquina para o Gestor ler `/api/vendas/confirmadas` (16-14); Estoque no celular (item 7).
+- token de máquina para o Gestor ler `/api/vendas/confirmadas` (16-14). (O Estoque no celular, item 7, foi feito na
+  spec 019 D e sai com a publicação dela.)

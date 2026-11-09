@@ -1,7 +1,8 @@
 # Mapa do projeto
 
 Para quem chega: onde fica cada coisa no Painel da MR Motos. As regras estão no [AGENTS.md](../AGENTS.md), o uso do dia
-a dia no [COMO_USAR.md](../COMO_USAR.md) e o combinado entre os sistemas da loja no `D:\@MR Motos\DADOS.md` (fora
+a dia no [COMO_USAR.md](../COMO_USAR.md) (guia completo: gerente e técnico), o resumo de uma página para o vendedor no
+[guia_vendedor.md](guia_vendedor.md) e o combinado entre os sistemas da loja no `D:\@MR Motos\DADOS.md` (fora
 deste repositório). Antes de mexer, leia [decisões](memoria/decisoes.md), [armadilhas](memoria/armadilhas.md),
 [conceitos](memoria/conceitos.md) e [em andamento](memoria/em_andamento.md). Proposta para reorganizar as pastas:
 [proposta_reorganizacao.md](proposta_reorganizacao.md).
@@ -26,7 +27,7 @@ deste repositório). Antes de mexer, leia [decisões](memoria/decisoes.md), [arm
 | `dashboard/` | sim, menos `data.js`, `mensagens.js`, `cadencia_retomada.js` | A tela no ar (cópia publicada do sandbox) |
 | `sandbox_painel/` | sim, menos `_*/` e os dados | A tela em construção. `_base_sintetica/`, `_dados_sintetico/`, `_dados_teste/`, `_base_sellflux/` são cópias de dados, nunca servidas por HTTP |
 | `tests/` | sim | Bateria (pytest + scripts Node do navegador), base inventada em `tests/sintetico.py`, contratos em `tests/contratos/` |
-| `docs/` | sim | Este mapa, a memória (`memoria/`), contratos publicados (`contratos/`), o jogo do atendimento (`jogo/`: regulamento, aviso aos vendedores, relatório de impacto, plano do piloto, definição de conteúdo), plano do SellFlux, roteiro do redesign, ideias |
+| `docs/` | sim | Este mapa, a memória (`memoria/`), o guia do vendedor (`guia_vendedor.md`), contratos publicados (`contratos/`), o jogo do atendimento (`jogo/`: regulamento, aviso aos vendedores, relatório de impacto, plano do piloto, definição de conteúdo), a inteligência comercial (`inteligencia_comercial.md`: formato do bloco e regras), plano do SellFlux, roteiro do redesign (com o quadro do que foi feito), ideias |
 | `sellflux_alimentacao/` | sim | O que vai para o SellFlux (vocabulário, conhecimento, templates, agente). Leia o `LEIA.md` dela |
 | `.github/workflows/` | sim | CI: a bateria inteira a cada push (Ubuntu, Python 3.11, Chromium do playwright fixo) |
 | `.claude/launch.json`, `.codex/config.toml` | sim | Previews do Claude Code e servidores MCP do Codex (token só por variável) |
@@ -35,6 +36,21 @@ deste repositório). Antes de mexer, leia [decisões](memoria/decisoes.md), [arm
 | `_obsoletos/` | não | O que saiu de uso. `painel_publicado/` é a cópia que o `--voltar` usa: não mexa |
 | `scratch/` | não | Pasta do teste de restauração do `backup.py` (`restauracao-*`, apagada no fim) |
 | `node_modules/` | não | `playwright` 1.64.1 e o Chromium dele, para os testes de navegador |
+
+**Arquivos da tela** (`sandbox_painel/`, publicados em `dashboard/`; HTML, CSS e JS puros, sem framework):
+
+| Arquivo | O que tem |
+|---|---|
+| `index.html` | Esqueleto de todas as telas, o sprite de ícones e as janelas (ficha, registro, Atender, busca) |
+| `style.css` | A folha de estilo única (spec 019 B): tokens → base → componentes → telas, com o índice dos tokens no topo. `apple.css` ficou vazio de propósito |
+| `app.js` | O grosso da tela: dados, filtros, fila, ficha, registros, Atender, Ctrl+K, celular (8,5 mil linhas; a divisão por tela é a frente H da spec 019) |
+| `operacao.js` | Regras puras da fila, da prioridade, das vendas e dos números (testadas em Node: `tests/regras_painel_v2.js`) |
+| `interface.js` | Menu, vistas, conexão, tela cheia e o aviso com Desfazer (`window.toast`, usado por `mostrarAviso`) |
+| `estoque.js` | Aba Estoque, ficha da moto e o celular do estoque |
+| `gamificacao.js` | Avaliação do atendimento (spec 018) e o jogo (Desafio, "Sua semana") |
+| `gerente.js` | Gestão do gerente, "Atualizar agora", faixas Sem dono e Voltar a chamar, Inteligência e "Hoje às 8h" (spec 019 E e G) |
+| `gestos.js` | Gestos de toque do celular (spec 019 D): folha que fecha puxando, deslizar no Atender e na ficha |
+| `apple-shell.js`, `tema.js`, `saude.js`, `historico.js` | Barra de baixo do celular, tema claro/escuro, tela de Saúde e Histórico da IA (desligado) |
 
 ## 3. Pontos de entrada
 
@@ -76,7 +92,8 @@ SellFlux (Instagram): scripts/00s_sellflux.py a cada 10 min ─► raw/SellFlux_
 cadencia_retomada        cartão "Quando retomar" → dashboard/cadencia_retomada.js
 backup.py --se-vencido   backup semanal
         ▼
-servidor.py (8080) monta o data.js por papel (gerente, equipe, carteira) e grava retomadas, vendas e metas
+servidor.py (8080) monta o data.js por papel (gerente, equipe, carteira, time) e grava retomadas, vendas, metas,
+                 ajustes, folgas, horário da loja e acessos (o que a tela do gerente muda)
 ```
 
 O resultado de cada etapa fica em `dados/atualizacao_etapas.json`, e o painel mostra os avisos. A vigia também roda
@@ -99,7 +116,8 @@ O resultado de cada etapa fica em `dados/atualizacao_etapas.json`, e o painel mo
 | `instagram_estoque.py`, `visitas_site.py` | Instagram de cada moto (ig-intel) e procura no site | servidor, servidor_sandbox |
 | `midia_segura.py` | Confere host, nome e tamanho de mídia baixada | 00_audios, 00s |
 | `avaliacao.py` | Avaliação do atendimento (spec 018): nomes entre sistemas, checklist por vendedor, venda e assistência, eventos, contestação, 12 semanas congeladas. Funções puras | 03, servidor, gerar_nomes_vendedores; calibrar_gamificacao pelo 03 |
-| `gamificacao.py` | Jogo do atendimento v1.1 (meta do time, estrelas, dias limpos, desafio, filtro da carteira). Funções puras | 03, servidor, avaliacao; calibrar_gamificacao pelo 03 |
+| `gamificacao.py` | Jogo do atendimento v1.1 (meta do time, estrelas, dias limpos, desafio, filtro da carteira) e o horário da loja por versões (`ler_horario_loja`, `validar_dias`, `faixa_do_dia`). Funções puras; a única leitura é `dados/horario_loja.json` | 03, servidor, avaliacao; calibrar_gamificacao pelo 03 |
+| `inteligencia.py` | Inteligência comercial (spec 019 G): curva da 1ª resposta × venda, objeções, bancos, perdas e voltas, mensagem copiada, custo da IA, foto das 8h, e o recorte do vendedor (`bloco_da_carteira`). Funções puras, sem IA paga | 03, servidor |
 
 Os scripts rodam com `python -P` a partir de `scripts/` e põem a raiz no `sys.path` (ou carregam o vizinho pelo
 caminho, com `importlib`). Módulo novo da raiz importado pelo 01 ou pelo 03 entra em `MODULOS_PIPELINE` (`backup.py`);
@@ -113,15 +131,22 @@ arquivo novo da tela entra em `ARQUIVOS_DO_PAINEL` (`servidor.py`).
   `vendas_rm.json`, `chave_telefones.bin` (chave do HMAC), logs (`servidor.log`, `atualizacao.log`). Jogo e avaliação:
   `gamificacao_estado.json`, `gamificacao_config.json` (o dono grava), `gamificacao_sombra.json`, `folgas.json`,
   `avaliacao_estado.json` (12 semanas congeladas, o 03 grava), `avaliacao_contestacoes.json` (o servidor grava) e
-  `vendedores_nomes.json` (mapa de nomes). O que entra no backup está em `INCLUIR` (`backup.py`).
+  `vendedores_nomes.json` (mapa de nomes). Spec 019: `horario_loja.json` (versões do horário, o servidor grava pela
+  tela do gerente), `folgas.json` (agora também pela tela), `mensagens_copiadas.jsonl` (uma linha por cópia de mensagem
+  pronta, sem o texto; o servidor grava), `inteligencia_estado.json` (a foto das 8h; o 03 grava),
+  `inteligencia_sombra.json` (só com `MRMOTOS_INTELIGENCIA=sombra`), `operacao_config.json` (`orcamento_ia_mes_brl`,
+  `limite_tokens_mes`) e o campo `desligado` dos logins em `painel_usuarios.json`. O que entra no backup está em
+  `INCLUIR` (`backup.py`).
 - **Segredos, só em variável do usuário (setx), nunca no código nem no git:** `GEMINI_API_KEY`, `MRMOTOS_BACKUP_SENHA`,
   `MRMOTOS_GMAIL_USUARIO` e `MRMOTOS_GMAIL_SENHA_APP`, `MRMOTOS_SELLFLUX_TOKEN`, `MRMOTOS_IGINTEL_TOKEN_PAINEL`,
   `MRMOTOS_METRICAS_TOKEN`, `MRMOTOS_SAUDE_TOKEN`. Quem define é o dono; nunca imprima.
 - **Chaves de comportamento** (setx; várias são relidas do registro e valem sem reiniciar, confira no módulo de cada uma): `MRMOTOS_SELLFLUX_LEITURA`,
   `MRMOTOS_CHATGURU_CSV`, `MRMOTOS_ZERNIO_RESPOSTAS`, `MRMOTOS_ESTOQUE_HISTORICO_FONTE`, `MRMOTOS_ESTOQUE_FONTE`,
   `MRMOTOS_VENDAS_RM_FONTE`, `MRMOTOS_PAINEL_BANCO`, `MRMOTOS_PAINEL_RODADA`, `MRMOTOS_ACESSO_EMAILS`,
-  `MRMOTOS_ACESSO_AUD`, `MRMOTOS_GAMIFICACAO` (vazio, `sombra` ou `1`; a avaliação do atendimento roda sempre).
-  Para rodar sem IA: `MRMOTOS_SEM_IA=1` (fora do pytest, que simula a IA).
+  `MRMOTOS_ACESSO_AUD`, `MRMOTOS_GAMIFICACAO` (vazio, `sombra` ou `1`; a avaliação do atendimento roda sempre),
+  `MRMOTOS_INTELIGENCIA` (vazio ou `1`: bloco no `data.js`; `sombra`: só em `dados/inteligencia_sombra.json`; `0`:
+  desligada). `MRMOTOS_IA_LIMITE` é posta pela vigia no "Atualizar agora" (até quantas conversas a IA roda sem
+  confirmar): não defina à mão. Para rodar sem IA: `MRMOTOS_SEM_IA=1` (fora do pytest, que simula a IA).
 
 ## 7. Portas
 
@@ -141,8 +166,10 @@ Os outros sistemas da loja (Gestor 8090, Repassinho 8795, Lote de Peças 4173…
 ## 8. Testes
 
 - `python -m pytest tests -q --capture=no` da raiz, com `$env:PYTHONIOENCODING='utf-8'` (detalhes nas
-  [armadilhas](memoria/armadilhas.md), seção Testes). A bateria leva ~6 minutos; os testes de navegador precisam do
-  `node_modules/` (num worktree, crie uma junção para o da produção).
+  [armadilhas](memoria/armadilhas.md), seção Testes), com `$env:MRMOTOS_SEM_IA='1'` e `-p no:cacheprovider` num
+  worktree. A bateria leva de 7 a 15 minutos (mais com o painel no ar); os testes de navegador precisam do `node_modules/` (num worktree, crie uma junção
+  para o da produção com `cmd /c mklink /J` e, ao terminar, tire só a junção com `cmd /c rmdir`, nunca apagando
+  recursivo). "Page crashed" ou `ConnectionAbortedError` na bateria cheia: rode o arquivo sozinho.
 - Nada de dado real: a base é inventada (`tests/sintetico.py`), o pipeline roda numa cópia do código (`projeto`,
   `base_pronta` no `tests/conftest.py`) e a IA é simulada. `tests/guarda_dados.py` impede a bateria de gravar no
   `dados/` da pasta real, e `tests/test_portas_dos_testes.py` mantém os servidores dos testes longe das portas da seção 7.
@@ -162,7 +189,7 @@ Os outros sistemas da loja (Gestor 8090, Repassinho 8795, Lote de Peças 4173…
 | Site mrmotos.com.br | `D:\@MR Motos\@MR Motos - Site` | `/api/estoque.json` (00b) e `/api/metricas` (procura) |
 | Gestor Financeiro | `D:\@MR Motos\@MR Motos - Gestor Financeiro` | Vai ler `GET /api/vendas/confirmadas` do Painel |
 | Backup diário no Drive | `D:\@MR Motos\_backup` | Cópia criptografada às 23h (com `dados/painel.db`) e aviso na tela de Saúde |
-| Especificações | `D:\@MR Motos\specs\` | Specs 004 a 018 citadas no código e na memória (018: avaliação do atendimento unificada ao jogo) |
+| Especificações | `D:\@MR Motos\specs\` | Specs 004 a 019 citadas no código e na memória (018: avaliação do atendimento unificada ao jogo; 019: painel SaaS premium) |
 | Acesso remoto | Tailscale e Cloudflare Tunnel (`painel.veredus.com.br`) | Nunca porta aberta no roteador |
 
 ## 10. Onde mexer para…
@@ -171,6 +198,14 @@ Os outros sistemas da loja (Gestor 8090, Repassinho 8795, Lote de Peças 4173…
 |---|---|
 | Uma regra da fila, da prioridade ou da venda na tela | `sandbox_painel/operacao.js` (regras puras, testadas em Node) ou a tela: `app.js` (base) e `visao.js`, `fila.js`, `atendimento.js`, `motos.js`, `funil.js`, `leads.js`, `ferramentas.js`, `atender.js`, `celular.js` |
 | Um estilo da tela | `sandbox_painel/style.css` (folha única; classe que nenhum `.js`/`.html` usa não fica: `test_css_sem_regra_morta`) |
+| Cor, tipo, raio, sombra, curva ou duração | Os tokens da camada 1 de `sandbox_painel/style.css` (nunca valor solto; o tema claro só troca tokens) |
+| Uma tela do gerente (acessos, horário, folgas, redistribuir, Atualizar agora) ou um cartão da Inteligência | `sandbox_painel/gerente.js` (regras de tela em `tests/regras_gerente.js`) e a rota em `servidor.py` |
+| Um gesto do celular | `sandbox_painel/gestos.js` (todo gesto clica num botão visível; limiares no topo, testes em `tests/gestos_regras.js`) |
+| O aviso com Desfazer | `window.toast` em `sandbox_painel/interface.js` (`mostrarAviso` no `app.js` usa ele) |
+| O horário da loja | `gamificacao.py` (`ler_horario_loja`, `validar_dias`) e `/api/horario-loja`; o `01_preprocessar.py` ainda usa o fixo `HORARIO_COMERCIAL` |
+| Um número da Inteligência comercial | `inteligencia.py` (formato em `docs/inteligencia_comercial.md`) |
+| O que o "Atualizar agora" roda | `vigiar.py` (fila do pedido, `LIMITE_IA_SEM_CONFIRMAR`) e `atualizar.py` (`MRMOTOS_IA_LIMITE`) |
+| Um texto, tecla ou botão que o vendedor usa | A tela, o [COMO_USAR.md](../COMO_USAR.md) e o [guia_vendedor.md](guia_vendedor.md), juntos |
 | O que a IA lê | `scripts/02_classificar_ia.py` (`SYSTEM_PROMPT`; mudar `VERSAO_PROMPT` reclassifica tudo e é pago) |
 | Uma regra calculada para o painel | `scripts/03_analisar_conversas.py` (gera o `data.js`) |
 | Quem leva cada ponto da avaliação (R1–R7), o checklist por vendedor, venda e assistência | `avaliacao.py` (puro; o 03 lê e grava, o servidor filtra por papel) |
