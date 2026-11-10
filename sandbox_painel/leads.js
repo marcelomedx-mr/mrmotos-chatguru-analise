@@ -769,7 +769,7 @@ function exportCSV() {
         c.fonte === 'ia' ? 'IA' : 'Regras', c.id,
     ].map(csvCell));
 
-    baixarCSV([headers.join(';'), ...rows.map(r => r.join(';'))], 'leads_analise_mr_motos.csv');
+    baixarCSV([headers.join(';'), ...rows.map(r => r.join(';'))], 'leads_analise_mr_motos.csv', 'analise');
 }
 
 

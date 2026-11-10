@@ -399,6 +399,20 @@ bugs. Uma entrada por decisão, com a data em que foi tomada.
 - **2026-11-09 · Relatório do dia é subpágina da Visão Geral (pedido do dono).** Visão › Relatório do dia, só para o
   gerente (`gerVisibilidade`), e não mais aba do cartão do Time no Atendimento. No celular, o seletor de vistas rola de
   lado dentro dele (como os períodos) quando os nomes não cabem; a página não anda de lado.
+- **2026-11-09 · Sem o registro, a lista não é exportada.** "Exportar fila" e "Exportar CSV" (Leads) avisam o servidor
+  antes de baixar (`baixarCSV` → `POST /api/registro/exportou`, telas `fila` e `analise`); se o registro falha, o arquivo
+  não sai e a tela avisa. Por quê: é a única saída em massa de nome e telefone, e a rota existia desde a spec 019 F sem
+  nenhuma tela chamá-la. Aprovado pelo dono com o pacote de consertos da análise de 09/11.
+- **2026-11-09 · O sinal "Perdas por falta de retorno da loja" não cita vendedor** (saiu o "Principal: Fulano (N)",
+  que todo login via). É o "sem ranking" de 08/11 aplicado ao último lugar que faltava; quem quer ver de quem são abre
+  "Ver conversas".
+- **2026-11-09 · "Até 15 min úteis" (Placar, velocímetro) e "No prazo" (Avaliação, jogo) continuam duas contas.** A
+  primeira aceita qualquer 1ª mensagem; a segunda, só resposta com conteúdo. As dicas das três telas agora dizem isso.
+  Os rótulos das duas réguas não mudaram.
+- **2026-11-09 · Nomes de tela sem jargão (decisão do dono):** "SLA & Atendimento" → "Tempo de resposta"; "Match de
+  estoque" → "Moto que chegou para o cliente"; "Plantão fora de hora" → "Escreveram com a loja fechada" (e "Atender
+  plantão" → "Atender esses clientes"); "C2B2C" → "Comprar de cliente". **"Follow-ups" e "Score" ficam como estão**
+  (o dono quis manter). No código os nomes `plantao`, `match` e `captacao` não mudam.
 
 ## Jogo do atendimento (sandbox)
 

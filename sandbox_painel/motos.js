@@ -249,7 +249,7 @@ function renderCaptacao() {
         { key: 'oferecido', label: 'Loja ofereceu', num: true, fmt: reais },
         { key: 'procura', label: 'Compradores procurando', num: true, html: l => {
             if (!l.procura) return '—';
-            return `<button type="button" class="btn-action drawer-c2b-btn" data-captacao-id="${esc(l.c.id)}">${ic('zap')} Match C2B2C (${fmt(l.procura)})</button>`;
+            return `<button type="button" class="btn-action drawer-c2b-btn" data-captacao-id="${esc(l.c.id)}">${ic('zap')} Comprar de cliente (${fmt(l.procura)})</button>`;
         }, good: l => l.procura > 0, title: 'Leads comprando o mesmo modelo, sem compra, com conversa nos últimos 90 dias' },
         { key: 'naLoja', label: 'Na loja agora', num: true, fmt: fmt, title: 'Unidades do mesmo modelo que a loja já tem: anunciadas no site ou já na loja aguardando anúncio' },
         { key: 'ordem', label: 'Sinal', fmt: (v, l) => l ? l.sinal : '', title: 'Verde: há comprador procurando e a loja não tem nenhuma unidade do modelo' },
@@ -273,7 +273,7 @@ function renderCaptacao() {
             const matches = compradoresCaptacao().filter(comp => mesmoModeloCaptacao(k, comp));
 
             window.abrirDrawerCampanha({
-                tag: 'Match C2B2C • Radar de Compradores',
+                tag: 'Comprar de cliente • Radar de Compradores',
                 titulo: `${m.modelo || 'Moto Oferecida'} (${matches.length} interessados)`,
                 sub: `Fornecedor/Troca: <strong>${esc(c.nome)}</strong> (${esc(c.telefone)}) • Pede: <strong>${reais(m.valor_pedido)}</strong> • Loja ofereceu: <strong>${reais(m.valor_oferecido_loja)}</strong>`,
                 html: `
@@ -512,7 +512,7 @@ function renderProductsCommandDeck(resumo, R, modelos) {
         elCap.innerHTML = `
             <div class="cmd-card-head">
                 <div>
-                    <span class="cmd-card-kicker">${ic('users')} Radar Captação C2B2C</span>
+                    <span class="cmd-card-kicker">${ic('users')} Radar: comprar de cliente</span>
                     <div class="cmd-hero-row">
                         <span class="cmd-hero-val">${fmt(c.faltamNaLojaCount)}</span>
                         <span class="cmd-hero-unit">em falta na loja</span>
@@ -525,7 +525,7 @@ function renderProductsCommandDeck(resumo, R, modelos) {
                  data-tip-hero="${topMatch ? esc(topMatch.moto) : 'Sem match ativo'}"
                  data-tip-rows="Clientes aguardando: ${topMatch ? topMatch.procura : 0} | Motos oferecidas no total: ${fmt(c.totalOferecidas)}"
                  data-tip-foot="Comprar do cliente que ofereceu para abastecer quem procura">
-                <div class="captacao-top-match-title">${ic('flame')} Maior Oportunidade C2B2C</div>
+                <div class="captacao-top-match-title">${ic('flame')} Maior oportunidade: comprar de cliente</div>
                 <div class="captacao-top-match-desc">${topMatch ? `<strong>${esc(topMatch.moto)}</strong> — ${topMatch.procura} cliente(s) procurando` : 'Nenhum match pendente no momento'}</div>
             </div>
             <div class="cmd-card-foot">

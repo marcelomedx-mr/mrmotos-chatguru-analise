@@ -3414,6 +3414,7 @@ button, input, select, summary { scroll-margin-block: 200px 24px; }
 }
 .stock-seg-new { background: var(--accent-info); }
 .stock-seg-active { background: var(--accent-success); }
+.stock-mix-bar > [hidden] { display: none; }   /* fatia de zero motos: sem pedaço e sem vão */
 
 .cmd-card-foot {
     display: flex;
@@ -5188,7 +5189,7 @@ details > summary::-webkit-details-marker { display: none; }
 @media (hover: hover) and (pointer: fine) { .atender .at-acoes .btn-action:hover { background: var(--fill-1); } }
 .atender .at-acoes .btn-chatguru { background: var(--accent-fill); color: #fff; }
 @media (hover: hover) and (pointer: fine) { .atender .at-acoes .btn-chatguru:hover { background: var(--accent-fill-hover); color: #fff; } }
-.atender .at-acoes .btn-whatsapp { background: color-mix(in srgb, #25d366 16%, transparent); color: light-dark(#128c4b, #30d158); }
+.atender .at-acoes .btn-whatsapp { background: color-mix(in srgb, #25d366 16%, transparent); color: light-dark(#0f7a3f, #30d158); }
 .atender .at-acoes kbd, .atender .at-resultado kbd { background: rgba(255, 255, 255, 0.2); color: inherit; }
 .atender .at-acoes .btn-action:not(.btn-chatguru) kbd { background: var(--fill-1); color: var(--text-muted); }
 
@@ -5338,7 +5339,11 @@ details > summary::-webkit-details-marker { display: none; }
 @media (hover: hover) and (pointer: fine) { .btn-primary:hover, .radar-atender-todos-btn:hover, :is(.login-card, .local-ajustes) .btn-primary:hover { background: var(--accent-fill-hover); } }
 /* Botões de ícone (WhatsApp, ChatGuru, copiar) sem contorno */
 .btn-icon, .btn-export { border: 0; }
-.btn-whatsapp { color: #25d366; }
+/* No tema claro o verde do WhatsApp (#25d366) sobre fundo claro dava 1,7:1 na ficha; o verde-escuro passa de 4,5:1.
+   O botão com texto ganha o fundo verde-claro do Atender, em vez do azul dos outros botões (análise de 09/11) */
+.btn-whatsapp { color: light-dark(#0f7a3f, #25d366); }
+.btn-action.btn-whatsapp { background: color-mix(in srgb, #25d366 16%, transparent); }
+@media (hover: hover) and (pointer: fine) { .btn-action.btn-whatsapp:hover { background: color-mix(in srgb, #25d366 26%, transparent); } }
 /* Tabelas que viram cartões no celular */
 @media (max-width: 768px) {
     .leads-table.mobile-cards tr, .opp-table tr {
@@ -5668,10 +5673,12 @@ details > summary::-webkit-details-marker { display: none; }
     .btn-tool:not(.btn-icone):not(#btnBusca):not(#btnAtender), .btn-secondary, .btn-action, .btn-export, .btn-view-lead,
     .gf-clear, .pagination button, .opp-pill, .drawer-action-btn { min-height: 44px; }
     :is(.main-content, .modal-container, .global-filters, .stock-drawer, .atender)
-        :is(select, input[type="text"], input[type="search"], input[type="date"], input[type="number"], input:not([type])),
+        :is(select, input[type="text"], input[type="search"], input[type="date"], input[type="month"], input[type="number"], input:not([type]), textarea),
     .filter-group select, .filter-group input, .gf-field select, .gf-field input {
         min-height: 44px; font-size: 1rem;  /* 16 px: o iPhone não dá zoom ao tocar no campo */
     }
+    /* A observação do Atender ficava em 13 px: a regra dela é por id e vencia a de cima (análise de 09/11) */
+    #atObs { font-size: 1rem; text-overflow: ellipsis; }   /* o exemplo que não cabe termina em reticências */
 
     /* Folhas sobem de baixo, com a alça de arrastar. Entram por transição (@starting-style), não por keyframe: o
        keyframe vencia o transform do dedo e a folha não podia ser pega no meio (gestos.js puxa pela alça) */
@@ -5721,7 +5728,10 @@ details > summary::-webkit-details-marker { display: none; }
 }
 
 @media (pointer: coarse) {
-    .nav-tab, .sidebar-link { min-height: 44px; }
+    .nav-tab, .sidebar-link, .nav-sub-item { min-height: 44px; }
+    /* Setas e fechar do Atender: a regra de 44 px da seção 18b perdia para as de 30 px da seção 13 (mais específicas),
+       e no alto da tela, com uma mão, 30 px é o toque mais fácil de errar (análise de 09/11) */
+    .atender-nav .btn-tool.btn-icone, #atFechar { width: 44px; min-width: 44px; min-height: 44px; }
 }
 
 /* ── WhatsApp do iPhone: conversa na ficha e nas "Últimas mensagens" do modo Atender ─────────────

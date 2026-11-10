@@ -52,7 +52,9 @@ Vocabulário do negócio e onde cada termo aparece no código.
   data da última mensagem (`filaDaTela`).
 - **Fila de hoje**: os 4 grupos do cartão Tarefas — esperando resposta em horário, plantão fora do
   horário, follow-ups de hoje/vencidos e moto que chegou —, prioridade alta e média, até 7 dias
-  (`tarefasDaFila`). É o padrão da fila e o número do botão Atender.
+  (`tarefasDaFila`). É o padrão da fila e o número do botão Atender. Na tela (2026-11-09) o plantão aparece como
+  "Escreveram com a loja fechada" e a moto que chegou como "Moto que chegou para o cliente"; no código seguem `plantao`
+  e `match`.
 - **Quentes**: cliente esperando resposta, prioridade alta, até 7 dias, sem retomada registrada
   (`quentesAguardando`). Selo do menu e indicador da Visão Geral.
 - **Retomada**: contato do vendedor para reabrir uma conversa parada. O resultado é registrado pela

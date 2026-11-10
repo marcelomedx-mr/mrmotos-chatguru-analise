@@ -102,6 +102,11 @@ foi descoberta.
   e o login de escopo "time" via as ferramentas do gerente. Só o arquivo aberto sem servidor conta como gerente.
 - **2026-11-08 · A grade bento (`style.css`) não tem `bento-span-8`:** um cartão com essa classe virava uma coluna estreita
   no celular. O jogo define a classe na própria seção do `apple.css` (`.jogo-grade`).
+- **2026-11-09 · Regra de toque (44 px, campo de 16 px) perde para a regra do componente por id ou com mais classes.**
+  `.atender-topo .btn-icone` (44 px) perdia para `.atender-nav .btn-tool.btn-icone` e `#atFechar` (30 px); o campo de 16 px
+  perdia para `#atObs`. Contagem no CSS não mostra (o tamanho vem de variável): meça na tela (`tests/consertos_smoke.js`).
+- **2026-11-09 · `getComputedStyle` devolve `color(srgb r g b / a)` para cor feita com `color-mix`**, com canais de 0 a
+  1. Conta de contraste que só lê `rgb(...)` erra o fundo desses botões.
 
 ## Testes
 

@@ -188,7 +188,7 @@ ao lado.
 
 ## Rotina de follow-up (aba Oportunidades)
 
-A fila abre em **Fila de hoje**: quem espera resposta em horário de loja, o plantão (escreveu com a loja fechada), os
+A fila abre em **Fila de hoje**: quem espera resposta em horário de loja, quem escreveu com a loja fechada, os
 follow-ups de hoje e vencidos e quem procurava a moto que chegou; prioridade alta e média, pendência parada há até 7
 dias. É o mesmo número do botão Atender e do cartão "Fila de hoje". O **período do topo vale pela última mensagem**:
 aparece quem conversou no período, mesmo que o primeiro contato seja antigo; em "Tudo", a fila inteira. Vendedor, canal
@@ -455,7 +455,8 @@ Clicar na pessoa lista as conversas dela no dia; embaixo, "Para revisar" traz as
 `POST /api/usuarios/acesso` (acessos), `GET`/`POST /api/folgas`, `GET`/`POST /api/horario-loja` (todo login lê),
 `GET /api/sem-dono` e `POST /api/sem-dono/assumir`, `GET /api/redistribuir` (prévia) e `POST /api/redistribuir`,
 `GET`/`POST /api/atualizar-agora`, `POST /api/mensagem-copiada` (a tela avisa a cópia, sem o texto) e
-`POST /api/registro/exportou` (exportar a fila fica no registro com "N linhas"). Também vão para o registro, sem dado
+`POST /api/registro/exportou` (exportar a fila ou os leads fica no registro com "N linhas"; desde 09/11 a tela avisa o
+servidor antes de baixar e, se o registro falha, o arquivo não sai). Também vão para o registro, sem dado
 pessoal: abrir uma conversa (o id), login certo e errado (com o IP). Pedido de outro site é recusado, inclusive no
 login, e o cabeçalho `Server` não mostra mais a versão do Python.
 
