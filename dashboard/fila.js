@@ -860,7 +860,7 @@ function exportarFila() {
             c.ultimo_autor === 'lead' ? 'Cliente' : 'Vendedor', c.vendedor_principal, r ? semEmoji(descricaoRetomada(r)) : '', c.proximo_passo, c.resumo,
         ].map(csvCell).join(';');
     });
-    baixarCSV([headers.join(';'), ...linhas], `fila_follow_up_${D.meta.data_referencia_iso ? D.meta.data_referencia_iso.slice(0, 10) : 'mr_motos'}.csv`);
+    baixarCSV([headers.join(';'), ...linhas], `fila_follow_up_${D.meta.data_referencia_iso ? D.meta.data_referencia_iso.slice(0, 10) : 'mr_motos'}.csv`, 'fila');
 }
 
 function ordenarFila(lista) {
@@ -872,8 +872,21 @@ function ordenarFila(lista) {
         || (b.ultima_msg_iso || '').localeCompare(a.ultima_msg_iso || ''));
 }
 
-function baixarCSV(linhas, nome) {
-    const blob = new Blob(['﻿' + linhas.join('\n') + '\n'], { type: 'text/csv;charset-utf-8;' });
+// Exportar leva nome e telefone para fora do painel: antes de baixar, o servidor registra quem exportou, de que tela e
+// quantas linhas, sem o conteúdo (POST /api/registro/exportou, spec 019 F; até 09/11/2026 a rota existia e nenhuma tela
+// a chamava). Sem a confirmação do registro, o arquivo não sai. linhas: o cabeçalho e uma linha por cliente; tela: uma
+// das TELAS_EXPORTACAO do servidor. Painel aberto como arquivo, sem servidor: não há a quem avisar.
+async function baixarCSV(linhas, nome, tela) {
+    if (modoServidor) {
+        try {
+            await postJSON('/api/registro/exportou', { tela, linhas: linhas.length - 1, formato: 'csv' });
+        } catch (e) {
+            const motivo = e.confirmacaoDesconhecida ? 'o painel não conseguiu registrar a exportação. Tente de novo' : String(e.message).replace(/\.$/, '');
+            mostrarAviso(`A lista não foi exportada: ${motivo}.`, { id: 'exportar', tipo: 'erro' });
+            return;
+        }
+    }
+    const blob = new Blob(['﻿' + linhas.join('\n') + '\n'], { type: 'text/csv;charset=utf-8;' });
     const link = document.createElement('a');
     link.href = URL.createObjectURL(blob);
     link.download = nome;
@@ -1113,9 +1126,9 @@ function renderOpportunities(R) {
             overnightBanner.hidden = false;
             const um = leadsFora.length === 1;
             overnightBanner.innerHTML = `<span>${ic('moon')} <strong>${fmt(leadsFora.length)}</strong> ${um ? 'cliente escreveu' : 'clientes escreveram'} fora do horário e ${um ? 'aguarda' : 'aguardam'} retorno</span>
-                <button type="button" class="btn-action" id="btnAtenderForaHorario">Atender plantão →</button>`;
+                <button type="button" class="btn-action" id="btnAtenderForaHorario">Atender esses clientes →</button>`;
             document.getElementById('btnAtenderForaHorario')?.addEventListener('click', () => {
-                window.atenderListaEspecifica(leadsFora.map(c => c.id), 'Plantão / Fora do Horário');
+                window.atenderListaEspecifica(leadsFora.map(c => c.id), 'Escreveram com a loja fechada');
             });
         } else {
             overnightBanner.hidden = true;

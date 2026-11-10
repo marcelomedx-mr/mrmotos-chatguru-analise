@@ -390,6 +390,7 @@ function renderDesafio() {
             ${t.vendas ? `<p class="jogo-meta-texto">Vendas da semana: <strong>${t.vendas.feitas != null ? `${t.vendas.feitas} de ${t.vendas.meta}` : jogoPct(t.vendas.taxa)}</strong></p>
                 ${jogoBarra(t.vendas.feitas != null ? t.vendas.feitas / t.vendas.meta : t.vendas.taxa, 1, 'Vendas da semana')}` : ''}
             <p class="chart-help">Lead novo respondido com conteúdo em 15 min úteis (loja aberta) ou até as 9h (loja fechada).
+                Só o “oi” não conta aqui; por isso este número é menor que o “Até 15 min úteis” do Placar, que aceita qualquer 1ª mensagem.
                 A venda conta para quem fechou e entra aqui, na meta do time, sem estrela individual.
                 ${metaLiga ? `A meta liga em ${esc(metaLiga)}; até lá, só o número.` : 'A meta só sobe depois de batida.'}
                 ${premio ? `<strong>${esc(premio)}</strong>.` : ''}</p>

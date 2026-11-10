@@ -97,7 +97,7 @@ function renderHojeCelular(tarefas, janelaFila) {
             <span class="cel-pilula">${ic('check-circle')} ${comPlural(feitasHoje, 'feita', 'feitas')}</span>
         </div>
         <p class="cel-heroi"><span class="cel-heroi-num" id="celHojeNumero">${fmt(paraHoje)}</span> <span class="cel-heroi-unid">${paraHoje === 1 ? 'cliente' : 'clientes'}</span></p>
-        <p class="cel-porque">Prioridade alta e média, ${esc(rotuloJanela)}: quem espera resposta, as retomadas do dia, o plantão e quem procurava a moto que chegou.</p>
+        <p class="cel-porque">Prioridade alta e média, ${esc(rotuloJanela)}: quem espera resposta, as retomadas do dia, quem escreveu com a loja fechada e quem procurava a moto que chegou.</p>
         <button type="button" class="cel-botao" id="celHojeAtender">${paraHoje ? `${ic('play')} Atender a fila` : `${ic('list')} Ver a fila`}</button>
         <div class="cel-semana" id="celSemana" role="group" aria-label="Retomadas marcadas nos próximos 7 dias">
             ${ag.dias.map(d => {

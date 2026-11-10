@@ -255,21 +255,21 @@ function renderCommandDeckOverview(R) {
                     <span class="task-prog-val">${fmt(nFollows)}</span>
                 </div>
                 <div class="task-prog-item" id="cmdTaskPlantao" role="button" tabindex="0"
-                    data-tip-title="Plantão Fora de Horário"
+                    data-tip-title="Escreveram com a loja fechada"
                     data-tip-hero="${fmt(nPlantao)} leads sem retorno"
-                    data-tip-badge="Plantão"
+                    data-tip-badge="Loja fechada"
                     data-tip-rows="Critério: Chegaram fora do expediente e aguardam retorno | Janela: ${esc(rotuloJanela)}"
                     data-tip-foot="Clique para abrir exatamente estes leads na fila">
-                    <span class="task-prog-label">${ic('moon')} <strong class="text-tone-primary">Plantão fora de hora</strong></span>
+                    <span class="task-prog-label">${ic('moon')} <strong class="text-tone-primary">Escreveram com a loja fechada</strong></span>
                     <span class="task-prog-val">${fmt(nPlantao)}</span>
                 </div>
                 <div class="task-prog-item" id="cmdTaskMatch" role="button" tabindex="0"
-                    data-tip-title="Match de Estoque"
+                    data-tip-title="Moto que chegou para o cliente"
                     data-tip-hero="${fmt(nMatch)} oportunidades de aviso"
-                    data-tip-badge="Match Estoque"
+                    data-tip-badge="Moto que chegou"
                     data-tip-rows="Critério: Moto desejada entrou no estoque ou está na loja sem anúncio | Janela: ${esc(rotuloJanela)}"
                     data-tip-foot="Clique para abrir exatamente estes leads na fila">
-                    <span class="task-prog-label">${ic('moto')} <strong class="text-tone-primary">Match de estoque</strong></span>
+                    <span class="task-prog-label">${ic('moto')} <strong class="text-tone-primary">Moto que chegou para o cliente</strong></span>
                     <span class="task-prog-val">${fmt(nMatch)}</span>
                 </div>
             </div>
@@ -307,7 +307,7 @@ function renderCommandDeckOverview(R) {
 
         elSla.innerHTML = `
             <div class="cmd-card-head">
-                <span class="cmd-card-kicker">${ic('timer')} SLA &amp; Atendimento</span>
+                <span class="cmd-card-kicker">${ic('timer')} Tempo de resposta</span>
                 <span class="cmd-sub-note">Útil: <strong>${t1rUtil.length ? formatMinutes(median(t1rUtil)) : '—'}</strong></span>
             </div>
             <div class="sla-gauge-row">
@@ -315,7 +315,7 @@ function renderCommandDeckOverview(R) {
                     data-tip-title="1ª resposta do vendedor"
                     data-tip-hero="${pctRapido}% em até 15 min úteis"
                     data-tip-badge="Base: ${fmt(faixas.respondidas)} 1ªs respostas"
-                    data-tip-rows="Conta só o expediente útil | Mediana no expediente: ${t1rUtil.length ? formatMinutes(median(t1rUtil)) : '—'} | Fora de hora (mediana): ${t1rFora.length ? formatMinutes(median(t1rFora)) : '—'}">
+                    data-tip-rows="Conta só o expediente útil | Vale qualquer 1ª mensagem, até o “oi” | No jogo, o “No prazo” é outra conta: só resposta com conteúdo | Mediana no expediente: ${t1rUtil.length ? formatMinutes(median(t1rUtil)) : '—'} | Fora de hora (mediana): ${t1rFora.length ? formatMinutes(median(t1rFora)) : '—'}">
                     <svg viewBox="0 0 120 68" class="sla-gauge-svg">
                         <path d="M 15,60 A 45,45 0 0 1 105,60" fill="none" stroke="var(--border-color)" stroke-width="9" stroke-linecap="round"/>
                         <path d="M 15,60 A 45,45 0 0 1 105,60" fill="none" stroke="${corGauge}" stroke-width="9" stroke-linecap="round" stroke-dasharray="141.37" stroke-dashoffset="${(141.37 * (1 - pctRapido / 100)).toFixed(1)}"/>
@@ -325,7 +325,7 @@ function renderCommandDeckOverview(R) {
                 </div>
                 <div class="sla-gauge-copy">
                     <div class="cmd-sub-note">
-                        <strong>${pctRapido}%</strong> das 1ªs respostas em até 15 min úteis (só o horário da loja).
+                        <strong>${pctRapido}%</strong> das 1ªs respostas em até 15 min úteis (só o horário da loja). Vale qualquer mensagem, até o “oi”.
                     </div>
                     <div class="cmd-sub-note text-tone-muted">
                         Fora de hora: <strong>${t1rFora.length ? formatMinutes(median(t1rFora)) : '—'}</strong>
@@ -429,15 +429,18 @@ function renderCommandDeckOverview(R) {
                 <button type="button" class="btn-link cmd-foot-cta" id="cmdBtnVerEstoque">Ver estoque →</button>
             </div>
             <div class="stock-mix-section">
-                <div class="stock-mix-bar"
+                <div class="stock-mix-bar${rapido + normal + paradas ? '' : ' stock-mix-vazia'}"
                     data-tip-title="Composição e Giro do Estoque"
                     data-tip-hero="${fmt(ESTOQUE.length)} motos cadastradas"
                     data-tip-badge="Pulso da Loja"
                     data-tip-rows="Giro Rápido (≤15d): ${rapido} motos (${pct(rapido, ESTOQUE.length || 1)}) | Giro Normal (16–29d): ${normal} motos (${pct(normal, ESTOQUE.length || 1)}) | Paradas (≥30d): ${paradas} motos (${pct(paradas, ESTOQUE.length || 1)})"
                     data-tip-foot="Clique para abrir a aba de estoque">`
-                    + `<div class="stock-seg-active" style="flex:${Math.max(1, rapido)}"></div>` // estilo inline dinâmico: proporção flex calculada em tempo real
-                    + `<div class="stock-seg-new" style="flex:${Math.max(1, normal)}"></div>` // estilo inline dinâmico: proporção flex calculada em tempo real
-                    + `<div class="fill-tone-danger" style="flex:${Math.max(1, paradas)}"></div>` // estilo inline dinâmico: proporção flex calculada em tempo real
+                    // A fatia tem o tamanho do número: com Math.max(1, …) a barra saía em três terços iguais com 0/0/0 e
+                    // dava um pedaço a quem tinha zero (análise de 09/11). Sem dado de giro, fica só o trilho cinza
+                    // (fatia de zero fica escondida, para não deixar o vão dela na barra)
+                    + `<div class="stock-seg-active" style="flex:${rapido}"${rapido ? '' : ' hidden'}></div>` // estilo inline dinâmico: proporção flex calculada em tempo real
+                    + `<div class="stock-seg-new" style="flex:${normal}"${normal ? '' : ' hidden'}></div>` // estilo inline dinâmico: proporção flex calculada em tempo real
+                    + `<div class="fill-tone-danger" style="flex:${paradas}"${paradas ? '' : ' hidden'}></div>` // estilo inline dinâmico: proporção flex calculada em tempo real
                 + `</div>
                 <div class="cmd-tick-meta">
                     <span><span class="dot dot-success"></span> ${rapido} rápido</span>
@@ -660,11 +663,11 @@ function renderInsights(R) {
 
     const naoSeguiu = R.filter(c => c.gargalo_cod === 'VEND_NAO_SEGUIU' || c.gargalo_cod === 'SEM_RESPOSTA_VEND');
     if (naoSeguiu.length) {
-        const porVend = contar(naoSeguiu.filter(c => c.gargalo_cod === 'VEND_NAO_SEGUIU'), c => c.vendedor_principal);
-        const top = porVend[0];
+        // Sem nome de vendedor (antes: "Principal: Fulano (N)", visível a todos os logins): "sem ranking", decisão de
+        // 08/11. Quem quer ver de quem são abre "Ver conversas"
         out.push({
             type: 'critical', title: 'Perdas por falta de retorno da loja', metric: pct(naoSeguiu.length, R.length),
-            body: `${fmt(naoSeguiu.length)} leads pararam sem resposta da loja.` + (top ? ` Principal: ${shortName(top[0])} (${fmt(top[1])}).` : ''),
+            body: `${fmt(naoSeguiu.length)} leads pararam sem resposta da loja.`,
             action: ['Ver conversas', () => drillTo('loja não respondeu / não deu seguimento', c => c.gargalo_cod === 'VEND_NAO_SEGUIU' || c.gargalo_cod === 'SEM_RESPOSTA_VEND')],
         });
     }

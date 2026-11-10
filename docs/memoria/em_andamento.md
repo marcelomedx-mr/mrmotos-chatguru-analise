@@ -39,6 +39,11 @@ deslize da ficha sem engasgo ao voltar (folha sem rolagem de lado) e vizinhas pr
 Leads, "Saiba mais" no Atendimento, "Todo o período" na avaliação, cartão do Time no placar do celular, Início–fim no
 placar, velocímetro sem sobrepor, gestos na ficha da moto (‹ › e puxar para fechar), Relatório do dia (gerente).
 
+Consertos de tela da análise de 09/11 e nomes sem jargão (14a254b) publicados às 22:02, sem reiniciar; cópia anterior em
+`_obsoletos/painel_publicado/2026-11-09_220209`. A análise (funções, SellFlux, UX/UI no computador e no celular) está em
+`D:\@MR Motos\reports\2026-11-09-analise-painel\`: seguem abertos os pacotes 2 (a Fila aparecer ao abrir), 3 (leitor do
+SellFlux para o volume do WhatsApp) e 4 (correções de Python que pedem um reinício).
+
 Relatório do dia movido para Visão Geral › Relatório do dia (pedido do dono) e publicado às 14:40, sem reiniciar. A
 publicação parou no último arquivo e foi terminada às 14:41: a versão anterior inteira está em
 `_obsoletos/painel_publicado/2026-11-09_144030` (o `--voltar` sozinho devolveria só o `visao.js`, de `..._144059`).
@@ -78,9 +83,6 @@ nos dados reais: 0 vazamentos. Falta:
 
 - 2026-11-08 · coordenador · 21/11: `python -P scripts/calibrar_gamificacao.py` com a semana sombra; 23/11:
   `setx MRMOTOS_GAMIFICACAO 1`; 30/11: refazer a conta da retomada (8% ou mais → 8/15/25%).
-- 2026-11-08 · tela · "sem ranking": os destaques e o vermelho por pessoa saíram na `time/saas-acabamento` (spec 019 C,
-  junta na `time/saas-base3`). Sobra o insight "Perdas por falta de retorno da loja" com "Principal: <vendedor> (N)"
-  (`visao.js`, renderInsights): decidir se sai.
 - 2026-11-08 · dono · antes de 16/11: escolher o prêmio com o time e assinar o regulamento (`docs/jogo/regulamento.md`);
   entregar o aviso (`docs/jogo/aviso_vendedores.md`) com assinatura de ciência; gravar `dados/gamificacao_config.json`
   (proposta no `COMO_USAR.md`; decidir `medir_instagram` e `retomada_com_conteudo`; conferir feriados); registrar as
