@@ -1,0 +1,39 @@
+{
+  "title": "GET /api/estoque/historico",
+  "x-versao": 1,
+  "x-proibidos": ["placa", "placa_final", "chassi", "renavam", "rm_id", "cpf", "telefone", "comprador", "cliente"],
+  "type": "object",
+  "required": ["versao", "gerado_em", "inicio", "atualizado_em", "lido_em", "importado_do_painel_em", "motos"],
+  "properties": {
+    "versao": {"const": 1},
+    "gerado_em": {"type": "string"},
+    "inicio": {"type": ["string", "null"]},
+    "atualizado_em": {"type": ["string", "null"]},
+    "lido_em": {"type": ["string", "null"]},
+    "importado_do_painel_em": {"type": ["string", "null"]},
+    "motos": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["slug", "codigo", "nome", "marca", "ano_modelo", "primeira_vez", "ultima_vez", "precos",
+                     "ausente_desde", "ausente_ate", "saiu", "data_publicacao_site", "km", "documentacao_ok"],
+        "properties": {
+          "slug": {"type": "string"},
+          "codigo": {"type": ["string", "null"]},
+          "nome": {"type": ["string", "null"]},
+          "marca": {"type": ["string", "null"]},
+          "ano_modelo": {"type": ["string", "integer", "null"]},
+          "primeira_vez": {"type": ["string", "null"]},
+          "ultima_vez": {"type": ["string", "null"]},
+          "precos": {"type": "array", "items": {"type": "array"}},
+          "ausente_desde": {"type": ["string", "null"]},
+          "ausente_ate": {"type": ["string", "null"]},
+          "saiu": {"type": "boolean"},
+          "data_publicacao_site": {"type": ["string", "null"]},
+          "km": {"type": ["integer", "number", "null"]},
+          "documentacao_ok": {"type": ["boolean", "null"]}
+        }
+      }
+    }
+  }
+}

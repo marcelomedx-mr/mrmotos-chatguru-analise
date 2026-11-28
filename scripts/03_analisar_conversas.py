@@ -10,6 +10,7 @@ import json
 import re
 import os
 import sys
+import time
 from datetime import datetime, timedelta
 from collections import defaultdict, Counter
 
@@ -17,10 +18,37 @@ from collections import defaultdict, Counter
 # CONFIGURAÇÃO
 # ──────────────────────────────────────────────
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, BASE_DIR)
+import operacao_local
+import revisao_classificacao  # regras dos fatos, revisores e venda registrada sobre a classificação (2026-11-07)
+import armazem  # conversas, classificação e análise também no dados/painel.db (spec 016, etapa 7b)
+import estoque_central
+import vendas_rm
+import gamificacao  # jogo do atendimento e análise dos vendedores v2 (chave MRMOTOS_GAMIFICACAO, 2026-11-08)
+import avaliacao  # avaliação do atendimento: cada um pelos próprios atos, sempre calculada (spec 018, 2026-11-08)
+import inteligencia  # inteligência comercial sem IA paga: bloco só do gerente (spec 019, frente G, 2026-11-08)
+import historico_ia  # registro das chamadas da IA (o mesmo do Histórico da IA), para o custo por venda
+import custos_ia
 INPUT_PATH = os.path.join(BASE_DIR, "dados", "conversas_processadas.json")
 OUTPUT_PATH = os.path.join(BASE_DIR, "dados", "analise_completa.json")
 DASHBOARD_DATA_PATH = os.path.join(BASE_DIR, "dashboard", "data.js")
 IA_PATH = os.path.join(BASE_DIR, "dados", "classificacao_ia.json")
+SELLFLUX_ESTADO_PATH = os.path.join(BASE_DIR, "dados", "sellflux_estado.json")
+
+
+def status_sellflux():
+    """Última leitura do SellFlux (scripts/00s_sellflux.py) para o cabeçalho: hora, falha (hora e motivo, sem dado de
+    cliente) e quantas conversas. None quando o leitor nunca rodou nesta base (o painel fica como antes)."""
+    try:
+        with open(SELLFLUX_ESTADO_PATH, encoding="utf-8") as f:
+            estado = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not isinstance(estado, dict):
+        return None
+    return {"lido_em": estado.get("varredura_em"), "falha": estado.get("ultima_falha"),
+            "conversas": len(estado.get("conversas") or {})}
+
 
 # ──────────────────────────────────────────────
 # CATEGORIAS DE MOTOS
@@ -130,7 +158,8 @@ def classify_funnel_stage(conv):
         'venda fechada', 'venda realizada', 'pagamento confirmado',
         'parabéns pela compra', 'parabens pela compra', 'pix recebido',
         'transferência confirmada', 'transferencia confirmada',
-        'nota fiscal', 'nf emitida', 'documentação transferida',
+        # "nota fiscal" sozinha não: "a moto tem nota fiscal?" é pergunta de quem ainda vai comprar (2026-11-08)
+        'nota fiscal emitida', 'nf emitida', 'emiti a nota', 'documentação transferida',
         'pode retirar', 'retirada agendada', 'entrega agendada',
         'faturado', 'vamos faturar',
     ]
@@ -162,11 +191,13 @@ def classify_funnel_stage(conv):
         'condição', 'condicao',
         'x de', 'vezes de', 'mensais',
     ]
+    # "fica" só com valor ("fica 17.900", "fica em R$ ..."): solto, pegava "a loja fica na avenida" e "verificar"
     proposta_vendedor = [
-        'r$', 'valor de', 'fica', 'ficaria', 'parcelas de',
-        'entrada de', 'total de', 'preço:', 'preco:', 
+        'r$', 'valor de', 'ficaria', 'parcelas de',
+        'entrada de', 'total de', 'preço:', 'preco:',
     ]
-    if any(kw in texto_vendedor for kw in proposta_vendedor):
+    if (any(kw in texto_vendedor for kw in proposta_vendedor)
+            or re.search(r'\bfica(?:ria)?\s+(?:em\s+|por\s+)?(?:r\$\s*)?\d', texto_vendedor)):
         return 'proposta'
     
     # Indicadores de SIMULAÇÃO (pediu dados para financiamento)
@@ -474,7 +505,16 @@ def origem_pelo_texto(conv):
 
 
 def classify_channel(conv):
-    """Identifica o canal de origem do lead"""
+    """Canal de origem do lead. "Instagram" fica só para a conversa no direct (SellFlux, sf_); a do ChatGuru é sempre
+    WhatsApp, então a que veio do Instagram vira "WhatsApp via Instagram" (pedido do dono, 2026-11-04)."""
+    canal = canal_de_origem(conv)
+    if canal == 'Instagram' and not str(conv.get('chat_id', '')).startswith('sf_'):
+        return 'WhatsApp via Instagram'
+    return canal
+
+
+def canal_de_origem(conv):
+    """De onde o lead veio, pelas etiquetas e pelo texto, sem olhar onde a conversa aconteceu."""
     texto = conv.get('texto_completo', '').lower()
     texto_lead = conv.get('texto_lead', '').lower()
     tags = conv.get('tags', {})
@@ -528,14 +568,17 @@ def analyze_financing(conv):
     # Detectar financiamento
     fin_kws = ['financ', 'cpf', 'simulação', 'simulacao', 'simular', 'aprovação', 'aprovacao',
                'parcela', 'entrada', 'crédito', 'credito', 'omni', 'bv financeira']
-    if any(kw in texto for kw in fin_kws):
+    # o "crédito" de "cartão de crédito" é cartão, não financiamento (o ramo do cartão, abaixo, olha o texto inteiro)
+    texto_fin = re.sub(r'cart[aã]o de cr[eé]dito', '', texto)
+    if any(kw in texto_fin for kw in fin_kws):
         result['tentou_financiamento'] = True
         
         # Verificar aprovação
         reprovado_kws = ['não aprovado', 'nao aprovado', 'não aprovou', 'nao aprovou',
                         'reprovado', 'não obteve aprovação', 'nao obteve aprovacao',
                         'não passou', 'nao passou', 'não aprova', 'nao aprova']
-        aprovado_kws = ['aprovado', 'aprovação', 'aprovacao', 'passou']
+        # sem "aprovação"/"passou": "aguardando aprovação" e "passou o endereço" não são crédito aprovado
+        aprovado_kws = ['aprovado', 'aprovada', 'aprovou']
         
         if any(kw in texto for kw in reprovado_kws):
             result['aprovado'] = False
@@ -719,6 +762,51 @@ def identify_brand_from_text(text):
                 return brand
     return None
 
+
+# Como a marca aparece escrita dentro do modelo, além do próprio nome (chave: a marca só com letras e números)
+APELIDOS_DE_MARCA = {'HARLEYDAVIDSON': ('HARLEY',), 'ROYALENFIELD': ('ROYAL',), 'CFMOTO': ('CF MOTO',)}
+# Ano solto ("2023"), par fabricação/modelo ("2022/2023", "2022/23") ou par curto ("21/22")
+RE_ANO_NO_MODELO = re.compile(r'(?<!\d)((?:19|20)\d{2})(?:\s*/\s*((?:19|20)?\d{2}))?(?!\d)|(?<!\d)(\d{2})/(\d{2})(?!\d)')
+
+
+def _padrao_da_marca(nome):
+    palavras = re.findall(r'[A-Za-z0-9]+', nome)
+    if not palavras:
+        return None
+    return r'(?<![A-Za-z0-9])' + r'[\s\-]*'.join(map(re.escape, palavras)) + r'(?![A-Za-z0-9])'
+
+
+def sem_marca_e_ano_repetidos(interest):
+    """A tela mostra marca, modelo e ano lado a lado: a marca e o ano não se repetem dentro do modelo ("Yamaha" +
+    "YAMAHA XJ6 2013" + "2013" -> modelo "XJ6"). Vale para o modelo das regras e para o da IA; o que não é repetição
+    fica como veio (outro ano, texto livre). Modelo que era só a marca fica vazio: a tela mostra a marca. Bateria de
+    usabilidade de 2026-11-04 (A·F01-003). Só muda a análise: o texto enviado à IA e o carimbo não mudam."""
+    modelo = interest.get('modelo')
+    if not isinstance(modelo, str) or not modelo.strip():
+        return interest
+    novo = modelo
+    marca = interest.get('marca')
+    if isinstance(marca, str) and marca.strip() and marca.strip().upper() != 'N/I':
+        for nome in (marca, *APELIDOS_DE_MARCA.get(re.sub(r'[^A-Z0-9]', '', marca.upper()), ())):
+            padrao = _padrao_da_marca(nome)
+            if padrao:
+                novo = re.sub(padrao, ' ', novo, flags=re.IGNORECASE)
+    anos = set(re.findall(r'(?:19|20)\d{2}', str(interest.get('ano') or '')))
+    if anos:
+        def sem_o_ano(m):
+            if m.group(1):
+                par = m.group(2)
+                repetido = m.group(1) in anos or (par and (par if len(par) == 4 else '20' + par) in anos)
+            else:
+                repetido = '20' + m.group(3) in anos or '20' + m.group(4) in anos
+            return ' ' if repetido else m.group(0)
+        novo = RE_ANO_NO_MODELO.sub(sem_o_ano, novo)
+    if novo == modelo:
+        return interest
+    novo = re.sub(r'\s+', ' ', re.sub(r'\(\s*\)|\[\s*\]', ' ', novo)).strip(' -/|,.;:')
+    return {**interest, 'modelo': novo or None}
+
+
 def extract_main_interest(conv):
     """Extrai o interesse principal do lead (marca, modelo, ano, categoria)"""
     tags = conv.get('tags', {})
@@ -804,15 +892,15 @@ def extract_main_interest(conv):
                 
     if interest['categoria'] == 'Não identificada' and veiculos:
         interest['categoria'] = classify_category(veiculos)
-        
-    return interest
+
+    return sem_marca_e_ano_repetidos(interest)   # depois da categoria: ela continua lida do nome inteiro
 
 
 # ──────────────────────────────────────────────
 # HORA DE PICO
 # ──────────────────────────────────────────────
 
-CONTAS_SISTEMA = ('Análise de Chats por IA',)
+CONTAS_SISTEMA = ()
 
 
 def vendedores_reais(conv):
@@ -847,9 +935,9 @@ def generate_summary(conv, funnel_stage, bottleneck, interest, financing):
     vendedores = vendedores_reais(conv)
     vendedor = vendedores[0] if vendedores else 'Nenhum'
     
-    modelo = interest.get('modelo', 'não especificado')
-    marca = interest.get('marca', '')
-    
+    # Marca e modelo que existem (o modelo pode faltar: o resumo dizia "Honda None" ou "None None")
+    moto = ' '.join(str(v) for v in (interest.get('marca'), interest.get('modelo')) if v) or 'moto não identificada'
+
     stage_labels = {
         'sem_atendimento': 'não foi atendido',
         'primeiro_contato': 'ficou no primeiro contato',
@@ -862,7 +950,7 @@ def generate_summary(conv, funnel_stage, bottleneck, interest, financing):
     
     stage_text = stage_labels.get(funnel_stage, funnel_stage)
     
-    parts = [f"{nome} demonstrou interesse em {marca} {modelo}".strip()]
+    parts = [f"{nome} demonstrou interesse em {moto}"]
     parts.append(f"e {stage_text}.")
     
     if bottleneck['codigo'] not in ('VENDA_FECHADA', 'NAO_IDENTIFICADO'):
@@ -912,12 +1000,26 @@ def modulo_ia():
     return _ia_mod
 
 
+def sem_placa(texto):
+    """Placa (a mesma regra do envio à IA) fora do texto livre que a IA escreveu, antes de ir ao data.js. A IA às vezes
+    repete o que o cliente digitou: uma placa passou no campo evidencia (bateria de usabilidade, 2026-11-04). Só muda
+    a saída: nada é reclassificado."""
+    return operacao_local.mascarar_placa(texto) if isinstance(texto, str) and texto else texto
+
+
+def mascarar_texto_livre(texto):
+    """Evidência, mensagem e resposta à objeção: CPF, data completa e telefone (regra do 02) e placa. Resumo, próximo
+    passo e comentário levam só sem_placa: a regra do 02 trocaria "volta em 10/11/2026" por [DATA], e CPF e
+    telefone já chegam mascarados à IA."""
+    return sem_placa(modulo_ia().mascarar_dados_pessoais(texto)) if isinstance(texto, str) and texto else texto
+
+
 def campos_v3(ia):
     """Campos da classificação v3 para o painel (classificações v2 não têm: o painel trata a falta).
     Só entra o que tem valor, e textos livres passam de novo pelo mascaramento de dados pessoais."""
     if not ia:
         return {}
-    mascarar = modulo_ia().mascarar_dados_pessoais
+    mascarar = mascarar_texto_livre
     out = {}
     criterios = {k: v for k, v in (ia.get('criterios') or {}).items() if v not in (None, 0)}
     if criterios:
@@ -942,13 +1044,10 @@ def campos_v3(ia):
 
 
 def carregar_classificacao_ia():
-    if not os.path.exists(IA_PATH):
-        return {}
     campos = ('tipo_negocio', 'estagio_funil', 'gargalo', 'interesse', 'forma_pagamento', 'financiamento_status',
               'urgencia', 'sentimento', 'cordialidade', 'proatividade', 'clareza', 'prioridade_retomada',
               'resumo', 'proximo_passo', 'comentario_atendimento')
-    with open(IA_PATH, 'r', encoding='utf-8') as f:
-        dados = {chat_id: v['classificacao'] for chat_id, v in json.load(f).items()}
+    dados = {chat_id: v['classificacao'] for chat_id, v in armazem.ler_rodada(IA_PATH, {}).items()}
     # Classificação incompleta volta para as regras em vez de quebrar a análise
     return {k: c for k, c in dados.items()
             if isinstance(c, dict) and all(f in c for f in campos) and isinstance(c['interesse'], dict)}
@@ -981,13 +1080,13 @@ def aplicar_ia(ia, funnel, bottleneck, quality, financing, urgency, sentiment, i
 
     # Interesse: a IA vence, mas campos que ela deixou nulos mantêm o que as regras acharam
     ii = ia['interesse']
-    interest = {
+    interest = sem_marca_e_ano_repetidos({
         'marca': ii.get('marca') or interest.get('marca'),
         'modelo': ii.get('modelo') or interest.get('modelo'),
         'ano': ii.get('ano') or interest.get('ano'),
         'categoria': ii['categoria'] if ii.get('categoria') != 'Não identificada' else interest.get('categoria'),
         'fonte_info': 'ia',
-    }
+    })
     return funnel, bottleneck, quality, financing, ia['urgencia'], ia['sentimento'], interest
 
 
@@ -1084,43 +1183,95 @@ TIPOS_MSG = {'chat': '', 'image': 'imagem', 'audio': 'áudio', 'video': 'vídeo'
              'sticker': 'figurinha', 'location': 'localização', 'vcard': 'contato', 'template': 'mensagem automática'}
 
 
-SAIDAS_DIAS = 180   # motos que saíram do site nesse período entram no painel (giro, o que vendeu rápido)
-
-
 def carregar_estoque():
-    """Estoque atual do site + histórico (00b_estoque.py): desde quando cada moto está no site, os preços
-    que ela já teve e as motos que saíram (faltaram em leituras de dois dias diferentes)."""
-    caminho = os.path.join(BASE_DIR, "dados", "estoque.json")
-    if not os.path.exists(caminho):
-        return None
-    with open(caminho, "r", encoding="utf-8") as f:
-        dados = json.load(f)
-    itens = dados.get("itens", [])
-    historico = {}
-    caminho_hist = os.path.join(BASE_DIR, "dados", "estoque_historico.json")
-    if os.path.exists(caminho_hist):
-        with open(caminho_hist, "r", encoding="utf-8") as f:
-            historico = json.load(f)
-    inicio, motos = historico.get("inicio"), historico.get("motos", {})
-    for it in itens:
-        h = motos.get(it["url"])
-        if h:
-            it["desde"] = h["primeira_vez"]
-            it["desde_inicio"] = h["primeira_vez"] == inicio   # já estava na 1ª leitura: idade real é maior
-            it["precos"] = h.get("precos", [])
-            it["km"] = h.get("km")
-            it["documentacao_ok"] = h.get("documentacao_ok")
-    lido = (dados.get("lido_em") or datetime.now().strftime("%Y-%m-%d"))[:10]
-    limite = (datetime.strptime(lido, "%Y-%m-%d") - timedelta(days=SAIDAS_DIAS)).strftime("%Y-%m-%d")
-    saidas = []
-    for url, h in motos.items():
-        saiu = h.get("ausente_desde") and h.get("ausente_ate") and h["ausente_ate"] > h["ausente_desde"]
-        if saiu and h["ausente_desde"] >= limite:
-            saidas.append({"url": url, "nome": h["nome"], "marca": h.get("marca"), "ano_modelo": h.get("ano_modelo"),
-                           "desde": h["primeira_vez"], "desde_inicio": h["primeira_vez"] == inicio,
-                           "saiu_em": h["ausente_desde"], "precos": h.get("precos", []), "km": h.get("km")})
-    return {"lido_em": dados.get("lido_em"), "fonte": dados.get("fonte"), "itens": itens,
-            "inicio_historico": inicio, "saidas": saidas}
+    """O estoque do painel, montado pela central (estoque_central.py): leitura do site (00b), histórico de
+    dias e preços, e o retrato do Dossiê gravado pelo 00c (disponíveis, saídas com motivo, dossiês aprovados,
+    motos sem anúncio). Sem o retrato, vale só o site, como antes."""
+    dados = os.path.join(BASE_DIR, "dados")
+    return estoque_central.montar(dados, estoque_central.ler_json(os.path.join(dados, "estoque_central.json")))
+
+
+def gravar_contexto_estoque(estoque, resultados):
+    """dados/contexto_estoque.md: o estoque de agora em texto, sem dados pessoais, para conversas com IA.
+    A procura por modelo entra só como contagem (leads e perdidos por falta de estoque)."""
+    leads, perdidos = Counter(), Counter()
+    for r in resultados:
+        interesse = r['interesse']
+        if not interesse.get('modelo'):
+            continue
+        modelo = ' '.join(filter(None, [interesse.get('marca'), interesse['modelo']]))
+        leads[modelo] += 1
+        perdidos[modelo] += r['gargalo']['codigo'] == 'SEM_ESTOQUE'
+    procura = [(m, n, perdidos[m]) for m, n in leads.most_common(30)]
+    caminho = os.path.join(BASE_DIR, "dados", "contexto_estoque.md")
+    with open(caminho + ".tmp", "w", encoding="utf-8") as f:
+        f.write(estoque_central.contexto_md(estoque, procura))
+    os.replace(caminho + ".tmp", caminho)
+    return caminho
+
+
+def compras_revendamais(conversas):
+    """Vendas do RevendaMais (00d_vendas_rm.py) ligadas às conversas pela cascata de vendas_rm.ligar_conversas: o
+    telefone do contato ou um número que o cliente digitou (com as variações), e as ligações por nome, moto e revisadas
+    de dados/vendas_ligadas.json (scripts/ligar_vendas_rm.py). Devolve ({chat_id: compra_rm}, {chat_id: venda_rm}).
+    Roda antes da análise de cada conversa: a revisão da classificação lê conv['venda_rm'] dentro do laço.
+    Sem vendas lidas, nenhuma."""
+    vendas = (vendas_rm.ler_arquivo() or {}).get("vendas") or []
+    if not vendas:
+        return {}, {}
+    chave = vendas_rm.chave()
+    ia = modulo_ia()
+
+    def transcricao(link):
+        return ia.TRANSCRICOES.get(ia.chave_audio(link))
+    fichas = [vendas_rm.ficha_de_telefones(c['chat_id'], c.get('phone'),
+                                           vendas_rm.textos_do_cliente(c.get('mensagens'), transcricao),
+                                           ((c.get('metricas') or {}).get('primeira_mensagem_iso') or '')[:10], chave)
+              for c in conversas]
+    compras, ligacoes, por_venda = vendas_rm.ligar_conversas(fichas, vendas, chave, vendas_rm.ler_variantes(),
+                                                             vendas_rm.ler_ligadas())
+    pos_venda = sum(1 for c in compras.values() if c['pos_venda'])
+    r = vendas_rm.resumo_das_ligacoes(vendas, por_venda, chave)
+    print(f"   [OK] RevendaMais: {r['vendas']} venda(s) lidas; ligadas a conversas: {r['telefone']} pelo telefone,"
+          f" {r['nome']} pelo nome, {r['revisado']} revisada(s), {r['moto']} provável(is) pela moto; {r['salao']} sem"
+          f" conversa ligada (salão ou a conferir); {pos_venda} conversa(s) de quem já tinha comprado")
+    return compras, ligacoes
+
+
+TENTATIVAS_TROCA = 5
+ESPERA_TROCA_SEGUNDOS = 1.0
+
+
+def trocar_com_nova_tentativa(tmp, destino):
+    """os.replace com novas tentativas: no Windows ele falha (PermissionError) enquanto outro programa lê o
+    destino, como um antivírus ou um download em andamento. Antes, uma falha dessas descartava a geração inteira
+    do painel (auditoria run-2, 2026-10-23)."""
+    for tentativa in range(TENTATIVAS_TROCA):
+        try:
+            return os.replace(tmp, destino)
+        except PermissionError:
+            if tentativa == TENTATIVAS_TROCA - 1:
+                raise
+            time.sleep(ESPERA_TROCA_SEGUNDOS)
+
+
+def gravar_js_do_painel(destino, cabecalho, variavel, dados):
+    """Grava ao lado e troca de uma vez: o servidor nunca entrega um arquivo pela metade. A cópia temporária
+    (com os dados de todos os vendedores) fica em dados/, no mesmo disco, e não na pasta servida pelo painel,
+    onde um login de carteira poderia baixá-la; se a gravação falhar, ela é apagada."""
+    pasta = os.path.join(BASE_DIR, "dados")
+    os.makedirs(pasta, exist_ok=True)
+    tmp = os.path.join(pasta, os.path.basename(destino) + ".tmp")
+    try:
+        with open(tmp, 'w', encoding='utf-8') as f:
+            f.write(cabecalho)
+            f.write(variavel + " = ")
+            json.dump(dados, f, ensure_ascii=False, separators=(',', ':'))
+            f.write(";\n")
+        trocar_com_nova_tentativa(tmp, destino)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
 
 
 def gerar_mensagens_js(conversas):
@@ -1143,13 +1294,330 @@ def gerar_mensagens_js(conversas):
                            ia.mascarar_dados_pessoais(texto), 1 if transcricao else 0, 1 if m.get('status') == 'Erro' else 0])
         saida[conv['chat_id']] = linhas
 
-    with open(MENSAGENS_JS_PATH + '.tmp', 'w', encoding='utf-8') as f:
-        f.write("// Gerado por 03_analisar_conversas.py — conversas com dados pessoais mascarados\n")
-        f.write("window.MENSAGENS = ")
-        json.dump(saida, f, ensure_ascii=False, separators=(',', ':'))
-        f.write(";\n")
-    os.replace(MENSAGENS_JS_PATH + '.tmp', MENSAGENS_JS_PATH)
+    gravar_js_do_painel(MENSAGENS_JS_PATH, "// Gerado por 03_analisar_conversas.py — conversas com dados pessoais mascarados\n",
+                        "window.MENSAGENS", saida)
     print(f"   [OK] Conversas para a ficha: {MENSAGENS_JS_PATH} ({os.path.getsize(MENSAGENS_JS_PATH) / 1e6:.1f} MB)")
+
+
+AVALIACAO_ESTADO = "avaliacao_estado.json"            # 12 semanas congeladas da avaliação (spec 018, seção 4)
+AVALIACAO_CONTESTACOES = "avaliacao_contestacoes.json"   # contestações (servidor.py grava; aqui só se lê)
+VENDEDORES_NOMES = "vendedores_nomes.json"             # mapa de nomes entre sistemas (scripts/gerar_nomes_vendedores.py)
+# Informativos da análise do jogo que entram na linha de cada pessoa (spec 10). Cordialidade e clareza saem das notas
+# da IA ([cordialidade, proatividade, clareza]): só informação do gerente; proatividade sai da tela.
+INFORMATIVOS_DO_JOGO = ("ritmo", "t1_p50", "t1_p90", "ate5", "ate15", "ate60", "comecou_vazia", "pegou_atrasado",
+                        "so_registro", "objecoes", "dias_trabalhados", "dias_limpos", "dias_coringa", "dias_sem_mensagem")
+
+
+def contexto_do_jogo(dashboard_data, modo=None):
+    """O que o jogo e a avaliação leem do dados/: registros do time, configuração, estados, contestações e o mapa de
+    nomes. Nada é gravado aqui."""
+    pasta = os.path.join(BASE_DIR, "dados")
+    ler = lambda nome, padrao=None: armazem.ler(os.path.join(pasta, nome), {} if padrao is None else padrao)
+    arquivo = lambda nome, padrao=None: armazem.ler_arquivo(os.path.join(pasta, nome), padrao)
+    usuarios = arquivo("painel_usuarios.json")   # só o vendedor ligado a cada login: quem joga
+    logins = ({u["vendedor"] for u in usuarios.values() if isinstance(u, dict) and u.get("vendedor")}
+              if isinstance(usuarios, dict) else None)
+    meta = dashboard_data["meta"]
+    return {
+        "registros": {"retomadas": ler("retomadas.json"), "vendas": ler("vendas.json"), "ajustes": ler("ajustes_leads.json"),
+                      "inativos": ler("vendedores_inativos.json"), "metas": ler("metas.json"),
+                      "folgas": arquivo("folgas.json", {}), "logins": logins},
+        "config": arquivo("gamificacao_config.json", {}),
+        "referencia": {**meta, "modo": modo or "ligado", "instagram_medido": bool(meta.get("sellflux"))
+                       and gamificacao.variavel("MRMOTOS_ZERNIO_RESPOSTAS") == "1"},
+        # MRMOTOS_GAMIFICACAO_AGORA: só nos testes (relógio fixo na base sintética)
+        "agora": gamificacao._dt(os.environ.get("MRMOTOS_GAMIFICACAO_AGORA")) or datetime.now(),
+        "estado_jogo": arquivo("gamificacao_estado.json", {}),
+        "estado_avaliacao": arquivo(AVALIACAO_ESTADO, {}),
+        "contestacoes": arquivo(AVALIACAO_CONTESTACOES, {}),
+        "mapa_nomes": arquivo(VENDEDORES_NOMES, None),
+    }
+
+
+def nomes_fortes(conversas, logins=()):
+    """Os nomes que são do painel com certeza: o vendedor dos logins e os autores das conversas do ChatGuru. O autor
+    das conversas do SellFlux (sf_) vem com outro nome: se for apelido no mapa de nomes, vale a pessoa do mapa."""
+    nomes = set(logins or ())
+    for conv in conversas:
+        if not gamificacao._instagram(conv):
+            nomes.update(m["autor"] for m in conv.get("mensagens") or []
+                         if not m.get("is_lead") and m.get("tipo") != "template" and m.get("autor"))
+    return nomes
+
+
+def calcular_avaliacao(conversas, painel, classificacao_ia, ctx, transcricao=None):
+    """Avaliação do atendimento (avaliacao.py) e jogo (gamificacao.py) numa conta só, sem ler nem gravar arquivo (o
+    scripts/calibrar_gamificacao.py também usa). `painel`: as conversas do data.js (com venda_rm e roteiro); `ctx`: o
+    de contexto_do_jogo. O jogo lê os itens da avaliação (gamificacao.calcular(..., itens=...)): uma regra só.
+
+    Devolve {"jogo": (bloco, estado, em_risco) ou None se o jogo falhou, "erro_jogo", "bloco", "estado",
+    "gravar_estado", "por_conversa": {chat_id: {"roteiro_por_vendedor", "venda_credito"}}, "eventos", "fontes",
+    "vendas", "falhas"}. Jogo que falhou ou sem os eventos do jogo: nenhuma semana congela nesta rodada e
+    "gravar_estado" vem False (semana fechada não muda mais: ficaria para sempre sem respostas, retomadas e esquecidos)."""
+    registros, agora = ctx["registros"], ctx["agora"]
+    cfg = gamificacao._config(ctx["config"])
+    feriados = cfg["feriados"]
+    fora = set(cfg.get("fora_do_jogo") or []) | set((registros.get("inativos") or {}).keys())
+    contestacoes = avaliacao.validar_contestacoes(ctx.get("contestacoes"))
+    aceitas = {k: c for k, c in contestacoes.items() if c["status"] == "aceita"}
+    resultados = {c["id"]: c for c in painel}
+    captura = {"eventos": []}
+
+    def itens(ocorrencias):
+        """Eventos do jogo (R2 e R4) para a avaliação e, com as contestações aceitas, os itens com estrela do jogo."""
+        try:
+            captura["eventos"] = avaliacao.eventos_do_jogo(ocorrencias, fora)
+            captura["completos"] = True
+            return avaliacao.itens_do_jogo(avaliacao.aplicar_contestacoes(captura["eventos"], aceitas))
+        except Exception as e:   # o jogo segue com os próprios contadores (mesmas regras)
+            captura["erro_itens"] = f"{type(e).__name__}: {e}"
+            return None
+    jogo, erro_jogo, aux = None, None, {}
+    try:
+        jogo = gamificacao.calcular(conversas, resultados, registros, ctx.get("estado_jogo") or {}, ctx["config"],
+                                    ctx["referencia"], agora, itens=itens, contexto=aux)
+    except Exception as e:
+        erro_jogo = f"{type(e).__name__}: {e}"
+    # Reaproveita o que o jogo já leu das mensagens (o 03 ficava ~10 s mais lento lendo tudo de novo)
+    atividade = aux["atividade"] if "atividade" in aux else gamificacao.dias_trabalhados(conversas)
+    prontas = aux["prontas"] if "prontas" in aux else gamificacao.mensagens_prontas(conversas)
+    indice = avaliacao.indice_de_nomes(set(atividade) | set(registros.get("logins") or ()), ctx.get("mapa_nomes"),
+                                       fortes=nomes_fortes(conversas, registros.get("logins")))
+
+    meta = ctx["referencia"]
+    ref = gamificacao._dt(meta.get("data_referencia_iso")) or agora
+    base_wa = gamificacao._dt(meta.get("chatguru_ate")) or ref
+    base_ig = gamificacao._dt(meta.get("sellflux_ate")) or ref
+    escala = gamificacao.Escala(atividade, registros.get("folgas"), feriados, fora, ref.date())
+    ajustes = registros.get("ajustes") or {}
+    ias = classificacao_ia or {}
+    eventos = list(captura["eventos"])
+    por_conversa, fontes, falhas = {}, Counter(), 0
+    conversas_por_id = {}
+    for conv in conversas:
+        cid = conv.get("chat_id")
+        conversas_por_id[cid] = conv
+        try:
+            ajuste = ajustes.get(cid)
+            base = base_ig if str(cid).startswith("sf_") else base_wa
+            msgs = avaliacao._mensagens(conv, prontas, indice)   # lidas uma vez para a participação e o checklist
+            if not any(m["time"] for m in msgs):
+                continue   # sem ninguém do time na conversa: nada a avaliar
+            part = avaliacao.participacao(conv, prontas, ajuste, escala.trabalhou, indice, ate=base, feriados=feriados,
+                                          msgs=msgs)
+            res = resultados.get(cid) or {}
+            ia = ias.get(cid) or {}
+            # O roteiro da conversa (IA "sim"/"nao" ou data.js 1/0) e, nas classificações novas, o da IA por vendedor
+            cls = {**res, **({"roteiro_por_vendedor": ia["roteiro_por_vendedor"]} if ia.get("roteiro_por_vendedor") else {})}
+            rpv = avaliacao.roteiro_por_vendedor(conv, cls, part, prontas, ajuste, escala.trabalhou, indice, base, feriados,
+                                                 transcricao, msgs=msgs)
+            fontes[rpv.get("_fonte")] += 1
+            # No data.js, só "sim" e "nao" de cada pessoa (passo que falta = não se aplica): metade do tamanho
+            pessoas = {v: {i: x for i, x in itens_v.items() if x != "nao_se_aplica"}
+                       for v, itens_v in rpv.items() if not v.startswith("_")}
+            if pessoas:
+                por_conversa.setdefault(cid, {})["roteiro_por_vendedor"] = {**pessoas, "_fonte": rpv["_fonte"]}
+            eventos += avaliacao.eventos_roteiro(cid, rpv, part, fora, roteiro_conversa=res.get("roteiro"),
+                                                 quando_conversa=max(m["t"] for m in msgs if m["time"]))
+        except Exception:
+            falhas += 1   # uma conversa estranha não derruba a avaliação inteira
+    # Venda do painel só com a conversa ainda na base (a de um titular excluído fica em vendas.json, mas sai daqui)
+    vendas_painel = {cid: x for cid, x in (registros.get("vendas") or {}).items() if cid in resultados}
+    credito = avaliacao.credito_vendas(resultados, vendas_painel, conversas_por_id, indice, prontas)
+    for cid, c in credito.items():
+        if cid in resultados:
+            por_conversa.setdefault(cid, {})["venda_credito"] = {"fechou": c["fechou"], "assistencias": c["assistencias"],
+                                                                 "conferir": c["conferir"]}
+    eventos += avaliacao.eventos_vendas(credito, fora)
+
+    semana_atual = gamificacao.semana_de(ref)
+    semanas = [semana_atual - timedelta(days=7 * k) for k in range(avaliacao.SEMANAS)]
+    extras, extras_time, membros = {}, {}, set()
+    if jogo:
+        bloco_jogo = jogo[0]
+        membros = set(bloco_jogo.get("analise") or {})
+        for v, analise in (bloco_jogo.get("analise") or {}).items():
+            for linha in analise.get("semanas") or []:
+                notas = linha.get("notas") or [None, None, None]
+                extras[(v, linha["inicio"])] = {**{k: linha.get(k) for k in INFORMATIVOS_DO_JOGO},
+                                                "cordialidade": notas[0], "clareza": notas[2]}
+        for linha in bloco_jogo.get("analise_time") or []:
+            extras_time[linha["inicio"]] = {"no_prazo": linha["no_prazo"], "sem_resposta_1dia": linha["sem_resposta_1dia"],
+                                            "fila_noite": linha["fila_noite"], "t1_p50": linha["t1_p50"]}
+    # Sem o jogo ou sem os eventos dele, nada congela (a semana seria guardada sem respostas, retomadas e esquecidos)
+    jogo_completo = jogo is not None and not erro_jogo and captura.get("completos", False)
+    fechar = [s for s in semanas if gamificacao.semana_fechavel(s, ref, agora)] if jogo_completo else []
+    # LGPD: conversa excluída a pedido do titular sai também da memória congelada
+    congelado = avaliacao.esquecer_conversas(ctx.get("estado_avaliacao") or {}, conversas_por_id)
+    estado = avaliacao.congelar(congelado, eventos, fechar, agora, contestacoes,
+                                extras=extras, extras_time=extras_time)
+    lista = {s.isoformat() for s in semanas}
+    pessoas = (membros | {e["vendedor"] for e in eventos if e.get("individual") and e.get("vendedor") and e["semana"] in lista}
+               | {v for s, reg in estado["semanas"].items() if s in lista for v in reg.get("vendedores") or {}})
+    pessoas -= fora | set(avaliacao.SEM_PESSOA)
+    faixas = {**avaliacao.FAIXAS, **{k: v for k, v in cfg["faixas"].items() if k in ("resposta", "retomada", "atendimento")}}
+    bloco = avaliacao.montar_bloco(estado, eventos, semanas, agora, contestacoes, pessoas, extras, extras_time,
+                                   avaliacao.nomes_sem_dono(credito), faixas)
+    vendas = Counter()
+    for c in credito.values():
+        vendas["fechou" if c["fechou"] else "sem_dono"] += 1
+        vendas["assistencias"] += len(c["assistencias"])
+        vendas["conferir"] += bool(c["conferir"])
+    return {"jogo": jogo, "erro_jogo": erro_jogo or captura.get("erro_itens") or (None if jogo_completo else
+                                                                                   "o jogo não devolveu os eventos"),
+            "bloco": bloco, "estado": estado, "gravar_estado": jogo_completo, "por_conversa": por_conversa, "eventos": len(eventos), "fontes": dict(fontes), "vendas": dict(vendas),
+            "falhas": falhas}
+
+
+def gerar_avaliacao(dashboard_data, conversas, classificacao_ia=None):
+    """Avaliação do atendimento (spec 018), SEMPRE, com ou sem a chave do jogo: calcula com o avaliacao.py, grava
+    dados/avaliacao_estado.json (troca atômica), põe o bloco `avaliacao` no data.js (eventos só das 2 últimas semanas)
+    e, em cada conversa, `roteiro_por_vendedor` e `venda_credito`. O servidor filtra o bloco para a carteira. Devolve a
+    conta (o gerar_gamificacao reaproveita o jogo calculado aqui) ou None. Falha aqui não derruba o painel."""
+    inicio = time.time()
+    try:
+        ctx = contexto_do_jogo(dashboard_data, gamificacao.modo_da_chave())
+        ia = modulo_ia()
+
+        def transcricao(link):
+            return ia.TRANSCRICOES.get(ia.chave_audio(link))
+        calculo = calcular_avaliacao(conversas, dashboard_data["conversas"], classificacao_ia, ctx, transcricao)
+        if calculo["gravar_estado"]:
+            armazem.gravar_arquivo(os.path.join(BASE_DIR, "dados", AVALIACAO_ESTADO), calculo["estado"])
+        dashboard_data["avaliacao"] = calculo["bloco"]
+        for c in dashboard_data["conversas"]:
+            c.update(calculo["por_conversa"].get(c["id"]) or {})
+        f, v = calculo["fontes"], calculo["vendas"]
+        print(f"   [OK] Avaliação do atendimento: {len(calculo['bloco']['vendedores'])} pessoa(s), {calculo['eventos']:,} eventos;"
+              f" checklist por vendedor em {sum(1 for x in calculo['por_conversa'].values() if 'roteiro_por_vendedor' in x):,}"
+              f" conversa(s) (IA {f.get('ia', 0)}, um vendedor só {f.get('unico', 0)}, regra {f.get('regra', 0)});"
+              f" vendas: {v.get('fechou', 0)} com quem fechou, {v.get('assistencias', 0)} assistência(s),"
+              f" {v.get('conferir', 0)} a conferir, {v.get('sem_dono', 0)} sem dono ({time.time() - inicio:.1f} s)")
+        if calculo["falhas"]:
+            print(f"   ⚠️  Avaliação: {calculo['falhas']} conversa(s) puladas por erro.")
+        if calculo["erro_jogo"]:
+            print(f"   ⚠️  Avaliação sem os itens do jogo ({calculo['erro_jogo']}).")
+        if not calculo["gravar_estado"]:
+            print("   ⚠️  Avaliação: nenhuma semana fechada nesta rodada e o estado não foi regravado (sem os eventos do"
+                  " jogo); fecha na próxima rodada boa.")
+        return calculo
+    except Exception as e:
+        print(f"   ⚠️  Avaliação do atendimento não calculada ({type(e).__name__}: {e}).")
+        return None
+
+
+def gerar_gamificacao(dashboard_data, conversas, calculo=None):
+    """Jogo do atendimento (gamificacao.py), só com a chave MRMOTOS_GAMIFICACAO: grava o estado. Ligada: o bloco vai no
+    data.js e a conversa em risco ganha `em_risco`. Sombra: o bloco vai só para dados/gamificacao_sombra.json, fora do
+    painel (o data.js de um servidor ainda sem o filtro de carteira o levaria a qualquer login). Usa o jogo já
+    calculado pela avaliação (`calculo`, com os itens dela); sem ele, calcula sozinho. Falha aqui não derruba o
+    painel, como o contexto do estoque."""
+    modo = gamificacao.modo_da_chave()
+    if not modo:
+        return
+    try:
+        pasta = os.path.join(BASE_DIR, "dados")
+        estado_path = os.path.join(pasta, "gamificacao_estado.json")
+        if calculo and calculo.get("jogo"):
+            bloco, estado, em_risco = calculo["jogo"]
+            bloco["modo"] = modo
+        else:
+            ctx = contexto_do_jogo(dashboard_data, modo)
+            bloco, estado, em_risco = gamificacao.calcular(
+                conversas, {c["id"]: c for c in dashboard_data["conversas"]}, ctx["registros"], ctx["estado_jogo"],
+                ctx["config"], ctx["referencia"], ctx["agora"])
+        armazem.gravar_arquivo(estado_path, estado)
+        if modo == "sombra":
+            armazem.gravar_arquivo(os.path.join(pasta, "gamificacao_sombra.json"), {**bloco, "em_risco": em_risco})
+        else:
+            dashboard_data["gamificacao"] = bloco
+            for c in dashboard_data["conversas"]:
+                if c["id"] in em_risco:
+                    c["em_risco"] = em_risco[c["id"]]
+        print(f"   [OK] Jogo do atendimento ({modo}): {len(bloco['vendedores'])} jogando, {len(em_risco)} cliente(s) em risco")
+    except Exception as e:
+        print(f"   ⚠️  Jogo do atendimento não calculado ({type(e).__name__}: {e}).")
+
+
+def contexto_da_inteligencia(dashboard_data):
+    """O que a inteligência comercial lê do dados/ (nada é gravado aqui). Arquivo ilegível vale como vazio, exceto
+    os registros do time, que passam pelo armazém como no resto do 03."""
+    pasta = os.path.join(BASE_DIR, "dados")
+
+    def arquivo(nome, padrao):
+        try:
+            dados = armazem.ler_arquivo(os.path.join(pasta, nome), padrao)
+        except (OSError, ValueError):
+            return padrao
+        return dados if isinstance(dados, type(padrao)) else padrao
+    ler = lambda nome: armazem.ler(os.path.join(pasta, nome), {})
+
+    def linhas_jsonl(nome):
+        """Registro de uma linha por evento (o servidor só acrescenta): linha ilegível fica de fora."""
+        linhas = []
+        try:
+            with open(os.path.join(pasta, nome), encoding="utf-8") as f:
+                for texto in f:
+                    try:
+                        linhas.append(json.loads(texto))
+                    except ValueError:
+                        continue
+        except OSError:
+            pass
+        return linhas
+    config = arquivo("operacao_config.json", {})
+    orcamento = config.get("orcamento_ia_mes_brl", inteligencia.ORCAMENTO_IA_PADRAO_BRL)   # 0 ou null: sem orçamento
+    vendas_loja = [v.get("data") for v in (vendas_rm.ler_arquivo() or {}).get("vendas") or []
+                   if isinstance(v, dict) and v.get("data")]
+    jornal, _ignoradas = historico_ia._jornal(*historico_ia._assinatura(os.path.join(pasta, "uso_tokens.jsonl")))
+    cadencia = arquivo("cadencia_retomada.json", {})
+    return {
+        "registros": {"vendas": ler("vendas.json"), "retomadas": ler("retomadas.json"), "ajustes": ler("ajustes_leads.json"),
+                      "copias": inteligencia.copias_por_conversa(linhas_jsonl(inteligencia.ARQUIVO_COPIAS)),
+                      "estado": arquivo(inteligencia.ARQUIVO_ESTADO, {}),
+                      "orcamento": orcamento, "vendas_loja": vendas_loja,
+                      "inicio_vendas": min(vendas_loja) if vendas_loja else None,
+                      "referencia_resposta": (cadencia.get("total") or {}).get("taxa")},
+        "custos": [(r["em"], custos_ia.estimar(r)) for r in jornal],
+        "feriados": tuple(gamificacao._config(arquivo("gamificacao_config.json", {})).get("feriados") or ()),
+        # MRMOTOS_GAMIFICACAO_AGORA: só nos testes (relógio fixo na base sintética), como no jogo
+        "agora": gamificacao._dt(os.environ.get("MRMOTOS_GAMIFICACAO_AGORA")) or datetime.now(),
+    }
+
+
+def gerar_inteligencia(dashboard_data, conversas):
+    """Inteligência comercial (inteligencia.py, spec 019 frente G), sem IA paga: bloco `inteligencia` no data.js, que
+    o servidor entrega inteiro só ao gerente (inteligencia.bloco_da_carteira para os outros logins). Grava só a foto
+    das 8h (dados/inteligencia_estado.json, uma vez por dia). Chave MRMOTOS_INTELIGENCIA: sombra = o bloco vai só para
+    dados/inteligencia_sombra.json (servidor ainda sem o filtro por papel); 0 = desligada. Falha aqui não derruba o
+    painel."""
+    modo = inteligencia.modo(gamificacao.variavel(inteligencia.CHAVE))
+    if not modo:
+        return
+    inicio = time.time()
+    try:
+        ctx = contexto_da_inteligencia(dashboard_data)
+        bloco, estado = inteligencia.montar_bloco(
+            dashboard_data["conversas"], conversas, ctx["registros"], dashboard_data.get("estoque"), ctx["custos"],
+            ctx["agora"], meta=dashboard_data.get("meta"), feriados=ctx["feriados"],
+            categoria_de=lambda nome: classify_category([{"modelo": nome}]))
+        if estado is not None:
+            armazem.gravar_arquivo(os.path.join(BASE_DIR, "dados", inteligencia.ARQUIVO_ESTADO), estado)
+        if modo == "sombra":
+            armazem.gravar_arquivo(os.path.join(BASE_DIR, "dados", inteligencia.ARQUIVO_SOMBRA), bloco)
+        else:
+            dashboard_data["inteligencia"] = bloco
+        r, c = bloco["resumo_8h"], bloco["custo_ia"]
+        print(f"   [OK] Inteligência comercial{' (sombra)' if modo == 'sombra' else ''}:"
+              f" {bloco['primeira_resposta']['total']['leads']:,} leads na curva da 1ª"
+              f" resposta; {bloco['perdas']['total']} perda(s) registrada(s), {len(bloco['perdas']['voltas'])} volta(s)"
+              f" hoje; {bloco['mensagem_sugerida']['copias']} mensagem(ns) copiada(s); foto das 8h "
+              f"{'de ' + r['em'][11:] if r['em'] else 'ainda não tirada'}"
+              f"{' (nova)' if estado is not None else ''}; IA no mês R$ {c['brl_max']:.2f}"
+              f"{' — ORÇAMENTO ' + ('PASSOU' if c['aviso'] == 'passou' else 'VAI PASSAR') if c['aviso'] else ''}"
+              f" ({time.time() - inicio:.1f} s)")
+    except Exception as e:
+        print(f"   ⚠️  Inteligência comercial não calculada ({type(e).__name__}: {e}).")
 
 
 # ──────────────────────────────────────────────
@@ -1165,15 +1633,31 @@ def main():
     
     # 1. Carregar dados pré-processados
     print(f"\n[>] Carregando: {INPUT_PATH}")
-    with open(INPUT_PATH, 'r', encoding='utf-8') as f:
-        data = json.load(f)
-    
+    data = armazem.ler_rodada(INPUT_PATH, None)
+    if data is None:
+        raise FileNotFoundError(INPUT_PATH)   # como o open() de antes: sem o 01, não há o que analisar
+
     conversas = data['conversas']
     print(f"   [OK] {len(conversas):,} conversas carregadas")
+    # Vendas do RevendaMais ligadas às conversas, antes da análise: venda_rm na conversa vale para a revisão
+    compras, vendas_ligadas = compras_revendamais(conversas)
+    for conv in conversas:
+        if conv['chat_id'] in vendas_ligadas:
+            conv['venda_rm'] = vendas_ligadas[conv['chat_id']]
 
     classificacao_ia = carregar_classificacao_ia()
+    cache_ia = operacao_local.ler(IA_PATH)
     total_ia = sum(1 for c in conversas if c['chat_id'] in classificacao_ia)
     print(f"   [OK] {total_ia:,} com classificação por IA; {len(conversas) - total_ia:,} usarão as regras")
+    # Revisão da classificação (revisao_classificacao.py), antes de contar: sem dados/revisao_classificacao.json, as
+    # regras dos fatos e a venda registrada valem do mesmo jeito
+    contexto_revisao = {
+        'vendas': revisao_classificacao.ler_vendas(os.path.join(BASE_DIR, "dados", "vendas.json"), armazem.ler),
+        'revisoes': revisao_classificacao.carregar_revisoes(os.path.join(BASE_DIR, "dados", revisao_classificacao.ARQUIVO)),
+        'texto_audio': lambda m: modulo_ia().TRANSCRICOES.get(modulo_ia().chave_audio(m.get('link'))),
+        'mascarar': mascarar_texto_livre,
+    }
+    revisadas = Counter()
 
     # 2. Analisar cada conversa
     print(f"\n[>] Analisando conversas...")
@@ -1215,12 +1699,17 @@ def main():
         first_contact = extract_first_contact_hour(conv)
 
         ia = classificacao_ia.get(conv['chat_id'])
+        validade = operacao_local.validade_ia(conv, cache_ia.get(conv['chat_id']) if ia else None, modulo_ia())
+        papeis = operacao_local.papeis_atendimento(conv)
         if ia:
             funnel, bottleneck, quality, financing, urgency, sentiment, interest = aplicar_ia(
                 ia, funnel, bottleneck, quality, financing, urgency, sentiment, interest)
-            summary = ia['resumo']
+            summary = sem_placa(ia['resumo'])
         else:
             summary = generate_summary(conv, funnel, bottleneck, interest, financing)
+        funnel, bottleneck, financing, revisao = revisao_classificacao.revisar_analise(
+            conv, funnel, bottleneck, financing, GARGALO_DESCRICOES, **contexto_revisao)
+        revisadas[revisao['fonte'] if revisao else None] += 1
 
         # Contabilizar
         funnel_counter[funnel] += 1
@@ -1241,19 +1730,24 @@ def main():
             weekday_counter[first_contact['dia_semana_num']] += 1
         
         # Stats por vendedor
-        for vendedor in vendedores_reais(conv):
+        t1 = conv['metricas'].get('tempo_primeira_resposta_min')
+        primeiro_vendedor = papeis['primeiro_responsavel']
+        if primeiro_vendedor and t1 is not None and t1 >= 0:
+            seller_stats[primeiro_vendedor]['tempos_resposta'].append(t1)
+        for vendedor in [papeis['responsavel_inferido']]:
+            if vendedor == 'Sem vendedor':
+                continue
             seller_stats[vendedor]['total_chats'] += 1
             if quality['score_geral'] > 0:
                 seller_stats[vendedor]['scores'].append(quality['score_geral'])
-            t1 = conv['metricas'].get('tempo_primeira_resposta_min')
-            if t1 is not None and t1 >= 0:
-                seller_stats[vendedor]['tempos_resposta'].append(t1)
             seller_stats[vendedor]['funil'][funnel] += 1
             if funnel in ('proposta', 'negociacao', 'fechamento'):
                 seller_stats[vendedor]['conversoes'] += 1
         
         # Montar resultado
         resultado = {
+            'validade_ia': validade,
+            **papeis,
             'chat_id': conv['chat_id'],
             'chat_name': conv['chat_name'],
             'phone': conv['phone'],
@@ -1275,12 +1769,13 @@ def main():
             'primeiro_contato': first_contact,
             'resumo': summary,
             'fonte_classificacao': 'ia' if ia else 'regras',
+            **({'revisao': revisao} if revisao else {}),   # {fonte, campos: valor original, motivo}
             'ia': {
                 'tipo_negocio': ia['tipo_negocio'],
                 'cidade_lead': ia.get('cidade_lead'),
                 'prioridade_retomada': ia['prioridade_retomada'],
-                'proximo_passo': ia['proximo_passo'],
-                'comentario_atendimento': ia['comentario_atendimento'],
+                'proximo_passo': sem_placa(ia['proximo_passo']),
+                'comentario_atendimento': sem_placa(ia['comentario_atendimento']),
                 **campos_v3(ia),
             } if ia else None,
         }
@@ -1288,6 +1783,9 @@ def main():
         resultados.append(resultado)
     
     print(f"   [OK] {len(resultados):,} conversas analisadas")
+    print(f"   [OK] Revisão da classificação: {len(resultados) - revisadas[None]:,} corrigida(s) "
+          f"(regra {revisadas['regra']}, revisor {revisadas['revisor']}, venda {revisadas['venda']}; "
+          f"{len(contexto_revisao['revisoes']):,} veredito(s) no arquivo)")
     
     # 3. Consolidar estatísticas de vendedores
     seller_summary = {}
@@ -1310,6 +1808,20 @@ def main():
         return datetime.strptime(iso[:10], '%Y-%m-%d').strftime('%d/%m/%Y') if iso else None
     data_inicio, data_fim = (_br(datas_iso[0]), _br(datas_iso[-1])) if datas_iso else (None, None)
     ultima_atividade_iso = max((r['metricas'].get('ultima_mensagem_iso') or '' for r in resultados), default='') or None
+    # Spec 010: com as conversas do SellFlux (sf_) chegando a cada 10 min, a idade da base do ChatGuru (que depende de
+    # exportação manual) é medida só nas conversas dele; o painel avisa "exporte o ChatGuru" por ela
+    chatguru_ate_iso = max((r['metricas'].get('ultima_mensagem_iso') or '' for r in resultados
+                            if not str(r['chat_id']).startswith('sf_')), default='') or None
+    # Cada origem tem o seu "até": o do SellFlux é a última mensagem das conversas sf_. A tela cobre das visões "do dia"
+    # o intervalo entre data_referencia_iso e ultima_atividade_iso (intervaloDoDia, sandbox_painel/operacao.js) e mede a
+    # idade da base de cada conversa pelo "até" da origem dela (referenciaDaConversa)
+    sellflux_ate_iso = max((r['metricas'].get('ultima_mensagem_iso') or '' for r in resultados
+                            if str(r['chat_id']).startswith('sf_')), default='') or None
+    # O dia de referência da tela (fila do dia, funil do dia, período) segue a última exportação do ChatGuru enquanto
+    # ela estiver ligada: as conversas do SellFlux são de agora e puxavam o "hoje" para um dia sem nada do WhatsApp
+    # (01/11/2026: a fila do dia ficou só com o Instagram). Com o ChatGuru desligado, vale a última atividade.
+    chatguru_ligado = os.environ.get('MRMOTOS_CHATGURU_CSV', '').strip() != '0'
+    referencia_iso = (chatguru_ate_iso if chatguru_ligado and chatguru_ate_iso else ultima_atividade_iso)
 
     loc_counter = Counter()
     for r in resultados:
@@ -1323,9 +1835,16 @@ def main():
             'periodo': f"{data_inicio} a {data_fim}" if data_inicio else '—',
             'data_inicio': data_inicio,
             'data_fim': data_fim,
-            'data_referencia_iso': ultima_atividade_iso,
+            'data_referencia_iso': referencia_iso,
+            'ultima_atividade_iso': ultima_atividade_iso,
             'classificadas_por_ia': sum(1 for r in resultados if r['fonte_classificacao'] == 'ia'),
+            'analises_desatualizadas': sum(r['validade_ia']['estado'] == 'desatualizada' for r in resultados),
             'arquivo_origem': data.get('meta', {}).get('arquivo_origem', 'ChatGuru - Conversas 22-09-2026.csv'),
+            'chatguru_ate': chatguru_ate_iso,
+            'sellflux_ate': sellflux_ate_iso,
+            # MRMOTOS_CHATGURU_CSV=0 (o atualizar.py repassa resolvido): exportações do ChatGuru desligadas, sem o aviso de exportar
+            'chatguru_csv': os.environ.get('MRMOTOS_CHATGURU_CSV', '').strip() != '0',
+            **({'sellflux': sf} if (sf := status_sellflux()) else {}),
         },
         'estatisticas_gerais': {
             'funil': dict(funnel_counter.most_common()),
@@ -1348,7 +1867,8 @@ def main():
     print(f"\n[>] Salvando analise completa: {OUTPUT_PATH}")
     with open(OUTPUT_PATH, 'w', encoding='utf-8') as f:
         json.dump(output, f, ensure_ascii=False, indent=2)
-    
+    armazem.acertar_rodada(OUTPUT_PATH, output)   # no banco, só as conversas cuja análise mudou (etapa 7b)
+
     file_size_mb = os.path.getsize(OUTPUT_PATH) / (1024 * 1024)
     print(f"   [OK] Arquivo salvo ({file_size_mb:.1f} MB)")
     
@@ -1356,6 +1876,7 @@ def main():
     print(f"\n[>] Gerando dados para dashboard: {DASHBOARD_DATA_PATH}")
     
     sinais = {c['chat_id']: sinais_de_follow_up(c['mensagens']) for c in conversas}
+    atividade = {c['chat_id']: operacao_local.atividade_do_time(c) for c in conversas}
     modelo_de = {r['chat_id']: r['interesse'].get('modelo') for r in resultados}
     nome_de = {r['chat_id']: r['perfil_lead']['nome'] for r in resultados}
     templates_retomada = ranking_templates(
@@ -1364,6 +1885,12 @@ def main():
     dashboard_conversas = []
     for r in resultados:
         dashboard_conversas.append({
+            **({'compra_rm': compras[r['chat_id']]} if r['chat_id'] in compras else {}),
+            **({'venda_rm': vendas_ligadas[r['chat_id']]} if r['chat_id'] in vendas_ligadas else {}),
+            'validade_ia': r['validade_ia'],
+            **{k: r[k] for k in ('primeiro_responsavel', 'responsavel_inferido', 'historico_responsaveis')},
+            # por dia e por pessoa da equipe, pela data da mensagem (placar do Atendimento, botão "Hoje")
+            'atividade_time': atividade.get(r['chat_id'], []),
             **sinais.get(r['chat_id'], {}),
             'id': r['chat_id'],
             'nome': r['perfil_lead']['nome'],
@@ -1389,7 +1916,7 @@ def main():
             'fin_aprovado': r['financiamento']['aprovado'],
             'sentimento': r['sentimento'],
             'vendedores': vendedores_reais(r),
-            'vendedor_principal': (vendedores_reais(r) or ['Sem vendedor'])[0],
+            'vendedor_principal': r['responsavel_inferido'],
             'tempo_1a_resposta': r['metricas'].get('tempo_primeira_resposta_min'),
             'tempo_1a_resposta_util': r['metricas'].get('tempo_primeira_resposta_util_min'),
             'total_msgs': r['metricas'].get('total_mensagens', 0),
@@ -1406,6 +1933,7 @@ def main():
             'dia_semana': r['primeiro_contato']['dia_semana_num'] if r['primeiro_contato'] else None,
             'resumo': r['resumo'],
             'fonte': r['fonte_classificacao'],
+            **({'revisao': r['revisao']} if r.get('revisao') else {}),   # a ficha mostra o valor original da IA
             'tipo_negocio': (r['ia'] or {}).get('tipo_negocio'),
             'cidade_lead': (r['ia'] or {}).get('cidade_lead'),
             'prioridade': (r['ia'] or {}).get('prioridade_retomada'),
@@ -1416,28 +1944,34 @@ def main():
                                                                 'objecao_ok', 'resposta_objecao', 'evidencia', 'mensagem')},
         })
     
+    estoque = carregar_estoque()
     dashboard_data = {
         'meta': output['meta'],
         # estatísticas agregadas ficam só em analise_completa.json: o painel recalcula tudo com os filtros
         # (exceção: o ranking de templates de retomada, calculado sobre a base toda)
         'templates_retomada': templates_retomada,
         # estoque do site (00b_estoque.py): o painel cruza com os leads
-        'estoque': carregar_estoque(),
+        'estoque': estoque,
         'conversas': dashboard_conversas,
     }
-    
-    # Grava ao lado e troca de uma vez: o servidor nunca entrega um arquivo pela metade
-    with open(DASHBOARD_DATA_PATH + '.tmp', 'w', encoding='utf-8') as f:
-        f.write("// Dados gerados automaticamente - " + datetime.now().strftime("%d/%m/%Y %H:%M:%S") + "\n")
-        f.write("const DASHBOARD_DATA = ")
-        json.dump(dashboard_data, f, ensure_ascii=False, separators=(',', ':'))
-        f.write(";\n")
-    os.replace(DASHBOARD_DATA_PATH + '.tmp', DASHBOARD_DATA_PATH)
+    # Avaliação do atendimento sempre (depois da venda_rm e da revisão); o jogo, só com a chave, reaproveita a conta
+    calculo_avaliacao = gerar_avaliacao(dashboard_data, conversas, classificacao_ia)
+    gerar_gamificacao(dashboard_data, conversas, calculo_avaliacao)   # só com a chave MRMOTOS_GAMIFICACAO
+    gerar_inteligencia(dashboard_data, conversas)   # depois da venda_rm e da avaliação; o servidor filtra por papel
+
+    gravar_js_do_painel(DASHBOARD_DATA_PATH, "// Dados gerados automaticamente - " + datetime.now().strftime("%d/%m/%Y %H:%M:%S") + "\n",
+                        "const DASHBOARD_DATA", dashboard_data)
     
     file_size_mb2 = os.path.getsize(DASHBOARD_DATA_PATH) / (1024 * 1024)
     print(f"   [OK] Arquivo salvo ({file_size_mb2:.1f} MB)")
 
     gerar_mensagens_js(conversas)
+
+    if estoque:
+        try:   # arquivo de apoio: falha aqui não pode derrubar o painel
+            print(f"   [OK] Contexto de estoque para IA: {gravar_contexto_estoque(estoque, resultados)}")
+        except Exception as e:
+            print(f"   ⚠️  Contexto de estoque não gravado ({e}).")
 
     # 7. Resumo Final
     print(f"\n{'=' * 60}")

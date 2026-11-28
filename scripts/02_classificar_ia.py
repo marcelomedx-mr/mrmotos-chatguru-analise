@@ -7,10 +7,13 @@ dados/classificacao_ia.json (chave = chat_id). O 03_analisar_conversas.py usa
 essa classificação quando existe e cai nas regras de palavras-chave quando não.
 
 Só conversas novas ou alteradas são enviadas (cache por hash do texto), então
-rodar de novo após uma nova exportação do ChatGuru custa só a diferença.
+rodar de novo após uma nova exportação do ChatGuru poupa as conversas inalteradas.
+Nas alteradas, usa a classificação anterior + contexto recente + mensagens novas quando
+isso economiza pelo menos 20% do texto. Correções no histórico e revisões periódicas usam tudo.
 
 Uso:
     python 02_classificar_ia.py --estimar            # conta conversas pendentes, sem chamar a API
+    python 02_classificar_ia.py --preparar-incremental  # prepara o cache atual, sem chamar a API
     python 02_classificar_ia.py --amostra 20         # piloto: 20 conversas em chamadas diretas
     python 02_classificar_ia.py                      # pendentes: até 500 em chamadas diretas paralelas (minutos);
                                                      # acima disso, Batch API (metade do preço, mas pode levar horas)
@@ -20,7 +23,8 @@ O lote não trava a atualização: o script envia e sai; cada rodada seguinte co
 terminou (e classifica em chamadas diretas as conversas novas que não estão nele).
 
 Código de saída (o atualizar.py mostra no painel): 0 = tudo classificado; 2 = parte ficou para a
-próxima rodada (lote na fila do Google ou falhas pontuais); 1 = falhou tudo (chave, modelo, conexão).
+próxima rodada (lote na fila do Google ou falhas pontuais); 1 = falhou tudo (chave, modelo, conexão); 4 = mais
+pendentes que MRMOTOS_IA_LIMITE (a vigia passa 500 enquanto um lote espera o gerente): nada foi para a IA.
     python 02_classificar_ia.py --modelo gemini-3.8-flash
 
 Requer: pip install google-genai   e   GEMINI_API_KEY no ambiente.
@@ -28,6 +32,7 @@ Requer: pip install google-genai   e   GEMINI_API_KEY no ambiente.
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import random
@@ -35,26 +40,64 @@ import re
 import sys
 import time
 from collections import Counter
-from datetime import datetime
+from datetime import datetime, timedelta
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, BASE_DIR)
+import operacao_local
+import armazem  # classificação, conversas e transcrições também no dados/painel.db (spec 016, etapa 7b)
+ECONOMIA_POR_CHAT = {}
+MEMORIAS_POR_CHAT = {}
+AUTORES_POR_CHAT = {}   # vendedores humanos de cada conversa pendente: confere o roteiro_por_vendedor da resposta
 INPUT_PATH = os.path.join(BASE_DIR, "dados", "conversas_processadas.json")
 OUTPUT_PATH = os.path.join(BASE_DIR, "dados", "classificacao_ia.json")
 BATCH_STATE_PATH = os.path.join(BASE_DIR, "dados", "classificacao_ia_lote.json")
+# "Atualizar agora" (spec 019): com MRMOTOS_IA_LIMITE, acima desse número de pendentes nada vai para a IA; o 02 sai com
+# AGUARDANDO_CONFIRMACAO e grava o número em IA_AGUARDANDO_PATH, que a vigia lê para passar o limite em toda rodada até
+# o gerente confirmar o lote (ou os pendentes caírem). Quando o 02 roda, o arquivo sai.
+VAR_LIMITE_IA = "MRMOTOS_IA_LIMITE"
+AGUARDANDO_CONFIRMACAO = 4
+IA_AGUARDANDO_PATH = os.path.join(BASE_DIR, "dados", "ia_aguardando.json")
 
 MODELO_PADRAO = "gemini-3.8-flash"
 NIVEL_RACIOCINIO = "low"        # low | medium | high — classificação rende bem em low
 MAX_BYTES_POR_LOTE = 15_000_000  # lote inline aceita até 20 MB; margem de segurança
 # Tier 1 do Gemini: 3M tokens enfileirados somando os lotes ativos (22/09/2026).
 # Medido na v2: ~1.820 tokens de entrada por conversa (prompt + schema ≈ 1.400 + conversa). A v3 tem
-# prompt + schema 1,77× maior (≈ 2.500): estimativa até medir de novo com resumo_tokens().
+# prompt + schema 1,77× maior (≈ 2.500): estimativa até medir de novo com resumo_tokens(). O texto v3.1
+# (REVISAO_PROMPT) deixou prompt + schema 1,23× maior em caracteres (14.083 caracteres ≈ 3.100 tokens). A v3.2
+# (checklist por vendedor e régua) foi a 16.581 caracteres, 1,18× (≈ 3.650; arredondado para cima). Um teste confere.
 MAX_TOKENS_POR_LOTE = 2_500_000
-TOKENS_FIXOS_POR_REQUISICAO = 2_500
+TOKENS_FIXOS_POR_REQUISICAO = 3_700
 # Até isso, chamadas diretas em paralelo (minutos); o Batch API custa metade, mas a fila pode levar
 # horas: fica para reclassificações grandes (ex.: nova versão do prompt)
 LIMITE_CHAMADA_DIRETA = 500
 CHAMADAS_PARALELAS = 8
 VERSAO_PROMPT = "v3"  # mude ao alterar o prompt/schema para reclassificar tudo
+# Revisão do texto do prompt (SYSTEM_PROMPT e pedido incremental). Fica FORA do hash: um texto melhor vale para as
+# PRÓXIMAS classificações sem reclassificar (pagar de novo) as antigas. O registrar() grava em cada classificação
+# qual texto a fez; as gravadas antes desta constante não têm o campo (foram da "v3").
+# v3.1 (2026-11-08): resposta humana x automática, estágio mais avançado, desempate do gargalo, forma de pagamento.
+# v3.2 (2026-11-08, spec 018): checklist por vendedor (roteiro_por_vendedor, campo OPCIONAL: as antigas sem ele seguem
+# válidas) e régua com exemplos (3, 6, 8, 10) para cordialidade e clareza.
+REVISAO_PROMPT = "v3.2"
+# Conversa do SellFlux (Chat_ID sf_…) só vai para a IA depois de 30 min sem mensagem nova (spec 010). O leitor roda a
+# cada 10 min: sem a espera, cada mensagem de uma conversa em andamento pagaria uma classificação nova.
+ESPERA_SELLFLUX_MIN = 30
+
+
+def esperando_sellflux(conv, agora=None):
+    """Conversa do SellFlux com mensagem há menos de ESPERA_SELLFLUX_MIN: fica para uma rodada seguinte (o leitor
+    avisa quando ela completa a espera). As do ChatGuru não esperam. Não muda o texto nem o hash da conversa."""
+    if not str(conv.get('chat_id') or '').startswith('sf_'):
+        return False
+    try:
+        ultima = datetime.strptime(conv.get('metricas', {}).get('ultima_mensagem_iso') or '', "%Y-%m-%dT%H:%M")
+    except ValueError:
+        return False
+    return (agora or datetime.now()) - ultima < timedelta(minutes=ESPERA_SELLFLUX_MIN)
+MAX_ATUALIZACOES_INCREMENTAIS = 4  # a próxima relê o histórico para limitar erros acumulados
+MENSAGENS_DE_CONTEXTO = 6
 # v3 (09/2026): critérios de compra, moto do cliente, roteiro do atendimento, financeira, objeção +
 # resposta do vendedor, evidência e mensagem de retomada. O painel aceita classificações v2 enquanto
 # a reclassificação (em lote, ~US$ 5–8 para a base toda) não termina.
@@ -63,25 +106,30 @@ VERSAO_PROMPT = "v3"  # mude ao alterar o prompt/schema para reclassificar tudo
 # PROMPT E SCHEMA
 # ──────────────────────────────────────────────
 
-SYSTEM_PROMPT = """Você analisa conversas de WhatsApp da MR Motos, loja de motos seminovas em Goiânia (GO) que vende para todo o Brasil. As conversas vêm do ChatGuru: "LEAD" é o cliente; os demais autores são vendedores da loja. Mensagens automáticas (templates) e mídias aparecem entre colchetes.
+SYSTEM_PROMPT = """Você analisa conversas da MR Motos, loja de motos seminovas em Goiânia (GO) que vende para todo o Brasil. As conversas vêm do WhatsApp (pelo ChatGuru) e do Instagram (pelo SellFlux); o cabeçalho "Nome do chat no ChatGuru" vale para as duas origens. "LEAD" é o cliente; os demais autores são da loja.
 
 Seu trabalho é classificar UMA conversa para um painel gerencial de vendas. Responda só com o JSON pedido, em português.
 
+Como ler a conversa:
+- [mensagem automática] é template, robô (inclusive "IA SellFlux") ou disparo automático: NÃO é resposta humana.
+- Mídia sem texto do vendedor ([imagem], [vídeo], [áudio], [documento] etc.) NÃO conta, sozinha, como resposta humana. [áudio transcrito] traz o que foi falado e vale como fala de quem enviou.
+- [não entregue]: o envio falhou e o cliente não recebeu; NÃO é resposta.
+- Fala humana (ou resposta humana) = mensagem de uma pessoa, o cliente ou um vendedor: texto, áudio transcrito ou, do cliente, também mídia. Não contam: mensagem automática, mídia sem texto do vendedor e mensagem não entregue.
+- No Instagram, as respostas que a equipe digitou no app do Instagram podem não aparecer (quando aparecem, vêm como "Equipe (app do Instagram)"). Se as falas do cliente mostram que ele recebeu uma resposta que não está na conversa, considere que houve atendimento humano, sem inventar o que foi dito.
+
 Regras de classificação:
 
-estagio_funil — o ponto MAIS AVANÇADO que a conversa realmente atingiu:
-- sem_atendimento: nenhum vendedor respondeu.
-- primeiro_contato: só saudação ou mensagem automática; nada foi entendido sobre o cliente.
-- sondagem: o vendedor entendeu o que o cliente quer (modelo, forma de pagamento), mas não apresentou valor.
-- simulacao: houve coleta de dados/CPF ou simulação de financiamento.
-- proposta: a loja apresentou preço, parcela ou condição concreta para uma moto.
-- negociacao: houve contraproposta, pedido de desconto, avaliação de troca ou discussão de condições.
-- fechamento: há evidência clara de venda concluída (sinal/pagamento, "fechado" confirmando negócio, entrega/retirada agendada de moto comprada). Na dúvida, NÃO marque fechamento.
+estagio_funil — o ponto MAIS AVANÇADO que a conversa atingiu em algum momento (não o último assunto):
+- sem_atendimento: nenhum vendedor humano respondeu (só mensagens automáticas, mídia sem texto, mensagens não entregues ou nada).
+- primeiro_contato: um vendedor humano respondeu, mas só com saudação; nada foi entendido sobre o cliente. Só mensagem automática, sem vendedor humano, é sem_atendimento.
+- sondagem: o vendedor entendeu o que o cliente quer (modelo, forma de pagamento), sem apresentar valor.
+- simulacao: houve coleta de dados/CPF ou simulação de financiamento, ainda sem preço ou parcela concretos enviados ao cliente.
+- proposta: a loja enviou preço, parcela ou condição concreta para uma moto (ex.: "fica R$ 32.900", "entrada de 5 mil + 36x de 1.100"). Valor concreto enviado = proposta, mesmo que a conversa tenha parado logo depois; resultado de simulação com parcela enviada também é proposta.
+- negociacao: houve contraproposta, pedido de desconto, avaliação da moto de troca ou discussão de condições (entrada, prazo, parcela). "Vou pensar" ou aceite sem ação concreta também é negociacao.
+- fechamento: evidência clara de venda: sinal, Pix ou pagamento feito; "fechado" confirmando o negócio; documentação/transferência; ou entrega/retirada agendada da moto comprada. Na dúvida entre negociacao e fechamento, use negociacao.
 
-gargalo — o principal motivo de a venda não ter avançado (se fechou, use VENDA_FECHADA):
-- SEM_RESPOSTA_VEND: vendedor nunca respondeu.
-- VEND_NAO_SEGUIU: a última pergunta/pedido do cliente ficou sem retorno, ou o vendedor abandonou a conversa.
-- SEM_RESPOSTA_LEAD: o cliente parou de responder sem dar motivo.
+gargalo — o principal motivo de a venda não ter avançado (venda fechada = VENDA_FECHADA, só com estagio_funil fechamento).
+1) Quando o CLIENTE dá o motivo, o motivo dele vence (mesmo que depois ele tenha sumido ou ficado sem resposta). Vale também a loja dizer que não tem a moto (SEM_ESTOQUE) ou que o crédito foi negado (FIN_REPROVADO):
 - SEM_ESTOQUE: a moto desejada não está disponível / já foi vendida.
 - PRECO_ALTO: cliente achou caro ou o valor ficou fora do orçamento.
 - SEM_ENTRADA: faltou valor de entrada.
@@ -93,16 +141,28 @@ gargalo — o principal motivo de a venda não ter avançado (se fechou, use VEN
 - COMPROU_OUTRO_LUGAR: cliente disse que comprou em outro lugar ou desistiu por outra oferta.
 - APENAS_CONSULTA: cliente só estava pesquisando/sem intenção de compra agora.
 - SEM_INTERESSE: cliente disse que perdeu o interesse.
-- NAO_IDENTIFICADO: nenhum dos anteriores dá para afirmar.
+2) Sem motivo dito, desempate pela ÚLTIMA fala humana da conversa (mensagem automática, mídia sem texto do vendedor e mensagem não entregue não contam):
+- SEM_RESPOSTA_VEND: nenhum vendedor humano respondeu (só mensagens automáticas ou nada).
+- VEND_NAO_SEGUIU: a ÚLTIMA fala humana é do CLIENTE e ficou sem retorno; ou o vendedor deixou sem resposta uma pergunta/pedido do cliente e a conversa parou ali.
+- SEM_RESPOSTA_LEAD: a ÚLTIMA fala humana é do VENDEDOR, que respondeu o que o cliente pediu, e o cliente sumiu sem dar motivo. Falta de follow-up do vendedor NÃO muda o gargalo (é medida à parte, em roteiro.fez_follow_up).
+- NAO_IDENTIFICADO: só quando nada disso dá para afirmar; prefira o desempate acima.
 Se o cliente quer VENDER ou consignar a moto dele para a loja, classifique o funil e o gargalo do mesmo jeito, do ponto de vista dessa negociação.
+
+forma_pagamento — a forma que o CLIENTE quer usar (não a que a loja ofereceu):
+- Financiamento: pediu simulação, parcelas ou financiamento.
+- À vista: à vista, Pix ou dinheiro.
+- Cartão: cartão de crédito ou débito.
+- Consórcio: consórcio ou carta de crédito.
+- Oferece moto ou carro na troca: Financiamento + Troca, À vista + Troca ou Cartão + Troca; Troca quando só a troca foi citada, sem dizer como paga a diferença.
+- Não identificada: só quando a conversa não indica nenhuma forma.
 
 interesse — a moto principal que o cliente quer (ou quer vender, se tipo_negocio for venda_para_loja/consignacao). marca e modelo como escritos normalmente (ex.: "Yamaha", "MT-07"). Use null quando não der para saber. ano: ano/modelo citado (ex.: "2022" ou "2021/2022") ou null.
 
-qualidade do atendimento (notas inteiras de 0 a 10; use 0 nas três se não houve resposta do vendedor):
-- cordialidade: educação, apresentação, tom.
+qualidade do atendimento (notas inteiras de 0 a 10; use 0 nas três se nenhum vendedor humano respondeu; com troca de vendedor, avalie o atendimento inteiro):
+- cordialidade: educação, apresentação, tom. Régua: 3 = seco ou ríspido, sem cumprimento, ignora o que o cliente disse; 6 = educado, mas frio: só responde, sem cumprimento nem nome; 8 = cumprimenta, trata o cliente pelo nome ou com gentileza, agradece, tom amistoso do começo ao fim; 10 = tudo do 8 e ainda acolhe a dúvida, a pressa ou a reclamação do cliente com empatia, sem exagero.
 - proatividade: fez perguntas de qualificação, mandou fotos/vídeos/detalhes, ofereceu alternativas quando não tinha a moto, fez follow-up, puxou para o fechamento.
-- clareza: respondeu exatamente o que foi perguntado, com valores e condições claros.
-Não avalie tempo de resposta — ele é medido à parte.
+- clareza: respondeu exatamente o que foi perguntado, com valores e condições claros. Régua: 3 = não responde o que foi perguntado, ou responde confuso ou contraditório; 6 = responde em parte ou vago ("tem sim", "depende"), sem o valor ou a condição pedidos; 8 = responde o que foi perguntado, com o preço ou a condição pedidos, em poucas mensagens; 10 = tudo do 8, completo e organizado (valor, entrada, parcelas, ano/km ou próximo passo), sem deixar pergunta sem resposta.
+Nota entre dois pontos da régua fica entre eles. Não avalie tempo de resposta — ele é medido à parte.
 
 prioridade_retomada — vale a pena o vendedor voltar a chamar esse cliente hoje?
 - alta: cliente com intenção clara de compra que ficou sem retorno ou parou perto de fechar.
@@ -132,6 +192,8 @@ roteiro — o que o VENDEDOR fez, cada item "sim", "nao" ou "nao_se_aplica" (use
 - pediu_fechamento: propôs sinal, reserva ou fechamento.
 - fez_follow_up: voltou a chamar quando o cliente parou de responder (nao_se_aplica se o cliente não sumiu).
 
+roteiro_por_vendedor — o mesmo roteiro separado por vendedor, para cada um responder pelo que fez: um item para cada vendedor humano que escreveu na conversa (inclusive "Equipe (app do Instagram)"), com "vendedor" igual ao nome do autor exatamente como aparece na conversa e os mesmos 8 itens. Marque só o que AQUELE vendedor fez nas mensagens dele: "sim" se ele fez; "nao" se a situação pedia enquanto ele atendia e ele não fez; "nao_se_aplica" se não pedia (ex.: o pagamento já tinha sido qualificado por outro vendedor). Mensagem automática não conta para ninguém; LEAD e robôs não entram. Cada "sim" do roteiro é "sim" de quem o fez. Sem vendedor humano, lista vazia.
+
 financeira: banco ou financeira citado na análise de crédito (ex.: "Santander", "BV", "Omni", "Itaú"), ou null.
 
 objecao — a principal objeção que o CLIENTE levantou: PRECO (achou caro), ENTRADA (falta entrada), PARCELA (parcela alta), CREDITO (medo/negativa de crédito), TROCA (avaliação da moto dele), FRETE (distância/entrega), CONFIANCA (medo de golpe, procedência, documentação), PRAZO_DECISAO (vai pensar, falar com alguém), OUTRA, NENHUMA.
@@ -144,6 +206,7 @@ CATEGORIAS = ["Naked", "Esportiva", "Trail/Adventure", "Custom/Cruiser", "Scoote
 OBJECOES = ["PRECO", "ENTRADA", "PARCELA", "CREDITO", "TROCA", "FRETE", "CONFIANCA", "PRAZO_DECISAO", "OUTRA", "NENHUMA"]
 ITENS_ROTEIRO = ["se_apresentou", "qualificou_pagamento", "apresentou_a_moto", "ofereceu_simulacao",
                  "ofereceu_alternativa", "convidou_visita", "pediu_fechamento", "fez_follow_up"]
+VALORES_ROTEIRO = ["sim", "nao", "nao_se_aplica"]
 GARGALOS = [
     "VENDA_FECHADA", "SEM_RESPOSTA_VEND", "VEND_NAO_SEGUIU", "SEM_RESPOSTA_LEAD", "SEM_ESTOQUE",
     "PRECO_ALTO", "SEM_ENTRADA", "FIN_REPROVADO", "COND_PAGTO", "AVALIACAO_TROCA", "FRETE_DISTANCIA",
@@ -200,7 +263,11 @@ OUTPUT_SCHEMA = {
         "moto_do_cliente": _objeto({"marca": _nullable("string"), "modelo": _nullable("string"), "ano": _nullable("string"),
                                     "km": _nullable("integer"), "valor_pedido": _nullable("number"),
                                     "valor_oferecido_loja": _nullable("number")}),
-        "roteiro": _objeto({k: {"type": "string", "enum": ["sim", "nao", "nao_se_aplica"]} for k in ITENS_ROTEIRO}),
+        "roteiro": _objeto({k: {"type": "string", "enum": VALORES_ROTEIRO} for k in ITENS_ROTEIRO}),
+        # v3.2 (spec 018): OPCIONAL, fora do "required" — classificação antiga sem ele continua válida (não é paga de
+        # novo). Quando vem, sanear_roteiro_por_vendedor() descarta o que não serve sem recusar a resposta.
+        "roteiro_por_vendedor": {"type": "array", "items": _objeto(
+            {"vendedor": {"type": "string"}, **{k: {"type": "string", "enum": VALORES_ROTEIRO} for k in ITENS_ROTEIRO}})},
         "financeira": _nullable("string"),
         "objecao": {"type": "string", "enum": OBJECOES},
         "resposta_objecao": {"type": "string"},
@@ -235,18 +302,20 @@ TRANSCRICOES_PATH = os.path.join(BASE_DIR, "dados", "transcricoes.json")
 
 def _carregar_transcricoes():
     """Transcrições feitas pelo 00_audios.py; chave = nome do arquivo no link do áudio."""
-    if not os.path.exists(TRANSCRICOES_PATH):
-        return {}
-    with open(TRANSCRICOES_PATH, "r", encoding="utf-8") as f:
-        return {k: v["texto"] for k, v in json.load(f).items()
-                if v.get("texto") and v["texto"] != "[sem fala]"}
+    return {k: v["texto"] for k, v in armazem.ler_rodada(TRANSCRICOES_PATH, {}).items()
+            if v.get("texto") and v["texto"] != "[sem fala]"}
 
 
 TRANSCRICOES = _carregar_transcricoes()
 
 
 def chave_audio(link):
-    return (link or "").split("?")[0].rsplit("/", 1)[-1]
+    """Igual à do 00_audios: nome do arquivo no link; no Instagram (sem nome de arquivo), o asset_id."""
+    nome = (link or "").split("?")[0].rsplit("/", 1)[-1]
+    if nome:
+        return nome
+    m = re.search(r"[?&]asset_id=(\d+)", link or "")
+    return f"ig_{m.group(1)}" if m else ""
 
 
 def mascarar_dados_pessoais(texto):
@@ -301,6 +370,84 @@ def hash_conversa(texto, modelo):
     return hashlib.sha256(f"{VERSAO_PROMPT}|{modelo}|{conteudo}".encode("utf-8")).hexdigest()[:16]
 
 
+def memoria_conversa(conv, atualizacoes=0):
+    """Marca o trecho coberto pela classificação; só avança junto de uma resposta válida."""
+    return {"quantidade_mensagens": len(conv["mensagens"]), "versao_prompt": VERSAO_PROMPT,
+            "atualizacoes": atualizacoes}
+
+
+def autores_humanos(mensagens):
+    """Quem da loja escreveu de verdade, na ordem em que aparece (a mesma regra do responsável em
+    operacao_local.papeis_atendimento): sem o cliente, sem mensagem automática, sem envio que falhou e sem autor vazio."""
+    return list(dict.fromkeys(m['autor'] for m in mensagens if not m.get('is_lead') and m.get('tipo') != 'template'
+                              and m.get('status') != 'Erro' and m.get('autor') and m['autor'] not in ('N/D', 'LEAD')))
+
+
+def _vendedores_no_roteiro(classificacao):
+    return {e.get("vendedor") for e in (classificacao or {}).get("roteiro_por_vendedor") or [] if isinstance(e, dict)}
+
+
+REVISAO_DO_ROTEIRO_POR_VENDEDOR = "v3.2"   # a primeira revisão do prompt que pede o checklist por vendedor
+
+
+def _revisao_antes_de(revisao, alvo=REVISAO_DO_ROTEIRO_POR_VENDEDOR):
+    """A classificação salva é de uma revisão do prompt anterior a `alvo`? Sem revisao_prompt = v3; fora do formato
+    vN.N, conta como anterior."""
+    def numeros(r):
+        achado = re.fullmatch(r"v(\d+(?:\.\d+)*)", str(r or "v3").strip())
+        return tuple(int(x) for x in achado.group(1).split(".")) if achado else None
+    atual = numeros(revisao)
+    return atual is None or atual < numeros(alvo)
+
+
+def preparar_requisicao(conv, data_ref, modelo, atual):
+    """Resumo anterior + contexto recente + novidades, se o prefixo antigo continua idêntico.
+    O hash usado pelo cache continua sendo o do histórico COMPLETO, nunca o do resumo enviado."""
+    completo = formatar_conversa(conv, data_ref)
+    memoria = (atual or {}).get("memoria") or {}
+    n = memoria.get("quantidade_mensagens")
+    rodadas = memoria.get("atualizacoes", 0)
+    if (not isinstance(n, int) or isinstance(n, bool) or not 0 < n < len(conv["mensagens"])
+            or not isinstance(rodadas, int) or not 0 <= rodadas < MAX_ATUALIZACOES_INCREMENTAIS
+            or memoria.get("versao_prompt") != VERSAO_PROMPT or atual.get("modelo") != modelo
+            or validar(atual.get("classificacao"))):
+        return completo, memoria_conversa(conv)
+
+    prefixo = dict(conv, mensagens=conv["mensagens"][:n])
+    if hash_conversa(formatar_conversa(prefixo, data_ref), modelo) != atual.get("hash"):
+        # Correção, mensagem antiga inserida/reordenada, transcrição nova ou metadados alterados.
+        return completo, memoria_conversa(conv)
+    if _revisao_antes_de(atual.get("revisao_prompt")) and \
+            set(autores_humanos(conv["mensagens"][:n])) - _vendedores_no_roteiro(atual["classificacao"]):
+        # Checklist por vendedor (v3.2): a classificação de antes da v3.2 não diz o que cada vendedor que já escreveu
+        # fez; só o histórico mostra (a conversa já ia para a IA de todo jeito). Uma vez só: depois da v3.2 vale a
+        # lista parcial (a IA pode pular quem mandou uma mensagem só e o saneamento tira nome que não bate); senão
+        # a conversa iria inteira para a IA a cada mensagem nova, para sempre.
+        return completo, memoria_conversa(conv)
+
+    contexto = formatar_conversa(dict(conv, mensagens=conv["mensagens"][max(0, n - MENSAGENS_DE_CONTEXTO):n]), data_ref)
+    novas = formatar_conversa(dict(conv, mensagens=conv["mensagens"][n:]), data_ref)
+    estado = mascarar_dados_pessoais(json.dumps(atual["classificacao"], ensure_ascii=False, separators=(",", ":")))
+    texto = (
+        "Atualize a classificação da MESMA conversa usando o estado anterior e as mensagens novas.\n"
+        "O estado anterior resume o histórico e pode conter interpretações: não o trate como fala literal. "
+        "Mantenha os fatos anteriores que continuam válidos; corrija-os se as novas falas os contradizem. "
+        "Avalie o atendimento inteiro, não só as novidades. O estágio é o mais avançado já atingido. "
+        "Reaplique as regras atuais a estagio_funil, gargalo e forma_pagamento: o estado anterior pode ter seguido "
+        "regras antigas, e o gargalo muda quando as novas falas trazem o motivo do cliente ou mudam a última fala humana. "
+        "Em roteiro_por_vendedor, mantenha os vendedores do estado anterior e atualize ou inclua quem escreveu abaixo. "
+        "Para evidência e resposta_objecao, use apenas falas literais abaixo ou citações já registradas "
+        "nesses campos do estado anterior. Não invente falas. Retorne o JSON completo do schema.\n\n"
+        f"Estado anterior (cobre {n} mensagens):\n{estado}\n\n"
+        "Contexto recente JÁ analisado (não são mensagens novas):\n" + contexto.split("Conversa:\n", 1)[1]
+        + "\n\nMensagens NOVAS:\n" + novas
+    )
+    # Em chats curtos, o resumo custa mais que o histórico. Exige economia de pelo menos 20%.
+    if len(texto) > len(completo) * 0.8:
+        return completo, memoria_conversa(conv)
+    return texto, memoria_conversa(conv, rodadas + 1)
+
+
 def config_requisicao():
     from google.genai import types
     # O Batch API ignora response_json_schema (testado em 22/09/2026: 1.790 de 1.790
@@ -316,7 +463,10 @@ def config_requisicao():
 
 
 def validar(dados, schema=OUTPUT_SCHEMA, caminho=""):
-    """Confere campos obrigatórios, enums e tipos. Retorna a lista de problemas."""
+    """Confere campos obrigatórios, enums e tipos. Retorna a lista de problemas.
+    Campo opcional (fora do "required", como roteiro_por_vendedor) não vira problema: a classificação antiga sem ele
+    continua válida (senão perdia a memória e o modo incremental). O que vem nele é conferido e saneado por
+    sanear_roteiro_por_vendedor(), na leitura da resposta."""
     if not isinstance(dados, dict):
         return [f"{caminho or 'resposta'} não é objeto"]
     problemas = []
@@ -345,8 +495,35 @@ def validar(dados, schema=OUTPUT_SCHEMA, caminho=""):
     return problemas
 
 
-def ler_resposta(response):
-    """Recebe um GenerateContentResponse; retorna (dict, erro)."""
+def _chave_nome(nome):
+    return " ".join(nome.split()).casefold()
+
+
+def sanear_roteiro_por_vendedor(dados, autores):
+    """roteiro_por_vendedor nunca recusa a classificação (ela seria paga de novo): fica o que dá para usar e o resto sai.
+    Vale só vendedor que é autor humano da conversa (autores_humanos; o nome volta exatamente ao do autor, ignorando
+    espaços e maiúsculas), um item por vendedor (o primeiro), só os itens do roteiro com sim/nao/nao_se_aplica. Sem a
+    lista de autores (lote enviado antes da v3.2) ou sem nada aproveitável, o campo sai e quem lê usa as regras."""
+    bruto = dados.pop("roteiro_por_vendedor", None)
+    if not autores or not isinstance(bruto, list):
+        return dados
+    por_nome = {_chave_nome(a): a for a in autores}
+    saneado = {}
+    for item in bruto:
+        if not isinstance(item, dict) or not isinstance(item.get("vendedor"), str):
+            continue
+        nome = por_nome.get(_chave_nome(item["vendedor"]))
+        marcas = {k: item[k] for k in ITENS_ROTEIRO if item.get(k) in VALORES_ROTEIRO}
+        if nome and nome not in saneado and marcas:
+            saneado[nome] = {"vendedor": nome, **marcas}
+    if saneado:
+        dados["roteiro_por_vendedor"] = list(saneado.values())
+    return dados
+
+
+def ler_resposta(response, autores=None):
+    """Recebe um GenerateContentResponse; retorna (dict, erro). autores: os vendedores humanos da conversa, para
+    conferir o roteiro_por_vendedor (sem eles, o campo sai)."""
     if response is None:
         return None, "sem_resposta"
     candidato = (response.candidates or [None])[0]
@@ -365,7 +542,7 @@ def ler_resposta(response):
         return None, "fora_do_formato: " + "; ".join(problemas[:3])
     for k in ("cordialidade", "proatividade", "clareza"):
         dados[k] = max(0, min(10, int(dados.get(k) or 0)))
-    return dados, None
+    return sanear_roteiro_por_vendedor(dados, autores), None
 
 
 def tokens_de(response):
@@ -384,10 +561,7 @@ def tokens_de(response):
 # ──────────────────────────────────────────────
 
 def carregar_json(path, padrao):
-    if os.path.exists(path):
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    return padrao
+    return armazem.ler_rodada(path, padrao)   # arquivo que não é da rodada (estado do lote): sempre o arquivo
 
 
 def salvar_json(path, dados):
@@ -395,16 +569,30 @@ def salvar_json(path, dados):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(dados, f, ensure_ascii=False, indent=1)
     os.replace(tmp, path)
+    armazem.acertar_rodada(path, dados)   # só a classificação vai ao banco (o estado do lote não é da rodada)
 
 
-def registrar(cache, chat_id, h, modelo, dados, tokens):
+def registrar(cache, chat_id, h, modelo, dados, tokens, memoria=None, tipo_api='classificacao', revisao_prompt=None):
     cache[chat_id] = {
         "hash": h,
         "modelo": modelo,
         "classificado_em": datetime.now().strftime("%Y-%m-%dT%H:%M"),
         "tokens": tokens,
         "classificacao": dados,
+        'tipo_api': tipo_api,
+        "revisao_prompt": revisao_prompt or REVISAO_PROMPT,   # qual texto classificou (fora do hash)
     }
+    if memoria is not None:
+        cache[chat_id]["memoria"] = memoria
+        cache[chat_id]['modo'] = 'incremental' if memoria.get('atualizacoes') else 'completa'
+
+
+def detalhes_analise(dados=None, memoria=None, economia=0):
+    dados, memoria = dados or {}, memoria or {}
+    return {'modo': 'incremental' if economia else 'completa',
+            'mensagens_analisadas': memoria.get('quantidade_mensagens'),
+            'funil': dados.get('estagio_funil'), 'gargalo': dados.get('gargalo'),
+            'prioridade': dados.get('prioridade_retomada')}
 
 
 # ──────────────────────────────────────────────
@@ -423,12 +611,25 @@ def segundos_para_tentar_de_novo(erro):
 def chamar_uma(client, modelo, config, chat_id, texto):
     """Uma conversa, com novas tentativas. Devolve a resposta ou None; erro de configuração (chave,
     modelo, requisição inválida) interrompe tudo."""
+    if os.environ.get('MRMOTOS_SEM_IA') == '1':
+        raise RuntimeError('Chamadas à IA bloqueadas por MRMOTOS_SEM_IA=1.')
     import httpx
     from google.genai import errors
     for tentativa in range(1, TENTATIVAS + 1):
+        inicio = time.monotonic()
+        economia = ECONOMIA_POR_CHAT.get(chat_id, 0)
         try:
-            return client.models.generate_content(model=modelo, contents=texto, config=config)
+            resp = client.models.generate_content(model=modelo, contents=operacao_local.anonimizar_payload(texto), config=config)
+            dados, erro = ler_resposta(resp)
+            operacao_local.registrar_uso('classificacao', modelo, tokens_de(resp), 'invalida' if erro else 'valida',
+                                        chat_id, economia_chars=economia,
+                                        detalhes=detalhes_analise(dados, MEMORIAS_POR_CHAT.get(chat_id), economia),
+                                        tentativa=tentativa, duracao_ms=round((time.monotonic() - inicio) * 1000))
+            return resp
         except errors.APIError as e:
+            operacao_local.registrar_uso('classificacao', modelo, {}, 'erro', chat_id,
+                                        tentativa=tentativa, codigo_http=e.code,
+                                        duracao_ms=round((time.monotonic() - inicio) * 1000))
             if e.code in (401, 402, 403, 404):
                 # chave, sem crédito na conta (Billing) ou modelo: vale para todas as chamadas
                 # seguintes também, não adianta insistir nem seguir para as outras conversas
@@ -445,6 +646,8 @@ def chamar_uma(client, modelo, config, chat_id, texto):
             print(f"   {chat_id}: erro {e.code}, nova tentativa em {espera:.0f}s...")
             time.sleep(espera)
         except (httpx.TransportError, ConnectionError) as e:
+            operacao_local.registrar_uso('classificacao', modelo, {}, 'erro', chat_id,
+                                        tentativa=tentativa, duracao_ms=round((time.monotonic() - inicio) * 1000))
             # queda de internet / DNS: espera e tenta de novo
             if tentativa == TENTATIVAS:
                 print(f"   {chat_id}: sem conexão ({e})")
@@ -453,11 +656,13 @@ def chamar_uma(client, modelo, config, chat_id, texto):
     return None
 
 
-def rodar_direto(client, pendentes, modelo, cache):
+def rodar_direto(client, pendentes, modelo, cache, memorias=None):
     """Chamadas diretas em paralelo: a atualização do dia (dezenas a centenas de conversas) termina em
     poucos minutos, em vez de esperar a fila do Batch API (que pode levar horas)."""
     from concurrent.futures import ThreadPoolExecutor, as_completed
     config = config_requisicao()
+    MEMORIAS_POR_CHAT.clear()
+    MEMORIAS_POR_CHAT.update(memorias or {})
     falhas = 0
     with ThreadPoolExecutor(CHAMADAS_PARALELAS) as ex:
         futuros = {ex.submit(chamar_uma, client, modelo, config, chat_id, texto): (chat_id, h)
@@ -469,12 +674,13 @@ def rodar_direto(client, pendentes, modelo, cache):
                 if resp is None:
                     falhas += 1
                     continue
-                dados, erro = ler_resposta(resp)
+                dados, erro = ler_resposta(resp, AUTORES_POR_CHAT.get(chat_id))
                 if erro:
                     print(f"   [{i}/{len(pendentes)}] {chat_id}: {erro}")
                     falhas += 1
                     continue
-                registrar(cache, chat_id, h, modelo, dados, tokens_de(resp))   # só esta thread mexe no cache
+                registrar(cache, chat_id, h, modelo, dados, tokens_de(resp),
+                          memoria=(memorias or {}).get(chat_id))   # só esta thread mexe no cache
                 print(f"   [{i}/{len(pendentes)}] {chat_id}: {dados['estagio_funil']} / {dados['gargalo']}")
                 if i % 25 == 0:
                     salvar_json(OUTPUT_PATH, cache)
@@ -509,7 +715,9 @@ def dividir_em_lotes(pendentes):
     return lotes
 
 
-def enviar_lotes(client, pendentes, modelo):
+def enviar_lotes(client, pendentes, modelo, memorias=None):
+    if os.environ.get('MRMOTOS_SEM_IA') == '1':
+        raise RuntimeError('Chamadas à IA bloqueadas por MRMOTOS_SEM_IA=1.')
     from google.genai import errors
     config = config_requisicao()
     jobs = []
@@ -523,19 +731,26 @@ def enviar_lotes(client, pendentes, modelo):
         n += 1
         requests = [
             {
-                "contents": [{"role": "user", "parts": [{"text": texto}]}],
+                "contents": [{"role": "user", "parts": [{"text": operacao_local.anonimizar_payload(texto)}]}],
                 "config": config,
                 "metadata": {"chat_id": chat_id},
             }
             for chat_id, _, texto in lote
         ]
+        inicio = time.monotonic()
         try:
             job = client.batches.create(
                 model=modelo,
                 src=requests,
                 config={"display_name": f"mrmotos-chatguru-{datetime.now():%Y%m%d-%H%M}-{n}"},
             )
+            operacao_local.registrar_uso('lote_envio', modelo, {}, 'valida',
+                                        detalhes={'quantidade_conversas': len(lote)},
+                                        duracao_ms=round((time.monotonic() - inicio) * 1000))
         except errors.APIError as e:
+            operacao_local.registrar_uso('lote_envio', modelo, {}, 'erro', codigo_http=e.code,
+                                        detalhes={'quantidade_conversas': len(lote)},
+                                        duracao_ms=round((time.monotonic() - inicio) * 1000))
             if e.code != 429:
                 raise
             # Cota de tokens enfileirados em lote. Na prática ela ficou abaixo dos 3M
@@ -557,8 +772,13 @@ def enviar_lotes(client, pendentes, modelo):
         # grava a cada lote para poder retomar mesmo se cair no meio
         salvar_json(BATCH_STATE_PATH, {
             "modelo": modelo,
+            "revisao_prompt": REVISAO_PROMPT,   # o texto pode mudar enquanto o lote está na fila
             "enviado_em": datetime.now().strftime("%Y-%m-%dT%H:%M"),
             "hashes": {chat_id: h for chat_id, h, _ in pendentes},
+            "memorias": memorias or {},  # fotografia no envio; o histórico pode mudar enquanto o lote roda
+            "economias_chars": ECONOMIA_POR_CHAT,
+            # vendedores de cada conversa no envio: a volta (talvez em outra execução) confere o roteiro_por_vendedor
+            "autores": {c: AUTORES_POR_CHAT[c] for c, _, _ in pendentes if c in AUTORES_POR_CHAT},
             "jobs": jobs,
         })
 
@@ -575,6 +795,8 @@ def acompanhar_lotes(client, cache, esperar=False):
     """Confere os lotes enviados. Sem esperar (o normal nas atualizações), olha uma vez e devolve
     (False, 0) se algum ainda está na fila do Google. Quando todos terminaram, grava as classificações
     e devolve (True, falhas)."""
+    if os.environ.get('MRMOTOS_SEM_IA') == '1':
+        raise RuntimeError('Consultas à IA bloqueadas por MRMOTOS_SEM_IA=1.')
     estado = carregar_json(BATCH_STATE_PATH, None)
     if not estado:
         print("   Nenhum lote pendente.")
@@ -585,7 +807,16 @@ def acompanhar_lotes(client, cache, esperar=False):
         for nome in jobs:
             if nome in finalizados:
                 continue
-            job = client.batches.get(name=nome)
+            inicio = time.monotonic()
+            try:
+                job = client.batches.get(name=nome)
+            except Exception:
+                operacao_local.registrar_uso('lote_consulta', estado['modelo'], {}, 'erro',
+                                            duracao_ms=round((time.monotonic() - inicio) * 1000))
+                raise
+            operacao_local.registrar_uso('lote_consulta', estado['modelo'], {}, 'valida',
+                                        detalhes={'estado_lote': job.state.name},
+                                        duracao_ms=round((time.monotonic() - inicio) * 1000))
             if job.state.name in ESTADOS_FINAIS:
                 finalizados[nome] = job
         pend = len(jobs) - len(finalizados)
@@ -602,20 +833,35 @@ def acompanhar_lotes(client, cache, esperar=False):
     for nome, job in finalizados.items():
         chat_ids = jobs[nome]["chat_ids"]
         if job.state.name != "JOB_STATE_SUCCEEDED":
+            for chat_id in chat_ids:
+                operacao_local.registrar_uso('classificacao_lote', estado['modelo'], {}, 'erro', chat_id,
+                                            evento=f'{nome}:{chat_id}:{estado["hashes"].get(chat_id)}',
+                                            detalhes={'estado_lote': job.state.name})
             print(f"   Lote {nome} terminou como {job.state.name}; {len(chat_ids)} conversas ficam para a próxima execução")
             falhas += len(chat_ids)
             continue
         for i, r in enumerate(job.dest.inlined_responses or []):
             chat_id = (r.metadata or {}).get("chat_id") or chat_ids[i]
             if r.error or not r.response:
+                operacao_local.registrar_uso('classificacao_lote', estado['modelo'], {}, 'erro', chat_id,
+                                            evento=f'{nome}:{chat_id}:{estado["hashes"].get(chat_id)}')
                 falhas += 1
                 continue
-            dados, erro = ler_resposta(r.response)
+            # lote de antes da v3.2 não guardou "autores": o roteiro_por_vendedor sai (nem estava no schema dele)
+            dados, erro = ler_resposta(r.response, (estado.get("autores") or {}).get(chat_id))
+            operacao_local.registrar_uso('classificacao_lote', estado['modelo'], tokens_de(r.response),
+                                        'invalida' if erro else 'valida', chat_id,
+                                        evento=f'{nome}:{chat_id}:{estado["hashes"].get(chat_id)}',
+                                        economia_chars=estado.get('economias_chars', {}).get(chat_id, 0),
+                                        detalhes=detalhes_analise(dados, estado.get('memorias', {}).get(chat_id),
+                                                                estado.get('economias_chars', {}).get(chat_id, 0)))
             if erro:
                 falhas += 1
                 motivos[erro.split(":")[0]] += 1
                 continue
-            registrar(cache, chat_id, estado["hashes"].get(chat_id), estado["modelo"], dados, tokens_de(r.response))
+            registrar(cache, chat_id, estado["hashes"].get(chat_id), estado["modelo"], dados, tokens_de(r.response),
+                      memoria=estado.get("memorias", {}).get(chat_id), tipo_api='classificacao_lote',
+                      revisao_prompt=estado.get("revisao_prompt", "v3"))   # lote de antes da v3.1: texto v3
     salvar_json(OUTPUT_PATH, cache)
     os.remove(BATCH_STATE_PATH)
     if motivos:
@@ -640,15 +886,41 @@ def codigo_saida(falhas, total, em_lote=False):
     return 2 if (falhas or em_lote) else 0
 
 
+def limite_sem_confirmar():
+    """MRMOTOS_IA_LIMITE (inteiro >= 0, passado pela vigia) ou None: sem limite, como sempre foi."""
+    valor = (os.environ.get(VAR_LIMITE_IA) or "").strip()
+    return int(valor) if valor.isdigit() else None
+
+
+def tirar_espera():
+    """O 02 mandou as pendentes (ou não há nenhuma): o lote não espera mais a confirmação do gerente."""
+    try:
+        os.remove(IA_AGUARDANDO_PATH)
+    except FileNotFoundError:
+        pass
+
+
 def main():
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')   # console/arquivo do Windows em cp1252
     ap = argparse.ArgumentParser(description="Classifica as conversas do ChatGuru com Gemini")
     ap.add_argument("--modelo", default=MODELO_PADRAO)
     ap.add_argument("--amostra", type=int, help="classifica N conversas pendentes (sorteadas) em chamadas diretas")
     ap.add_argument("--estimar", action="store_true", help="só conta o que está pendente")
+    ap.add_argument("--preparar-incremental", action="store_true", help="prepara as análises já válidas, sem chamar a API")
     ap.add_argument("--retomar", action="store_true", help="espera os lotes já enviados terminarem e baixa o resultado")
     ap.add_argument("--limite", type=int, help="envia no máximo N conversas pendentes em lote (teste do Batch API)")
     args = ap.parse_args()
+
+    if args.preparar_incremental:
+        # Usa a mesma trava do pipeline: preparar o cache não pode sobrescrever respostas
+        # de uma atualização que esteja classificando ao mesmo tempo.
+        spec = importlib.util.spec_from_file_location("atualizar_memoria", os.path.join(BASE_DIR, "atualizar.py"))
+        atualizar = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(atualizar)
+        trava_preparacao = atualizar.travar()
+        if trava_preparacao is None:
+            print("Outra atualização está rodando. Prepare o cache depois que ela terminar.")
+            return atualizar.OCUPADO
 
     print("=" * 60)
     print("FASE 1.5: CLASSIFICACAO COM IA")
@@ -656,7 +928,7 @@ def main():
 
     cache = carregar_json(OUTPUT_PATH, {})
 
-    if not args.estimar:
+    if not (args.estimar or args.preparar_incremental):
         try:
             from google import genai
         except ImportError:
@@ -666,7 +938,7 @@ def main():
         client = genai.Client()
 
     em_lote = set()
-    if args.retomar or os.path.exists(BATCH_STATE_PATH):
+    if not args.preparar_incremental and (args.retomar or os.path.exists(BATCH_STATE_PATH)):
         if args.estimar:
             print("   Existem lotes em andamento; rode com --retomar para baixá-los.")
             return 0
@@ -681,13 +953,16 @@ def main():
             em_lote = chat_ids_em_lote()
             print(f"   Lote ainda na fila do Google ({len(em_lote):,} conversas): elas seguem com a classificação anterior.")
 
-    with open(INPUT_PATH, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    data = armazem.ler_rodada(INPUT_PATH, None)
+    if data is None:
+        raise FileNotFoundError(INPUT_PATH)   # como o open() de antes: sem o 01, não há o que classificar
     conversas = data["conversas"]
     iso_ref = max((c['metricas'].get('ultima_mensagem_iso') or '' for c in conversas), default='')
     data_ref = datetime.strptime(iso_ref, "%Y-%m-%dT%H:%M").strftime("%d/%m/%Y %H:%M") if iso_ref else '—'
 
-    pendentes = []
+    pendentes, memorias = [], {}
+    preparados = incrementais = chars_completos = esperando = 0
+    agora = datetime.now()
     for conv in conversas:
         if conv['chat_id'] in em_lote:
             continue   # já está no lote em andamento
@@ -695,16 +970,45 @@ def main():
         h = hash_conversa(texto, args.modelo)
         atual = cache.get(conv['chat_id'])
         if atual and atual.get("hash") == h:
+            # Migração local: só associa memória quando a análise cobre exatamente esta conversa.
+            # Não muda o hash, a resposta ou os tokens; não dispara reclassificação.
+            if not args.estimar and not atual.get("memoria") and not validar(atual.get("classificacao")):
+                atual["memoria"] = memoria_conversa(conv)
+                preparados += 1
             continue
+        if esperando_sellflux(conv, agora):
+            esperando += 1
+            continue
+        tamanho_completo = len(texto)
+        chars_completos += tamanho_completo
+        AUTORES_POR_CHAT[conv['chat_id']] = autores_humanos(conv['mensagens'])
+        texto, memoria = preparar_requisicao(conv, data_ref, args.modelo, atual)
+        memorias[conv['chat_id']] = memoria
+        incrementais += bool(memoria["atualizacoes"])
         pendentes.append((conv['chat_id'], h, texto))
+        ECONOMIA_POR_CHAT[conv['chat_id']] = tamanho_completo - len(texto)
+
+    if preparados:
+        salvar_json(OUTPUT_PATH, cache)
+        print(f"   Memória preparada localmente: {preparados:,} análises, sem chamadas à API.")
+    if args.preparar_incremental:
+        print(f"   Preparação concluída. {len(pendentes):,} conversas alteradas aguardam análise normal.")
+        trava_preparacao.close()
+        return 0
 
     total_chars = sum(len(t) for _, _, t in pendentes)
-    print(f"\n   {len(conversas):,} conversas | {len(conversas) - len(pendentes) - len(em_lote):,} já classificadas | "
+    print(f"\n   {len(conversas):,} conversas | {len(conversas) - len(pendentes) - len(em_lote) - esperando:,} já classificadas | "
           f"{len(pendentes):,} pendentes (~{total_chars / 3.5 / 1e6:.2f}M tokens de conversa)"
-          + (f" | {len(em_lote):,} no lote em andamento" if em_lote else ""))
+          + (f" | {len(em_lote):,} no lote em andamento" if em_lote else "")
+          + (f" | {esperando:,} do SellFlux esperando {ESPERA_SELLFLUX_MIN} min sem mensagem" if esperando else ""))
     print(f"   Modelo: {args.modelo} (raciocínio: {NIVEL_RACIOCINIO})")
+    if pendentes:
+        print(f"   Contexto: {incrementais:,} incrementais, {len(pendentes) - incrementais:,} completas; "
+              f"~{(chars_completos - total_chars) / 3.5:,.0f} tokens de texto evitados (estimativa; prompt/schema à parte).")
 
     if args.estimar or not pendentes:
+        if not args.estimar:
+            tirar_espera()   # nada pendente: não há lote esperando a confirmação
         return 2 if em_lote else 0
 
     # Piloto: sempre em chamadas diretas e só com N conversas, qualquer que seja o total pendente
@@ -712,7 +1016,7 @@ def main():
         random.seed(42)
         amostra = random.sample(pendentes, min(args.amostra, len(pendentes)))
         print(f"\n[>] Piloto com {len(amostra)} conversas (chamadas diretas)...")
-        falhas = rodar_direto(client, amostra, args.modelo, cache)
+        falhas = rodar_direto(client, amostra, args.modelo, cache, memorias=memorias)
         resumo_tokens(cache, [c for c, _, _ in amostra])
         print(f"   [OK] {len(amostra) - falhas} classificadas, {falhas} falhas → {OUTPUT_PATH}")
         return codigo_saida(falhas, len(amostra))
@@ -720,10 +1024,19 @@ def main():
     if args.limite:
         pendentes = pendentes[:args.limite]
 
+    limite_ia = limite_sem_confirmar()
+    if limite_ia is not None and len(pendentes) > limite_ia:
+        salvar_json(IA_AGUARDANDO_PATH, {"pendentes": len(pendentes), "limite": limite_ia,
+                                         "em": datetime.now().strftime("%Y-%m-%dT%H:%M:%S")})
+        print(f"\n⏸  IA não rodou: {len(pendentes):,} conversas pendentes, acima do limite desta rodada ({limite_ia}). "
+              "O gerente confirma o lote pelo painel.")
+        return AGUARDANDO_CONFIRMACAO
+
     # Poucas conversas (atualização do dia): chamada direta é mais rápida que esperar a fila do lote
     if len(pendentes) <= LIMITE_CHAMADA_DIRETA and not args.limite:
         print(f"\n[>] {len(pendentes)} conversas: chamadas diretas, {CHAMADAS_PARALELAS} em paralelo (até {LIMITE_CHAMADA_DIRETA} não compensa esperar o lote)...")
-        falhas = rodar_direto(client, pendentes, args.modelo, cache)
+        falhas = rodar_direto(client, pendentes, args.modelo, cache, memorias=memorias)
+        tirar_espera()   # só depois de mandar: se quebrar no meio, a espera fica e a vigia segue com o limite
         resumo_tokens(cache, [c for c, _, _ in pendentes])
         print(f"   [OK] {len(pendentes) - falhas} classificadas, {falhas} falhas → {OUTPUT_PATH}")
         if falhas:
@@ -735,7 +1048,8 @@ def main():
         return 2
 
     print(f"\n[>] Enviando {len(pendentes):,} conversas (Batch API)...")
-    enviar_lotes(client, pendentes, args.modelo)
+    enviar_lotes(client, pendentes, args.modelo, memorias=memorias)
+    tirar_espera()   # o lote confirmado saiu (com outro lote ainda na fila, acima, nada sai e a espera fica)
     print("   Lote enviado. O painel segue com as classificações anteriores; cada atualização confere se ele")
     print("   terminou (normalmente minutos a poucas horas; limite 48h). Para esperar agora: --retomar")
     return 2

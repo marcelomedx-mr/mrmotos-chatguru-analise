@@ -1,0 +1,134 @@
+{
+  "title": "GET /api/estoque",
+  "x-versao": 2,
+  "x-proibidos": ["placa", "placa_final", "chassi", "renavam", "rm_id", "cpf", "telefone", "comprador", "cliente"],
+  "type": "object",
+  "required": ["versao", "gerado_em", "fontes", "motos", "faltam_no_site", "retirar_do_site", "saidas", "vendas_rm",
+               "devolucoes_rm", "fora_do_site", "codigos_ativos", "divergencias_codigo", "cobertura_dossie"],
+  "properties": {
+    "versao": {"const": 2},
+    "gerado_em": {"type": "string"},
+    "fontes": {
+      "type": "object",
+      "required": ["dossie", "site_listado_em", "alertas_ate", "ultima_rodada_em", "ultima_rodada_inicio"],
+      "properties": {
+        "dossie": {"type": "string"},
+        "site_listado_em": {"type": ["string", "null"]},
+        "alertas_ate": {"type": ["string", "null"]},
+        "ultima_rodada_em": {"type": ["string", "null"]},
+        "ultima_rodada_inicio": {"type": ["string", "null"]}
+      }
+    },
+    "motos": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["slug", "codigo", "url", "titulo", "marca", "preco", "thumb", "status", "na_ultima_listagem",
+                     "criado_em", "entrada_rm", "cor", "dossie"],
+        "properties": {
+          "slug": {"type": "string"},
+          "codigo": {"type": ["string", "null"]},
+          "url": {"type": "string"},
+          "titulo": {"type": ["string", "null"]},
+          "marca": {"type": ["string", "null"]},
+          "preco": {"type": ["number", "null"]},
+          "thumb": {"type": ["string", "null"]},
+          "status": {"type": "string"},
+          "na_ultima_listagem": {"type": "boolean"},
+          "criado_em": {"type": ["string", "null"]},
+          "entrada_rm": {"type": ["string", "null"]},
+          "cor": {"type": ["string", "null"]},
+          "dossie": {
+            "type": "object",
+            "required": ["estado", "aprovado_em", "mensagem", "preco"],
+            "properties": {
+              "estado": {"enum": ["aprovado", "em_revisao"]},
+              "aprovado_em": {"type": ["string", "null"]},
+              "mensagem": {"type": ["string", "null"]},
+              "preco": {"type": ["number", "null"]}
+            }
+          }
+        }
+      }
+    },
+    "faltam_no_site": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["veiculo", "ano", "cor", "km", "entrada", "codigo"],
+        "properties": {
+          "veiculo": {"type": ["string", "null"]},
+          "ano": {"type": ["string", "null"]},
+          "cor": {"type": ["string", "null"]},
+          "km": {"type": ["integer", "number", "string", "null"]},
+          "entrada": {"type": ["string", "null"]},
+          "codigo": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "retirar_do_site": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["slug", "url", "titulo", "motivo", "data", "origem", "codigo"],
+        "properties": {
+          "slug": {"type": "string"},
+          "url": {"type": "string"},
+          "titulo": {"type": ["string", "null"]},
+          "motivo": {"enum": ["venda", "devolucao"]},
+          "data": {"type": "string"},
+          "origem": {"enum": ["revendamais", "painel"]},
+          "codigo": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "saidas": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["motivo", "data", "fonte", "slug", "titulo", "marca", "thumb", "entrada_rm", "codigo"],
+        "properties": {
+          "motivo": {"enum": ["venda", "devolucao"]},
+          "data": {"type": "string"},
+          "fonte": {"enum": ["revendamais", "painel"]},
+          "slug": {"type": "string"},
+          "titulo": {"type": ["string", "null"]},
+          "marca": {"type": ["string", "null"]},
+          "thumb": {"type": ["string", "null"]},
+          "entrada_rm": {"type": ["string", "null"]},
+          "codigo": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "vendas_rm": {"type": "array", "items": {"$ref": "#/definitions/lancamento"}},
+    "devolucoes_rm": {"type": "array", "items": {"$ref": "#/definitions/lancamento"}},
+    "fora_do_site": {"type": "array", "items": {"type": "string"}},
+    "codigos_ativos": {"type": "boolean"},
+    "divergencias_codigo": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["tipo", "slug", "codigo"],
+        "properties": {"tipo": {"type": ["string", "null"]}, "slug": {"type": ["string", "null"]},
+                       "codigo": {"type": ["string", "null"]}}
+      }
+    },
+    "cobertura_dossie": {
+      "type": "object",
+      "required": ["aprovados", "disponiveis"],
+      "properties": {"aprovados": {"type": "integer"}, "disponiveis": {"type": "integer"}}
+    }
+  },
+  "definitions": {
+    "lancamento": {
+      "type": "object",
+      "required": ["veiculo", "ano", "data", "url"],
+      "properties": {
+        "veiculo": {"type": "string"},
+        "ano": {"type": ["string", "null"]},
+        "data": {"type": "string"},
+        "url": {"type": ["string", "null"]}
+      }
+    }
+  }
+}

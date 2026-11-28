@@ -1,0 +1,16 @@
+{
+  "versao": 1,
+  "gerado_em": "2026-11-03T10:00:00",
+  "inicio": "2026-09-24",
+  "atualizado_em": "2026-11-03",
+  "lido_em": "2026-11-03T09:00:00",
+  "importado_do_painel_em": "2026-11-01T16:00:00",
+  "motos": {
+    "https://mrmotos.com.br/motos/moto-teste-2024-2024/": {
+      "slug": "moto-teste-2024-2024", "codigo": "MR29001", "nome": "MOTO TESTE 2024/2024", "marca": "Marca Teste",
+      "ano_modelo": "2024", "primeira_vez": "2026-09-24", "ultima_vez": "2026-11-03",
+      "precos": [["2026-09-24", 21000], ["2026-10-15", 20000]], "ausente_desde": null, "ausente_ate": null,
+      "saiu": false, "data_publicacao_site": "2026-09-24", "km": 8000, "documentacao_ok": true
+    }
+  }
+}

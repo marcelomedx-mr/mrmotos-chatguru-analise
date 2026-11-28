@@ -7,6 +7,7 @@
 // e falha se aparecer erro de JavaScript ou se algum nome malicioso da base executar código.
 // Requer o pacote "playwright" (npm i -g playwright) e o Chromium dele.
 
+const { sortearPorta } = require('./porta_livre');
 const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
@@ -26,11 +27,20 @@ async function esperarPorta(url, tentativas = 50) {
     throw new Error('servidor não respondeu em ' + url);
 }
 
+// Pelo menu lateral, como a equipe faz; no celular ele é uma gaveta que abre pelo "Mais" da barra de abas
+// (visual Apple) ou pelo botão do topo
+async function escolherAba(page, aba) {
+    if (await page.locator('[data-tabbar="mais"]').isVisible()) await page.click('[data-tabbar="mais"]');
+    else if (await page.locator('#btnMenu').isVisible()) await page.click('#btnMenu');
+    await page.click(`.nav-tab[data-tab="${aba}"]`);
+}
+
 (async () => {
     const base = path.resolve(process.argv[2] || '.');
     const prints = process.argv[3] ? path.resolve(process.argv[3]) : null;
     if (prints) fs.mkdirSync(prints, { recursive: true });
-    const porta = 8700 + Math.floor(Math.random() * 90);
+    // Fora das portas da loja e dos previews (a 8700-8789 tinha o Dossiê e o ig-intel): test_portas_dos_testes.py
+    const porta = await sortearPorta(() => 9100 + Math.floor(Math.random() * 90));
     const srv = spawn(process.env.PYTHON || 'python3', [path.join(base, 'servidor.py'), '--so-local', '--sem-senha', '--sem-vigia', '--porta', String(porta)],
         { cwd: base, stdio: 'ignore' });
     const url = `http://127.0.0.1:${porta}/`;
@@ -40,7 +50,7 @@ async function esperarPorta(url, tentativas = 50) {
     let browser;
     try {
         await esperarPorta(url);
-        browser = await chromium.launch(exe ? { executablePath: exe } : {});
+        browser = await chromium.launch(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH } : exe ? { executablePath: exe } : {});
         for (const [nome, viewport] of [['largo', { width: 1440, height: 900 }], ['lateral', { width: 480, height: 900 }], ['celular', { width: 390, height: 844 }]]) {
             const page = await browser.newPage({ viewport });
             page.on('pageerror', e => problemas.push(`[${nome}] erro de JS: ${e.message}`));
@@ -52,20 +62,54 @@ async function esperarPorta(url, tentativas = 50) {
                 body: fs.readFileSync(path.join(__dirname, '..', 'dashboard', 'vendor', 'chart.umd.min.js')) }));
             await page.goto(url, { waitUntil: 'load' });
             await page.waitForTimeout(600);
-            const abas = await page.$$eval('.nav-tab', els => els.map(e => e.dataset.tab));
+            // Aviso rejeitado antigo: uma importação posterior deve encerrá-lo. Avisos surgidos
+            // durante a rodada e atualizações com falha continuam visíveis.
+            if (nome === 'largo') {
+                const horario = minutos => new Date(Date.now() - minutos * 60000).toISOString();
+                const antigo = { texto: 'CSV antigo rejeitado', em: horario(10) };
+                let statusTeste = { aviso_vigia: antigo, avisos: [], arquivos: ['corrigido.csv'],
+                    iniciado_em: horario(8), concluido_em: horario(5), ok: true, em_andamento: false };
+                await page.route('**/api/status', r => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(statusTeste) }));
+                await page.reload();
+                await page.waitForTimeout(400);
+                if (await page.locator('#headerUpdate').isVisible()) problemas.push('aviso resolvido ainda visível');
+                statusTeste = { ...statusTeste, aviso_vigia: { texto: 'CSV novo rejeitado', em: horario(7) } };
+                await page.reload();
+                await page.waitForTimeout(400);
+                if (!(await page.locator('#headerUpdate').innerText()).includes('pendências') || !(await page.locator('#systemWarnings').textContent()).includes('CSV novo rejeitado')) problemas.push('aviso novo ocultado');
+                statusTeste = { ...statusTeste, aviso_vigia: antigo, ok: false };
+                await page.reload();
+                await page.waitForTimeout(400);
+                if (!(await page.locator('#headerUpdate').innerText()).includes('pendências') || !(await page.locator('#systemWarnings').textContent()).includes('CSV antigo rejeitado')) problemas.push('aviso ocultado após falha');
+                statusTeste = { avisos: [], arquivos: ['novo.csv'], iniciado_em: horario(4), concluido_em: horario(2), ok:true, em_andamento:false,
+                    ultima_execucao: { concluido_em:horario(5), avisos:['áudio antigo vencido'], etapas:{painel:'ok'} } };
+                await page.reload();
+                await page.waitForTimeout(400);
+                if (await page.locator('#headerUpdate').isVisible() || !(await page.locator('#systemWarnings').textContent()).includes('Sem pendências')) problemas.push('rodada concluída não encerrou aviso anterior');
+                await page.unroute('**/api/status');
+                await page.reload();
+                await page.waitForTimeout(400);
+            }
+            const abas = await page.$$eval('.nav-tab:not([hidden])', els => els.map(e => e.dataset.tab));   // Histórico da IA desligado
             for (const aba of abas) {
-                await page.click(`.nav-tab[data-tab="${aba}"]`);
+                await escolherAba(page, aba);
                 await page.waitForTimeout(350);
                 if (prints) await page.screenshot({ path: path.join(prints, `${nome}-${aba}.png`), fullPage: nome === 'largo' });
             }
             // Fila: passa o mouse em tudo (dispara onmouseover injetado, se houver)
-            await page.click('.nav-tab[data-tab="opportunities"]');
+            await escolherAba(page, 'opportunities');
+            // No celular, grupo, prioridade e janela ficam atrás do "Ajustar" (revisão do celular, 2026-11-04)
+            const ajustar = page.locator('#oppAjustar');
+            if (await ajustar.isVisible() && (await ajustar.getAttribute('aria-expanded')) !== 'true') await ajustar.click();
+            if (!(await page.locator('#queueFilters').evaluate(el => el.open))) await page.locator('#queueFilters summary').click();
             await page.selectOption('#oppPrioridade', 'alta,media,baixa').catch(() => {});
             await page.selectOption('#oppJanela', '').catch(() => {});
             await page.waitForTimeout(300);
-            for (const el of (await page.$$('#oppBody button, #oppBody td')).slice(0, 80)) await el.hover().catch(() => {});
+            // Prazo curto: um elemento coberto por outro esperava 30 s antes de desistir, e 80 deles estouravam o CI.
+            // Cobertura de verdade é conferida no teste do sandbox (célula da fila no celular)
+            for (const el of (await page.$$('#oppBody button, #oppBody td')).slice(0, 80)) await el.hover({ timeout: 2000 }).catch(() => {});
             // Ficha de um lead com nome malicioso e de um lead comum
-            await page.click('.nav-tab[data-tab="leads"]');
+            await escolherAba(page, 'leads');
             await page.fill('#filterSearch', 'onmouseover');
             await page.waitForTimeout(400);
             const linha = await page.$('#leadsTableBody tr');

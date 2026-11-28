@@ -12,13 +12,16 @@ Cada execução junta histórico + caixa de entrada, descarta mensagens já regi
 (as exportações se sobrepõem) e, ao final, move os arquivos de raw/ para csv_processados/.
 """
 
+import codecs
 import csv
 import glob
+import gzip
 import json
 import re
 import os
 import shutil
 import sys
+import unicodedata
 from datetime import datetime, timedelta
 from collections import Counter, defaultdict
 
@@ -26,9 +29,33 @@ from collections import Counter, defaultdict
 # CONFIGURAÇÃO
 # ──────────────────────────────────────────────
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, BASE_DIR)
+import armazem  # noqa: E402  (conversas processadas também no dados/painel.db, spec 016 etapa 7b)
+import gamificacao  # noqa: E402  (horário da loja: o mesmo do jogo, da avaliação e da tela, spec 019)
 RAW_DIR = os.path.join(BASE_DIR, "raw")
 PROCESSADOS_DIR = os.path.join(BASE_DIR, "csv_processados")
 OUTPUT_PATH = os.path.join(BASE_DIR, "dados", "conversas_processadas.json")
+INGESTAO_PATH = os.path.join(BASE_DIR, 'dados', 'ingestao_csv.json.gz')
+VERSAO_INGESTAO = 1
+
+
+def assinaturas(caminhos):
+    return [[os.path.basename(p), os.stat(p).st_size, os.stat(p).st_mtime_ns] for p in caminhos]
+
+
+def carregar_ingestao(historico):
+    """Cache descartável; arquivo alterado/removido/reordenado exige reconstrução."""
+    if os.environ.get('MRMOTOS_RECONSTRUIR_CSV') == '1':
+        return None
+    try:
+        with gzip.open(INGESTAO_PATH, 'rt', encoding='utf-8') as f:
+            estado = json.load(f)
+        anteriores = estado['arquivos']
+        if estado['versao'] == VERSAO_INGESTAO and assinaturas(historico[:len(anteriores)]) == anteriores:
+            return estado
+    except (OSError, ValueError, KeyError, TypeError, EOFError):
+        pass
+    return None
 
 # ──────────────────────────────────────────────
 # FUNÇÕES DE PARSING
@@ -72,6 +99,47 @@ def extract_seller_prefix(text):
         clean_text = text[match.end():].strip()
         return prefix, clean_text
     return None, text
+
+
+# Etiquetas que a equipe põe no nome do chat e que não são a moto: status, intenção, canal de origem e pagamento.
+# Saem das pontas do interesse_tag (com as palavras de ligação que sobram entre elas e a moto). Status, tipo de negócio
+# e canal continuam lidos do nome inteiro. Bateria de usabilidade de 2026-11-04 (A·F01-001): a tela mostrava
+# "COMPROU XRE 300", "O TIGER 900" (de "QUERO TIGER 900") e "WHATSAPP" como moto. Só muda o campo derivado: o nome
+# do chat que vai para a IA é o mesmo, e o carimbo (hash) da classificação não muda.
+ETIQUETAS_NAO_MOTO = frozenset((
+    'COMPROU', 'COMPRA', 'COMPRAR', 'COMPRADOR', 'COMPRADORA', 'QUER', 'QUERO', 'VENDER', 'VENDA', 'TROCA', 'TROCAR',
+    'CONSIGNACAO', 'CONSIGNADA', 'CONSIGNADO', 'CONSIGNAR', 'CONSIGNANTE', 'CONSIGNADOR', 'DONO', 'SOMENTE',
+    'REPASSE', 'INTERESSE', 'INTERESSADO', 'INTERESSADA',
+    'AVALIACAO', 'FINANCIAMENTO', 'FINANCIAR', 'PROMISSORIA', 'QUALIFICAR', 'QUALIFICADO', 'QUALIFICADA', 'POS',
+    'OLX', 'MOBIAUTO', 'WEBMOTORS', 'SITE', 'SHOWROOM', 'INSTAGRAM', 'INSTA', 'FACEBOOK', 'FACE', 'WHATSAPP', 'WPP',
+    'ZAP', 'ADS', 'MOTO', 'MOTOS', 'MODELO', 'CLIENTE', 'DAR',
+))
+LIGACOES_NAS_PONTAS = frozenset(('A', 'O', 'AS', 'OS', 'UM', 'UMA', 'DE', 'DA', 'DO', 'NA', 'NO', 'EM', 'E', 'OU',
+                                 'PARA', 'POR', 'COM'))
+UFS = 'AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO'
+# Sigla seguida de número é moto, não estado: "MT-07", "MT 09" (Yamaha) não são Mato Grosso
+RE_UF = re.compile(r'\b(' + UFS + r')\b(?!\s*-?\s*\d)')
+
+
+def _sem_acento(texto):
+    return ''.join(c for c in unicodedata.normalize('NFKD', texto) if not unicodedata.combining(c))
+
+
+def limpar_interesse_do_chat(texto):
+    """Interesse lido do nome do chat sem as etiquetas nas pontas ("COMPROU XRE 300" -> "XRE 300",
+    "TIGER 800 REPASSE" -> "TIGER 800"). Só etiqueta (ex.: "WHATSAPP", "CONSIGNAÇÃO") -> None: não é moto."""
+    palavras = (texto or '').split()
+
+    def descartavel(palavra):
+        # "COMPRAR/TROCAR": cada pedaço entre barras é etiqueta
+        pedacos = [p.strip('.,;:!?\\()[]{}"\'_*|-') for p in _sem_acento(palavra).upper().split('/')]
+        return all(not p or p in ETIQUETAS_NAO_MOTO or p in LIGACOES_NAS_PONTAS for p in pedacos)
+
+    while palavras and descartavel(palavras[0]):
+        palavras.pop(0)
+    while palavras and descartavel(palavras[-1]):
+        palavras.pop()
+    return ' '.join(palavras) or None
 
 
 def extract_chat_tags(chat_name):
@@ -122,30 +190,30 @@ def extract_chat_tags(chat_name):
     # 4. Dividir partes por hífen, asterisco ou pipe
     parts = [p.strip() for p in re.split(r'[-*|]', chat_name) if p.strip()]
     if parts:
-        tags['nome_limpo'] = parts[0]
-        
-        for part in parts[1:]:
+        tags['nome_limpo'] = parts[0]   # o nome do cliente continua cortado como sempre
+        # Para o interesse e a localização, o hífen entre letra e número fica: "MT-07" é a moto inteira
+        partes = [p.strip() for p in re.split(r'[*|]|(?<![A-Za-z])-|-(?!\d)', chat_name) if p.strip()]
+
+        for part in partes[1:]:
             p_up = part.upper()
-            
+
             # Detectar estado/cidade na tag (ex: "ITAUÇU GO" ou "GOIÂNIA" ou "DF")
-            loc_match = re.search(r'\b(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)\b', p_up)
+            loc_match = RE_UF.search(p_up)
             if loc_match and len(part.split()) <= 4:
                 tags['estado_tag'] = loc_match.group(1)
-                city = re.sub(r'\b(AC|AL|AP|AM|BA|CE|DF|ES|GO|MA|MT|MS|MG|PA|PB|PR|PE|PI|RJ|RN|RS|RO|RR|SC|SP|SE|TO)\b', '', part, flags=re.IGNORECASE).strip()
+                city = re.sub(r'\b(' + UFS + r')\b', '', part, flags=re.IGNORECASE).strip()
                 if city:
                     tags['cidade_tag'] = city
                 continue
-                
-            # Limpar prefixos e extrair interesse
-            clean = re.sub(r'^(QUER\s+VENDER|VENDER|QUER\s+COMPRAR|COMPRAR|QUER|INTERESSE|OLX|MOTO)\s*', '', part, flags=re.IGNORECASE).strip()
-            clean = re.sub(r'\s*-\s*\d{4}/\d{4}.*$', '', clean).strip()
+
+            # Tirar o ano (fabricação/modelo, vai para ano_tag) e as etiquetas que não são a moto
+            clean = re.sub(r'\s*-\s*\d{4}/\d{4}.*$', '', part).strip()
             clean = re.sub(r'\s*\d{4}/\d{4}.*$', '', clean).strip()
-            
-            if clean and clean.upper() not in ('OLX', 'CONSIGNAÇÃO', 'CONSIGNACAO', 'REPASSE', 'VENDER', 'COMPRAR', 'QUER',
-                                               'TROCA', 'TROCAR', 'COMPROU'):
-                if not tags['interesse_tag']:
-                    tags['interesse_tag'] = clean
-                    
+            clean = limpar_interesse_do_chat(clean)
+
+            if clean and not tags['interesse_tag']:
+                tags['interesse_tag'] = clean
+
     # Padrão fallback para interesse
     if not tags['interesse_tag']:
         fallback_patterns = [
@@ -158,9 +226,9 @@ def extract_chat_tags(chat_name):
         for pat in fallback_patterns:
             m = re.search(pat, chat_name, re.IGNORECASE)
             if m:
-                tags['interesse_tag'] = m.group(1).strip()
+                tags['interesse_tag'] = limpar_interesse_do_chat(m.group(1))
                 break
-                
+
     return tags
 
 
@@ -299,8 +367,10 @@ def extract_vehicle_from_text(text):
     # Extrair anos mencionados (1990-2029)
     years = re.findall(r'\b(19[89]\d|20[0-2]\d)\b', text)
     
-    # Extrair valores monetários
-    values = re.findall(r'R\$\s*[\d.,]+|(\d{1,3}(?:\.\d{3})*(?:,\d{2})?)\s*(?:mil|reais|conto)', text, re.IGNORECASE)
+    # Extrair valores monetários. O (?<![\d.]) só deixa a captura começar no início de um número: sem ele, cada
+    # dígito de um número longo recomeçava a busca e o tempo crescia com o quadrado do tamanho do texto do
+    # cliente (auditoria run-2, 2026-10-23). O campo não entra no hash nem no texto da IA: mudar não reclassifica.
+    values = re.findall(r'R\$\s*[\d.,]+|(?<![\d.])(\d{1,3}(?:\.\d{3})*(?:,\d{2})?)\s*(?:mil|reais|conto)', text, re.IGNORECASE)
     
     return {
         'veiculos_mencionados': vehicles,
@@ -442,19 +512,17 @@ def detect_location(phone, chat_name, text):
     return locations
 
 
-# Horário comercial (dia da semana: 0 = segunda). Mesmo critério do painel (app.js).
-HORARIO_COMERCIAL = {0: (8, 18), 1: (8, 18), 2: (8, 18), 3: (8, 18), 4: (8, 18), 5: (8, 12)}
-
-
 def minutos_uteis(inicio, fim):
-    """Minutos entre inicio e fim que caem dentro do horário comercial.
+    """Minutos entre inicio e fim que caem dentro do horário da loja: o de dados/horario_loja.json, cada dia com a
+    versão que valia nele (gamificacao.faixa_do_dia, a mesma régua do jogo e da avaliação; sem o arquivo, seg a sex
+    8h–18h e sáb 8h–12h). Só a métrica muda: o texto que vai à IA não usa as métricas.
     Um lead que chega às 22h e é respondido às 8h05 conta 5 minutos, não 10h05."""
     if fim <= inicio:
         return 0.0
     total = 0.0
     dia = inicio.replace(hour=0, minute=0, second=0, microsecond=0)
     while dia <= fim:
-        faixa = HORARIO_COMERCIAL.get(dia.weekday())
+        faixa = gamificacao.faixa_do_dia(dia.date())
         if faixa:
             abre, fecha = dia.replace(hour=faixa[0]), dia.replace(hour=faixa[1])
             a, b = max(inicio, abre), min(fim, fecha)
@@ -519,9 +587,12 @@ COLUNAS_OBRIGATORIAS = ['Autor', 'Chat', 'Nº do Chat', 'Chat_ID', 'Tipo', 'Stat
 def detectar_formato(caminho):
     """Aceita o CSV do ChatGuru mesmo depois de passar por Excel/Google Planilhas
     (Excel em português salva com ';' e em Windows-1252)."""
-    bruto = open(caminho, 'rb').read(64 * 1024)
+    limite = 64 * 1024
+    bruto = open(caminho, 'rb').read(limite)
     try:
-        bruto.decode('utf-8')
+        # o corte dos 64 KB pode cair no meio de um caractere acentuado: esse fim incompleto não é erro
+        # (só quando o arquivo continua depois do corte; bytes inválidos no meio seguem levando ao cp1252)
+        codecs.getincrementaldecoder('utf-8')().decode(bruto, final=len(bruto) < limite)
         encoding = 'utf-8-sig'
     except UnicodeDecodeError:
         encoding = 'cp1252'
@@ -574,7 +645,19 @@ def main():
     arquivo_atual = None
     relatorio_arquivos = []
 
-    for row, caminho in ler_linhas(csvs_hist + csvs_novos, relatorio_arquivos, csvs_novos):
+    estado = carregar_ingestao(csvs_hist)
+    restantes_hist = csvs_hist
+    if estado:
+        for cid, conv in estado['conversas'].items():
+            conv['vendedores'] = defaultdict(int, conv['vendedores'])
+            conversations[cid] = conv
+        aceitas.update({tuple(k): n for k, n in estado['aceitas']})
+        total_rows, skipped_rows, duplicadas = estado['totais']
+        relatorio_arquivos = [dict(r, origem='histórico') for r in estado['relatorio']]
+        restantes_hist = csvs_hist[len(estado['arquivos']):]
+        print(f"   Cache local: {len(estado['arquivos'])} CSVs reaproveitados, sem analisar linhas novamente.")
+
+    for row, caminho in ler_linhas(restantes_hist + csvs_novos, relatorio_arquivos, csvs_novos):
         total_rows += 1
         if caminho != arquivo_atual:
             arquivo_atual, no_arquivo = caminho, Counter()
@@ -636,6 +719,15 @@ def main():
         }
         
         conv['messages'].append(msg)
+
+    # Fotografia antes de ordenar/mutar mensagens. Preserva a ordem de ingestão inclusive
+    # para datas iguais, os links originais e a multiplicidade em cada exportação.
+    os.makedirs(os.path.dirname(INGESTAO_PATH), exist_ok=True)
+    with gzip.open(INGESTAO_PATH + '.tmp', 'wt', encoding='utf-8') as f:
+        json.dump({'versao': VERSAO_INGESTAO, 'conversas': conversations,
+                   'aceitas': [[k, n] for k, n in aceitas.items()],
+                   'totais': [total_rows, skipped_rows, duplicadas], 'relatorio': relatorio_arquivos},
+                  f, ensure_ascii=False, separators=(',', ':'))
 
     # Tags do nome do chat mais recente (ex.: vendedor marcou "COMPROU" depois)
     for conv in conversations.values():
@@ -834,18 +926,36 @@ def main():
     with open(OUTPUT_PATH + '.tmp', 'w', encoding='utf-8') as f:
         json.dump(output, f, ensure_ascii=False, indent=2)
     os.replace(OUTPUT_PATH + '.tmp', OUTPUT_PATH)
-    
+    armazem.acertar_rodada(OUTPUT_PATH, output)   # no banco, só as conversas que mudaram (etapa 7b)
+
     file_size_mb = os.path.getsize(OUTPUT_PATH) / (1024 * 1024)
     print(f"   ✅ Arquivo salvo ({file_size_mb:.1f} MB)")
 
     # Só depois de salvar: move as exportações novas para o histórico
+    ordem_ingerida = list(csvs_hist)
     for caminho in csvs_novos:
         destino = os.path.join(PROCESSADOS_DIR, os.path.basename(caminho))
         if os.path.exists(destino):
             base, ext = os.path.splitext(destino)
             destino = f"{base} ({datetime.now():%Y%m%d-%H%M%S}){ext}"
         shutil.move(caminho, destino)
+        ordem_ingerida.append(destino)
         print(f"   📁 {os.path.basename(caminho)} → csv_processados/")
+
+    # Publica o cache apenas depois do output e da movimentação dos CSVs. Se cair antes,
+    # a próxima rodada reconstrói a partir dos originais em vez de perder mensagens.
+    with gzip.open(INGESTAO_PATH + '.tmp', 'rt', encoding='utf-8') as f:
+        fotografia = json.load(f)
+    fotografia['arquivos'] = assinaturas(listar_csvs()[0])
+    with gzip.open(INGESTAO_PATH + '.tmp', 'wt', encoding='utf-8') as f:
+        json.dump(fotografia, f, ensure_ascii=False, separators=(',', ':'))
+    if fotografia['arquivos'] == assinaturas(ordem_ingerida):
+        os.replace(INGESTAO_PATH + '.tmp', INGESTAO_PATH)
+    else:
+        os.remove(INGESTAO_PATH + '.tmp')
+        if os.path.exists(INGESTAO_PATH):
+            os.remove(INGESTAO_PATH)
+        print('   Histórico reordenado: a próxima rodada reconstruirá o cache de ingestão.')
     
     # 4. Resumo
     print(f"\n{'=' * 60}")

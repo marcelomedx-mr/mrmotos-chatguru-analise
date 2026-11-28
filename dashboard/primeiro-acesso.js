@@ -38,21 +38,24 @@
         if (senha.length < 10) return mostrarMsg('A senha precisa ter pelo menos 10 caracteres.', 'erro');
         if (senha !== repetir) return mostrarMsg('As senhas não conferem.', 'erro');
         btn.disabled = true;
+        btn.textContent = 'Criando senha…';
         try {
             const r = await fetch('/api/primeiro-acesso', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ usuario, token, senha }),
             });
             const d = await r.json().catch(() => ({}));
-            if (!r.ok) { mostrarMsg(d.erro || 'Não foi possível salvar a senha.', 'erro'); btn.disabled = false; return; }
+            if (!r.ok) { mostrarMsg(d.erro || 'Não foi possível salvar a senha.', 'erro'); return; }
             form.classList.add('hidden');
-            titulo.textContent = 'Senha criada! ✅';
+            titulo.textContent = 'Senha criada!';
             subtitulo.textContent = '';
             mostrarMsg('Pronto. Agora é só abrir o painel e entrar com seu usuário e a senha que você acabou de criar.', 'ok');
             abrir.classList.remove('hidden');
         } catch (err) {
             mostrarMsg('Sem conexão com o servidor.', 'erro');
+        } finally {
             btn.disabled = false;
+            btn.textContent = 'Criar senha e entrar';
         }
     });
 })();

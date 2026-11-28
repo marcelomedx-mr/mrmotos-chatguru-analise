@@ -6,6 +6,10 @@ on:
   push:
   pull_request:
 
+# O job só lê o repositório: o token do GitHub não ganha escrita
+permissions:
+  contents: read
+
 jobs:
   testes:
     runs-on: ubuntu-latest
@@ -18,10 +22,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      # playwright na mesma versão do node_modules/ da máquina da loja (1.64.1, Chromium 156): os testes de layout
+      # medem pixels. Sem versão, o CI de 2026-11-07 baixou o Chromium 158 e o test_sandbox_navegador falhou lá,
+      # passando aqui com o 156. Ao atualizar lá (npm install playwright@X; npx playwright install chromium),
+      # atualize aqui junto.
       - name: Dependências
         run: |
           pip install -r requirements.txt pytest
-          npm install --no-save playwright
+          npm install --no-save playwright@1.64.1
           npx playwright install --with-deps chromium
       - name: Testes
         run: python -m pytest -q tests

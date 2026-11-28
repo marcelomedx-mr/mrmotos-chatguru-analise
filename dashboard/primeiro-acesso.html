@@ -4,53 +4,26 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Criar senha — Painel MR Motos</title>
-<style>
-    :root { color-scheme: dark; }
-    * { box-sizing: border-box; }
-    body {
-        margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 1.5rem;
-        font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
-        background: #0a0e17; color: #f1f5f9;
-    }
-    .card { background: #1a2236; border: 1px solid #2a3654; border-radius: 16px; padding: 2rem; max-width: 380px; width: 100%; }
-    .logo { width: 40px; height: 40px; border-radius: 10px; background: #6366f1; display: flex; align-items: center; justify-content: center; font-weight: 700; margin-bottom: 1rem; }
-    h1 { font-size: 1.15rem; margin: 0 0 0.35rem; }
-    p.sub { color: #94a3b8; font-size: 0.85rem; margin: 0 0 1.25rem; line-height: 1.4; }
-    label { display: block; font-size: 0.8rem; color: #94a3b8; margin: 1rem 0 0.35rem; }
-    input[type=password] {
-        width: 100%; padding: 0.65rem 0.75rem; border-radius: 8px; border: 1px solid #2a3654;
-        background: #0f1629; color: #f1f5f9; font-size: 0.95rem; font-family: inherit;
-    }
-    input[type=password]:focus { outline: none; border-color: #6366f1; }
-    button {
-        width: 100%; margin-top: 1.5rem; padding: 0.75rem; border-radius: 8px; border: none;
-        background: #6366f1; color: #fff; font-size: 0.95rem; font-weight: 600; cursor: pointer; font-family: inherit;
-    }
-    button:hover { background: #818cf8; }
-    button:disabled { opacity: 0.6; cursor: not-allowed; }
-    .msg { margin-top: 1rem; font-size: 0.85rem; padding: 0.65rem 0.8rem; border-radius: 8px; line-height: 1.4; }
-    .erro { background: rgba(239, 68, 68, 0.15); color: #f87171; }
-    .ok { background: rgba(16, 185, 129, 0.15); color: #34d399; }
-    .abrir { display: block; margin-top: 1rem; text-align: center; color: #818cf8; text-decoration: none; font-size: 0.9rem; }
-    .abrir:hover { text-decoration: underline; }
-    .hidden { display: none; }
-</style>
+<link rel="stylesheet" href="style.css"><link rel="stylesheet" href="apple.css">
+<script src="tema.js"></script>
 </head>
 <body>
-    <div class="card">
-        <div class="logo">MR</div>
+    <main class="login-card">
         <h1 id="titulo">Criar sua senha</h1>
         <p class="sub" id="subtitulo">Carregando…</p>
-        <form id="form" class="hidden">
-            <label for="senha">Nova senha (mín. 10 caracteres)</label>
-            <input type="password" id="senha" autocomplete="new-password" required minlength="10">
+        <form id="form" class="hidden" method="post">
+            <label for="senha">Nova senha (mínimo de 10 caracteres)</label>
+            <input type="password" id="senha" autocomplete="new-password" required minlength="10" maxlength="512">
+            <button class="password-toggle" type="button" data-password="senha" aria-controls="senha" aria-pressed="false">Mostrar senha</button>
             <label for="repetir">Repita a senha</label>
-            <input type="password" id="repetir" autocomplete="new-password" required minlength="10">
+            <input type="password" id="repetir" autocomplete="new-password" required minlength="10" maxlength="512">
+            <button class="password-toggle" type="button" data-password="repetir" aria-controls="repetir" aria-pressed="false">Mostrar senha</button>
             <button type="submit" id="btn">Criar senha e entrar</button>
         </form>
-        <div id="msg" class="msg hidden"></div>
+        <div id="msg" class="msg hidden" role="alert"></div>
         <a id="abrir" href="/" class="abrir hidden">Abrir o painel →</a>
-    </div>
+    </main>
+    <script src="login.js"></script>
     <script src="primeiro-acesso.js" defer></script>
 </body>
 </html>

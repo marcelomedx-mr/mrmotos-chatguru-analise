@@ -1,0 +1,10 @@
+{
+  "versao": 1,
+  "gerado_em": "2026-11-03T10:00:00",
+  "desde": "2025-09-29",
+  "com_impressao": true,
+  "vendas": [
+    {"id": "rm-1", "data": "2026-10-20", "veiculo": "MOTO VENDIDA TESTE", "ano": "2022/2022",
+     "vendedor": "VENDEDORA TESTE", "tel": "0123456789abcdef01234567", "codigo": "MR29000"}
+  ]
+}

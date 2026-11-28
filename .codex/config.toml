@@ -1,0 +1,19 @@
+[mcp_servers.sellflux-agentes-ia]
+url = "https://app.vertachat.com/integration/ai-agents/mcp"
+bearer_token_env_var = "MRMOTOS_SELLFLUX_TOKEN"
+
+[mcp_servers.sellflux-automacoes]
+url = "https://app.vertachat.com/integration/flux-v2/mcp"
+bearer_token_env_var = "MRMOTOS_SELLFLUX_TOKEN"
+
+[mcp_servers.sellflux-contatos]
+url = "https://app.vertachat.com/integration/contact/mcp"
+bearer_token_env_var = "MRMOTOS_SELLFLUX_TOKEN"
+
+[mcp_servers.sellflux-crm]
+url = "https://app.vertachat.com/integration/crm/mcp"
+bearer_token_env_var = "MRMOTOS_SELLFLUX_TOKEN"
+
+[mcp_servers.sellflux-projeto]
+url = "https://app.vertachat.com/integration/project/mcp"
+bearer_token_env_var = "MRMOTOS_SELLFLUX_TOKEN"

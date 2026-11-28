@@ -1,0 +1,54 @@
+{
+  "_sobre": "Tags da loja. Substituem as etiquetas que a equipe escrevia no NOME do contato no ChatGuru (COMPROU, INSTAGRAM, OLX, cidade, 'QUER MT-07'). No SellFlux a tag nasce quando é aplicada (leadUpdate tags_add / leadTagBulk); não há cadastro prévio. As tags de qualificação da IA do SellFlux (desenho v4) estão em 07_agente/.",
+  "grupos": [
+    {
+      "grupo": "origem",
+      "quem_aplica": "equipe ou automação de entrada; painel na importação (etiqueta do ChatGuru e canal detectado)",
+      "tags": [
+        {"tag": "origem_instagram", "de_chatguru": "INSTAGRAM"},
+        {"tag": "origem_facebook", "de_chatguru": "FACEBOOK"},
+        {"tag": "origem_olx", "de_chatguru": "OLX"},
+        {"tag": "origem_site", "de_chatguru": "SITE"},
+        {"tag": "origem_anuncio", "de_chatguru": "mensagem pronta de anúncio pago ('Quero mais informações sobre a ...')"},
+        {"tag": "origem_indicacao", "de_chatguru": "INDICAÇÃO"},
+        {"tag": "origem_chatguru", "de_chatguru": "todo contato importado do histórico"}
+      ]
+    },
+    {
+      "grupo": "negocio",
+      "quem_aplica": "equipe ou IA do SellFlux; painel na importação (tipo_negocio)",
+      "tags": [
+        {"tag": "negocio_compra", "de": "tipo_negocio=compra"},
+        {"tag": "negocio_troca", "de": "tipo_negocio=troca; etiqueta TROCA"},
+        {"tag": "negocio_consignacao", "de": "tipo_negocio=consignacao"},
+        {"tag": "negocio_venda_para_loja", "de": "tipo_negocio=venda_para_loja; etiqueta QUER VENDER"},
+        {"tag": "negocio_repasse", "de": "repasse (a IA não atende; vai direto ao consultor)"}
+      ]
+    },
+    {
+      "grupo": "situacao",
+      "quem_aplica": "painel",
+      "tags": [
+        {"tag": "cliente_comprou", "de": "etiqueta COMPROU, venda confirmada no painel ou RevendaMais"},
+        {"tag": "pos_venda", "de": "comprou há até 90 dias"}
+      ]
+    },
+    {
+      "grupo": "acao_do_painel",
+      "quem_aplica": "painel (leadTagBulk); nenhuma dispara mensagem ao cliente (decisão de 22/10)",
+      "tags": [
+        {"tag": "ia_quente_sem_resposta", "quando": "temperatura Alta e a última mensagem é do cliente há mais que o prazo da fila"},
+        {"tag": "ia_retomar", "quando": "follow-up vencido e prioridade_retomada alta"},
+        {"tag": "ia_chegou_moto", "quando": "entrou no estoque moto do modelo/faixa que o cliente pediu", "efeito": "aviso + tarefa ao vendedor"},
+        {"tag": "ia_baixou_preco", "quando": "a moto que o cliente pediu baixou de preço", "efeito": "aviso + tarefa ao vendedor"},
+        {"tag": "ia_fin_reprovado", "quando": "financiamento_status=reprovado", "efeito": "vendedor oferece simulação no nome de parente (decisão de 28/09)"},
+        {"tag": "ia_nao_contatar", "quando": "cliente pediu para não receber mensagens", "efeito": "fica fora de retomadas e campanhas"}
+      ]
+    }
+  ],
+  "regras": [
+    "Tags do painel começam com ia_; o painel só remove tags ia_ que ele mesmo aplicou.",
+    "Cidade e modelo de interesse viram CAMPOS (ia_cidade, ia_moto_interesse), não tags, para não criar centenas de tags.",
+    "Nunca escrever etiqueta no nome do contato: o nome entra no texto enviado ao Gemini e mudaria o hash."
+  ]
+}

@@ -24,7 +24,6 @@ Uso:
 
 import argparse
 import csv
-import glob
 import importlib.util
 import json
 import os
@@ -37,6 +36,10 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 
 BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, BASE_DIR)
+import operacao_local
+import midia_segura
+import armazem  # transcrições também no dados/painel.db (spec 016, etapa 7b; chave MRMOTOS_PAINEL_RODADA)
 RAW_DIR = os.path.join(BASE_DIR, "raw")
 AUDIOS_DIR = os.path.join(BASE_DIR, "dados", "audios")
 TRANSCRICOES_PATH = os.path.join(BASE_DIR, "dados", "transcricoes.json")
@@ -58,8 +61,16 @@ _spec.loader.exec_module(_pre)
 
 
 def chave_audio(link):
-    """Nome do arquivo no link, sem a assinatura: estável entre exportações e único por mensagem."""
-    return (link or "").split("?")[0].rsplit("/", 1)[-1]
+    """Nome do arquivo no link, sem a assinatura: estável entre exportações e único por mensagem.
+    O link de mídia do Instagram (SellFlux) não tem nome de arquivo (lookaside.fbsbx.com/ig_messaging_cdn/?asset_id=…):
+    vale o asset_id. Sem isso, todos os áudios do Instagram teriam a mesma chave vazia. Igual no 02.
+    O nome também vira caminho de arquivo: fora do padrão seguro (barra invertida, "..") a chave fica vazia e o
+    link não é baixado (auditoria P-01, 01/11/2026)."""
+    nome = (link or "").split("?")[0].rsplit("/", 1)[-1]
+    if not nome:
+        m = re.search(r"[?&]asset_id=(\d+)", link or "")
+        nome = f"ig_{m.group(1)}" if m else ""
+    return nome if midia_segura.nome_seguro(nome) else ""
 
 
 def expira_em(link):
@@ -72,10 +83,7 @@ def expira_em(link):
 
 
 def carregar_json(path):
-    if os.path.exists(path):
-        with open(path, "r", encoding="utf-8") as f:
-            return json.load(f)
-    return {}
+    return armazem.ler_rodada(path, {})
 
 
 def salvar_json(path, dados):
@@ -83,6 +91,7 @@ def salvar_json(path, dados):
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(dados, f, ensure_ascii=False, indent=1)
     os.replace(tmp, path)
+    armazem.acertar_rodada(path, dados)
 
 
 # ──────────────────────────────────────────────
@@ -96,16 +105,15 @@ def links_de_audio_em_raw():
         with open(caminho, "r", encoding=encoding, newline="") as f:
             for row in csv.DictReader(f, delimiter=delim):
                 link = (row.get("Link") or "").strip()
-                if (row.get("Tipo") or "").strip() == "audio" and link:
+                if (row.get("Tipo") or "").strip() == "audio" and link and chave_audio(link)                         and midia_segura.host_permitido(link):
                     links[chave_audio(link)] = link
     return links
 
 
 def baixar_um(chave, link):
-    destino = os.path.join(AUDIOS_DIR, chave)
-    req = urllib.request.Request(link, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        dados = resp.read()
+    """Só host conhecido, nome preso a dados/audios, tamanho e tipo conferidos (midia_segura)."""
+    destino = midia_segura.caminho_na_pasta(AUDIOS_DIR, chave)
+    dados = midia_segura.baixar(link, timeout=60)
     parcial = f"{destino}.{os.getpid()}.part"   # a vigia pode baixar ao mesmo tempo que o atualizar.py
     with open(parcial, "wb") as f:
         f.write(dados)
@@ -163,33 +171,64 @@ def baixar():
 # TRANSCRIÇÃO
 # ──────────────────────────────────────────────
 
+def tipo_do_audio(dados):
+    """Tipo do áudio pelos primeiros bytes. O do WhatsApp é OGG; o do Instagram (SellFlux) chega sem extensão e
+    costuma ser MP3 ou MP4. Desconhecido: OGG, como sempre foi."""
+    if dados[:3] == b"ID3" or dados[:2] in (b"\xff\xfb", b"\xff\xf3", b"\xff\xf2"):
+        return "audio/mpeg"
+    if dados[4:8] == b"ftyp":
+        return "audio/mp4"
+    return "audio/ogg"
+
+
+def eh_audio_baixado(nome):
+    """Áudio do WhatsApp (.ogg) ou do Instagram ('ig_<asset_id>', sem extensão). O ponto deixa de fora o download
+    em andamento ('<nome>.<pid>.part')."""
+    return nome.lower().endswith(".ogg") or (nome.startswith("ig_") and "." not in nome)
+
+
 def transcrever_um(client, chave):
+    if os.environ.get('MRMOTOS_SEM_IA') == '1':
+        raise RuntimeError('Chamadas à IA bloqueadas por MRMOTOS_SEM_IA=1.')
     from google.genai import errors, types
     with open(os.path.join(AUDIOS_DIR, chave), "rb") as f:
         audio = f.read()
+    tipo = tipo_do_audio(audio)
     config = types.GenerateContentConfig(thinking_config=types.ThinkingConfig(thinking_level="low"), max_output_tokens=4096)
     for tentativa in range(1, TENTATIVAS + 1):
+        inicio = time.monotonic()
         try:
             resp = client.models.generate_content(
                 model=MODELO,
-                contents=[types.Part.from_bytes(data=audio, mime_type="audio/ogg"), PROMPT_TRANSCRICAO],
+                contents=[types.Part.from_bytes(data=audio, mime_type=tipo), PROMPT_TRANSCRICAO],
                 config=config,
             )
             texto = (resp.text or "").strip()
             u = resp.usage_metadata
+            operacao_local.registrar_uso('audio', MODELO,
+                                        {'entrada': (u.prompt_token_count or 0) if u else 0,
+                                         'saida': (u.candidates_token_count or 0) + (u.thoughts_token_count or 0)} if u else {},
+                                        'valida' if texto else 'invalida', tentativa=tentativa,
+                                        duracao_ms=round((time.monotonic() - inicio) * 1000))
             return texto, (u.prompt_token_count or 0) if u else 0, ((u.candidates_token_count or 0) + (u.thoughts_token_count or 0)) if u else 0
         except errors.APIError as e:
+            operacao_local.registrar_uso('audio', MODELO, {}, 'erro', tentativa=tentativa,
+                                        codigo_http=e.code, duracao_ms=round((time.monotonic() - inicio) * 1000))
             # 400/401/403/404 são erro de configuração; 402 é falta de crédito na conta (Google AI Studio →
             # Billing). Nenhum dos dois se resolve tentando de novo — repetir só perde 10 a 120s por vez, à toa.
             if e.code in (400, 401, 402, 403, 404) or tentativa == TENTATIVAS:
                 raise
             m = re.search(r"retry in ([\d.]+)s", str(e))
             time.sleep(float(m.group(1)) + 1 if m else min(60, 5 * 2 ** (tentativa - 1)))
+        except Exception:
+            operacao_local.registrar_uso('audio', MODELO, {}, 'erro', tentativa=tentativa,
+                                        duracao_ms=round((time.monotonic() - inicio) * 1000))
+            raise
 
 
 def transcrever(estimar=False):
     cache = carregar_json(TRANSCRICOES_PATH)
-    arquivos = [os.path.basename(p) for p in glob.glob(os.path.join(AUDIOS_DIR, "*.ogg"))] if os.path.isdir(AUDIOS_DIR) else []
+    arquivos = sorted(n for n in os.listdir(AUDIOS_DIR) if eh_audio_baixado(n)) if os.path.isdir(AUDIOS_DIR) else []
     pendentes = [a for a in arquivos if a not in cache]
     tamanho = sum(os.path.getsize(os.path.join(AUDIOS_DIR, a)) for a in pendentes)
     # OGG/Opus de WhatsApp ≈ 2 KB por segundo; Gemini cobra 32 tokens por segundo de áudio
@@ -211,6 +250,8 @@ def transcrever(estimar=False):
             chave = futuros[fut]
             try:
                 texto, ti, to = fut.result()
+                if not texto:
+                    raise ValueError('Resposta de transcrição vazia; áudio permanece pendente.')
                 cache[chave] = {"texto": texto, "modelo": MODELO, "transcrito_em": datetime.now().strftime("%Y-%m-%dT%H:%M")}
                 tok_in += ti
                 tok_out += to

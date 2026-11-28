@@ -1,0 +1,15 @@
+{
+  "versao": 1,
+  "state": "estoque",
+  "today": "2026-11-03",
+  "source": {"read_at": "2026-11-03T12:00:00Z", "codes_since": "2026-10-01T00:00:00Z", "error": null, "error_at": null},
+  "links": {"ligado": 1, "fila": 0, "fora": 0},
+  "items": [
+    {"code": "MR29001", "title": "Moto de teste 300", "state": "estoque", "in_stock": true, "entered_on": "2026-10-10",
+     "left_on": null, "previous_code": null, "days_in_stock": 24, "ad_url": "https://mrmotos.com.br/motos/moto-de-teste-300",
+     "brand": "Teste", "price": 19900, "km": 12000, "year": 2022, "color": "Preta", "posts": 2,
+     "last_post_day": "2026-10-30", "days_without_post": 4, "views": 1500, "reach": 900,
+     "best_post": {"post_id": 123, "permalink": "https://www.instagram.com/p/TESTE123/", "media_type": "reel",
+                   "published_day": "2026-10-30", "lift": 1.4, "thumb_url": "/api/posts/123/thumb"}}
+  ]
+}

@@ -5,8 +5,9 @@ atualizar.py — roda o pipeline completo e abre o painel.
     1. Coloque a exportação do ChatGuru (relatório de Mensagens, CSV) na pasta raw/
     2. Rode:  python atualizar.py   — em até 10 minutos após exportar (os links de áudio expiram)
 
-Etapas: 00a_juntar_exportacoes (enviadas + recebidas num arquivo só) → 00_audios (baixa e transcreve áudios) → 00b_estoque (estoque do site) → 01_preprocessar (junta CSVs e descarta repetidas) → 02_classificar_ia (só conversas
-novas/alteradas vão para o Gemini) → 03_analisar_conversas (gera dashboard/data.js) → backup semanal.
+Etapas: 00a_juntar_exportacoes (enviadas + recebidas num arquivo só) → 00_audios (baixa e transcreve áudios) → 00b_estoque (estoque do site) → 00c_dossie (retrato do estoque no Dossiê: site + RevendaMais) → 00d_vendas_rm (vendas do RevendaMais lidas do Gmail) → 01_preprocessar (junta CSVs e descarta repetidas) → 02_classificar_ia (só conversas
+novas/alteradas vão para o Gemini) → 03_analisar_conversas (gera dashboard/data.js) → cadencia_retomada (cartão
+"Quando retomar") → backup semanal.
 Se a IA falhar, o painel é gerado mesmo assim com as classificações que já existiam.
 
 Cada rodada trabalha só com os CSVs que estavam em raw/ quando ela começou (ou os que a vigia
@@ -18,6 +19,8 @@ avisa e sai com o código OCUPADO, sem mexer em nada.
 
     python atualizar.py --so-estoque   # só confere o site e regenera o painel (a vigia chama sozinha,
                                         # 1x por dia a partir das 7h, mesmo sem exportação nova)
+    python atualizar.py --so-conversas # só as conversas (áudios → 01 → 02 → 03), sem estoque, Dossiê, Gmail,
+                                        # cadência e backup: a rodada leve das leituras do SellFlux (spec 010)
 """
 
 import glob
@@ -54,6 +57,35 @@ def travar(caminho=TRAVA_PATH):
     return f
 
 
+PREFIXO_SELLFLUX = "SellFlux_"   # raw/SellFlux_juntado_*.csv, gravado pelo scripts/00s_sellflux.py (spec 010)
+
+
+def variavel(nome):
+    """Chave que vale sem reiniciar o painel: no Windows, primeiro o registro do usuário (onde o setx grava; o
+    servidor aberto antes guarda no ambiente o valor de quando abriu), depois o ambiente do processo.
+    Com MRMOTOS_SEM_REGISTRO=1 (os testes, tests/conftest.py) só o ambiente vale."""
+    if sys.platform == "win32" and os.environ.get("MRMOTOS_SEM_REGISTRO") != "1":
+        try:
+            import winreg
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as k:
+                return str(winreg.QueryValueEx(k, nome)[0] or "").strip()
+        except OSError:
+            pass
+    return (os.environ.get(nome) or "").strip()
+
+
+def chatguru_csv_ligado():
+    """Decisão do dono (01/11/2026): quando o WhatsApp passar do ChatGuru para o SellFlux, MRMOTOS_CHATGURU_CSV=0
+    desliga a análise das exportações do ChatGuru em raw/, sem mudar código. Continuam: as conversas do SellFlux
+    (SellFlux_*.csv), o histórico já lido do ChatGuru, estoque, Dossiê, vendas, IA e painel. Sem a variável, ou com
+    qualquer outro valor, tudo como antes."""
+    return variavel("MRMOTOS_CHATGURU_CSV") != "0"
+
+
+def do_sellflux(caminho):
+    return os.path.basename(caminho).startswith(PREFIXO_SELLFLUX)
+
+
 def chave_gemini():
     """O setx grava a chave no registro do usuário, mas terminais abertos antes não a enxergam."""
     if os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY"):
@@ -75,7 +107,8 @@ def rodar(caminho, *args):
     env = dict(os.environ, PYTHONIOENCODING="utf-8")
     # Saída passada explicitamente: sem janela (pythonw, tarefa do Windows) a etapa não herdaria nenhuma
     # e cairia no primeiro print, sem deixar rastro no log
-    return subprocess.run([sys.executable, caminho, *args], cwd=os.path.dirname(caminho), env=env,
+    # -P: a pasta do script não entra no caminho de import (um .py plantado ali não substitui a biblioteca)
+    return subprocess.run([sys.executable, "-P", caminho, *args], cwd=os.path.dirname(caminho), env=env,
                           stdout=sys.stdout, stderr=sys.stderr).returncode
 
 
@@ -88,13 +121,68 @@ def modulo(nome_arquivo):
     return m
 
 
-def gravar_etapas(etapas, avisos):
+def gravar_etapas(etapas, avisos, **extra):
     os.makedirs(os.path.dirname(ETAPAS_PATH), exist_ok=True)
     tmp = ETAPAS_PATH + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"concluido_em": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), "etapas": etapas, "avisos": avisos},
-                  f, ensure_ascii=False, indent=1)
+        json.dump({"concluido_em": datetime.now().strftime("%Y-%m-%dT%H:%M:%S"), "etapas": etapas, "avisos": avisos,
+                   **extra}, f, ensure_ascii=False, indent=1)
     os.replace(tmp, ETAPAS_PATH)
+
+
+# "Atualizar agora" da tela do gerente (spec 019): a vigia passa MRMOTOS_IA_LIMITE (o do pedido ou, com um lote esperando
+# a confirmação, 500 em toda rodada) e o próprio 02, depois de contar o que vai mandar, para acima dele sem chamar a API
+# (código AGUARDANDO_CONFIRMACAO) e grava o número em IA_AGUARDANDO_PATH. Sem a variável, tudo como antes.
+VAR_LIMITE_IA = "MRMOTOS_IA_LIMITE"
+AGUARDANDO_CONFIRMACAO = 4   # o mesmo do 02
+IA_AGUARDANDO_PATH = os.path.join(BASE, "dados", "ia_aguardando.json")
+
+
+def pendentes_esperando():
+    """O número de conversas que o 02 deixou esperando a confirmação (IA_AGUARDANDO_PATH) ou None."""
+    try:
+        with open(IA_AGUARDANDO_PATH, encoding="utf-8") as f:
+            pendentes = json.load(f).get("pendentes")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return pendentes if isinstance(pendentes, int) else None
+
+
+def limite_da_ia():
+    """O limite da rodada (MRMOTOS_IA_LIMITE, inteiro >= 0) ou None (sem limite: como sempre foi)."""
+    valor = (os.environ.get(VAR_LIMITE_IA) or "").strip()
+    return int(valor) if valor.isdigit() else None
+
+
+def conferir_dossie(etapas, avisos):
+    """Retrato do estoque no sistema de Dossiê (site + RevendaMais). Sem ele nesta máquina, o painel segue só com o site."""
+    tinha = os.path.exists(os.path.join(BASE, "dados", "estoque_central.json"))
+    r = rodar(os.path.join(SCRIPTS, "00c_dossie.py"))
+    etapas["dossie"] = {0: "ok", 2: "ausente"}.get(r, "falhou")
+    if etapas["dossie"] == "falhou":
+        avisos.append("estoque do Dossiê não foi lido (usando a última leitura)")
+    elif etapas["dossie"] == "ausente" and tinha:   # sumiu de uma rodada para a outra: pasta movida ou renomeada
+        avisos.append("Dossiê não encontrado: estoque sem vendas, devoluções e dossiês aprovados")
+
+
+def conferir_vendas_rm(etapas, avisos):
+    """Vendas do RevendaMais lidas do Gmail (comprador reconhecido pelo telefone). Sem o Gmail configurado,
+    o painel segue como antes; com falha na leitura, usa a última."""
+    r = rodar(os.path.join(SCRIPTS, "00d_vendas_rm.py"))
+    etapas["vendas_rm"] = {0: "ok", 2: "ausente"}.get(r, "falhou")
+    if etapas["vendas_rm"] == "falhou":
+        avisos.append("vendas do RevendaMais não foram lidas do Gmail (usando a última leitura)")
+
+
+def atualizar_cadencia(etapas, avisos):
+    """Cartão "Quando retomar" do painel (dashboard/cadencia_retomada.js): a cadência de follow-up medida nas
+    conversas, refeita a cada rodada. Antes só existia a cópia levada na publicação do sandbox e o cartão ficava
+    parado no dia dela (2026-10-22). Falha aqui não afeta o painel: o cartão fica com a última medição."""
+    r = rodar(os.path.join(SCRIPTS, "cadencia_retomada.py"), "--painel")
+    etapas["cadencia"] = "ok" if r == 0 else "falhou"
+    if r != 0:
+        avisos.append('cartão "Quando retomar" não foi atualizado (usando a última medição)')
+        print('\n⚠️  Cartão "Quando retomar" não foi atualizado; o painel segue com a última medição.')
 
 
 def so_estoque():
@@ -109,6 +197,7 @@ def so_estoque():
     if trava is None:
         print("⏳ Outra atualização já está rodando. Tento de novo depois.")
         sys.exit(OCUPADO)
+    os.environ["MRMOTOS_CHATGURU_CSV"] = "1" if chatguru_csv_ligado() else "0"   # o 03 marca o aviso de exportar
     etapas, avisos = {}, []
     if rodar(os.path.join(SCRIPTS, "00b_estoque.py")) == 0:
         etapas["estoque"] = "ok"
@@ -116,6 +205,8 @@ def so_estoque():
         etapas["estoque"] = "falhou"
         avisos.append("estoque do site não foi lido (usando o último)")
         print("\n⚠️  Leitura do estoque falhou; seguindo com o último estoque salvo.")
+    conferir_dossie(etapas, avisos)
+    conferir_vendas_rm(etapas, avisos)
 
     if rodar(os.path.join(SCRIPTS, "03_analisar_conversas.py")) != 0:
         etapas["painel"] = "falhou"
@@ -127,7 +218,9 @@ def so_estoque():
     print(f"\n✅ Estoque conferido e painel atualizado." + (f"\n   Avisos: {'; '.join(avisos)}" if avisos else ""))
 
 
-def main():
+def main(so_conversas=False):
+    """so_conversas: a leitura do SellFlux roda a cada 10 min (vigia); estoque, Dossiê, Gmail, cadência e backup
+    ficam para as rodadas normais (exportação do ChatGuru e a checagem diária do estoque)."""
     try:   # saída redirecionada para arquivo (agendador, vigia) no Windows usaria cp1252 e quebraria nos símbolos
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     except AttributeError:
@@ -146,7 +239,10 @@ def main():
         print(f"\n{'─' * 60}\n▶ 00a_juntar_exportacoes (enviadas + recebidas)\n{'─' * 60}", flush=True)
         try:
             juntar = modulo("00a_juntar_exportacoes.py")
-            _, _, avisos_juntar = juntar.juntar(juntar._pre.arquivos_raw())
+            entrada = juntar._pre.arquivos_raw()
+            if not chatguru_csv_ligado():   # os do ChatGuru nem passam pela junção: ficam em raw/ como estão
+                entrada = [c for c in entrada if do_sellflux(c)]
+            _, _, avisos_juntar = juntar.juntar(entrada)
             etapas["juntar"] = "aviso" if avisos_juntar else "ok"
             avisos += avisos_juntar   # metade sem par, CSV que não é da exportação etc.
         except Exception as e:
@@ -155,6 +251,16 @@ def main():
             etapas["juntar"] = "falhou"
             avisos.append("não foi possível juntar enviadas + recebidas (arquivos processados separados)")
         os.environ["MRMOTOS_ARQUIVOS_RAW"] = json.dumps([os.path.basename(p) for p in glob.glob(os.path.join(BASE, "raw", "*.csv"))])
+    if not chatguru_csv_ligado():
+        lista = json.loads(os.environ["MRMOTOS_ARQUIVOS_RAW"])
+        parados = [n for n in lista if not do_sellflux(n)]
+        os.environ["MRMOTOS_ARQUIVOS_RAW"] = json.dumps([n for n in lista if do_sellflux(n)])
+        print("⏸  Análise dos CSV do ChatGuru desligada (MRMOTOS_CHATGURU_CSV=0): só as conversas do SellFlux."
+              + (f" {len(parados)} arquivo(s) do ChatGuru ficam em raw/ sem processar." if parados else ""))
+        if parados:
+            avisos.append(f"{len(parados)} exportação(ões) do ChatGuru em raw/ não processada(s): a análise do ChatGuru está desligada")
+    # As etapas (o 03 marca no painel se o aviso "exporte o ChatGuru" vale) recebem a chave já resolvida
+    os.environ["MRMOTOS_CHATGURU_CSV"] = "1" if chatguru_csv_ligado() else "0"
     novos = json.loads(os.environ["MRMOTOS_ARQUIVOS_RAW"])
     print(f"{len(novos)} arquivo(s) novo(s) em raw/." + ("" if novos else " Reprocessando só o histórico."))
 
@@ -176,12 +282,17 @@ def main():
         print("\n⚠️  Etapa de áudios falhou; seguindo sem as transcrições novas.")
 
     # Estoque do site: independente das conversas; se falhar, o painel usa o último lido
-    if rodar(os.path.join(SCRIPTS, "00b_estoque.py")) == 0:
+    if so_conversas:
+        etapas["estoque"] = "pulada (só conversas)"
+    elif rodar(os.path.join(SCRIPTS, "00b_estoque.py")) == 0:
         etapas["estoque"] = "ok"
     else:
         etapas["estoque"] = "falhou"
         avisos.append("estoque do site não foi lido (usando o último)")
         print("\n⚠️  Leitura do estoque falhou; seguindo com o último estoque salvo.")
+    if not so_conversas:
+        conferir_dossie(etapas, avisos)
+        conferir_vendas_rm(etapas, avisos)
 
     if rodar(os.path.join(SCRIPTS, "01_preprocessar.py")) != 0:
         etapas["preprocessar"] = "falhou"
@@ -189,10 +300,17 @@ def main():
         sys.exit("\n❌ Pré-processamento falhou; nada foi alterado no painel.")
     etapas["preprocessar"] = "ok"
 
+    extra = {}
     if tem_chave:
-        r = rodar(os.path.join(SCRIPTS, "02_classificar_ia.py"))
-        etapas["ia"] = {0: "ok", 2: "parcial"}.get(r, "falhou")
-        if r == 2:
+        r = rodar(os.path.join(SCRIPTS, "02_classificar_ia.py"))   # com MRMOTOS_IA_LIMITE, o 02 para acima dele
+        etapas["ia"] = {0: "ok", 2: "parcial", AGUARDANDO_CONFIRMACAO: "aguardando confirmação"}.get(r, "falhou")
+        if r == AGUARDANDO_CONFIRMACAO:
+            # Acima do limite nada foi para a IA: o lote fica para o gerente confirmar
+            pendentes = extra["ia_pendentes"] = pendentes_esperando()
+            avisos.append(f"IA: {pendentes} conversas esperando: confirme o lote no painel para classificar")
+            print(f"\n⏸  IA não rodou: {pendentes} conversas pendentes, acima do limite desta rodada ({limite_da_ia()}). "
+                  "O gerente confirma pelo painel.")
+        elif r == 2:
             avisos.append("IA: parte das conversas fica para a próxima rodada (lote na fila do Google ou falhas pontuais)")
         elif r != 0:
             avisos.append("classificação por IA falhou (conversas novas sem IA)")
@@ -205,9 +323,14 @@ def main():
 
     if rodar(os.path.join(SCRIPTS, "03_analisar_conversas.py")) != 0:
         etapas["painel"] = "falhou"
-        gravar_etapas(etapas, avisos + ["geração do painel falhou"])
+        gravar_etapas(etapas, avisos + ["geração do painel falhou"], **extra)
         sys.exit("\n❌ Geração do painel falhou.")
     etapas["painel"] = "ok"
+    if so_conversas:
+        gravar_etapas(etapas, avisos, **extra)
+        print(f"\n✅ Conversas atualizadas no painel (rodada leve)." + (f"\n   Avisos: {'; '.join(avisos)}" if avisos else ""))
+        return
+    atualizar_cadencia(etapas, avisos)
 
     # Backup semanal criptografado (só roda se o último tiver mais de 7 dias); falha aqui não afeta o painel
     r = rodar(os.path.join(BASE, "backup.py"), "--se-vencido")
@@ -217,7 +340,7 @@ def main():
                        3: "backup: disco de backup não conectado"}.get(r, "backup falhou"))
         print("⚠️  Backup não foi feito nesta rodada (veja a mensagem acima).")
 
-    gravar_etapas(etapas, avisos)
+    gravar_etapas(etapas, avisos, **extra)
     painel = os.path.join(BASE, "dashboard", "index.html")
     print(f"\n✅ Painel atualizado: {painel}" + (f"\n   Avisos: {'; '.join(avisos)}" if avisos else ""))
     if "--sem-abrir" not in sys.argv:
@@ -225,4 +348,4 @@ def main():
 
 
 if __name__ == "__main__":
-    so_estoque() if "--so-estoque" in sys.argv else main()
+    so_estoque() if "--so-estoque" in sys.argv else main(so_conversas="--so-conversas" in sys.argv)

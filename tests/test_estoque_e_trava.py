@@ -138,6 +138,80 @@ def test_detalhe_falhou_tenta_de_novo_na_proxima_leitura(estoque):
     assert chamadas == ["a", "a"]   # tenta de novo: a leitura anterior não trouxe a data
 
 
+@pytest.fixture
+def dossie(projeto, tmp_path, monkeypatch):
+    """Banco do Dossiê no esquema mais antigo (só as colunas essenciais): uma venda com alerta do RevendaMais,
+    uma devolução marcada à mão e uma moto ativa. A leitura tem de se virar sem as colunas novas."""
+    import sqlite3
+    pasta = tmp_path / "dossie"
+    (pasta / "dados").mkdir(parents=True)
+    con = sqlite3.connect(pasta / "dados" / "dossie.db")
+    con.execute("CREATE TABLE motos (slug TEXT, url TEXT, status TEXT, atualizado_em TEXT)")
+    con.execute("CREATE TABLE alertas_rm (slug TEXT, tipo TEXT, data TEXT, estado TEXT)")
+    con.executemany("INSERT INTO motos VALUES (?, ?, ?, ?)", [
+        ("a", "https://x/a/", "vendida", "2026-10-02T16:28:01"),
+        ("b", "https://x/b/", "devolvida", "2026-10-02T17:00:34"),
+        ("c", "https://x/c/", "rascunho", "2026-10-03T10:00:00")])
+    con.executemany("INSERT INTO alertas_rm VALUES (?, ?, ?, ?)", [
+        ("a", "venda", "2026-09-21", "aplicado"),
+        ("b", "devolucao", "2026-09-30", "pendente"),    # ainda não confirmado: não vale como dia da saída
+        ("c", "entrada", "2026-09-15", "pendente")])
+    con.commit()
+    con.close()
+    monkeypatch.setenv("MRMOTOS_DOSSIE_DIR", str(pasta))
+    m = carregar(os.path.join(projeto, "scripts", "00c_dossie.py"), "dossie_teste")
+    monkeypatch.setattr(m, "SAIDA_PATH", str(tmp_path / "estoque_central.json"))
+    monkeypatch.setattr(m, "ANTIGO_PATH", str(tmp_path / "estoque_dossie.json"))
+    monkeypatch.setattr(sys, "stdout", sys.stdout)
+    return m
+
+
+def test_dossie_le_venda_e_devolucao_com_o_dia_certo(dossie):
+    open(dossie.ANTIGO_PATH, "w").write("{}")   # arquivo da 1ª versão: sai de cena
+    dossie.main()
+    central = json.load(open(dossie.SAIDA_PATH, encoding="utf-8"))
+    assert {u: (s["motivo"], s["data"], s["fonte"]) for u, s in central["saidas"].items()} == {
+        "https://x/a/": ("venda", "2026-09-21", "revendamais"),
+        "https://x/b/": ("devolucao", "2026-10-02", "painel")}
+    assert [(m["url"], m["dossie"]["estado"], m["entrada_rm"]) for m in central["motos"]] == [("https://x/c/", "em_revisao", "2026-09-15")]
+    assert central["faltam_no_site"] == [] and central["retirar_do_site"] == []   # banco antigo não tem como saber
+    assert not os.path.exists(dossie.ANTIGO_PATH)
+
+
+def test_dossie_ausente_apaga_a_leitura_antiga(dossie, monkeypatch, tmp_path):
+    open(dossie.SAIDA_PATH, "w").write("{}")
+    monkeypatch.setenv("MRMOTOS_DOSSIE_DIR", str(tmp_path / "nao-existe"))
+    with pytest.raises(SystemExit) as e:
+        dossie.main()
+    assert e.value.code == dossie.AUSENTE
+    assert not os.path.exists(dossie.SAIDA_PATH)
+
+
+def test_painel_separa_venda_de_devolucao_e_tira_a_vendida_do_estoque(projeto):
+    import sintetico
+    dados = os.path.join(projeto, "dados")
+    sintetico.gravar_estoque(os.path.join(dados, "estoque.json"))
+    analise = carregar(os.path.join(projeto, "scripts", "03_analisar_conversas.py"), "analise_dossie")
+    antes = analise.carregar_estoque()
+    assert antes["saidas_conferidas_em"] is None and antes["fontes"]["dossie"] == "ausente"
+    assert all(s["motivo"] is None for s in antes["saidas"]) and antes["faltam_no_site"] == []
+
+    no_site, saiu = antes["itens"][1], antes["saidas"][0]
+    json.dump({"gerado_em": "2026-10-04T07:00:00", "fontes": {"dossie": "ok"}, "motos": [], "saidas": {
+        no_site["url"]: {"motivo": "venda", "data": saiu["saiu_em"], "fonte": "revendamais"},     # site ainda anuncia
+        saiu["url"]: {"motivo": "devolucao", "data": "2020-01-01", "fonte": "painel"}}},
+        open(os.path.join(dados, "estoque_central.json"), "w"))
+    depois = analise.carregar_estoque()
+    assert no_site["url"] not in [it["url"] for it in depois["itens"]]
+    assert len(depois["itens"]) == len(antes["itens"]) - 1
+    por_url = {s["url"]: s for s in depois["saidas"]}
+    assert por_url[no_site["url"]]["motivo"] == "venda" and por_url[no_site["url"]]["desde"] == no_site["desde"]
+    # marcada à mão no Dossiê: o dia em que o anúncio sumiu do site continua valendo
+    assert por_url[saiu["url"]]["motivo"] == "devolucao" and por_url[saiu["url"]]["saiu_em"] == saiu["saiu_em"]
+    assert depois["saidas_conferidas_em"] == "2026-10-04T07:00:00"
+    assert [r["url"] for r in depois["retirar_do_site"]] == [no_site["url"]]   # vendida que a leitura do site ainda traz
+
+
 def test_painel_recebe_idade_e_saidas(base_pronta):
     texto = open(os.path.join(base_pronta, "dashboard", "data.js"), encoding="utf-8").read()
     dados = json.loads(texto[texto.index("{"):texto.rstrip().rstrip(";").rindex("}") + 1])
@@ -145,3 +219,76 @@ def test_painel_recebe_idade_e_saidas(base_pronta):
     assert est["inicio_historico"]
     assert all("desde" in it for it in est["itens"])
     assert len(est["saidas"]) == 6 and all(s["saiu_em"] for s in est["saidas"])
+
+
+def test_le_api_novo_site_astro(estoque):
+    api_mock = {
+        "motos": [
+            {
+                "slug": "kawasaki-z650-2021-2021",
+                "url": "https://mrmotos.com.br/motos/kawasaki-z650-2021-2021/",
+                "marca": "Kawasaki",
+                "modelo": "Z650",
+                "anoFabricacao": 2021,
+                "anoModelo": 2021,
+                "ano": "2021/2021",
+                "preco": 39900,
+                "precoFormatado": "R$ 39.900",
+                "km": 16927,
+                "fotoPrincipal": "https://mrmotos.com.br/media/z650.webp",
+                "ficha": ["Apenas 16.927 km", "Documentação Ok"],
+                "disponivel": True,
+                "status": "disponivel",
+            },
+            {
+                "slug": "moto-vendida",
+                "url": "https://mrmotos.com.br/motos/moto-vendida/",
+                "marca": "Honda",
+                "status": "vendida",
+                "disponivel": False,
+            },
+        ]
+    }
+    itens = estoque.ler_api(api_mock)
+    assert len(itens) == 1
+    m = itens[0]
+    assert m["nome"] == "KAWASAKI Z650 2021/2021"
+    assert m["marca"] == "Kawasaki"
+    assert m["preco"] == 39900.0
+    assert m["km"] == 16927
+    assert m["documentacao_ok"] is True
+    assert m["url"] == "https://mrmotos.com.br/motos/kawasaki-z650-2021-2021/"
+
+
+def test_historico_migra_url_de_produtos_para_motos(estoque):
+    historico = {
+        "inicio": "2026-09-01",
+        "motos": {
+            "https://mrmotos.com.br/produtos/z650/": {
+                "nome": "KAWASAKI Z650 2021/2021",
+                "marca": "Kawasaki",
+                "ano_modelo": 2021,
+                "primeira_vez": "2026-09-01",
+                "precos": [["2026-09-01", 42000.0]],
+                "km": 16927,
+                "data_publicacao_site": "2026-09-01",
+            }
+        },
+    }
+    itens = [{
+        "nome": "KAWASAKI Z650 2021/2021",
+        "marca": "Kawasaki",
+        "ano_modelo": 2021,
+        "preco": 39900.0,
+        "url": "https://mrmotos.com.br/motos/z650/",
+        "km": 16927,
+        "documentacao_ok": True,
+    }]
+    novo_hist = estoque.atualizar_historico(historico, itens, "2026-10-20")
+    # A chave foi migrada para o endereço novo
+    assert "https://mrmotos.com.br/produtos/z650/" not in novo_hist["motos"]
+    assert "https://mrmotos.com.br/motos/z650/" in novo_hist["motos"]
+    h = novo_hist["motos"]["https://mrmotos.com.br/motos/z650/"]
+    assert h["primeira_vez"] == "2026-09-01"
+    assert h["precos"] == [["2026-09-01", 42000.0], ["2026-10-20", 39900.0]]
+    assert h["ausente_desde"] is None

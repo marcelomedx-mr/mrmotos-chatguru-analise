@@ -21,7 +21,17 @@ def ia(projeto, tmp_path, monkeypatch):
     monkeypatch.setattr(m, "BATCH_STATE_PATH", str(tmp_path / "lote.json"))
     monkeypatch.setattr(m.time, "sleep", lambda s: None)
     monkeypatch.setattr(sys, "stdout", sys.stdout)   # o script troca o stdout; o teste devolve
+    sem_ia_de_verdade(monkeypatch)
     return m
+
+
+def sem_ia_de_verdade(monkeypatch):
+    """Os testes daqui usam clientes falsos. Com MRMOTOS_SEM_IA=1 no ambiente (como se roda a bateria nesta máquina) o
+    02 os recusava e 5 testes falhavam; sai a chave, e um cliente criado pelo main() também é falso: nada chega ao
+    Gemini."""
+    from google import genai
+    monkeypatch.delenv("MRMOTOS_SEM_IA", raising=False)
+    monkeypatch.setattr(genai, "Client", lambda *a, **kw: ClienteFalso())
 
 
 def resposta_valida(**mudar):
@@ -152,8 +162,8 @@ def _preparar_main(ia, projeto, tmp_path, monkeypatch, n):
     monkeypatch.setattr(ia, "INPUT_PATH", str(entrada))
     monkeypatch.setenv("GEMINI_API_KEY", "teste")
     usados = {}
-    monkeypatch.setattr(ia, "rodar_direto", lambda client, pend, modelo, cache: usados.setdefault("direto", len(pend)) and 0)
-    monkeypatch.setattr(ia, "enviar_lotes", lambda client, pend, modelo: usados.setdefault("lote", len(pend)))
+    monkeypatch.setattr(ia, "rodar_direto", lambda client, pend, modelo, cache, memorias=None: usados.setdefault("direto", len(pend)) and 0)
+    monkeypatch.setattr(ia, "enviar_lotes", lambda client, pend, modelo, memorias=None: usados.setdefault("lote", len(pend)))
     return usados
 
 
@@ -180,3 +190,77 @@ def test_lote_em_andamento_nao_bloqueia_as_conversas_novas(ia, projeto, tmp_path
     monkeypatch.setattr(sys, "argv", ["02"])
     assert ia.main() == 2
     assert usados == {"direto": 3}   # só as que não estão no lote
+
+
+# Revisão adversarial da spec 019 (achado 3): com MRMOTOS_IA_LIMITE, o próprio 02 para acima do limite, sem chamar a
+# API e sem contar num processo à parte, e grava dados/ia_aguardando.json com o número; a vigia passa o limite em toda
+# rodada enquanto esse arquivo existir. Quando o 02 roda (dentro do limite ou sem limite), o arquivo sai.
+def test_acima_do_limite_o_02_para_sem_chamar_a_ia(ia, projeto, tmp_path, monkeypatch):
+    usados = _preparar_main(ia, projeto, tmp_path, monkeypatch, 12)
+    monkeypatch.setattr(ia, "IA_AGUARDANDO_PATH", str(tmp_path / "ia_aguardando.json"))
+    monkeypatch.setattr(ia, "LIMITE_CHAMADA_DIRETA", 10)
+    monkeypatch.setenv("MRMOTOS_IA_LIMITE", "10")
+    monkeypatch.setattr(sys, "argv", ["02"])
+    assert ia.main() == ia.AGUARDANDO_CONFIRMACAO
+    assert usados == {}                                              # nem chamada direta nem lote
+    espera = json.loads((tmp_path / "ia_aguardando.json").read_text(encoding="utf-8"))
+    assert espera["pendentes"] == 12 and espera["limite"] == 10
+
+
+@pytest.mark.parametrize("limite", ["20", None])
+def test_dentro_do_limite_o_02_roda_e_tira_a_espera(ia, projeto, tmp_path, monkeypatch, limite):
+    usados = _preparar_main(ia, projeto, tmp_path, monkeypatch, 12)
+    espera = tmp_path / "ia_aguardando.json"
+    espera.write_text(json.dumps({"pendentes": 12, "limite": 10}), encoding="utf-8")
+    monkeypatch.setattr(ia, "IA_AGUARDANDO_PATH", str(espera))
+    monkeypatch.setattr(ia, "LIMITE_CHAMADA_DIRETA", 10)
+    if limite is None:
+        monkeypatch.delenv("MRMOTOS_IA_LIMITE", raising=False)
+    else:
+        monkeypatch.setenv("MRMOTOS_IA_LIMITE", limite)
+    monkeypatch.setattr(sys, "argv", ["02"])
+    assert ia.main() == 2 and usados == {"lote": 12}                 # o gerente confirmou: o lote sai
+    assert not espera.exists()
+
+
+def test_estimar_nao_mexe_na_espera(ia, projeto, tmp_path, monkeypatch):
+    _preparar_main(ia, projeto, tmp_path, monkeypatch, 12)
+    espera = tmp_path / "ia_aguardando.json"
+    espera.write_text(json.dumps({"pendentes": 12, "limite": 10}), encoding="utf-8")
+    monkeypatch.setattr(ia, "IA_AGUARDANDO_PATH", str(espera))
+    monkeypatch.setenv("MRMOTOS_IA_LIMITE", "10")
+    monkeypatch.setattr(sys, "argv", ["02", "--estimar"])
+    assert ia.main() == 0 and espera.exists()
+
+
+def _espera_confirmada(ia, tmp_path, monkeypatch):
+    espera = tmp_path / "ia_aguardando.json"
+    espera.write_text(json.dumps({"pendentes": 12, "limite": 10}), encoding="utf-8")
+    monkeypatch.setattr(ia, "IA_AGUARDANDO_PATH", str(espera))
+    monkeypatch.setattr(ia, "LIMITE_CHAMADA_DIRETA", 10)
+    monkeypatch.setenv("MRMOTOS_IA_LIMITE", "20")                    # o gerente confirmou (12 + folga)
+    monkeypatch.setattr(sys, "argv", ["02"])
+    return espera
+
+
+def test_lote_que_falha_ao_enviar_mantem_a_espera(ia, projeto, tmp_path, monkeypatch):
+    """A espera só sai depois que algo foi mandado: se o envio quebra, a próxima rodada automática não manda sem o gerente."""
+    _preparar_main(ia, projeto, tmp_path, monkeypatch, 12)
+    espera = _espera_confirmada(ia, tmp_path, monkeypatch)
+
+    def quebra(*a, **kw):
+        raise RuntimeError("falha de rede inventada")
+    monkeypatch.setattr(ia, "enviar_lotes", quebra)
+    with pytest.raises(RuntimeError):
+        ia.main()
+    assert espera.exists()
+
+
+def test_lote_adiado_por_outro_na_fila_mantem_a_espera(ia, projeto, tmp_path, monkeypatch):
+    usados = _preparar_main(ia, projeto, tmp_path, monkeypatch, 13)
+    espera = _espera_confirmada(ia, tmp_path, monkeypatch)
+    json.dump({"modelo": "m", "hashes": {}, "jobs": [{"nome": "lote-1", "chat_ids": ["c0"]}]},
+              open(ia.BATCH_STATE_PATH, "w", encoding="utf-8"))
+    monkeypatch.setattr(ia, "acompanhar_lotes", lambda client, cache, esperar=False: (False, 0))
+    assert ia.main() == 2 and usados == {}                            # nada mandado: outro lote ainda na fila
+    assert espera.exists()

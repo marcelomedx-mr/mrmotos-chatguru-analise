@@ -2,16 +2,50 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "dashboard",
-      "runtimeExecutable": "python",
-      "runtimeArgs": ["-m", "http.server", "8765", "--directory", "dashboard"],
-      "port": 8765
-    },
-    {
       "name": "painel-servidor-teste",
       "runtimeExecutable": "python",
-      "runtimeArgs": ["servidor.py", "--so-local", "--sem-senha", "--sem-vigia", "--porta", "8766"],
+      "runtimeArgs": [
+        "servidor.py",
+        "--so-local",
+        "--sem-senha",
+        "--sem-vigia",
+        "--porta",
+        "8766"
+      ],
       "port": 8766
+    },
+    {
+      "name": "sandbox-sintetico",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "servidor_sandbox.py",
+        "--sintetico",
+        "sandbox_painel/_base_sintetica",
+        "--porta",
+        "8768"
+      ],
+      "port": 8768
+    },
+    {
+      "name": "sandbox-dados-reais",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "servidor_sandbox.py",
+        "--porta",
+        "8767"
+      ],
+      "port": 8767
+    },
+    {
+      "name": "sandbox-sellflux",
+      "runtimeExecutable": "python",
+      "runtimeArgs": [
+        "servidor_sandbox.py",
+        "--porta",
+        "8767",
+        "--sellflux"
+      ],
+      "port": 8767
     }
   ]
 }

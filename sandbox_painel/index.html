@@ -1,0 +1,1535 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
+    <meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+    <title>MR Motos — Análise de Atendimento WhatsApp</title>
+    <meta name="description" content="Painel de vendas da MR Motos: atendimento, gargalos, motos com melhor saída e follow-up de oportunidades">
+    <link rel="icon" type="image/png" href="favicon.png">
+    <link rel="apple-touch-icon" href="apple-touch-icon.png">
+    <meta name="apple-mobile-web-app-title" content="Painel">
+    <script src="tema.js"></script>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <!-- Ícones (traço 24×24, estilo Lucide). Use com ic('nome') no JS ou <svg class="ic"><use href="#i-nome"/></svg> -->
+    <svg xmlns="http://www.w3.org/2000/svg" class="icon-sprite" aria-hidden="true">
+        <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><path d="M12 9v4M12 17h.01"/></symbol>
+        <symbol id="i-alert-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/></symbol>
+        <symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m4.93 4.93 14.14 14.14"/></symbol>
+        <symbol id="i-bank" viewBox="0 0 24 24"><path d="M3 22h18M6 18v-7M10 18v-7M14 18v-7M18 18v-7"/><path d="M12 2 20 7H4z"/></symbol>
+        <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9 18h6M10 22h4"/><path d="M15.09 14c.18-.98.65-1.74 1.41-2.5A4.65 4.65 0 0 0 18 8 6 6 0 0 0 6 8c0 1 .23 2.23 1.5 3.5A4.61 4.61 0 0 1 8.91 14"/></symbol>
+        <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18"/></symbol>
+        <symbol id="i-camera" viewBox="0 0 24 24"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></symbol>
+        <symbol id="i-card" viewBox="0 0 24 24"><rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20"/></symbol>
+        <symbol id="i-cart" viewBox="0 0 24 24"><circle cx="9" cy="21" r="1"/><circle cx="20" cy="21" r="1"/><path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6"/></symbol>
+        <symbol id="i-check-circle" viewBox="0 0 24 24"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="M22 4 12 14.01l-3-3"/></symbol>
+        <symbol id="i-clipboard" viewBox="0 0 24 24"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></symbol>
+        <symbol id="i-contrast" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 18a6 6 0 0 0 0-12z"/></symbol>
+        <symbol id="i-dollar" viewBox="0 0 24 24"><path d="M12 1v22M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></symbol>
+        <symbol id="i-download" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></symbol>
+        <symbol id="i-file-text" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M16 13H8M16 17H8M10 9H8"/></symbol>
+        <symbol id="i-flame" viewBox="0 0 24 24"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 3z"/></symbol>
+        <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></symbol>
+        <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3M12 17h.01"/></symbol>
+        <symbol id="i-hourglass" viewBox="0 0 24 24"><path d="M5 22h14M5 2h14M17 22v-4.17a2 2 0 0 0-.59-1.42L12 12l-4.41 4.41A2 2 0 0 0 7 17.83V22M7 2v4.17a2 2 0 0 0 .59 1.42L12 12l4.41-4.41A2 2 0 0 0 17 6.17V2"/></symbol>
+        <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></symbol>
+        <symbol id="i-log-out" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol>
+        <symbol id="i-mail" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 6-10 7L2 6"/></symbol>
+        <symbol id="i-megaphone" viewBox="0 0 24 24"><path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/></symbol>
+        <symbol id="i-message" viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></symbol>
+        <symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2M12 19v4M8 23h8"/></symbol>
+        <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></symbol>
+        <symbol id="i-moto" viewBox="0 0 24 24"><circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="M12 16.5h-2.5l-2-6h5l3 3.5h3M15 13.5l2-5.5h2M7.5 10.5h3"/></symbol>
+        <symbol id="i-package" viewBox="0 0 24 24"><path d="m16.5 9.4-9-5.19M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.29 7 12 12l8.71-5M12 22V12"/></symbol>
+        <symbol id="i-pen" viewBox="0 0 24 24"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
+        <symbol id="i-phone" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></symbol>
+        <symbol id="i-pie" viewBox="0 0 24 24"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></symbol>
+        <symbol id="i-pin" viewBox="0 0 24 24"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></symbol>
+        <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8M12 17.5v-11"/></symbol>
+        <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></symbol>
+        <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+        <symbol id="i-repeat" viewBox="0 0 24 24"><path d="m17 1 4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14M7 23l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></symbol>
+        <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></symbol>
+        <symbol id="i-send" viewBox="0 0 24 24"><path d="M22 2 11 13M22 2l-7 20-4-9-9-4z"/></symbol>
+        <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></symbol>
+        <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+        <symbol id="i-snowflake" viewBox="0 0 24 24"><path d="M2 12h20M12 2v20M20 16l-4-4 4-4M4 8l4 4-4 4M16 4l-4 4-4-4M8 20l4-4 4 4"/></symbol>
+        <symbol id="i-sparkles" viewBox="0 0 24 24"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3z"/></symbol>
+        <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2 3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01z"/></symbol>
+        <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></symbol>
+        <symbol id="i-table" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/></symbol>
+        <symbol id="i-tag" viewBox="0 0 24 24"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><path d="M7 7h.01"/></symbol>
+        <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/></symbol>
+        <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M10 2h4"/></symbol>
+        <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6M18 9h1.5a2.5 2.5 0 0 0 0-5H18M4 22h16M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0z"/></symbol>
+        <symbol id="i-user" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></symbol>
+        <symbol id="i-user-x" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><path d="m17 8 5 5M22 8l-5 5"/></symbol>
+        <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+        <symbol id="i-x-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6M9 9l6 6"/></symbol>
+        <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 12h18M3 6h18M3 18h18"/></symbol>
+        <symbol id="i-panel-left" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></symbol>
+        <symbol id="i-play" viewBox="0 0 24 24"><path d="m6 3 14 9-14 9z"/></symbol>
+        <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+        <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+        <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+        <symbol id="i-external" viewBox="0 0 24 24"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14 21 3"/></symbol>
+        <symbol id="i-maximize" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M16 21h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></symbol>
+        <symbol id="i-minimize" viewBox="0 0 24 24"><path d="M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3"/></symbol>
+        <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9v10.5A1.5 1.5 0 0 0 6.5 21H10v-6h4v6h3.5a1.5 1.5 0 0 0 1.5-1.5V9"/></symbol>
+        <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M7.5 12h.01M12 12h.01M16.5 12h.01" stroke-width="2.6"/></symbol>
+        <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 3 14h9l-1 8 10-12h-9z"/></symbol>
+    </svg>
+    <div class="app-shell">
+    <!-- MENU LATERAL (no celular abre por cima, pelo botão do topo) -->
+    <aside class="app-sidebar" id="appSidebar" aria-label="Menu do painel">
+        <div class="sidebar-brand">
+            <div class="logo-mark">MR</div>
+            <div class="sidebar-brand-text"><strong>MR Motos</strong><span>Atendimento WhatsApp</span></div>
+        </div>
+    <nav class="nav-tabs" role="tablist" aria-label="Telas do painel" aria-orientation="vertical">
+        <button class="nav-tab active" data-tab="overview" id="tab-overview" role="tab">
+            <svg class="tab-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg> <span class="nav-rotulo">Visão Geral</span>
+        </button>
+        <p class="nav-secao" role="presentation">Vendas</p>
+        <button class="nav-tab" data-tab="opportunities" id="tab-opportunities" role="tab">
+            <svg class="tab-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 3z"/></svg> <span class="nav-rotulo">Oportunidades</span> <span class="tab-count tab-badge" id="tabCountOpp"></span>
+        </button>
+        <button class="nav-tab" data-tab="leads" id="tab-leads" role="tab">
+            <svg class="tab-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg> <span class="nav-rotulo">Explorar Leads</span>
+        </button>
+        <button class="nav-tab" data-tab="bottlenecks" id="tab-bottlenecks" role="tab">
+            <svg class="tab-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg> <span class="nav-rotulo">Funil &amp; Gargalos</span>
+        </button>
+        <p class="nav-secao" role="presentation">Loja</p>
+        <button class="nav-tab" data-tab="stock" id="tab-stock" role="tab">
+            <svg class="tab-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m16.5 9.4-9-5.19M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.29 7 12 12 20.71 7"/><line x1="12" y1="22" x2="12" y2="12"/></svg> <span class="nav-rotulo">Estoque</span>
+        </button>
+        <button class="nav-tab" data-tab="products" id="tab-products" role="tab">
+            <svg class="tab-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="M12 16.5h-2.5l-2-6h5l3 3.5h3"/><path d="m15 13.5 2-5.5h2"/><path d="M7.5 10.5h3"/></svg> <span class="nav-rotulo">Motos</span>
+        </button>
+        <p class="nav-secao" role="presentation">Equipe</p>
+        <button class="nav-tab" data-tab="sellers" id="tab-sellers" role="tab">
+            <svg class="tab-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg> <span class="nav-rotulo">Atendimento</span>
+        </button>
+        <button class="nav-tab" data-tab="history" id="tab-history" role="tab" hidden>
+            <svg class="tab-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><line x1="10" y1="9" x2="8" y2="9"/></svg> <span class="nav-rotulo">Histórico da IA</span>
+        </button>
+        <button class="nav-tab" data-tab="saude" id="tab-saude" role="tab" hidden>
+            <svg class="tab-svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg> <span class="nav-rotulo">Saúde dos sistemas</span>
+        </button>
+    </nav>
+        <div class="sidebar-foot">
+            <button type="button" class="sidebar-link" id="btnOperacao" title="Atualizações e pendências"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg><span>Atualizações e pendências</span></button>
+            <button type="button" class="sidebar-link" id="btnSair" hidden title="Sair"><svg class="ic" aria-hidden="true"><use href="#i-log-out"/></svg><span>Sair</span></button>
+            <button type="button" class="sidebar-link sidebar-recolher" id="btnRecolherMenu" aria-pressed="false" title="Recolher menu"><svg class="ic" aria-hidden="true"><use href="#i-panel-left"/></svg><span>Recolher menu</span></button>
+        </div>
+    </aside>
+    <!-- BARRA DE ABAS (celular, padrão iOS). apple-shell.js liga cada item à tela do menu lateral -->
+    <nav class="tabbar" id="tabbar" aria-label="Telas principais">
+        <button type="button" class="tabbar-item" data-tabbar="overview"><svg class="ic" aria-hidden="true"><use href="#i-home"/></svg><span>Início</span></button>
+        <button type="button" class="tabbar-item" data-tabbar="opportunities"><svg class="ic" aria-hidden="true"><use href="#i-flame"/></svg><span>Fila</span><span class="tabbar-badge" id="tabbarBadgeOpp" hidden></span></button>
+        <button type="button" class="tabbar-item" data-tabbar="stock"><svg class="ic" aria-hidden="true"><use href="#i-package"/></svg><span>Estoque</span></button>
+        <button type="button" class="tabbar-item" data-tabbar="leads"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg><span>Leads</span></button>
+        <button type="button" class="tabbar-item" data-tabbar="mais" aria-controls="appSidebar"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg><span>Mais</span></button>
+    </nav>
+    <div class="sidebar-veu" id="sidebarVeu" hidden></div>
+
+    <div class="app-main">
+    <!-- BARRA SUPERIOR: título da tela, período e filtros, ações. Fica presa no topo ao rolar. -->
+    <header class="header sticky-bar">
+        <button type="button" class="btn-tool btn-icone topbar-menu" id="btnMenu" aria-controls="appSidebar" aria-expanded="false" aria-label="Abrir menu"><svg class="ic" aria-hidden="true"><use href="#i-menu"/></svg></button>
+        <h1 class="page-title" id="pageTitle">Visão Geral</h1>
+    <label class="compact-nav" hidden>Ir para<select id="navegacaoCompacta">
+        <option value="overview">Visão Geral</option><option value="opportunities">Minha fila / Oportunidades</option>
+        <option value="stock">Estoque disponível</option>
+        <option value="sellers">Atendimento</option><option value="products">Motos</option>
+        <option value="bottlenecks">Funil e Gargalos</option><option value="leads">Explorar Leads</option>
+        <option value="history" id="mobileHistory" hidden>Histórico da IA</option>
+        <option value="saude" id="mobileSaude" hidden disabled>Saúde dos sistemas</option>
+    </select></label>
+        <div class="filter-bar">
+    <div class="gf-presets" role="group" aria-label="Período">
+            <button type="button" class="gf-preset" data-dias="hoje" title="Só o dia de hoje (no Atendimento, o que cada vendedor fez hoje)">Hoje</button>
+            <button type="button" class="gf-preset" data-dias="7">7 dias</button>
+            <button type="button" class="gf-preset" data-dias="30">30 dias</button>
+            <button type="button" class="gf-preset" data-dias="90">90 dias</button>
+            <button type="button" class="gf-preset" data-dias="mes" title="Do dia 1 do mês até hoje">Este mês</button>
+            <button type="button" class="gf-preset active" data-dias="">Tudo</button>
+        </div>
+            <div class="gf-popover">
+                <button type="button" class="gf-toggle" id="gfToggle" aria-expanded="false" aria-controls="globalFilters"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg> Filtros <span class="gf-resumo" id="gfResumo"></span></button>
+                <div class="global-filters" id="globalFilters" role="group" aria-label="Filtros do painel">
+        <div class="gf-field">
+            <label for="gfDe">1º contato de</label>
+            <input type="date" id="gfDe">
+        </div>
+        <div class="gf-field">
+            <label for="gfAte">até</label>
+            <input type="date" id="gfAte">
+        </div>
+        <div class="gf-field">
+            <label for="gfVendedor">Vendedor</label>
+            <select id="gfVendedor"><option value="">Todos</option></select>
+        </div>
+        <div class="gf-field">
+            <label for="gfCanal">Canal</label>
+            <select id="gfCanal"><option value="">Todos</option></select>
+        </div>
+        <div class="gf-field">
+            <label for="gfNegocio">Negócio</label>
+            <select id="gfNegocio">
+                <option value="">Todos</option>
+                <option value="comprador">Quer comprar / trocar</option>
+                <option value="fornecedor">Quer vender / consignar</option>
+                <option value="outro">Outros</option>
+            </select>
+        </div>
+        <button type="button" class="btn-secondary gf-clear" id="gfLimpar">Limpar</button>
+                </div>
+            </div>
+        </div>
+        <div class="header-tools">
+            <div class="operation-strip" role="status" aria-live="polite">
+                <span class="status-dot" aria-hidden="true"></span><span id="connectionState">Conectando ao painel…</span>
+                <button type="button" class="btn-link" id="btnReconectar" hidden>Reconectar</button>
+                <a class="btn-link" id="btnLogin" href="/login.html" target="_blank" rel="noopener" hidden>Entrar novamente em outra aba</a>
+            </div>
+            <button type="button" class="btn-tool" id="btnBusca" title="Buscar cliente (Ctrl+K ou /)"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg> <span>Buscar</span> <kbd>Ctrl K</kbd></button>
+            <button type="button" class="btn-tool btn-tool-destaque" id="btnAtender" title="Atender a fila, um cliente por vez"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg> <span>Atender</span><span class="btn-contagem" id="atenderContagem"></span></button>
+            <button type="button" class="btn-tool btn-icone" id="btnTema" title="Alternar tema claro/escuro" aria-label="Alternar tema claro/escuro"><svg class="ic" aria-hidden="true"><use href="#i-contrast"/></svg></button>
+        </div>
+            <div class="header-right header-stats" hidden>
+                <div class="header-stat">
+                    <span class="header-stat-value" id="headerTotalConversas">—</span>
+                    <span class="header-stat-label">Conversas no filtro</span>
+                </div>
+                <div class="header-stat">
+                    <span class="header-stat-value" id="headerVendas">—</span>
+                    <span class="header-stat-label">Vendas confirmadas</span>
+                </div>
+                <div class="header-stat">
+                    <span class="header-stat-value" id="headerPendentes">—</span>
+                    <span class="header-stat-label">Quentes aguardando</span>
+                </div>
+            </div>
+    </header>
+
+    <!-- Origem e validade dos dados, e o recorte aplicado: informação, não controle -->
+    <div class="page-meta">
+        <p class="header-subtitle">WhatsApp / ChatGuru • dados de <span id="headerPeriod">—</span></p>
+        <p class="header-freshness" id="headerFreshness"></p>
+        <p class="header-update" id="headerUpdate" hidden></p>
+        <p class="header-freshness" id="headerValidadeIa" hidden></p>
+        <p class="filter-context" id="filterContext"></p>
+    </div>
+
+    <!-- Aviso de cliente quente sem resposta (preenchido por renderAlertaQuentes; só aparece com a loja aberta) -->
+    <div class="alerta-quentes" id="alertaQuentes" role="status" aria-live="polite" hidden></div>
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+        <!-- Aparece já com a página e some quando o painel termina de desenhar (app.js): sem ele, a tela parecia
+             travada enquanto os dados (~2 MB) baixavam e a pessoa recarregava, começando tudo de novo (2026-10-23).
+             Esqueleto da tela Hoje (spec 019 C): só aparece depois de 300 ms (carga rápida não pisca) e tem o tamanho
+             dos cartões de verdade (mesmas classes da grade). O leitor de tela ouve o texto escondido. -->
+        <div class="carregando-dados" id="carregandoDados" role="status" aria-live="polite">
+            <span class="sr-only">Carregando os dados do painel…</span>
+            <div class="esqueleto-pagina" aria-hidden="true">
+                <span class="esqueleto esqueleto-seletor"></span>
+                <div class="overview-command-deck">
+                    <div class="cmd-card esqueleto-cartao"><span class="esqueleto esqueleto-linha esqueleto-curta"></span><span class="esqueleto esqueleto-heroi"></span><span class="esqueleto esqueleto-linha esqueleto-media"></span><span class="esqueleto esqueleto-faixa"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span></div>
+                    <div class="cmd-card esqueleto-cartao"><span class="esqueleto esqueleto-linha esqueleto-curta"></span><span class="esqueleto esqueleto-heroi"></span><span class="esqueleto esqueleto-linha esqueleto-media"></span><span class="esqueleto esqueleto-faixa"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span></div>
+                    <div class="cmd-card esqueleto-cartao"><span class="esqueleto esqueleto-linha esqueleto-curta"></span><span class="esqueleto esqueleto-heroi"></span><span class="esqueleto esqueleto-linha esqueleto-media"></span><span class="esqueleto esqueleto-faixa"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span></div>
+                    <div class="cmd-card esqueleto-cartao"><span class="esqueleto esqueleto-linha esqueleto-curta"></span><span class="esqueleto esqueleto-heroi"></span><span class="esqueleto esqueleto-linha esqueleto-media"></span><span class="esqueleto esqueleto-faixa"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span><span class="esqueleto esqueleto-linha"></span></div>
+                </div>
+                <span class="esqueleto esqueleto-painel"></span>
+            </div>
+        </div>
+
+        <!-- TAB: VISÃO GERAL (BENTO GRID EXECUTIVO V2) -->
+        <section class="tab-content active" id="content-overview">
+            <!-- Login sem vendedor e sem ser gerente (spec 019): só os números do time, até o gerente ligar o login a um vendedor (app.js, aplicarSemConversas) -->
+            <section class="chart-card so-time" id="cardSoTime" aria-labelledby="soTimeTitulo" hidden></section>
+            <!-- Vistas (pedido do dono em 2026-10-21 e 22): o seletor e o submenu do menu lateral saem destes grupos (interface.js) -->
+            <div class="visao-grupo" id="visaoHoje" data-visao-grupo="hoje" data-visao-nome="Hoje" data-visao-icone="zap" role="tabpanel">
+                <!-- Celular (spec 019, frente D): "Fila de hoje" herói, próximos 7 dias e cartões de atenção (celular.js, renderHojeCelular). Some no computador -->
+                <section class="cel-hoje" id="celHoje" aria-label="Hoje"></section>
+                <!-- LINHA 1: COMMAND DECK (4 Cards Gráficos de Pulso: Vendas RM 7d/Mês, Tarefas Hoje, Velocímetro SLA, Pulso do Estoque) -->
+                <div class="overview-command-deck" id="overviewCommandDeck">
+                    <div class="cmd-card" id="bentoVendasSemana"></div>
+                    <div class="cmd-card" id="bentoTarefasHoje"></div>
+                    <div class="cmd-card" id="bentoSlaGauge"></div>
+                    <div class="cmd-card" id="bentoEstoquePulso"></div>
+                </div>
+
+                <div class="jogo-mini" id="cardMinhaSemana" hidden></div>   <!-- "Sua semana" no jogo (gamificacao.js) -->
+                <section class="chart-card intel-8h" id="cardHoje8h" aria-labelledby="hoje8hTitulo" hidden></section>   <!-- "Hoje às 8h" (gerente.js) -->
+                <div class="overview-signals-strip">
+                    <div class="signals-strip-head">
+                        <h3 class="section-title"><svg class="ic" aria-hidden="true"><use href="#i-zap"/></svg> O que os dados estão dizendo <span class="section-nota">sinais prioritários</span></h3>
+                        <button type="button" class="btn-link" id="btnToggleInsights" hidden>Ver todos</button>
+                    </div>
+                    <div class="insights-lista" id="insightsGrid"></div>
+                </div>
+            </div>
+            <div class="visao-grupo" id="visaoAnalises" data-visao-grupo="analises" data-visao-nome="Análises" data-visao-icone="pie" role="tabpanel" hidden>
+                <!-- LINHA 2: FAIXA COMPACTA DE MÉTRICAS DO PERÍODO (Estilo Meridian) + RADAR DE AÇÃO -->
+                <div class="kpi-grid kpi-grid-compact" id="kpiGrid"></div>
+                <p class="kpi-nota" id="kpiComparacao" hidden></p>
+
+                <!-- BENTO GRID MULTICOLUNA (12 COLUNAS, PROPORÇÕES BALANCEADAS, ZERO QUADROS OCULTOS) -->
+                <div class="overview-bento-grid">
+                    <!-- LINHA 3: 7 COLUNAS (Evolução Semanal + Vendas RM) + 5 COLUNAS (Funil Visual & Desfecho das Conversas) -->
+                    <div class="chart-card bento-span-7">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Evolução semanal: volume e resultado</h3>
+                            <div id="weeklySummaryPills" class="bento-rm-badges"></div>
+                        </div>
+                        <p class="chart-help" id="chartWeeklyHelp">Volume pela semana do 1º contato; resultado pela semana da venda.</p>
+                        <!-- Dois gráficos (spec 019 C): leads (dezenas) achatavam as vendas (unidades) num gráfico só -->
+                        <div class="semanal-duplo">
+                            <section class="semanal-bloco" aria-label="Volume por semana">
+                                <h4 class="semanal-titulo">Volume <span>leads e propostas</span></h4>
+                                <div class="chart-container chart-container-semanal"><canvas id="chartWeekly"></canvas></div>
+                            </section>
+                            <section class="semanal-bloco" aria-label="Resultado por semana">
+                                <h4 class="semanal-titulo">Resultado <span>vendas do time e do RevendaMais, pela data da venda</span></h4>
+                                <div class="chart-container chart-container-semanal"><canvas id="chartWeeklyResultado"></canvas></div>
+                            </section>
+                        </div>
+                    </div>
+
+                    <div class="chart-card bento-span-5">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Jornada do Funil &amp; Desfechos</h3>
+                            <button type="button" class="btn-link" data-goto-tab="bottlenecks">Análise completa →</button>
+                        </div>
+                        <div id="overviewFunnelBento" class="bento-funnel-box"></div>
+                    </div>
+
+                    <!-- LINHA 4: 4 COLUNAS (Top Motos × Estoque) + 4 COLUNAS (Gargalos, Crédito & Troca) + 4 COLUNAS (Canais: Donut + Tabela) -->
+                    <div class="chart-card bento-span-4">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Top Motos Procuradas × Estoque</h3>
+                            <button type="button" class="btn-link" data-goto-tab="products">Ver modelos →</button>
+                        </div>
+                        <div id="overviewTopMotosBento" class="bento-topmotos-box"></div>
+                    </div>
+
+                    <div class="chart-card bento-span-4">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Gargalos, Financiamento &amp; Troca</h3>
+                            <button type="button" class="btn-link" data-goto-tab="bottlenecks">Ver gargalos →</button>
+                        </div>
+                        <div id="overviewGargalosFinBento" class="bento-gargalos-fin-box"></div>
+                    </div>
+
+                    <div class="chart-card bento-span-4">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Canais de Origem &amp; Conversão</h3>
+                            <div class="bento-mini-tabs" role="group" aria-label="Modo de visualização de canais">
+                                <button type="button" class="bento-tab-btn active" data-ov-canais="grafico"><svg class="ic" aria-hidden="true"><use href="#i-pie"/></svg> Gráfico</button>
+                                <button type="button" class="bento-tab-btn" data-ov-canais="tabela"><svg class="ic" aria-hidden="true"><use href="#i-table"/></svg> Tabela</button>
+                            </div>
+                        </div>
+                        <div id="ovPaneCanaisGrafico" class="bento-pane">
+                            <div class="canais-donut-wrap">
+                                <canvas id="chartCanaisDonut"></canvas>
+                                <div id="canaisDonutCenter" class="canais-donut-center" aria-live="polite"></div>
+                            </div>
+                            <ul class="canais-legenda" id="canaisLegenda"></ul>
+                        </div>
+                        <div id="ovPaneCanaisTabela" class="bento-pane" hidden>
+                            <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblCanais"></table></div>
+                        </div>
+                    </div>
+
+                    <!-- LINHA 5: 6 COLUNAS (Mapa de Calor de Chegada) + 6 COLUNAS (Tempo de 1ª Resposta por Hora) -->
+                    <div class="chart-card bento-span-6">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Quando os leads chegam (Dia × Hora)</h3>
+                            <div id="heatmapSummaryBadges" class="bento-rm-badges"></div>
+                        </div>
+                        <div class="heatmap heatmap-bento" id="heatmap"></div>
+                    </div>
+
+                    <div class="chart-card bento-span-6">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Tempo de 1ª resposta por hora de chegada</h3>
+                            <div id="t1rHourBadges" class="bento-rm-badges"></div>
+                        </div>
+                        <div class="chart-container chart-container-bento-md"><canvas id="chartT1RHour"></canvas></div>
+                    </div>
+
+                    <!-- LINHA 6: 6 COLUNAS (Conversão por Safra) + 6 COLUNAS (Movimentação RevendaMais × Painel) -->
+                    <div class="chart-card bento-span-6" id="cardSafrasBento">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Conversão por safra — maturação em 14 e 30 dias</h3>
+                            <span class="cmd-badge">Coortes semanais</span>
+                        </div>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblSafras"></table></div>
+                    </div>
+
+                    <div class="chart-card bento-span-6" id="cardVendasLoja">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Movimentação da loja (RevendaMais) × Painel</h3>
+                            <div id="vendasLojaBadges" class="bento-rm-badges"></div>
+                        </div>
+                        <p class="chart-help" id="vendasLojaInfo">—</p>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblVendasLoja"></table></div>
+                    </div>
+                </div>
+            </div>
+            <!-- Inteligência comercial (spec 019, frente G; gerente.js): só o gerente, com o bloco "inteligencia" do data.js -->
+            <div class="visao-grupo" id="visaoInteligencia" data-visao-grupo="inteligencia" data-visao-nome="Inteligência" data-visao-icone="bulb" role="tabpanel" hidden>
+                <div class="overview-bento-grid intel-grade" id="inteligenciaConteudo"></div>
+            </div>
+            <!-- Relatório do dia (só o gerente; subpágina da Visão desde 2026-11-09): atendimento.js, renderRelatorioDia -->
+            <div class="visao-grupo" id="visaoDia" data-visao-grupo="dia" data-visao-nome="Relatório do dia" data-visao-icone="calendar" role="tabpanel" hidden>
+                <div class="overview-bento-grid">
+                    <section class="chart-card bento-span-12 rel-dia" id="cardRelatorioDia" aria-labelledby="relDiaTitulo">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title" id="relDiaTitulo">Relatório do dia</h3>
+                            <div class="rel-dia-topo">
+                                <button type="button" class="btn-tool btn-icone" id="relDiaAnterior" title="Dia anterior com atendimento" aria-label="Dia anterior"><svg class="ic" aria-hidden="true"><use href="#i-chevron-left"/></svg></button>
+                                <label class="rel-dia-campo"><span class="sr-only">Dia do relatório</span><input type="date" id="relDia"></label>
+                                <button type="button" class="btn-tool btn-icone" id="relDiaSeguinte" title="Dia seguinte com atendimento" aria-label="Dia seguinte"><svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
+                            </div>
+                        </div>
+                        <div class="chart-help rel-dia-resumo" id="relDiaResumo" role="status"></div>
+                        <div class="table-wrapper"><table class="leads-table data-table" id="tblRelDia"></table></div>
+                        <div id="relDiaRevisar" class="rel-dia-revisar"></div>
+                    </section>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB: OPORTUNIDADES -->
+        <section class="tab-content" id="content-opportunities">
+            <div class="visao-grupo" id="visaoFila" data-visao-grupo="fila" data-visao-nome="Fila" data-visao-icone="list" role="tabpanel">
+                <!-- Indicadores da fila fora da tela (pedido do dono em 2026-10-21): os atalhos abaixo já mostram as mesmas contagens -->
+                <details class="queue-metrics" id="queueMetrics" open hidden><summary>Indicadores e resultados da fila</summary><div class="kpi-grid" id="oppKpis"></div></details>
+
+                <div class="filters-bar opp-controls" id="oppControles">
+                    <div class="filter-group">
+                        <label for="oppGrupo">Mostrar</label>
+                        <select id="oppGrupo">
+                            <option value="fila_hoje" selected>Fila de hoje (esperando resposta, loja fechada, follow-ups e moto que chegou)</option>
+                            <option value="hoje">Responder + follow-ups vencidos</option>
+                            <option value="aguardando">Cliente aguardando resposta</option>
+                            <option value="esfriando">Esfriando (vendedor falou por último)</option>
+                            <option value="followups">Só follow-ups (vencidos e de hoje)</option>
+                            <option value="todas">Todas as abertas</option>
+                            <option value="chegou">Chegou a moto que procuravam (últimos 7 dias)</option>
+                            <option value="baixou">Baixou o preço da moto que procuravam (últimos 7 dias)</option>
+                            <option value="posvenda">Pós-venda: satisfação, indicação e troca (quem comprou)</option>
+                            <option value="recontato">Recontato: crédito reprovado (30–45 dias), só pesquisando (60–120) e moto parecida</option>
+                            <option value="semanuncio">Já está na loja, ainda sem anúncio — quem procurava</option>
+                            <option value="estoque">Perderam por falta — a moto está no estoque</option>
+                            <option value="finreprovado">Financiamento reprovado</option>
+                            <option value="retomados">Retomadas registradas</option>
+                            <option value="confirmar">Vendas a confirmar (a IA ou o RevendaMais indicam venda)</option>
+                        </select>
+                    </div>
+                    <details class="queue-filter-details" id="queueFilters"><summary>Prioridade e janela da fila</summary><div class="queue-filter-fields">
+                    <div class="filter-group">
+                        <label for="oppPrioridade">Prioridade de hoje</label>
+                        <select id="oppPrioridade">
+                            <option value="alta">Só alta</option>
+                            <option value="media">Só média</option>
+                            <option value="alta,media" selected>Alta + média</option>
+                            <option value="alta,media,baixa">Alta, média e baixa</option>
+                        </select>
+                    </div>
+                    <div class="filter-group">
+                        <label for="oppJanela" title="Cliente esperando: desde a mensagem dele. Follow-up: desde o dia em que venceu. Retornos combinados aparecem sempre.">Pendência parada há</label>
+                        <select id="oppJanela">
+                            <option value="3">Até 3 dias</option>
+                            <option value="7" selected>Até 7 dias</option>
+                            <option value="30">Até 30 dias</option>
+                            <option value="">Qualquer tempo</option>
+                        </select>
+                    </div>
+                    <div class="filter-group filter-check">
+                        <label title="Quem já foi retomado some da fila até a data combinada ou até o cliente escrever"><input type="checkbox" id="oppOcultarFeitos" checked> Ocultar já retomados</label>
+                    </div>
+                    </div></details>
+                    <div class="filter-group filter-search">
+                        <label for="oppBusca">Buscar</label>
+                        <input type="text" id="oppBusca" placeholder="Cliente, moto, próximo passo..." enterkeyhint="search" autocomplete="off">
+                    </div>
+                    <!-- Celular: grupo, prioridade e janela ficam recolhidos atrás deste botão (os atalhos da fila já trocam o grupo) -->
+                    <button type="button" class="btn-secondary opp-ajustar" id="oppAjustar" aria-expanded="false" aria-controls="oppControles" title="Grupo, prioridade e janela da fila"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg> Ajustar</button>
+                </div>
+
+                <!-- Celular: a fila em lista ou por dia (as retomadas da semana, como uma agenda). Some no computador -->
+                <div class="cel-fila-modo" id="celFilaModo" role="group" aria-label="Ver a fila">
+                    <button type="button" data-cel-modo="lista" aria-pressed="true"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg> Lista</button>
+                    <button type="button" data-cel-modo="agenda" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-calendar"/></svg> Por dia <span class="cel-contagem"></span></button>
+                </div>
+                <section class="cel-agenda" id="celAgenda" aria-label="Retomadas por dia"></section>
+                <!-- Fila "Sem dono" com Assumir e "Voltar a chamar" pelo motivo da perda (spec 019; gerente.js): somem vazias -->
+                <section class="ger-faixa" id="filaSemDono" aria-label="Clientes sem dono" hidden></section>
+                <section class="ger-faixa" id="filaVoltas" aria-label="Clientes para chamar de novo" hidden></section>
+                <p class="opp-nota" id="oppPeriodoNota" hidden>O período do topo vale pela última mensagem: aparece quem conversou no período, mesmo que o primeiro contato seja antigo. Em "Tudo", a fila inteira.</p>
+                <div class="results-bar">
+                    <span id="oppCount">—</span>
+                    <span class="results-hint"><svg class="ic" aria-hidden="true"><use href="#i-check-circle"/></svg> registra o que aconteceu no contato (fica neste navegador). O lead volta para a fila na data combinada ou quando o cliente escrever.</span>
+                    <button type="button" id="btnAtenderFila" class="btn-export" title="Um cliente por vez, com mensagem pronta e registro em um clique"><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg> Atender esta fila</button>
+                    <button type="button" id="btnExportFila" class="btn-secondary"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg> Exportar fila</button>
+                </div>
+                <div id="oppPillsBar" class="opp-pills-bar" role="region" aria-label="Atalhos das filas de oportunidades"></div>
+                <div class="opp-view-bar">
+                    <div class="opp-view-switch" role="group" aria-label="Modo de visualização da fila">
+                        <button type="button" class="opp-view-btn active" id="btnViewLista" data-opp-view="lista"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg> Lista</button>
+                        <button type="button" class="opp-view-btn" id="btnViewKanban" data-opp-view="kanban"><svg class="ic" aria-hidden="true"><use href="#i-table"/></svg> Kanban (Fluxo)</button>
+                    </div>
+                    <!-- Atalhos da fila (spec 019 C): a dica fica à vista; some na tela de toque e no Kanban -->
+                    <span class="fila-atalhos" id="filaAtalhos" aria-label="Atalhos do teclado: J e K andam na lista, Enter abre a ficha, R registra o que aconteceu"><span><kbd>J</kbd> <kbd>K</kbd> anda na lista</span> <span><kbd>Enter</kbd> abre</span> <span><kbd>R</kbd> registra</span></span>
+                    <div id="oppOvernightBanner" class="opp-overnight-banner" hidden></div>
+                </div>
+                <div class="table-wrapper">
+                    <table class="leads-table opp-table">
+                        <thead>
+                            <tr>
+                                <th title="Registrar retomada"><svg class="ic" aria-hidden="true"><use href="#i-check-circle"/></svg><span class="sr-only">Registrar retomada</span></th>
+                                <th>Prioridade</th>
+                                <th>Cliente</th>
+                                <th>Moto / etapa</th>
+                                <th>Situação / próximo toque</th>
+                                <th>Vendedor</th>
+                                <th>Próximo passo sugerido</th>
+                                <th>Ações</th>
+                            </tr>
+                        </thead>
+                        <tbody id="oppBody"></tbody>
+                    </table>
+                </div>
+                <div id="oppKanban" class="opp-kanban-board" hidden></div>
+                <div class="pagination" id="oppPagination"></div>
+            </div>
+            <div class="visao-grupo" id="visaoResultados" data-visao-grupo="resultados" data-visao-nome="Resultados" data-visao-icone="pie" role="tabpanel" hidden>
+                <div class="chart-card full-width">
+                    <h3 class="chart-title">Oportunidades abertas por vendedor</h3>
+                    <div class="chart-container"><canvas id="chartOppSeller"></canvas></div>
+                </div>
+
+                <div class="chart-card full-width">
+                    <h3 class="chart-title">Resultado das retomadas registradas</h3>
+                    <p class="chart-help" id="retomadasInfo">—</p>
+                    <div class="table-wrapper"><table class="leads-table data-table" id="tblRetomadas"></table></div>
+                </div>
+
+                <div class="chart-card full-width">
+                    <h3 class="chart-title">Templates de retomada — qual texto traz mais resposta</h3>
+                    <p class="chart-help">Retomadas automáticas (20 h+ sem resposta). "Responderam": o cliente escreveu antes da retomada seguinte. Não segue os filtros do topo.</p>
+                    <div class="table-wrapper"><table class="leads-table data-table" id="tblTemplates"></table></div>
+                </div>
+
+                <!-- Quando retomar (2026-10-21): gerado por scripts/cadencia_retomada.py; some quando o arquivo não existe -->
+                <div class="chart-card full-width" id="cardCadencia" hidden>
+                    <h3 class="chart-title">Quando retomar — o que as conversas mostram</h3>
+                    <p class="chart-help" id="cadenciaInfo">—</p>
+                    <div class="overview-bento-grid">
+                        <div class="bento-span-6"><div class="table-wrapper"><table class="leads-table data-table" id="tblCadIntervalo"></table></div></div>
+                        <div class="bento-span-6"><div class="table-wrapper"><table class="leads-table data-table" id="tblCadHora"></table></div></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB: ESTOQUE DISPONÍVEL (o que oferecer agora; a análise de procura e giro fica na aba Motos) -->
+        <section class="tab-content" id="content-stock">
+            <div class="visao-grupo" id="visaoAvenda" data-visao-grupo="avenda" data-visao-nome="À venda" data-visao-icone="tag" role="tabpanel">
+                <p class="chart-help est-fonte" id="estFonte" role="status">—</p>
+                <div class="kpi-grid kpi-grid-5" id="estKpis"></div>
+
+                <!-- Barra de ferramentas do estoque: busca, o que mostrar, marca, ordem e contagem -->
+                <!-- Celular: o que mostrar em chips (estoque.js, renderChipsEstoque); marca e ordem atrás do "Ajustar" -->
+                <div class="est-chips" id="estChips" role="group" aria-label="O que mostrar no estoque"></div>
+                <div class="chart-card leads-ferramentas est-ferramentas">
+                    <div class="leads-barra">
+                        <label class="leads-busca"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="estBusca" enterkeyhint="search" autocomplete="off" placeholder="Buscar por modelo, marca, cor ou código…" aria-label="Buscar no estoque"></label>
+                        <button type="button" class="btn-secondary est-ajustar" id="estAjustar" aria-expanded="false" title="Marca e ordem da lista"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg> Ajustar</button>
+                        <label class="est-campo"><span>Mostrar</span>
+                        <select id="estSituacao">
+                            <option value="todas" selected>Todas as disponíveis</option>
+                            <option value="interessados">Com clientes interessados</option>
+                            <option value="dossie">Com dossiê aprovado</option>
+                            <option value="semdossie">Para aprovar: com interessados e sem dossiê</option>
+                            <option value="chegaram">Chegaram nos últimos 7 dias</option>
+                            <option value="paradas">Paradas (45+ dias, pouca procura)</option>
+                            <option value="reduzidas">Com preço reduzido</option>
+                            <option value="conferir">A confirmar no site</option>
+                            <option value="vistasemcontato">Muito vistas no site, sem contato</option>
+                            <option value="poucovista">Pouco vistas no site (abaixo de 20% da média)</option>
+                            <option value="sempost">Sem post no Instagram há 14+ dias</option>
+                        </select>
+                        </label>
+                        <label class="est-campo"><span>Marca</span>
+                        <select id="estMarca"><option value="">Todas</option></select>
+                        </label>
+                        <label class="est-campo"><span>Ordenar</span>
+                        <select id="estOrdem">
+                            <option value="interessados" selected>Mais interessados</option>
+                            <option value="recentes">Chegaram por último</option>
+                            <option value="antigas">Mais tempo no site</option>
+                            <option value="menor">Menor preço</option>
+                            <option value="maior">Maior preço</option>
+                            <option value="nome">Nome</option>
+                            <option value="vistas">Mais vistas no site</option>
+                            <option value="instagram">Mais visualizações no Instagram</option>
+                        </select>
+                        </label>
+                    </div>
+                    <div class="est-resultado">
+                        <span id="estCount">—</span>
+                        <button type="button" class="btn-link" id="estLimpar" hidden>Limpar filtros</button>
+                    </div>
+                </div>
+                <div class="estoque-grade" id="estGrade"></div>
+                <div class="pagination" id="estPaginacao"></div>
+            </div>
+            <div class="visao-grupo" id="visaoMovimento" data-visao-grupo="movimento" data-visao-nome="Movimento" data-visao-icone="repeat" role="tabpanel" hidden>
+                <div class="overview-bento-grid est-tabelas">
+                    <div class="chart-card bento-span-6">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Em estoque, ainda sem anúncio no site</h3>
+                            <span class="badge badge-warning">Publicar</span>
+                        </div>
+                        <p class="chart-help" id="estFaltamInfo">—</p>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblFaltamSite"></table></div>
+                    </div>
+                    <div class="chart-card bento-span-6">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Vendidas ou devolvidas que o site ainda anuncia</h3>
+                            <span class="badge badge-danger">Retirar</span>
+                        </div>
+                        <p class="chart-help" id="estRetirarInfo">—</p>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblRetirarSite"></table></div>
+                    </div>
+                    <div class="chart-card bento-span-12">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Anúncios do site com problema no código da moto</h3>
+                            <span class="badge badge-warning">Código</span>
+                        </div>
+                        <p class="chart-help" id="estCodigoInfo">—</p>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblCodigoSite"></table></div>
+                    </div>
+                    <div class="chart-card bento-span-12">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Saíram do estoque — arquivo</h3>
+                            <div class="card-tools">
+                                <select id="estArquivoPeriodo" aria-label="Período do arquivo">
+                                    <option value="30" selected>Últimos 30 dias</option>
+                                    <option value="180">Últimos 180 dias</option>
+                                </select>
+                            </div>
+                        </div>
+                        <p class="chart-help" id="estArquivoInfo">—</p>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblArquivo"></table></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB: ATENDIMENTO -->
+        <section class="tab-content" id="content-sellers">
+            <div class="visao-grupo" id="visaoTime" data-visao-grupo="time" data-visao-nome="Time" data-visao-icone="users" role="tabpanel">
+                <!-- LINHA 1: COMMAND DECK DE ATENDIMENTO (4 CARTÕES EXECUTIVOS COM HOVER TOOLTIPS) -->
+                <div class="overview-command-deck" id="sellersCommandDeck">
+                    <div class="cmd-card" id="bentoSellersQualidade"></div>
+                    <div class="cmd-card" id="bentoSellersVelocidade"></div>
+                    <div class="cmd-card" id="bentoSellersConversao"></div>
+                    <div class="cmd-card" id="bentoSellersCarga"></div>
+                </div>
+
+                <div class="overview-bento-grid">
+                    <!-- LINHA 2: Desempenho do time num card só — Avaliação do atendimento (spec 018), Placar operacional e Metas do mês -->
+                    <div class="chart-card bento-span-12" id="cardDesempenhoTime">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title sr-only">Desempenho do time</h3>
+                            <div class="bento-mini-tabs" role="tablist" aria-label="Desempenho do time">
+                                <button type="button" class="bento-tab-btn active" data-time-vista="avaliacao" role="tab" aria-selected="true" aria-controls="vistaAvaliacao"><svg class="ic" aria-hidden="true"><use href="#i-clipboard"/></svg> Avaliação do atendimento</button>
+                                <button type="button" class="bento-tab-btn" data-time-vista="placar" role="tab" aria-selected="false" aria-controls="vistaPlacar"><svg class="ic" aria-hidden="true"><use href="#i-users"/></svg> Placar operacional do time</button>
+                                <button type="button" class="bento-tab-btn" data-time-vista="metas" role="tab" aria-selected="false" aria-controls="vistaMetas"><svg class="ic" aria-hidden="true"><use href="#i-target"/></svg> Metas do mês</button>
+                            </div>
+                            <div class="card-tools">
+                                <span class="badge badge-neutral" id="avaliacaoSelo" data-vista-de="avaliacao">cada um pelos próprios atos</span>
+                                <div class="card-tools" id="metasAcoes" data-vista-de="metas" hidden></div>
+                            </div>
+                        </div>
+                        <div class="chart-help atividade-time" id="atividadeTime" role="status"></div>
+                        <div class="time-vista" id="vistaAvaliacao" role="tabpanel">
+                            <div id="avaliacaoConteudo" class="aval"></div>   <!-- gamificacao.js: renderAvaliacao -->
+                        </div>
+                        <div class="time-vista" id="vistaPlacar" role="tabpanel" hidden>
+                            <div class="table-wrapper"><table class="leads-table data-table" id="tblVendedores"></table></div>
+                        </div>
+                        <div class="time-vista" id="vistaMetas" role="tabpanel" hidden>
+                            <h4 class="time-vista-titulo" id="metasTitulo">Metas do mês</h4>
+                            <p class="chart-help" id="metasInfo">—</p>
+                            <div class="table-wrapper"><table class="leads-table data-table" id="tblMetas"></table></div>
+                        </div>
+                        <details class="gerenciar" id="gerenciarVendedores" hidden>
+                            <summary id="gerenciarResumo"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg> Vendedores na loja</summary>
+                            <p class="chart-help" id="gerenciarNota"></p>
+                            <div class="table-wrapper"><table class="leads-table data-table" id="tblGerenciar"></table></div>
+                            <label class="gerenciar-opcao"><input type="checkbox" id="mostrarInativos"> Mostrar também os desligados no placar e nos gráficos (só neste navegador)</label>
+                            <p class="chart-help gerenciar-aviso" id="vendedoresAviso" hidden role="status"></p>
+                        </details>
+                    </div>
+                </div>
+            </div>
+            <div class="visao-grupo" id="visaoQualidade" data-visao-grupo="qualidade" data-visao-nome="Qualidade" data-visao-icone="star" role="tabpanel" hidden>
+                <div class="overview-bento-grid">
+                    <!-- LINHA 3: 6 COLUNAS (Velocidade da 1ª Resposta) + 6 COLUNAS (Qualidade por Critério IA) -->
+                    <div class="chart-card bento-span-6">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Velocidade da 1ª resposta por vendedor</h3>
+                            <span class="badge badge-neutral">Distribuição %</span>
+                        </div>
+                        <div class="chart-container chart-container-bento-md"><canvas id="chartT1RBuckets"></canvas></div>
+                    </div>
+
+                    <div class="chart-card bento-span-6">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Passos do checklist por vendedor</h3>
+                            <span class="badge badge-neutral">cada passo para quem fez</span>
+                        </div>
+                        <div class="chart-container chart-container-bento-md"><canvas id="chartQualidade"></canvas></div>
+                    </div>
+
+                    <!-- LINHA 4: 6 COLUNAS (Roteiro do Atendimento) + 6 COLUNAS (Boas Práticas que Mais Convertem) -->
+                    <div class="chart-card bento-span-6">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Checklist do atendimento por vendedor</h3>
+                            <span class="badge badge-info">por passo</span>
+                        </div>
+                        <p class="chart-help" id="roteiroInfo">—</p>
+                        <div class="table-wrapper"><table class="leads-table data-table" id="tblRoteiro"></table></div>
+                    </div>
+
+                    <div class="chart-card bento-span-6">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Boas práticas que mais convertem</h3>
+                            <span class="badge badge-success">Correlação com proposta</span>
+                        </div>
+                        <p class="chart-help" id="praticasEvidencia">—</p>
+                        <div class="table-wrapper"><table class="leads-table data-table" id="tblPraticas"></table></div>
+                    </div>
+
+                    <!-- LINHA 5: 6 COLUNAS (Playbook de Objeções) + 6 COLUNAS (Pontos de Atenção nos Atendimentos) -->
+                    <div class="chart-card bento-span-6">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Objeções — o que funciona na loja</h3>
+                            <div class="card-tools">
+                                <select id="objecaoSel" aria-label="Objeção"></select>
+                            </div>
+                        </div>
+                        <p class="chart-help" id="objecoesInfo">—</p>
+                        <div class="table-wrapper"><table class="leads-table data-table" id="tblObjecoes"></table></div>
+                        <div class="respostas-lista" id="respostasLista"></div>
+                        <div class="pagination pagination-card" id="respostasPager"></div>
+                    </div>
+
+                    <div class="chart-card bento-span-6">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Pontos de atenção nos atendimentos</h3>
+                            <span class="badge badge-warning" id="attentionCountBadge">0 casos</span>
+                        </div>
+                        <p class="chart-help">Conversas prioritárias em que a IA viu falta de condução ou de seguimento.</p>
+                        <div class="attention-list attention-list-bento" id="attentionList"></div>
+                        <div class="pagination pagination-card" id="atencaoPager"></div>
+                    </div>
+                </div>
+            </div>
+            <!-- Jogo do atendimento (gamificacao.js): só aparece com o bloco "gamificacao" no data.js -->
+            <div class="visao-grupo" id="visaoDesafio" data-visao-grupo="desafio" data-visao-nome="Desafio" data-visao-icone="trophy" role="tabpanel" hidden>
+                <div class="overview-bento-grid jogo-grade" id="desafioConteudo"></div>
+            </div>
+            <!-- Gestão do gerente (spec 019, frente E; gerente.js): acessos, horário, folgas, clientes de quem saiu e sem dono -->
+            <div class="visao-grupo" id="visaoGestao" data-visao-grupo="gestao" data-visao-nome="Gestão" data-visao-icone="sliders" role="tabpanel" hidden>
+                <div class="overview-bento-grid ger-grade" id="gestaoConteudo"></div>
+            </div>
+        </section>
+
+        <!-- TAB: MOTOS -->
+        <section class="tab-content" id="content-products">
+            <div class="visao-grupo" id="visaoProcura" data-visao-grupo="procura" data-visao-nome="Procura" data-visao-icone="search" role="tabpanel">
+                <!-- LINHA 1: COMMAND DECK DE PRODUTOS & ESTOQUE (4 CARTÕES EXECUTIVOS COM HOVER TOOLTIPS) -->
+                <div class="overview-command-deck" id="productsCommandDeck">
+                    <div class="cmd-card" id="bentoProdDemanda"></div>
+                    <div class="cmd-card" id="bentoProdSemEstoque"></div>
+                    <div class="cmd-card" id="bentoProdGiro"></div>
+                    <div class="cmd-card" id="bentoProdCaptacao"></div>
+                </div>
+
+
+                <div class="overview-bento-grid">
+                    <!-- LINHA 2: 7 COLUNAS (Demanda x Desfecho Top 15) + 5 COLUNAS (Perdidos Sem Estoque - O que Comprar) -->
+                    <div class="chart-card bento-span-7">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Demanda × resultado — top 15 modelos</h3>
+                            <span class="cmd-badge">Desfecho por modelo</span>
+                        </div>
+                        <div class="chart-container chart-container-xtall"><canvas id="chartModelOutcome"></canvas></div>
+                    </div>
+
+                    <div class="chart-card bento-span-5">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Procuradas e sem estoque — o que comprar</h3>
+                            <span class="badge badge-danger">Gargalo de compra</span>
+                        </div>
+                        <div class="chart-container chart-container-xtall"><canvas id="chartSemEstoque"></canvas></div>
+                    </div>
+
+                    <!-- LINHA 3: 12 COLUNAS (Ranking Detalhado de Modelos) -->
+                    <div class="chart-card bento-span-12">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Ranking de modelos</h3>
+                            <div class="card-tools">
+                                <input type="text" id="modelBusca" placeholder="Filtrar modelo ou marca..." aria-label="Filtrar modelo">
+                                <select id="modelMin" aria-label="Mínimo de leads">
+                                    <option value="1">Todos</option>
+                                    <option value="3" selected>3+ leads</option>
+                                    <option value="10">10+ leads</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblModelos"></table></div>
+                    </div>
+
+                    <!-- LINHA 4: 4 + 4 + 4 COLUNAS (Categorias + Marcas + Anos) -->
+                    <div class="chart-card bento-span-4">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Categorias — procura e avanço</h3>
+                        </div>
+                        <p class="chart-help">Barras: leads. Linha: % proposta.</p>
+                        <div class="chart-container chart-container-tall"><canvas id="chartCategorias"></canvas></div>
+                    </div>
+
+                    <div class="chart-card bento-span-4">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Marcas mais procuradas</h3>
+                        </div>
+                        <div class="chart-container chart-container-tall"><canvas id="chartMarcas"></canvas></div>
+                    </div>
+
+                    <div class="chart-card bento-span-4">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Ano da moto desejada</h3>
+                        </div>
+                        <div class="chart-container chart-container-tall"><canvas id="chartAnos"></canvas></div>
+                    </div>
+                </div>
+            </div>
+            <div class="visao-grupo" id="visaoCompra" data-visao-grupo="compra" data-visao-nome="Compra e investimento" data-visao-icone="cart" role="tabpanel" hidden>
+                <!-- INDICADORES COMPACTOS DE ESTOQUE (KPIS OPERACIONAIS) -->
+                <div class="kpi-grid kpi-grid-5" id="estoqueKpis"></div>
+
+                <div class="overview-bento-grid">
+                    <!-- LINHA 5: 6 + 6 COLUNAS (Giro Procura x Oferta + Captação C2B2C Match) -->
+                    <div class="chart-card bento-span-6">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Procura × oferta × giro — onde comprar mais</h3>
+                            <div class="card-tools">
+                                <select id="giroPor" aria-label="Agrupar por">
+                                    <option value="categoria" selected>Por categoria</option>
+                                    <option value="preco">Por faixa de preço</option>
+                                    <option value="marca">Por marca</option>
+                                </select>
+                            </div>
+                        </div>
+                        <p class="chart-help">Demanda vs estoque. Verde: comprar mais; Vermelho: segurar/rever preço.</p>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblGiro"></table></div>
+                    </div>
+
+                    <div class="chart-card bento-span-6">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Comprar de cliente: motos de clientes × compradores</h3>
+                            <span class="badge badge-success">Match inteligente</span>
+                        </div>
+                        <p class="chart-help" id="captacaoInfo">—</p>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblCaptacao"></table></div>
+                    </div>
+
+                    <!-- LINHA 6: 7 + 5 COLUNAS (Estoque Atual x Quem Procurou + Saídas do Site) -->
+                    <div class="chart-card bento-span-7">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Estoque atual × quem procurou</h3>
+                            <div class="card-tools">
+                                <select id="estoqueFiltro" aria-label="Quais motos mostrar">
+                                    <option value="demanda" selected>Com interessados</option>
+                                    <option value="todas">Todas do estoque</option>
+                                    <option value="paradas">Paradas (45+ dias)</option>
+                                    <option value="reduzidas">Com preço reduzido</option>
+                                    <option value="chegaram">Chegaram nos últimos 7 dias</option>
+                                </select>
+                            </div>
+                        </div>
+                        <p class="chart-help" id="estoqueInfo">—</p>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblEstoque"></table></div>
+                    </div>
+
+                    <div class="chart-card bento-span-5">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Saíram do site — o que girou</h3>
+                        </div>
+                        <p class="chart-help" id="saidasInfo">—</p>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblSaidas"></table></div>
+                    </div>
+
+                    <!-- Onde investir em anúncio (2026-10-21): canais com venda real e motos pelos cliques por visita no site -->
+                    <div class="chart-card bento-span-12" id="cardInvestir">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Onde investir em anúncio</h3>
+                            <span class="badge badge-success">Venda real</span>
+                        </div>
+                        <p class="chart-help" id="investirCanaisInfo">—</p>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblInvestirCanais"></table></div>
+                        <p class="chart-help" id="investirMotosInfo">—</p>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblInvestirMotos"></table></div>
+                    </div>
+
+                    <!-- Estoque em dinheiro (2026-10-21): lista de compra e captação e efeito das reduções de preço -->
+                    <div class="chart-card bento-span-12" id="cardDinheiro">
+                        <div class="bento-card-head">
+                            <h3 class="chart-title">Estoque em dinheiro — o que comprar, captar e baixar</h3>
+                            <span class="badge badge-danger">Perdas por falta</span>
+                        </div>
+                        <p class="chart-help" id="dinheiroInfo">—</p>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblDinheiroModelos"></table></div>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblDinheiroFaixas"></table></div>
+                        <p class="chart-help" id="reducoesInfo">—</p>
+                        <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblDinheiroReducoes"></table></div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB: FUNIL & GARGALOS -->
+        <section class="tab-content" id="content-bottlenecks">
+            <!-- LINHA 1: PAINEL DE RESUMO (funil, motivos, perdas evitáveis, financiamento) — números de resumoFunil -->
+            <div class="overview-command-deck" id="funilCommandDeck">
+                <div class="cmd-card" id="bentoFunilConversao"></div>
+                <div class="cmd-card" id="bentoFunilMotivos"></div>
+                <div class="cmd-card" id="bentoFunilEvitaveis"></div>
+                <div class="cmd-card" id="bentoFunilFinanciamento"></div>
+            </div>
+
+            <div class="overview-bento-grid">
+                <!-- LINHA 2: funil por etapa + motivos de perda -->
+                <div class="chart-card bento-span-6">
+                    <div class="bento-card-head">
+                        <h3 class="chart-title">Funil — até onde os leads chegaram</h3>
+                        <span class="badge badge-neutral">Cumulativo</span>
+                    </div>
+                    <p class="chart-help">"Fechamento" inclui consignações captadas: para ver só vendas, use Filtros › Negócio = "Quer comprar / trocar".</p>
+                    <div id="funnelVisual" class="funil-lista"></div>
+                </div>
+                <div class="chart-card bento-span-6">
+                    <div class="bento-card-head">
+                        <h3 class="chart-title">Por que não vendeu</h3>
+                        <span class="badge badge-neutral" id="funilPerdasBadge">—</span>
+                    </div>
+                    <p class="chart-help">Motivo principal apontado pela IA, sem as vendas fechadas.</p>
+                    <ul class="funil-legenda" aria-label="Cores dos motivos">
+                        <li><span class="dot funil-cor-silencio"></span>Falta de retorno</li>
+                        <li><span class="dot funil-cor-dinheiro"></span>Dinheiro (preço, entrada, crédito)</li>
+                        <li><span class="dot funil-cor-estoque"></span>Sem estoque</li>
+                        <li><span class="dot funil-cor-outros"></span>Outros</li>
+                    </ul>
+                    <div class="chart-container chart-container-bento-lg"><canvas id="chartMotivos"></canvas></div>
+                </div>
+
+                <!-- LINHA 3: em que etapa cada motivo acontece -->
+                <div class="chart-card bento-span-12">
+                    <div class="bento-card-head">
+                        <h3 class="chart-title">Em que etapa cada motivo acontece</h3>
+                        <span class="badge badge-neutral">10 principais motivos</span>
+                    </div>
+                    <div class="chart-container chart-container-bento-lg"><canvas id="chartMotivoEtapa"></canvas></div>
+                </div>
+
+                <!-- LINHA 4: motivos de perda por vendedor -->
+                <div class="chart-card bento-span-12">
+                    <div class="bento-card-head">
+                        <h3 class="chart-title">Motivos de perda por vendedor</h3>
+                        <span class="badge badge-neutral">% dos leads de cada um</span>
+                    </div>
+                    <div class="table-wrapper"><table class="leads-table data-table heat-table" id="tblMotivoVendedor"></table></div>
+                </div>
+
+                <!-- LINHA 5: financiamento, forma de pagamento e financeiras -->
+                <div class="chart-card bento-span-5">
+                    <div class="bento-card-head">
+                        <h3 class="chart-title">Financiamento</h3>
+                        <span class="badge badge-neutral" id="funilFinBadge">—</span>
+                    </div>
+                    <div class="chart-container chart-container-bento-md"><canvas id="chartFinanciamento"></canvas></div>
+                </div>
+                <div class="chart-card bento-span-7">
+                    <div class="bento-card-head">
+                        <h3 class="chart-title">Financeiras — aprovação por banco</h3>
+                        <span class="badge badge-neutral">Aprovados ÷ respondidos</span>
+                    </div>
+                    <p class="chart-help" id="financeirasInfo">—</p>
+                    <div class="table-wrapper table-scroll-bento"><table class="leads-table data-table" id="tblFinanceiras"></table></div>
+                </div>
+                <div class="chart-card bento-span-12">
+                    <div class="bento-card-head">
+                        <h3 class="chart-title">Forma de pagamento pretendida</h3>
+                        <span class="badge badge-neutral">Onde o cliente disse</span>
+                    </div>
+                    <div class="chart-container chart-container-bento-md"><canvas id="chartPagamento"></canvas></div>
+                </div>
+            </div>
+        </section>
+
+        <!-- TAB: EXPLORAR LEADS -->
+        <section class="tab-content" id="content-leads">
+            <div class="drill-bar" id="drillBar" hidden></div>
+            <!-- Barra de ferramentas: busca, filtros num painel (com a contagem dos ativos), ações -->
+            <div class="chart-card leads-ferramentas">
+                <div class="leads-barra">
+                    <label class="leads-busca"><svg class="ic" aria-hidden="true"><use href="#i-search"/></svg><input type="search" id="filterSearch" enterkeyhint="search" autocomplete="off" placeholder="Buscar por nome, modelo, cidade ou telefone…" aria-label="Buscar leads"></label>
+                    <button type="button" class="btn-secondary leads-btn-filtros" id="btnLeadsFiltros" aria-expanded="false" aria-controls="leadsFiltros"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg> Filtros da lista <span class="leads-filtros-n" id="leadsFiltrosN"></span></button>
+                    <div class="leads-acoes">
+                        <button id="btnClearFilters" class="btn-link">Limpar filtros</button>
+                        <button id="btnConfigChatguru" class="btn-secondary" title="Definir o link usado para abrir as conversas no ChatGuru"><svg class="ic" aria-hidden="true"><use href="#i-sliders"/></svg> Ajustar link das conversas</button>
+                        <button id="btnExportCSV" class="btn-export"><svg class="ic" aria-hidden="true"><use href="#i-download"/></svg> Exportar CSV</button>
+                    </div>
+                </div>
+                <div class="filters-bar leads-filtros" id="leadsFiltros" hidden>
+                <div class="filter-group">
+                    <label for="filterFunnel">Funil</label>
+                    <select id="filterFunnel">
+                        <option value="">Todos</option>
+                        <option value="sem_atendimento">Sem Atendimento</option>
+                        <option value="primeiro_contato">Primeiro Contato</option>
+                        <option value="sondagem">Sondagem</option>
+                        <option value="simulacao">Simulação</option>
+                        <option value="proposta">Proposta</option>
+                        <option value="negociacao">Negociação</option>
+                        <option value="fechamento">Fechamento</option>
+                    </select>
+                </div>
+                <div class="filter-group">
+                    <label for="filterBottleneck">Gargalo</label>
+                    <select id="filterBottleneck"><option value="">Todos</option></select>
+                </div>
+                <div class="filter-group">
+                    <label for="filterBrand">Marca</label>
+                    <select id="filterBrand"><option value="">Todas</option></select>
+                </div>
+                <div class="filter-group">
+                    <label for="filterUrgency">Urgência</label>
+                    <select id="filterUrgency">
+                        <option value="">Todas</option>
+                        <option value="Alta">Alta</option>
+                        <option value="Média">Média</option>
+                        <option value="Baixa">Baixa</option>
+                        <option value="Muito Baixa">Muito Baixa</option>
+                    </select>
+                </div>
+                <div class="filter-group">
+                    <label for="filterSentiment">Sentimento</label>
+                    <select id="filterSentiment">
+                        <option value="">Todos</option>
+                        <option value="Positivo">Positivo</option>
+                        <option value="Neutro">Neutro</option>
+                        <option value="Negativo">Negativo</option>
+                        <option value="Frustrado">Frustrado</option>
+                    </select>
+                </div>
+                <div class="filter-group">
+                    <label for="filterPriority">Prioridade (IA)</label>
+                    <select id="filterPriority">
+                        <option value="">Todas</option>
+                        <option value="alta">Alta — retomar já</option>
+                        <option value="media">Média</option>
+                        <option value="baixa">Baixa</option>
+                        <option value="nenhuma">Nenhuma</option>
+                    </select>
+                </div>
+                <div class="filter-group">
+                    <label for="filterStatus">Situação</label>
+                    <select id="filterStatus">
+                        <option value="">Todas</option>
+                        <option value="lead">Aguardando vendedor</option>
+                        <option value="vendedor">Aguardando lead</option>
+                    </select>
+                </div>
+                </div>
+                <div class="leads-chips" id="leadsChips" aria-live="polite"></div>
+            </div>
+            <div class="leads-resultado"><span id="resultsCount">— resultados</span></div>
+            <div class="chart-card leads-tabela-card">
+            <div class="table-wrapper leads-tabela">
+                <table class="leads-table" id="leadsTable">
+                    <thead>
+                        <tr>
+                            <th data-sort="primeira_msg_iso" class="sortable sort-desc" title="Em cima: 1º contato (a ordenação é por ele). Embaixo: data da última mensagem e há quanto tempo foi, contando até hoje">1º contato / última msg</th>
+                            <th data-sort="nome" class="sortable">Nome / Telefone</th>
+                            <th data-sort="localizacao" class="sortable">Localização</th>
+                            <th data-sort="modelo" class="sortable">Interesse (Veículo)</th>
+                            <th data-sort="funil" class="sortable">Funil</th>
+                            <th data-sort="gargalo_cod" class="sortable">Gargalo</th>
+                            <th data-sort="urgencia" class="sortable">Urgência</th>
+                            <th data-sort="score_geral" class="sortable">Score</th>
+                            <th data-sort="vendedor_principal" class="sortable">Vendedor</th>
+                            <th data-sort="canal" class="sortable">Canal</th>
+                            <th>Ações</th>
+                        </tr>
+                    </thead>
+                    <tbody id="leadsTableBody"></tbody>
+                </table>
+            </div>
+            <div class="pagination" id="pagination"></div>
+            </div>
+        </section>
+
+        <section class="tab-content" id="content-saude" aria-labelledby="tab-saude">
+            <div class="history-heading">
+                <div><h2>Saúde dos sistemas</h2><p>Cada fonte de dados: quando deu certo pela última vez e se passou do prazo. Atualiza sozinho a cada minuto.</p></div>
+                <button type="button" class="btn-secondary" id="saudeAtualizar">Conferir agora</button>
+            </div>
+            <p class="saude-resumo" id="saudeResumo"></p>
+            <p id="saudeStatus" role="status" aria-live="polite"></p>
+            <div class="saude-grade" id="saudeSistemas"></div>
+            <section class="chart-card saude-conferencia" aria-labelledby="confTitulo">
+                <div class="saude-card-topo">
+                    <h3 class="chart-title" id="confTitulo">Conferência de vendas do mês</h3>
+                    <label class="saude-mes">Mês <input type="month" id="confMes"></label>
+                </div>
+                <p class="chart-help">Vendas confirmadas no Painel × vendas lançadas no RevendaMais, casadas pelo código da moto.</p>
+                <p id="confStatus" role="status" aria-live="polite"></p>
+                <div class="saude-conf-grade" id="confListas"></div>
+            </section>
+        </section>
+        <section class="tab-content" id="content-history" aria-labelledby="tab-history">
+            <div class="history-heading">
+                <div><h2>Histórico da IA</h2><p>Chamadas à API, tokens e análises de conversas. Consultar este painel não chama a IA.</p></div>
+                <button type="button" class="btn-secondary" id="historicoAtualizar">Atualizar registros</button>
+            </div>
+            <form id="historicoFiltros" class="history-filters">
+                <label>Visão<select name="fonte" id="historicoFonte"><option value="analises">Últimas análises salvas</option><option value="chamadas">Chamadas e respostas registradas</option></select></label>
+                <label>De<input type="date" name="inicio"></label>
+                <label>Até<input type="date" name="fim"></label>
+                <label>Dólar em reais (US$ 1)<input type="number" name="cotacao" id="historicoCotacao" min="0.01" max="100" step="0.0001" placeholder="Cotação de referência"></label>
+                <label>Tipo<select name="tipo"><option value="">Todos</option><option value="classificacao">Análise direta</option><option value="classificacao_lote">Resultado de lote</option><option value="audio">Transcrição de áudio</option><option value="lote_envio">Envio de lote</option><option value="lote_consulta">Consulta de lote</option></select></label>
+                <label>Resultado<select name="resultado" id="historicoResultado"></select></label>
+                <label class="history-search">Buscar conversa, modelo ou execução<input type="search" name="busca" maxlength="100" placeholder="Nome do cliente ou identificador"></label>
+                <label>Registros por página<select name="tamanho" id="historicoTamanho"><option value="10">10</option><option value="20">20</option><option value="50" selected>50</option></select></label>
+                <button type="submit" class="btn-secondary">Filtrar</button>
+                <button type="button" class="btn-secondary" id="historicoLimpar">Limpar</button>
+            </form>
+            <p id="historicoStatus" role="status" aria-live="polite"></p>
+            <div id="historicoConteudo" hidden>
+                <div class="kpi-grid" id="historicoKpis"></div>
+                <div class="chart-card full-width">
+                    <h3 class="chart-title">Registros por dia</h3>
+                    <p class="chart-help">Últimos 14 dias com registros no período selecionado. Os filtros usam a data da chamada ou da análise.</p>
+                    <div id="historicoDias" class="history-days"></div>
+                </div>
+                <div class="chart-card full-width">
+                    <h3 class="chart-title">Detalhamento</h3>
+                    <p id="historicoTotal" class="chart-help"></p>
+                    <div class="history-pagination"><button type="button" class="btn-secondary" data-history-page="anterior">Anterior</button><span class="history-page-label"></span><button type="button" class="btn-secondary" data-history-page="proxima">Próxima</button></div>
+                    <div class="table-wrapper"><table class="leads-table data-table history-table" id="historicoTabela"></table></div>
+                    <div class="history-pagination"><button type="button" class="btn-secondary" id="historicoAnterior">Anterior</button><span id="historicoPagina"></span><button type="button" class="btn-secondary" id="historicoProxima">Próxima</button></div>
+                </div>
+            </div>
+            <aside id="consumoLocal" class="local-ajustes" hidden></aside>
+        </section>
+    </main>
+    </div>
+    </div>
+
+    <!-- FOOTER -->
+    <div class="modal-overlay" id="systemModal" hidden>
+        <div class="modal-container system-panel" role="dialog" aria-modal="true" aria-labelledby="systemTitle">
+            <div class="modal-header"><h2 id="systemTitle">Atualizações e pendências</h2><button type="button" class="modal-close" id="systemClose" aria-label="Fechar atualizações">&times;</button></div>
+            <div class="modal-body">
+                <section class="ger-atualizar" id="atualizarAgora" aria-labelledby="atualizarTitulo" hidden></section>   <!-- "Atualizar agora" (gerente.js), só o gerente -->
+                <p id="systemStatus">Aguardando a consulta ao servidor.</p>
+                <p id="watcherState">Monitoramento: sem informação recente.</p>
+                <div id="systemWarnings"></div>
+                <details class="system-help"><summary>Como importar ou recuperar áudios</summary><ol><li>Exporte o relatório de Mensagens no ChatGuru, com o período desejado.</li><li>Salve os CSVs novos na pasta raw do computador do painel imediatamente. Os links de áudio podem vencer em 10 minutos.</li><li>O vigia incorpora os arquivos e evita duplicar mensagens já importadas. Transcrever novos áudios e analisar conversas novas ou alteradas pode consumir tokens.</li></ol><p>Para recuperar links vencidos, faça uma nova exportação do mesmo período. O CSV antigo não renova os links.</p></details>
+                <details class="system-help"><summary>Arquivos e etapas da última atualização</summary><div id="systemFiles">Sem informação.</div></details>
+            </div>
+        </div>
+    </div>
+    <footer class="footer">
+        <p>MR Motos Goiânia — <span id="footerFonte">—</span> • Processado em <span id="footerDate">—</span></p>
+    </footer>
+
+    <!-- MODO ATENDIMENTO: um cliente por vez, em coluna estreita (cabe ao lado do ChatGuru) -->
+    <div class="atender" id="atender" hidden role="dialog" aria-modal="true" aria-labelledby="atNome">
+        <div class="atender-painel">
+            <div class="atender-topo">
+                <span class="atender-titulo">Modo atendimento</span>
+                <div class="atender-nav">
+                    <button type="button" class="btn-tool btn-icone" id="atAnterior" title="Anterior (K ou ←)" aria-label="Cliente anterior"><svg class="ic" aria-hidden="true"><use href="#i-chevron-left"/></svg></button>
+                    <span class="atender-posicao" id="atPosicao" aria-live="polite"></span>
+                    <button type="button" class="btn-tool btn-icone" id="atProximo" title="Próximo (J ou →)" aria-label="Próximo cliente"><svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
+                </div>
+                <span class="atender-feitos" id="atFeitos"></span>
+                <button type="button" class="btn-tool btn-icone" id="atFechar" title="Sair (Esc)" aria-label="Sair do modo atendimento"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+                <div class="atender-progresso" aria-hidden="true"><span id="atProgresso"></span></div>
+            </div>
+            <div class="atender-corpo" id="atCorpo"></div>
+        </div>
+        <!-- Celular e tablet (uma coluna): leva até o "O que aconteceu?", que fica no fim; some quando ele aparece -->
+        <button type="button" class="at-ir-registro" id="atIrRegistro" hidden><svg class="ic" aria-hidden="true"><use href="#i-check-circle"/></svg> O que aconteceu?</button>
+        <!-- Celular (Atender em passos): saídas para quem travou. Nada grava aqui; o registro continua no passo 3 -->
+        <button type="button" class="at-travei-botao" id="atTravei" aria-expanded="false" aria-controls="atTraveiPainel" hidden>Travei</button>
+        <div class="at-travei" id="atTraveiPainel" role="group" aria-labelledby="atTraveiTitulo" hidden>
+            <p class="cel-rotulo" id="atTraveiTitulo">Travou? Escolha um caminho</p>
+            <button type="button" data-travei="ficha">Ver a ficha completa do cliente</button>
+            <button type="button" data-travei="passo1">Voltar ao passo 1 (ler o resumo)</button>
+            <button type="button" data-travei="pular">Pular este cliente por agora</button>
+            <button type="button" data-travei="sair">Sair do atendimento</button>
+            <p class="at-travei-nota">Nada é gravado até você tocar numa resposta do passo 3.</p>
+            <button type="button" class="at-travei-fechar" data-travei="fechar">Fechar</button>
+        </div>
+    </div>
+
+    <!-- BUSCA (Ctrl+K ou /) -->
+    <div class="busca-overlay" id="busca" hidden>
+        <div class="busca-caixa" role="dialog" aria-modal="true" aria-label="Buscar cliente ou comando">
+            <input type="search" id="buscaInput" placeholder="Cliente (nome, telefone, moto) ou comando…" autocomplete="off" enterkeyhint="search" aria-controls="buscaResultados">
+            <ul class="busca-resultados" id="buscaResultados" role="listbox"></ul>
+            <p class="busca-dica">↑ ↓ escolhe • Enter abre • Esc fecha • escreva "estoque", "mês" ou "tema" para os comandos</p>
+        </div>
+    </div>
+
+    <!-- Avisos (toast, interface.js): até 3, com Desfazer quando dá para voltar atrás. A lista aparece e some; o leitor de
+         tela ouve pelas duas regiões abaixo, que ficam sempre na página -->
+    <ol class="toasts" id="aviso" aria-label="Avisos (Alt+T)" hidden></ol>
+    <div class="sr-only" id="avisoLeitor" role="status" aria-live="polite" aria-atomic="true"></div>
+    <div class="sr-only" id="avisoLeitorUrgente" role="alert" aria-live="assertive" aria-atomic="true"></div>
+
+    <!-- REGISTRAR RETOMADA (abre por cima da fila ou da ficha) -->
+    <div class="modal-overlay modal-top" id="retomadaModal" style="display: none;">
+        <div class="modal-container modal-small" role="dialog" aria-modal="true" aria-labelledby="rTitulo">
+            <div class="modal-header">
+                <div>
+                    <h2 class="modal-lead-name" id="rTitulo">Registrar retomada</h2>
+                    <div class="modal-lead-meta" id="rSub"></div>
+                </div>
+                <button class="modal-close" id="rFechar" type="button" title="Fechar (Esc)" aria-label="Fechar o registro de retomada">&times;</button>
+            </div>
+            <form class="modal-body retomada-form" id="rForm" novalidate>
+                <fieldset class="retomada-opcoes" id="rOpcoes"></fieldset>
+                <!-- "Sem interesse": por que perdeu (código do servidor, MOTIVOS_PERDA; a volta pelo motivo sai disso) -->
+                <fieldset class="retomada-opcoes retomada-motivo" id="rMotivo" hidden></fieldset>
+                <div class="campos">
+                    <label class="campo" id="rDataCampo" hidden><span id="rDataLabel">Próximo contato em</span><input type="date" id="rData"></label>
+                    <label class="campo campo-largo"><span>Observação (opcional)</span>
+                        <input type="text" id="rObs" maxlength="300" enterkeyhint="done" placeholder="Ex.: vai ver com a esposa; quer parcela até R$ 900"></label>
+                </div>
+                <div class="venda-campos" id="rVendaCampos" hidden></div>
+                <p class="form-erro" id="rErro" role="alert" hidden></p>
+                <div class="form-acoes">
+                    <button type="submit" class="btn-export" id="rSalvar">Salvar</button>
+                    <button type="button" class="btn-secondary" id="rCancelar">Cancelar</button>
+                    <button type="button" class="btn-link" id="rDesfazer" hidden>Apagar meu último registro</button>
+                </div>
+                <div class="retomada-historico">
+                    <div class="hist-titulo">Registros anteriores</div>
+                    <div id="rHistorico"></div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL DOSSIÊ DO LEAD (OS 5 PILARES) -->
+    <div class="modal-overlay" id="leadModal" style="display: none;">
+        <div class="modal-container" role="dialog" aria-modal="true" aria-labelledby="mNome">
+            <div class="modal-header">
+                <div class="modal-header-info">
+                    <div class="modal-avatar" id="mAvatar"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg></div>
+                    <div>
+                        <div class="modal-title-row">
+                            <h2 class="modal-lead-name" id="mNome">—</h2>
+                            <span class="badge" id="mBadgeFunil">—</span>
+                            <span class="badge" id="mBadgeUrgencia">—</span>
+                        </div>
+                        <div class="modal-lead-meta" id="mMeta">—</div>
+                        <div class="modal-actions">
+                            <a class="btn-action btn-chatguru" id="mLinkChatguru" href="#" target="_blank" rel="noopener"><svg class="ic" aria-hidden="true"><use href="#i-message"/></svg> <span id="mLinkChatguruTexto">Abrir no ChatGuru</span></a>
+                            <a class="btn-action btn-whatsapp" id="mLinkWhatsapp" href="#" target="_blank" rel="noopener"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg> WhatsApp</a>
+                            <a class="btn-action" id="mLigar" href="#" hidden><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg> Ligar</a>
+                            <button class="btn-action" id="mCopyPhone" type="button"><svg class="ic" aria-hidden="true"><use href="#i-clipboard"/></svg> Copiar telefone</button>
+                            <button class="btn-action btn-registrar" id="mRegistrar" type="button"><svg class="ic" aria-hidden="true"><use href="#i-pen"/></svg> Registrar retomada</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-header-direita">
+                    <!-- Aberta pelo Explorar Leads ou por Oportunidades: anda pela lista da tela com estes botões ou com ← → -->
+                    <div class="modal-nav" id="mNav" hidden>
+                        <button type="button" class="btn-tool btn-icone" id="mAnterior" title="Contato anterior (←)" aria-label="Contato anterior"><svg class="ic" aria-hidden="true"><use href="#i-chevron-left"/></svg></button>
+                        <span class="atender-posicao" id="mPosicao" aria-live="polite"></span>
+                        <button type="button" class="btn-tool btn-icone" id="mProximo" title="Próximo contato (→)" aria-label="Próximo contato"><svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
+                    </div>
+                    <button class="modal-close" id="btnCloseModal" type="button" title="Fechar (Esc)" aria-label="Fechar a ficha">&times;</button>
+                </div>
+            </div>
+
+            <div class="modal-body">
+                <!-- PILAR 5 PRIMEIRO: é o que o vendedor precisa para agir -->
+                <div class="modal-summary-box">
+                    <div class="summary-header">
+                        <span class="pillar-icon"><svg class="ic" aria-hidden="true"><use href="#i-clipboard"/></svg></span>
+                        <h4>Resumo da conversa &amp; diagnóstico da IA</h4>
+                    </div>
+                    <p class="summary-text" id="mResumo">—</p>
+                    <div class="summary-extra" id="mIaExtra">
+                        <p><strong>Próximo passo:</strong> <span id="mProximoPasso">—</span></p>
+                        <div class="mensagem-box" id="mMensagemBox" hidden>
+                            <div class="mensagem-head"><strong><svg class="ic" aria-hidden="true"><use href="#i-message"/></svg> Mensagem sugerida</strong>
+                                <button type="button" class="btn-action" id="mCopiarMsg"><svg class="ic" aria-hidden="true"><use href="#i-clipboard"/></svg> Copiar</button></div>
+                            <p class="mensagem-texto" id="mMensagem"></p>
+                            <p class="mensagem-nota" id="mMensagemNota"></p>
+                        </div>
+                        <p><strong>Atendimento:</strong> <span id="mComentario">—</span></p>
+                        <div class="ia-v3" id="mIaV3"></div>
+                        <p class="evidencia" id="mEvidencia" hidden></p>
+                    </div>
+                    <p class="summary-source" id="mFonte">—</p>
+                    <p class="audio-coverage" id="mAudioCoverage" role="status" hidden></p>
+                    <div id="mAjustes" class="local-ajustes"></div>
+                </div>
+
+                <div class="registro-box">
+                    <div class="venda-box" id="mVenda"></div>
+                    <div class="retomadas-box">
+                        <div class="summary-header">
+                            <span class="pillar-icon"><svg class="ic" aria-hidden="true"><use href="#i-pen"/></svg></span>
+                            <h4>Retomadas registradas</h4>
+                        </div>
+                        <div id="mRetomadas"></div>
+                    </div>
+                </div>
+
+                <div class="estoque-box" id="mEstoqueBox" hidden>
+                    <div class="summary-header">
+                        <span class="pillar-icon"><svg class="ic" aria-hidden="true"><use href="#i-moto"/></svg></span>
+                        <h4 id="mEstoqueTitulo">No estoque agora</h4>
+                    </div>
+                    <div class="estoque-lista" id="mEstoque" data-sem-arrasto></div>
+                    <div id="mEstoqueCredito"></div>
+                </div>
+
+                <div class="conversation-box">
+                    <div class="summary-header">
+                        <span class="pillar-icon"><svg class="ic" aria-hidden="true"><use href="#i-message"/></svg></span>
+                        <h4>Conversa</h4>
+                        <span class="conversation-info" id="mConvInfo"></span>
+                    </div>
+                    <div class="conversation" id="mConversa" tabindex="0" aria-label="Mensagens da conversa"></div>
+                </div>
+
+                <div class="modal-pillars-grid">
+                    <!-- PILAR 1: PERFIL DO LEAD -->
+                    <div class="pillar-card">
+                        <div class="pillar-header">
+                            <span class="pillar-icon"><svg class="ic" aria-hidden="true"><use href="#i-user"/></svg></span>
+                            <h4>Perfil do lead</h4>
+                        </div>
+                        <div class="pillar-content">
+                            <div class="pillar-field">
+                                <span class="field-label">Telefone:</span>
+                                <span class="field-value phone-val" id="mTelefone">—</span>
+                            </div>
+                            <div class="pillar-field">
+                                <span class="field-label">Localização:</span>
+                                <span class="field-value highlight" id="mLocalizacao">—</span>
+                            </div>
+                            <div class="pillar-field">
+                                <span class="field-label">Cidade informada:</span>
+                                <span class="field-value" id="mCidadeLead">—</span>
+                            </div>
+                            <div class="pillar-field">
+                                <span class="field-label">Tipo de negócio:</span>
+                                <span class="field-value" id="mTipoNegocio">—</span>
+                            </div>
+                            <div class="pillar-field">
+                                <span class="field-label">Urgência:</span>
+                                <span class="field-value" id="mUrgencia">—</span>
+                            </div>
+                            <div class="pillar-field">
+                                <span class="field-label">Sentimento:</span>
+                                <span class="field-value" id="mSentimento">—</span>
+                            </div>
+                            <div class="pillar-field">
+                                <span class="field-label">Canal Origem:</span>
+                                <span class="field-value" id="mCanal">—</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- PILAR 2: INTERESSE PRINCIPAL -->
+                    <div class="pillar-card">
+                        <div class="pillar-header">
+                            <span class="pillar-icon"><svg class="ic" aria-hidden="true"><use href="#i-moto"/></svg></span>
+                            <h4>Interesse principal</h4>
+                        </div>
+                        <div class="pillar-content">
+                            <div class="pillar-field">
+                                <span class="field-label">Marca:</span>
+                                <span class="field-value highlight" id="mMarca">—</span>
+                            </div>
+                            <div class="pillar-field">
+                                <span class="field-label">Modelo:</span>
+                                <span class="field-value highlight" id="mModelo">—</span>
+                            </div>
+                            <div class="pillar-field">
+                                <span class="field-label">Ano Desejado:</span>
+                                <span class="field-value" id="mAno">—</span>
+                            </div>
+                            <div class="pillar-field">
+                                <span class="field-label">Categoria:</span>
+                                <span class="field-value" id="mCategoria">—</span>
+                            </div>
+                            <div class="pillar-field">
+                                <span class="field-label">Forma de Pagto:</span>
+                                <span class="field-value" id="mFormaPagto">—</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- PILAR 3: FUNIL & GARGALO -->
+                    <div class="pillar-card">
+                        <div class="pillar-header">
+                            <span class="pillar-icon"><svg class="ic" aria-hidden="true"><use href="#i-refresh"/></svg></span>
+                            <h4>Estágio &amp; gargalo</h4>
+                        </div>
+                        <div class="pillar-content">
+                            <div class="pillar-field">
+                                <span class="field-label">Etapa Parada:</span>
+                                <span class="field-value" id="mFunil">—</span>
+                            </div>
+                            <div class="pillar-field">
+                                <span class="field-label">Gargalo / Objeção:</span>
+                                <span class="field-value danger" id="mGargalo">—</span>
+                            </div>
+                            <div class="pillar-field">
+                                <span class="field-label">Financiamento:</span>
+                                <span class="field-value" id="mFinStatus">—</span>
+                            </div>
+                            <div class="pillar-field">
+                                <span class="field-label">Duração Atendimento:</span>
+                                <span class="field-value" id="mDuracao">—</span>
+                            </div>
+                            <div class="pillar-field">
+                                <span class="field-label">Total Mensagens:</span>
+                                <span class="field-value" id="mMsgs">—</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- PILAR 4: QUALIDADE DO ATENDIMENTO -->
+                    <div class="pillar-card">
+                        <div class="pillar-header">
+                            <span class="pillar-icon"><svg class="ic" aria-hidden="true"><use href="#i-star"/></svg></span>
+                            <h4>Qualidade do atendimento</h4>
+                        </div>
+                        <div class="pillar-content">
+                            <div class="pillar-field">
+                                <span class="field-label">Vendedor:</span>
+                                <span class="field-value" id="mVendedor">—</span>
+                            </div>
+                            <!-- Spec 018 na ficha (2026-11-09): o que a avaliação nova contou nesta conversa, no lugar da nota da IA -->
+                            <div class="pillar-field">
+                                <span class="field-label">1ª resposta:</span>
+                                <span class="field-value" id="mPrimeiraResposta">—</span>
+                            </div>
+                            <div class="pillar-field">
+                                <span class="field-label">Checklist:</span>
+                                <span class="field-value" id="mChecklistNota">—</span>
+                            </div>
+                            <div class="ficha-avaliacao" id="mAvaliacaoConversa"></div>
+                            <details class="ficha-notas-ia" data-so-gerente>
+                                <summary>Notas da IA (só informação do gerente)</summary>
+                                <div class="score-breakdown">
+                                    <div class="score-bar-item">
+                                        <div class="score-bar-header">
+                                            <span>Cordialidade</span>
+                                            <span id="mScoreCordialidade">—/10</span>
+                                        </div>
+                                        <div class="score-bar-track"><div class="score-bar-fill" id="barCordialidade"></div></div>
+                                    </div>
+                                    <div class="score-bar-item">
+                                        <div class="score-bar-header">
+                                            <span>Clareza</span>
+                                            <span id="mScoreClareza">—/10</span>
+                                        </div>
+                                        <div class="score-bar-track"><div class="score-bar-fill" id="barClareza"></div></div>
+                                    </div>
+                                    <p class="chart-help">Notas da conversa inteira: não entram na avaliação nem no jogo.</p>
+                                </div>
+                            </details>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- GAVETA LATERAL DE AÇÃO CONTEXTUAL -->
+    <div id="drawerCampanhaBackdrop" class="stock-drawer-backdrop" hidden>
+        <aside id="drawerCampanhaEstoque" class="stock-drawer" role="dialog" aria-modal="true" aria-labelledby="drawerCampanhaTitulo">
+            <div class="stock-drawer-header">
+                <div>
+                    <span id="drawerCampanhaTag" class="badge">Radar Comercial</span>
+                    <h3 id="drawerCampanhaTitulo">Compradores Compatíveis</h3>
+                </div>
+                <!-- Ficha da moto aberta pela lista do Estoque: anterior/próxima (o deslize para o lado clica nestes botões) -->
+                <div class="modal-nav" id="drawerNav" hidden>
+                    <button type="button" class="btn-tool btn-icone" id="drawerAnterior" title="Moto anterior (←)" aria-label="Moto anterior"><svg class="ic" aria-hidden="true"><use href="#i-chevron-left"/></svg></button>
+                    <span class="atender-posicao" id="drawerPosicao" aria-live="polite"></span>
+                    <button type="button" class="btn-tool btn-icone" id="drawerProximo" title="Próxima moto (→)" aria-label="Próxima moto"><svg class="ic" aria-hidden="true"><use href="#i-chevron-right"/></svg></button>
+                </div>
+                <button type="button" id="btnFecharDrawerCampanha" class="modal-close" aria-label="Fechar gaveta"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg></button>
+            </div>
+            <div id="drawerCampanhaSub" class="stock-drawer-sub"></div>
+            <div id="drawerCampanhaBody" class="stock-drawer-body"></div>
+        </aside>
+    </div>
+
+    <!-- TOOLTIP RICO FLUTUANTE (RICH HOVER SAAS) -->
+    <div id="saasHoverTooltip" class="saas-hover-tooltip" role="tooltip" hidden></div>
+
+    <!-- Chart.js 4.4.4 (MIT) servido junto com o painel: funciona sem internet e sem script de terceiros.
+         Fica no fim para o cabeçalho e as abas aparecerem antes de o arquivo chegar -->
+    <script src="vendor/chart.umd.min.js"></script>
+    <script src="data.js"></script>
+    <script src="operacao.js"></script>
+    <script src="historico.js"></script>
+    <script src="saude.js"></script>
+    <script src="interface.js"></script>
+    <script src="estoque.js"></script>
+    <script src="cadencia_retomada.js"></script>
+    <script src="gamificacao.js"></script>
+    <script src="gerente.js"></script>
+    <!-- O app.js (base) e as telas que saíram dele (spec 019, frente H): juntos e nesta ordem, que é a de antes -->
+    <script src="app.js"></script>
+    <script src="visao.js"></script>
+    <script src="fila.js"></script>
+    <script src="atendimento.js"></script>
+    <script src="motos.js"></script>
+    <script src="funil.js"></script>
+    <script src="leads.js"></script>
+    <script src="ferramentas.js"></script>
+    <script src="atender.js"></script>
+    <script src="celular.js"></script>
+    <script src="apple-shell.js"></script>
+    <script src="gestos.js"></script>
+</body>
+</html>
